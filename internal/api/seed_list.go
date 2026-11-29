@@ -6,6 +6,7 @@ package api
 // 行为锚：seed_list_filter_test.go 九态+observing（拆分前后同绿）。
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"sort"
@@ -17,8 +18,7 @@ import (
 	"github.com/ranfish/pt-forward/internal/titleparser"
 	"github.com/ranfish/pt-forward/internal/util"
 	"go.uber.org/zap"
-
-	"context"
+	"gorm.io/gorm"
 
 	"github.com/ranfish/pt-forward/internal/site"
 )
@@ -88,24 +88,21 @@ func (h *PublishTorrentsHandler) loadPublishedClusterSet(ctx context.Context, ta
 
 // loadSeedSnapshots §59.26/§59.29/§59.537: 快照主查询（SQL 分组去重+进度门+
 // 搜索三域下推）+ Go 层双保险去重。
-func (h *PublishTorrentsHandler) loadSeedSnapshots(ctx context.Context, q listSeedsQuery) []model.TorrentSnapshot {
-	snapQuery := h.db.WithContext(ctx).
-		Table("torrent_snapshots AS s").
-		Select("s.*").
-		Where("s.is_hidden = ?", false).
-		Where("s.progress >= ?", 1.0)
+// seedDedupSubquery §59.600 C2 刀1: 幸存行去重子查询单点（三元组
+// MAX(id)——行=簇=一项）。loadSeedSnapshots（全量）与快路径 COUNT/PAGE
+// 共用——防双轨 SQL 漂移。搜索条件（§59.138 三域）随子查询下推（与
+// 原实现同位）。**status 谓词永不进子查询**：三元组幸存行=MAX(id) 行——
+// 旧行状态不代表簇现状（快路径 status 只加外层·防旧行跨桶泄漏）。
+func (h *PublishTorrentsHandler) seedDedupSubquery(ctx context.Context, q listSeedsQuery) *gorm.DB {
 	sub := h.db.WithContext(ctx).
 		Table("torrent_snapshots").
 		Select("MAX(id) AS id").
 		Where("is_hidden = ?", false).
-		Where("progress >= ?", 1.0).
-		Group("client_uid, save_path, CASE WHEN name = '' THEN hash ELSE name END")
+		Where("progress >= ?", 1.0)
 	if q.clientUID != 0 {
-		snapQuery = snapQuery.Where("s.client_uid = ?", q.clientUID)
 		sub = sub.Where("client_uid = ?", q.clientUID)
 	}
 	if q.savePath != "" {
-		snapQuery = snapQuery.Where("s.save_path = ?", q.savePath)
 		sub = sub.Where("save_path = ?", q.savePath)
 	}
 	// §59.138: 三域搜索——CJK 词跨表扩 title/subtitle；拉丁词纯 name LIKE。
@@ -132,9 +129,44 @@ func (h *PublishTorrentsHandler) loadSeedSnapshots(ctx context.Context, q listSe
 		}
 		sub = sub.Where(strings.Join(searchConds, " "), searchArgs...)
 	}
+	return sub.Group("client_uid, save_path, CASE WHEN name = '' THEN hash ELSE name END")
+}
+
+// seedOuterScope §59.600: 外层 scope 谓词单点（全量/快路径共用·别名 s）。
+func seedOuterScope(db *gorm.DB, q listSeedsQuery) *gorm.DB {
+	if q.clientUID != 0 {
+		db = db.Where("s.client_uid = ?", q.clientUID)
+	}
+	if q.savePath != "" {
+		db = db.Where("s.save_path = ?", q.savePath)
+	}
+	return db
+}
+
+// seedFastStatusWhere §59.600 裁决点1（方案 A）: 快路径 status 谓词——
+// 空值行随桶拉取（status IN (?, ”)）·Go 兜底分类后行级过滤自然归位
+// （稳态空行≈0·B2 语义一致）。excludeForbidden 不排空行（”≠forbidden
+// 自然通过——兜底分类 forbidden 由行级过滤丢弃）。
+func seedFastStatusWhere(db *gorm.DB, q listSeedsQuery) *gorm.DB {
+	if q.statusFilter != "" {
+		db = db.Where("s.status IN ?", []string{q.statusFilter, ""})
+	}
+	if q.excludeForbidden {
+		db = db.Where("s.status != ?", "forbidden")
+	}
+	return db
+}
+
+func (h *PublishTorrentsHandler) loadSeedSnapshots(ctx context.Context, q listSeedsQuery) []model.TorrentSnapshot {
+	snapQuery := h.db.WithContext(ctx).
+		Table("torrent_snapshots AS s").
+		Select("s.*").
+		Where("s.is_hidden = ?", false).
+		Where("s.progress >= ?", 1.0)
+	snapQuery = seedOuterScope(snapQuery, q)
 	var rawSnapshots []model.TorrentSnapshot
 	if err := snapQuery.
-		Where("s.id IN (?)", sub).
+		Where("s.id IN (?)", h.seedDedupSubquery(ctx, q)).
 		Order("s.updated_at DESC").
 		Find(&rawSnapshots).Error; err != nil {
 		return nil
@@ -207,19 +239,40 @@ type seedClusterIndex struct {
 }
 
 // buildSeedClusterIndex §59.38/§59.521: hashQ 映射域构建 + meta 簇关联。
+// seedHashKeyRow §59.600: 簇索引 hashQ 行（全量/页模式共用）。
+type seedHashKeyRow struct {
+	Hash          string
+	ClientUID     uint
+	SavePath      string
+	Name          string
+	TrackerDomain string
+}
+
+// buildClusterIndexFromRows §59.600: 簇索引尾段单点（hash→紧键映射+域
+// 聚合+meta 簇关联）——全量/页模式共用（防双轨聚合漂移）。
+func buildClusterIndexFromRows(idx *seedClusterIndex, hashKeyRows []seedHashKeyRow, metas []model.TorrentMetadata) *seedClusterIndex {
+	for _, r := range hashKeyRows {
+		key := fmt.Sprintf("%d|%s|%s", r.ClientUID, r.SavePath, r.Name)
+		idx.tripleByHash[r.Hash] = key
+		if r.TrackerDomain != "" {
+			idx.domainByCluster[key] = append(idx.domainByCluster[key], r.TrackerDomain)
+		}
+	}
+	for _, m := range metas {
+		if key, ok := idx.tripleByHash[m.InfoHash]; ok {
+			idx.metaByCluster[key] = append(idx.metaByCluster[key], m)
+		}
+	}
+	return idx
+}
+
 func (h *PublishTorrentsHandler) buildSeedClusterIndex(ctx context.Context, q listSeedsQuery, metas []model.TorrentMetadata) *seedClusterIndex {
 	idx := &seedClusterIndex{
 		tripleByHash:    make(map[string]string),
 		domainByCluster: make(map[string][]string),
 		metaByCluster:   make(map[string][]model.TorrentMetadata),
 	}
-	var hashKeyRows []struct {
-		Hash          string
-		ClientUID     uint
-		SavePath      string
-		Name          string
-		TrackerDomain string
-	}
+	var hashKeyRows []seedHashKeyRow
 	hashQ := h.db.WithContext(ctx).
 		Table("torrent_snapshots").
 		Select("hash, client_uid, save_path, name, tracker_domain").
@@ -252,19 +305,33 @@ func (h *PublishTorrentsHandler) buildSeedClusterIndex(ctx context.Context, q li
 		hashQ = hashQ.Where(strings.Join(searchConds, " "), searchArgs...)
 	}
 	hashQ.Find(&hashKeyRows)
-	for _, r := range hashKeyRows {
-		key := fmt.Sprintf("%d|%s|%s", r.ClientUID, r.SavePath, r.Name)
-		idx.tripleByHash[r.Hash] = key
-		if r.TrackerDomain != "" {
-			idx.domainByCluster[key] = append(idx.domainByCluster[key], r.TrackerDomain)
-		}
+	return buildClusterIndexFromRows(idx, hashKeyRows, metas)
+}
+
+// buildSeedClusterIndexPage §59.600: 簇索引页模式——谓词换「页三元组
+// row-value 子查询」（loadSeedMetas 同款已证形态·SQLite 3.15+）·聚合
+// 尾段与全量共用单点。页行已过 SQL 直筛+搜索前置——无需重复搜索谓词。
+func (h *PublishTorrentsHandler) buildSeedClusterIndexPage(ctx context.Context, rows []model.TorrentSnapshot, metas []model.TorrentMetadata) *seedClusterIndex {
+	idx := &seedClusterIndex{
+		tripleByHash:    make(map[string]string),
+		domainByCluster: make(map[string][]string),
+		metaByCluster:   make(map[string][]model.TorrentMetadata),
 	}
-	for _, m := range metas {
-		if key, ok := idx.tripleByHash[m.InfoHash]; ok {
-			idx.metaByCluster[key] = append(idx.metaByCluster[key], m)
-		}
+	pageIDs := make([]uint, 0, len(rows))
+	for _, s := range rows {
+		pageIDs = append(pageIDs, s.ID)
 	}
-	return idx
+	var hashKeyRows []seedHashKeyRow
+	h.db.WithContext(ctx).
+		Table("torrent_snapshots").
+		Select("hash, client_uid, save_path, name, tracker_domain").
+		Where("is_hidden = ? AND name != ''", false).
+		Where("(client_uid, save_path, name) IN (?)", h.db.WithContext(ctx).
+			Table("torrent_snapshots").
+			Select("client_uid, save_path, name").
+			Where("id IN ?", pageIDs)).
+		Find(&hashKeyRows)
+	return buildClusterIndexFromRows(idx, hashKeyRows, metas)
 }
 
 // seedCoverageData §59.547 三态筛选覆盖面 + 四色数据。
@@ -347,14 +414,26 @@ func (h *PublishTorrentsHandler) loadSeedCoverage(ctx context.Context, idx *seed
 }
 
 // loadClusterCopyCounts §59.131 ②: 簇副本数（簇成员数与搜索无关）。
-func (h *PublishTorrentsHandler) loadClusterCopyCounts(ctx context.Context, q listSeedsQuery) map[string]int {
-	type clusterCountRow struct {
-		ClientUID uint
-		SavePath  string
-		Name      string
-		Cnt       int
+// seedClusterCountRow §59.600: 副本计数行（全量/页模式共用）。
+type seedClusterCountRow struct {
+	ClientUID uint
+	SavePath  string
+	Name      string
+	Cnt       int
+}
+
+// copyCountMapFromRows §59.600: 副本计数尾段单点（三元组→计数 map）——
+// 全量/页模式共用（防双轨聚合漂移）。
+func copyCountMapFromRows(countRows []seedClusterCountRow) map[string]int {
+	copyCountByKey := make(map[string]int, len(countRows))
+	for _, cr := range countRows {
+		copyCountByKey[fmt.Sprintf("%d|%s|%s", cr.ClientUID, cr.SavePath, cr.Name)] = cr.Cnt
 	}
-	var countRows []clusterCountRow
+	return copyCountByKey
+}
+
+func (h *PublishTorrentsHandler) loadClusterCopyCounts(ctx context.Context, q listSeedsQuery) map[string]int {
+	var countRows []seedClusterCountRow
 	countQ := h.db.WithContext(ctx).
 		Table("torrent_snapshots").
 		Select("client_uid, save_path, name, COUNT(*) AS cnt").
@@ -366,11 +445,28 @@ func (h *PublishTorrentsHandler) loadClusterCopyCounts(ctx context.Context, q li
 		countQ = countQ.Where("save_path = ?", q.savePath)
 	}
 	countQ.Group("client_uid, save_path, name").Find(&countRows)
-	copyCountByKey := make(map[string]int, len(countRows))
-	for _, cr := range countRows {
-		copyCountByKey[fmt.Sprintf("%d|%s|%s", cr.ClientUID, cr.SavePath, cr.Name)] = cr.Cnt
+	return copyCountMapFromRows(countRows)
+}
+
+// loadClusterCopyCountsPage §59.600: 副本计数页模式——GROUP BY 聚合与
+// 全量共用尾段单点·谓词换页三元组 row-value 子查询。计数含三元组全部
+// 行（progress<1 同计——与全量口径一致）。
+func (h *PublishTorrentsHandler) loadClusterCopyCountsPage(ctx context.Context, rows []model.TorrentSnapshot) map[string]int {
+	pageIDs := make([]uint, 0, len(rows))
+	for _, s := range rows {
+		pageIDs = append(pageIDs, s.ID)
 	}
-	return copyCountByKey
+	var countRows []seedClusterCountRow
+	h.db.WithContext(ctx).
+		Table("torrent_snapshots").
+		Select("client_uid, save_path, name, COUNT(*) AS cnt").
+		Where("is_hidden = ? AND name != ''", false).
+		Where("(client_uid, save_path, name) IN (?)", h.db.WithContext(ctx).
+			Table("torrent_snapshots").
+			Select("client_uid, save_path, name").
+			Where("id IN ?", pageIDs)).
+		Group("client_uid, save_path, name").Find(&countRows)
+	return copyCountMapFromRows(countRows)
 }
 
 // seedListContext 行组装循环的全部上下文（阶段数据汇聚）。
@@ -614,6 +710,28 @@ func (h *PublishTorrentsHandler) buildSeedListItems(r *http.Request, sc *seedLis
 	return items, clusterIsMusic
 }
 
+// refinePageCompliance §59.600: 页级 compliance 精化——从 finalizeSeedList
+// 抽出共用（快路径 SQL 已分页·全量路径切片后调用）。守卫与原逻辑一致：
+// system_forbidden 态跳过（该态 finalize 全量重筛分支处理）+ 禁转/不
+// 支持跳过（§59.578——防双重覆盖）。
+func (h *PublishTorrentsHandler) refinePageCompliance(ctx context.Context, items []map[string]interface{}, clusterIsMusic func(map[string]interface{}) bool, q listSeedsQuery) {
+	if q.statusFilter == "system_forbidden" || h.complianceChecker == nil {
+		return
+	}
+	for _, item := range items {
+		name, _ := item["name"].(string)
+		siteName, _ := item["site_name"].(string)
+		status, _ := item["status"].(string)
+		// §59.578: 跳过清单=禁转+不支持（原 no_mapping 位——
+		// compliance 精化跳过未获取族·防双重覆盖）
+		if status != "forbidden" && status != "unsupported" {
+			if r2 := h.complianceChecker.CheckWithSite(ctx, name, siteName, clusterIsMusic(item)); r2 != nil && !r2.Passed {
+				item["status"] = "system_forbidden"
+			}
+		}
+	}
+}
+
 // finalizeSeedList §59.29 尾段：system_forbidden 全量补跑（筛选该态时）+
 // total+分页+当前页 compliance 精化（未筛选时）。
 func (h *PublishTorrentsHandler) finalizeSeedList(r *http.Request, items []map[string]interface{}, clusterIsMusic func(map[string]interface{}) bool, q listSeedsQuery) []map[string]interface{} {
@@ -639,25 +757,12 @@ func (h *PublishTorrentsHandler) finalizeSeedList(r *http.Request, items []map[s
 		}
 		items = items[start:end]
 	}
-	if q.statusFilter != "system_forbidden" && h.complianceChecker != nil {
-		for _, item := range items {
-			name, _ := item["name"].(string)
-			siteName, _ := item["site_name"].(string)
-			status, _ := item["status"].(string)
-			// §59.578: 跳过清单=禁转+不支持（原 no_mapping 位——
-			// compliance 精化跳过未获取族·防双重覆盖）
-			if status != "forbidden" && status != "unsupported" {
-				if r2 := h.complianceChecker.CheckWithSite(r.Context(), name, siteName, clusterIsMusic(item)); r2 != nil && !r2.Passed {
-					item["status"] = "system_forbidden"
-				}
-			}
-		}
-	}
+	h.refinePageCompliance(r.Context(), items, clusterIsMusic, q)
 	return items
 }
 
-// handleListSeeds §59.558 PR-2 拆分后编排（1-2 屏）：
-// 解析→observing 短路→阶段装载→行组装→尾段收尾→Success。
+// handleListSeeds §59.558 PR-2 拆分后编排 + §59.600 C2 双轨：
+// 解析→observing 短路→快路径判定→快/全路径分派。
 func (h *PublishTorrentsHandler) handleListSeeds(w http.ResponseWriter, r *http.Request) {
 	q := parseListSeedsQuery(r)
 
@@ -667,6 +772,133 @@ func (h *PublishTorrentsHandler) handleListSeeds(w http.ResponseWriter, r *http.
 		return
 	}
 
+	// §59.600 C2 刀1: 可推形态走快路径（SQL 直筛+分页+页级辅助——
+	// 22 量级 scoped 4.16s→亚秒目标）；复杂过滤组合（meta JOIN/内存
+	// 集合/compliance 全量重筛依赖）走全量路径（正确性优先）。
+	if isPushableSeedQuery(q) {
+		h.handleListSeedsFast(w, r, q)
+		return
+	}
+	h.handleListSeedsFull(w, r, q)
+}
+
+// isPushableSeedQuery §59.600: 快路径判定——参数完备枚举（parseListSeedsQuery
+// 九参数对照·防漏筛）：
+//
+//	statusFilter: 任意（observing 前置短路已排除；system_forbidden 走全量
+//	  ——该态需 compliance 全量重筛语义）
+//	clientUID / savePath / excludeForbidden / page / pageSize: 任意（谓词可推）
+//	search: 空或非 CJK（CJK 跨表扩行+Go 复查有稀疏页风险→全量）
+//	readyFilter / publishState / publishTargetSite: 必须空（meta JOIN 选择
+//	  语义/内存集合依赖→全量）
+func isPushableSeedQuery(q listSeedsQuery) bool {
+	if q.readyFilter != "" || q.publishState != "" || q.publishTargetSite != "" {
+		return false
+	}
+	if q.statusFilter == "system_forbidden" {
+		return false
+	}
+	if q.search != "" {
+		for _, r := range q.search {
+			if unicode.Is(unicode.Han, r) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// handleListSeedsFast §59.600 C2 刀1: 快路径——SQL 直筛+分页+页级辅助。
+// 语义等价全量路径（等价锚双路对拍锁定）：排序同 updated_at DESC·status
+// 谓词只加外层（幸存行语义·旧行不跨桶）。ε 偏差（文档化）：空值行分类
+// 走他桶时 total 计入而 items 不计（稳态空行≈0·B2 自愈收敛）。
+// coverage/publishedClusters 整体跳过：快路径必 targetSite=""——
+// loadSeedCoverage("")=空 map+消费点全在 gated 块（实读核实）。
+func (h *PublishTorrentsHandler) handleListSeedsFast(w http.ResponseWriter, r *http.Request, q listSeedsQuery) {
+	// 自愈前置共用（B2 语义两路径一致——空值行现场补算落库）
+	if n := h.selfHealPending(r.Context(), q); n > 0 {
+		h.logger.Info("seed_list self-heal reclassified", zap.Int("rows", n))
+	}
+	total, err := h.countSeedsFast(r.Context(), q)
+	if err != nil {
+		h.logger.Warn("seed_list fast count failed, fallback to full path", zap.Error(err))
+		h.handleListSeedsFull(w, r, q)
+		return
+	}
+	if total == 0 {
+		Success(w, map[string]interface{}{"items": []interface{}{}, "total": 0})
+		return
+	}
+	rows, err := h.loadSeedSnapshotsPage(r.Context(), q)
+	if err != nil {
+		h.logger.Warn("seed_list fast page load failed, fallback to full path", zap.Error(err))
+		h.handleListSeedsFull(w, r, q)
+		return
+	}
+	if len(rows) == 0 {
+		// 页超界（SQL OFFSET 越过 total）——与全量路径 items=nil 同形
+		Success(w, map[string]interface{}{"items": []interface{}{}, "total": total})
+		return
+	}
+	// 辅助装载页级化：metas/music 原样复用（三元组元组子查询——页行传入
+	// 即精确等价·loadSeedMetas 实读核实）；clusterIndex/copyCounts 页模式。
+	metas, musicMeta := h.loadSeedMetas(r.Context(), rows)
+	sc := &seedListContext{q: q, snapshots: rows, musicMeta: musicMeta}
+	sc.idx = h.buildSeedClusterIndexPage(r.Context(), rows, metas)
+	sc.copyCountByKey = h.loadClusterCopyCountsPage(r.Context(), rows)
+	items, clusterIsMusic := h.buildSeedListItems(r, sc)
+	// compliance 页精化（refine 内部守卫与 finalize 原逻辑一致；快路径
+	// 无 system_forbidden 形态——isPushableQuery 已排除）
+	h.refinePageCompliance(r.Context(), items, clusterIsMusic, q)
+	Success(w, map[string]interface{}{"items": items, "total": total})
+}
+
+// countSeedsFast §59.600: 快路径 COUNT——与 PAGE 同 WHERE（去重子查询+
+// 外层谓词+status 谓词）。scoped 形态走 idx_snapshots_status 复合索引。
+func (h *PublishTorrentsHandler) countSeedsFast(ctx context.Context, q listSeedsQuery) (int64, error) {
+	db := h.db.WithContext(ctx).
+		Table("torrent_snapshots AS s").
+		Where("s.id IN (?)", h.seedDedupSubquery(ctx, q)).
+		Where("s.is_hidden = ? AND s.progress >= ?", false, 1.0)
+	db = seedOuterScope(db, q)
+	db = seedFastStatusWhere(db, q)
+	var total int64
+	if err := db.Count(&total).Error; err != nil {
+		return 0, err
+	}
+	return total, nil
+}
+
+// loadSeedSnapshotsPage §59.600: 快路径页行——同 count WHERE +
+// updated_at DESC（与全量路径同排序键——排序语义零变更）+ LIMIT/OFFSET。
+func (h *PublishTorrentsHandler) loadSeedSnapshotsPage(ctx context.Context, q listSeedsQuery) ([]model.TorrentSnapshot, error) {
+	db := h.db.WithContext(ctx).
+		Table("torrent_snapshots AS s").
+		Select("s.*").
+		Where("s.id IN (?)", h.seedDedupSubquery(ctx, q)).
+		Where("s.is_hidden = ? AND s.progress >= ?", false, 1.0)
+	db = seedOuterScope(db, q)
+	db = seedFastStatusWhere(db, q)
+	var rows []model.TorrentSnapshot
+	if err := db.
+		Order("s.updated_at DESC").
+		Limit(q.pageSize).
+		Offset((q.page - 1) * q.pageSize).
+		Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	// §59.26/§59.29: Go 层去重双保险 + 保序（与全量路径同型）
+	return util.DedupByKey(rows, func(s model.TorrentSnapshot) string {
+		if s.Name != "" {
+			return fmt.Sprintf("%d|%s", s.ClientUID, s.SavePath) + "|" + s.Name
+		}
+		return s.Hash
+	}), nil
+}
+
+// handleListSeedsFull §59.600: 全量路径（§59.558 编排原样——抽出为可直调
+// 形态供等价锚双路对拍与快路径错误回退）。
+func (h *PublishTorrentsHandler) handleListSeedsFull(w http.ResponseWriter, r *http.Request, q listSeedsQuery) {
 	sc := &seedListContext{q: q}
 
 	// §59.598（classify 物化·直筛根修）: 自愈通道——待算行（新建/漏网
