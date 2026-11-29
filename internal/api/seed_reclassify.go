@@ -51,7 +51,9 @@ func (h *PublishTorrentsHandler) reclassifyRows(ctx context.Context, snaps []mod
 	if len(snaps) == 0 {
 		return nil
 	}
-	// ① 种子行 hash 去重 → 三元组子查询（row-value·loadSeedMetas 同款形态）
+	// ① 种子行 hash 去重 → 扩簇（三元组 row-value 子查询拼写进 WHERE
+	// 字符串——builder 子查询实参会被 sqlcheck 合成占位符破坏行值元数
+	// ·loadSeedMetas/buildSeedClusterIndexPage 同款已证形态·SQLite 3.15+）
 	hashSet := make(map[string]struct{}, len(snaps))
 	for i := range snaps {
 		hashSet[snaps[i].Hash] = struct{}{}
@@ -60,15 +62,11 @@ func (h *PublishTorrentsHandler) reclassifyRows(ctx context.Context, snaps []mod
 	for hs := range hashSet {
 		hashes = append(hashes, hs)
 	}
-	keySub := h.db.WithContext(ctx).
-		Table("torrent_snapshots").
-		Select("client_uid, save_path, name").
-		Where("hash IN ?", hashes)
 	// ② 扩簇加载：三元组反查全部行（含 hidden/幸存行——不限条件：物化
 	// 覆盖行全集·显示口径在 ③⑤ 内收窄）
 	var clusterRows []model.TorrentSnapshot
 	if err := h.db.WithContext(ctx).Model(&model.TorrentSnapshot{}).
-		Where("(client_uid, save_path, name) IN (?)", keySub).
+		Where("(client_uid, save_path, name) IN (SELECT client_uid, save_path, name FROM torrent_snapshots WHERE hash IN ?)", hashes).
 		Find(&clusterRows).Error; err != nil {
 		return fmt.Errorf("reclassify: cluster expand: %w", err)
 	}
