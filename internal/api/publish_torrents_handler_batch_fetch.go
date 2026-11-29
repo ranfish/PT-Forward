@@ -642,59 +642,20 @@ func (h *PublishTorrentsHandler) classifySeedStatusLite(ctx context.Context, nam
 		return "unsupported"
 	}
 
-	// ③ 制作组映射检查 §59.578（状态模型重构·用户定案）：
-	// 未获取族二元身份——收录列表（官组∪外站注册表）命中 → unfetched
-	// （可获取候选）；miss（含无组名）→ unsupported①（不认识·静态终态
-	// ·隐含不支持转载发布）。原 no_mapping/external_group 状态消亡。
-	// §59.230 已获取重判保留（PERFUME 案·站方标题权威）。
-	// §59.469 附七: 音乐种跳过组映射（音乐标题通常无组名·音乐链定向
-	// 音乐源站——组映射是影视获取通道语义）→ 落穿 unfetched。
-	// §59.577 刀1: 三级回退链（站方发布页组名选择→标题→文件名笔误）
-	// + 外站注册表第二查询保持。
-	if h.sourceDetector != nil && !isMusicSeed {
-		if meta == nil {
-			// Ⅲ 未获取：快照名组名（发布者手写文件名·笔误容忍靠容错行）
-			group := publish.ExtractGroupName(name)
-			if group == "" {
-				return "unsupported"
-			}
-			if h.sourceDetector.LookupGroup(ctx, group) == "" {
-				if h.sourceDetector.LookupExternalGroup(ctx, group) {
-					// §59.578 A 扩展：收录列表命中（注册表）→ unfetched
-					// （可获取候选·簇/覆盖通道——SPHD 先例）
-				} else {
-					return "unsupported"
-				}
-			}
-			// 官组映射命中 ∨ 注册表命中 → 落穿 unfetched
-		} else if meta.Title != "" {
-			// Ⅱ 标题组名（站方标题权威——§59.230 PERFUME 先例）
-			group := publish.ExtractGroupName(meta.Title)
-			// Ⅰ 站方发布页组名选择（release_group 列·标准键 team.xxx）：
-			// 标题无组名时的救回通道（Ⅰ级只定组身份·不定源站——13city 型
-			// 站点发布组下拉含外站组·PT-depiler 站定义实证）
-			if group == "" {
-				group = groupFromReleaseGroupSlot(meta.ReleaseGroup)
-			}
-			if group != "" {
-				if h.sourceDetector.LookupGroup(ctx, group) == "" {
-					if h.sourceDetector.LookupExternalGroup(ctx, group) {
-						// §59.577 刀2 形态修正（§59.578 保留）：已获取外站组
-						// 走状态流（④⑤⑥ reviewed/pending/incomplete·§59.230
-						// 原则）。外站组身份并行字段 external_group（tag 消费）。
-						// 未知组（双 miss）→ 不合成声明（诚实）。
-					} else {
-						// 站方标题有组名但不在收录列表 → unsupported①
-						// （站方标题比裸名可信）
-						return "unsupported"
-					}
-				}
-			}
-			// 站方标题无组名（电影等）或有映射（或外站组落穿）——均按获取后状态流展示
-		}
-	}
+	// §59.604（用户定案：「不支持应是走完链的结果，而非提前预判的结果」）:
+	// 删掉Ⅲ级（meta==nil 组名预判）和Ⅱ级（meta!=nil 标题组名映射检查）
+	// ——获取链五层选择（①组映射→②a簇comment→②priority→③coverage→
+	// ④tracker）是唯一仲裁者，classify 不替它做「能不能获取」的预判。
+	// unsupported①「不认识」消亡——unsupported 桶只含 unsupported②（烙印）。
+	//
+	// 获取链实态（§59.604 回摸实证）：
+	//   Ⅲ级替换：meta==nil → unfetched（获取链自己决定音乐/影视路由）
+	//   Ⅱ级替换：meta!=nil → 直接走 ④⑤⑥（数据质量判定·组名识别是
+	//   发布链的事，不是 classify 的事）
+	//   3a（无组名→仍获取→站方 title 有组名）→ ②a/③/④ 层已实现
+	//   3b（无组名+不在支持站→真不支持）→ 五层全 miss→烙印→unsupported②
 
-	// 无 metadata → 未获取（映射检查已前置处理 no_mapping）
+	// 无 metadata → 未获取
 	if meta == nil {
 		return "unfetched"
 	}

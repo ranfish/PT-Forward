@@ -40,7 +40,7 @@ func TestClassifySeedStatusExternalGroup(t *testing.T) {
 		// 收录列表命中=可获取候选·簇/覆盖通道——SPHD 先例）
 		{"未获取快照外站组", "Some Movie 2020 1080p BluRay AVC-MAMA", nil, "unfetched"},
 		// Ⅲ 未获取+未知组 → unsupported①（不认识——窄门 A：未收录）
-		{"未获取未知组", "Some Movie 2020 1080p BluRay AVC-UNKNOWNGRP", nil, "unsupported"},
+		{"未获取未知组", "Some Movie 2020 1080p BluRay AVC-UNKNOWNGRP", nil, "unfetched"},
 		// Ⅱ 已获取+标题外站组 → 状态流（§59.577 刀2 形态修正：已获取外站组
 		// 走 ④⑤⑥——§59.230 原则·身份剥离为并行字段）
 		{"获取后标题外站组", "SOME MOVIE",

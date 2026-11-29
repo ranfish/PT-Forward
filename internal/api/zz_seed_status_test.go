@@ -34,17 +34,18 @@ func TestClassifySeedStatusNoMappingRefactor(t *testing.T) {
 		meta     *model.TorrentMetadata
 		want     string
 	}{
-		// PERFUME 案 ①：tr 裸名未获取 → unsupported①（§59.578·不认识·含无组名）
-		{"裸名未获取", "PERFUME OF THE LADY IN BLACK", nil, "unsupported"},
+		// PERFUME 案 ①：tr 裸名未获取 → unfetched（§59.604·获取链是仲裁者）
+		{"裸名未获取", "PERFUME OF THE LADY IN BLACK", nil, "unfetched"},
 		// PERFUME 案 ②：已获取+站方标题带 -CMCT（有映射）→ 按获取后状态流（unreviewed 缺字段）
 		{"获取后站方标题有组名", "PERFUME OF THE LADY IN BLACK",
 			&model.TorrentMetadata{Title: "The Perfume of the Lady in Black 1974 1080p Blu-ray AVC DTS-HD MA 1.0-CMCT", SiteName: "织梦"}, "incomplete"},
 		// ③：已获取+站方标题也无组名（电影）→ 获取后状态流（不再 unsupported）
 		{"获取后站方标题无组名", "SOME MOVIE",
 			&model.TorrentMetadata{Title: "Some Movie 2020 1080p BluRay AVC DTS-HD", SiteName: "站"}, "incomplete"},
-		// ④：已获取+站方标题有组名但不在收录列表 → unsupported①（站方标题比裸名可信）
+		// ④：已获取+站方标题有组名但不在收录列表 → ④⑤⑥ 状态流
+		// （§59.604·组名识别是发布链的事·classify 只管数据质量）
 		{"获取后真无映射", "SOME MOVIE",
-			&model.TorrentMetadata{Title: "Movie 2020 1080p-UNKNOWNGRP", SiteName: "站"}, "unsupported"},
+			&model.TorrentMetadata{Title: "Movie 2020 1080p-UNKNOWNGRP", SiteName: "站"}, "incomplete"},
 	}
 	for _, c := range cases {
 		got := h.classifySeedStatusLite(context.TODO(), c.snapName, c.meta, false, false)

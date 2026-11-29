@@ -85,8 +85,8 @@ func TestSeedLifecycleJoint(t *testing.T) {
 	if st, _ := all["Movie Two 2026 1080p BluRay x264-SPHD"]["status"].(string); st != "unfetched" {
 		t.Errorf("① T2 注册表命中应 unfetched（A 扩展）: got %q", st)
 	}
-	if st, _ := all["Movie Three 2026 Remux Dolby Vision.mkv"]["status"].(string); st != "unsupported" {
-		t.Errorf("① T3 无组名应 unsupported①: got %q", st)
+	if st, _ := all["Movie Three 2026 Remux Dolby Vision.mkv"]["status"].(string); st != "unfetched" {
+		t.Errorf("① T3 无组名应 unfetched（§59.604·获取链是仲裁者）: got %q", st)
 	}
 	// ② 可解释性接缝：T1 的 fetch_error 透出（item key=前端 tooltip 消费 key）
 	if fe, _ := all["Movie One 2026 2160p Remux.mkv"]["fetch_error"].(string); fe == "" {
@@ -95,8 +95,8 @@ func TestSeedLifecycleJoint(t *testing.T) {
 
 	// ③ unsupported 筛选视图（批量重置按钮的作用域）
 	uns := listStatuses("unsupported")
-	if len(uns) != 2 {
-		t.Errorf("③ unsupported 视图应 2 行（T1②+T3①）: got %d", len(uns))
+	if len(uns) != 1 {
+		t.Errorf("③ unsupported 视图应 1 行（仅 T1②烙印·T3①已消亡——§59.604）: got %d", len(uns))
 	}
 	if _, ok := uns["Movie Two 2026 1080p BluRay x264-SPHD"]; ok {
 		t.Errorf("③ T2 unfetched 不应入 unsupported 视图")
