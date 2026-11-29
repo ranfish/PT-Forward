@@ -337,7 +337,8 @@ function scopeLabel(scope: string): string {
     publish: '仅发布',
     reseed: '仅辅种',
     share: '发布+辅种',
-    download: '仅下载',
+    // §59.606 案B: download 标签移除（零存量取证 243+29：31 条全 share）
+    // 历史行如出现走 `m[scope] || scope` 原样回显 scope 值
   }
   return m[scope] || scope
 }

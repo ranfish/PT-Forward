@@ -1,6 +1,6 @@
 # 22 合规规则 scope 写入—检查不对称与设计口径分裂
 
-- **状态**：已精读（待整改·三案待用户裁决；本次纯文档零代码）
+- **状态**：已整改（**案 B 收窄**·v0.0.1700·2026-11-29 用户裁决「不需要」：写入侧白名单去 ScopeDownload+前端类型/标签删 download+handleTest 显式 400+F-02 scopeMatch 未知值显式拒绝+getFilteredRules Warn+docs/31 两处统一至「分域图景已被权利/站点范式取代·download 永久收窄」·锚 6 枚+三阴性 A/B/C 全红实锤+31 条存量零动+辅种检查链零改动）
 - **日期**：2026-11-29
 - **基线**：`78be47f6`（v0.0.1698 主线·审计系列 01-21 全毕且 21 复审通过并推送）。复现采集时 HEAD 同为 `78be47f6`。
 - **审计范围**：合规规则 `scope` 字段从写入侧（API CRUD、前端类型与标签、测试层）到检查侧（`internal/compliance/checker.go` 的 `CheckScope`/`scopeMatch`/`getFilteredRules` 与各检查入口）的**全链契约一致性**，并核对设计权威 `docs/31` 对该能力的两处相互矛盾的表述。

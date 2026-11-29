@@ -64,9 +64,23 @@ func scopeMatch(ruleScope string, checkScope CheckScope) bool {
 	case model.ScopeReseed:
 		return checkScope == ScopeReseed
 	case model.ScopeDownload:
+		// §59.606 案B: download 档已收窄——永不匹配（存量行兼容：配了
+		// 不生效·与「未知值拒绝」语义区分）
 		return false
 	}
-	return true
+	// §59.606 F-02: 未知 scope 原恒 true（当 all 全场景放行——拼错/未登记
+	// 值静默生效）。改显式拒绝；getFilteredRules 对未知值打 Warn 可观测。
+	return false
+}
+
+// knownScope §59.606 F-02: scope 值域登记（写入侧收窄后的合法集合——含
+// download（存量兼容）。getFilteredRules 遇集合外的值打 Warn）。
+func knownScope(s string) bool {
+	switch s {
+	case model.ScopeAll, model.ScopeShare, model.ScopePublish, model.ScopeReseed, model.ScopeDownload:
+		return true
+	}
+	return false
 }
 
 // getRawRules §56.39: 从 DB 加载全部合规规则（5 分钟缓存）。
@@ -101,6 +115,12 @@ func (c *Checker) getFilteredRules(ctx context.Context, scope CheckScope) (adult
 	rules := c.getRawRules(ctx)
 	for _, r := range rules {
 		if !scopeMatch(r.Scope, scope) {
+			// §59.606 F-02: 未知 scope 值可见化（download 为已知收窄值·
+			// 语义明确不打扰日志；集合外=数据异常——打 Warn 防静默）
+			if !knownScope(r.Scope) && c.logger != nil {
+				c.logger.Warn("compliance rule with unknown scope skipped",
+					zap.String("scope", r.Scope), zap.String("pattern", r.Pattern))
+			}
 			continue
 		}
 		switch r.RuleType {

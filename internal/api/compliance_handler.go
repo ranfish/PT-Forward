@@ -85,7 +85,11 @@ func (h *ComplianceHandler) handleCreate(w http.ResponseWriter, r *http.Request)
 		req.Scope = model.ScopeShare
 	}
 	switch req.Scope {
-	case model.ScopeAll, model.ScopePublish, model.ScopeReseed, model.ScopeShare, model.ScopeDownload:
+	// §59.606 案B: 白名单收窄去 ScopeDownload——download 档写入侧关门
+	// （检查侧 scopeMatch 恒不匹配·配了静默失效；用户裁决不需要该护栏·
+	// 下载偏好正确归属=RSS 过滤器）。model 枚举保留·DB 值域不动·
+	// 恢复支持时此处加回即可。
+	case model.ScopeAll, model.ScopePublish, model.ScopeReseed, model.ScopeShare:
 	default:
 		Error(w, http.StatusBadRequest, 40001, "invalid scope")
 		return
@@ -177,6 +181,11 @@ func (h *ComplianceHandler) handleTest(w http.ResponseWriter, r *http.Request) {
 		scope = compliance.ScopePublish
 	case "reseed":
 		scope = compliance.ScopeReseed
+	case "download":
+		// §59.606 案B: download 档已收窄——原落 default 被当 share 测试
+		// （语义误导：测 download 实际测的是 share）。显式拒绝诚实化口径。
+		Error(w, http.StatusBadRequest, 40001, "scope download is not supported")
+		return
 	default:
 		scope = compliance.ScopeShare
 	}

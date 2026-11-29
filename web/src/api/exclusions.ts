@@ -27,7 +27,9 @@ export interface ComplianceRule {
   pattern: string
   category?: string
   site_code?: string
-  scope: 'all' | 'publish' | 'reseed' | 'share' | 'download'
+  // §59.606 案B: scope 类型收窄去 'download'（写入侧关门·检查侧恒不匹配的
+  // 档位——历史行如出现走 `m[scope] || scope` 原样回显）
+  scope: 'all' | 'publish' | 'reseed' | 'share'
   source: 'builtin' | 'user'
   created_at?: string
 }
