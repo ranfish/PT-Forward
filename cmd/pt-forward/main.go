@@ -262,6 +262,13 @@ func main() {
 	}
 	loadAndSyncGroupLexicon()
 
+	// §59.601: data migrations 完成信号——BackfillClassifyStatus 须在
+	// RunMigrations 之后（migration187 清空物化三列后 count>0 驱动全量
+	// 重算；原 646 行独立 goroutine 与本 goroutine 竞态抢跑——29 实证：
+	// backfill 12:37:30 先跑完 pending=22 → migration187 12:37:33 后清空
+	// 全列 → 22 万空值行滞留无重算）。失败路径 os.Exit 进程死——channel
+	// 永不 close，backfill 阻塞无害。
+	migrationsDone := make(chan struct{})
 	go func() {
 		if err := site.SeedSites(db); err != nil {
 			log.Warn("site seed warning", zap.Error(err))
@@ -288,6 +295,7 @@ func main() {
 			log.Error("failed to run data migrations", zap.Error(err))
 			os.Exit(1) //nolint:gocritic
 		}
+		close(migrationsDone) // §59.601: 放行 backfill（清空后 count 驱动全量重算）
 		// §59.360 附: seed 补行后刷新词表（消启动竞态——见闭包注释）
 		loadAndSyncGroupLexicon()
 		log.Info("site seed completed", zap.Int("group_lexicon_words", func() int {
@@ -643,7 +651,12 @@ func main() {
 	// （避开 N×LOWER 全表扫·§59.598 O4）。幂等（零标记：算完写回后
 	// count=0 自然跳过）。大环境（22 66444 行）首次冷轮数十秒~分钟级·
 	// 日志进度可见。
-	go router.PublishTorrents().BackfillClassifyStatus(ctx, sourceDetector, log)
+	// §59.601: 先等 data migrations 完成（migration187 清空三列——竞态
+	// 抢跑则清空后无重算·29 实证 22 万空值滞留）。
+	go func() {
+		<-migrationsDone
+		router.PublishTorrents().BackfillClassifyStatus(ctx, sourceDetector, log)
+	}()
 
 	orphanScanner := orphan.NewScanner(clientManager, db, log)
 	orphanRecovery := orphan.NewRecovery(db, siteProvider, clientManager, log)
