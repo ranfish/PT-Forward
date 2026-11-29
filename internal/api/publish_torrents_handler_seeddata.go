@@ -217,29 +217,36 @@ func (h *PublishTorrentsHandler) BackfillClassifyStatus(ctx context.Context, det
 			detector.LookupGroup(ctx, g)
 		}
 	}
-	// 行循环分批（2000/批·防大环境长事务）
+	// 行循环分批（2000/批·防大环境长事务）——§59.599 附·键集分页
+	// （id > lastID 游标）：OFFSET 分页跑在会收缩的 status='' 集合上——
+	// 已回填行离开集合后固定 OFFSET 越过幸存行头部·offset 超过剩余量时
+	// 查询返空提前 break（29 实测：110483 趟内只消 56000·多靴几何收敛
+	// 非设计单趟）。游标与集合变更解耦：每行按 id 序恰访一次·skip 行
+	// （瞬态错误）让过游标自然防死循环·下次启动重试。
 	const batch = 2000
-	var offset int
+	var processed int
+	var lastID uint
 	for {
 		var rows []model.TorrentSnapshot
-		if err := h.db.WithContext(ctx).Where("status = ''").
-			Order("id").Limit(batch).Offset(offset).Find(&rows).Error; err != nil {
+		if err := h.db.WithContext(ctx).Where("status = '' AND id > ?", lastID).
+			Order("id").Limit(batch).Find(&rows).Error; err != nil {
 			logger.Warn("classify backfill batch fetch failed, will resume on next boot",
-				zap.Int("offset", offset), zap.Error(err))
+				zap.Uint("last_id", lastID), zap.Error(err))
 			break
 		}
 		if len(rows) == 0 {
 			break
 		}
+		lastID = rows[len(rows)-1].ID
 		if err := h.reclassifyRows(ctx, rows); err != nil {
-			logger.Warn("classify backfill batch failed", zap.Int("offset", offset), zap.Error(err))
+			logger.Warn("classify backfill batch failed", zap.Uint("last_id", lastID), zap.Error(err))
 		}
-		offset += len(rows)
+		processed += len(rows)
 		if len(rows) < batch {
 			break
 		}
 	}
-	logger.Info("classify backfill done", zap.Int64("pending_was", pending), zap.Int("processed", offset))
+	logger.Info("classify backfill done", zap.Int64("pending_was", pending), zap.Int("processed", processed))
 }
 
 // reclassifyByMetaIDs §59.598 钩②辅助: meta 批量 ID→hash→重算对应快照行。

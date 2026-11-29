@@ -198,6 +198,50 @@ func TestSelfHealCapAndGate(t *testing.T) {
 	}
 }
 
+// 锚E（§59.599 附·键集分页）: 多批 backfill 单趟全排空——OFFSET 分页
+// 在收缩的 status=” 集合上会提前 break（29 实测 110483 趟内只消 56000
+// ·done 日志 pending_was≠processed 暴露）；键集游标（id > lastID）必须
+// 单趟清零。
+func TestBackfillMultiBatchFullDrain(t *testing.T) {
+	env := setupTestEnv(t)
+	now := time.Now()
+	const n = 4500 // > 2×batch(2000)——跨三批
+	snaps := make([]model.TorrentSnapshot, 0, n)
+	for i := 0; i < n; i++ {
+		snaps = append(snaps, model.TorrentSnapshot{
+			Hash: fmt.Sprintf("bkf%05d", i), Name: fmt.Sprintf("Backfill Seed %d 2020", i),
+			ClientUID: 1, SavePath: "/bkf", Progress: 1.0, Status: "",
+			CreatedAt: now, UpdatedAt: now,
+		})
+	}
+	// 分块插入（500/块——单条多行 INSERT 参数量 500×17=8500 < SQLite
+	// 变量上限 32766）+ 前置计数断言（防静默失败虚锚——本锚首版 4500 行
+	// 单条 Create 超变量上限静默失败→空集上 remain==0 恒绿）
+	for i := 0; i < n; i += 500 {
+		end := i + 500
+		if end > n {
+			end = n
+		}
+		if err := env.db.Create(snaps[i:end]).Error; err != nil {
+			t.Fatalf("锚E 前置: 分块插入失败: %v", err)
+		}
+	}
+	var seeded int64
+	env.db.Model(&model.TorrentSnapshot{}).Where("status = ''").Count(&seeded)
+	if seeded != n {
+		t.Fatalf("锚E 前置: 应种 %d 行实 %d（虚锚防线——插入静默失败）", n, seeded)
+	}
+
+	h := NewPublishTorrentsHandler(context.Background(), env.db, zap.NewNop(), publish.NewPipeline(env.db, zap.NewNop()))
+	h.BackfillClassifyStatus(context.Background(), nil, zap.NewNop())
+
+	var remain int64
+	env.db.Model(&model.TorrentSnapshot{}).Where("status = ''").Count(&remain)
+	if remain != 0 {
+		t.Fatalf("锚E: backfill 单趟应全排空·剩 %d（OFFSET 分页在收缩集合上提前 break 回归·29 实测 110483 只消 56000）", remain)
+	}
+}
+
 // 锚C（刀3 P0-C·新锚型——PRAGMA 形态断言）: 复合索引实际列序必须是
 // (client_uid, save_path, status)。v0.0.1686 废件=(status,status,status)
 // （三个 index 声明全写在 Status 一字段·GORM 同名声明按字段聚合——composite
