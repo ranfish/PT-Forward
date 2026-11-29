@@ -249,6 +249,86 @@ func (h *PublishTorrentsHandler) BackfillClassifyStatus(ctx context.Context, det
 	logger.Info("classify backfill done", zap.Int64("pending_was", pending), zap.Int("processed", processed))
 }
 
+// SweepMaterialization §59.603 刀1: 物化一致性周期兜底——全量重算（陈旧值
+// 纠偏）。与 BackfillClassifyStatus 分工：backfill 管「未物化空值」（count
+// 驱动·空则跳过）·sweep 管「陈旧值」（全行键集分页→reclassifyRows——
+// 「仅变更时写」零写放大幂等·无变更零 UPDATE）。
+//
+// 触发链缺口背景（22 审计 2413 行陈旧）：组映射 seed/migration 变化、meta
+// 行删除、syncer hidden 化、资产分阶段补齐——这些判定输入变化无钩子触发
+// （§59.598 八钩覆盖面外）·物化停留陈旧值。本 sweep 盖一切漏网·最大滞后
+// =一个周期（默认 24h）。启动延迟 10min（错峰 backfill/避开启动期锁竞争）。
+//
+// detector 缓存预热同 backfill（O4）。
+func (h *PublishTorrentsHandler) SweepMaterialization(ctx context.Context, detector *publish.SourceSiteDetector, logger *zap.Logger) {
+	if h.db == nil {
+		return
+	}
+	// 预热（O4：先 Pluck 组名→LookupGroup·避开 N×LOWER 全表扫）
+	var names []string
+	if err := h.db.WithContext(ctx).Model(&model.TorrentSnapshot{}).
+		Where("status != ''").Limit(100000).Pluck("name", &names).Error; err != nil {
+		logger.Warn("materialize sweep warmup (names) failed", zap.Error(err))
+	}
+	var titles []string
+	if err := h.db.WithContext(ctx).Model(&model.TorrentMetadata{}).
+		Pluck("title", &titles).Error; err != nil {
+		logger.Warn("materialize sweep warmup (titles) failed", zap.Error(err))
+	}
+	groupSet := make(map[string]struct{})
+	for _, n := range names {
+		if g := publish.ExtractGroupName(n); g != "" {
+			groupSet[g] = struct{}{}
+		}
+	}
+	for _, t := range titles {
+		if g := publish.ExtractGroupName(t); g != "" {
+			groupSet[g] = struct{}{}
+		}
+	}
+	if detector != nil {
+		for g := range groupSet {
+			detector.LookupGroup(ctx, g)
+		}
+	}
+	// 全行键集分页（id 游标·§59.599 先例——不收缩集合）
+	const batch = 2000
+	var swept int
+	var lastID uint
+	for {
+		var rows []model.TorrentSnapshot
+		if err := h.db.WithContext(ctx).Where("id > ?", lastID).
+			Order("id").Limit(batch).Find(&rows).Error; err != nil {
+			logger.Warn("materialize sweep batch fetch failed, will resume next cycle",
+				zap.Uint("last_id", lastID), zap.Error(err))
+			return
+		}
+		if len(rows) == 0 {
+			break
+		}
+		lastID = rows[len(rows)-1].ID
+		if err := h.reclassifyRows(ctx, rows); err != nil {
+			logger.Warn("materialize sweep batch failed",
+				zap.Uint("last_id", lastID), zap.Error(err))
+			return
+		}
+		swept += len(rows)
+		if len(rows) < batch {
+			break
+		}
+	}
+	logger.Info("materialize sweep done", zap.Int("swept", swept))
+}
+
+// ReclassifyByHashes §59.603 刀3: 公共重算入口（hash 集→扩簇重算）——
+// main 装配闭包注入 syncer（hidden 化钩）用；跨包依赖桥。
+func (h *PublishTorrentsHandler) ReclassifyByHashes(ctx context.Context, hashes []string) error {
+	if len(hashes) == 0 {
+		return nil
+	}
+	return h.reclassifySnapshots(ctx, "hash IN ?", hashes)
+}
+
 // reclassifyByMetaIDs §59.598 钩②辅助: meta 批量 ID→hash→重算对应快照行。
 func (h *PublishTorrentsHandler) reclassifyByMetaIDs(ctx context.Context, ids []uint) {
 	if h.db == nil || len(ids) == 0 {

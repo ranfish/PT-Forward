@@ -656,6 +656,21 @@ func main() {
 	go func() {
 		<-migrationsDone
 		router.PublishTorrents().BackfillClassifyStatus(ctx, sourceDetector, log)
+		// §59.603 刀1: 周期兜底 sweep——全量重算纠偏陈旧物化（「仅变更时写」
+		// 零写放大幂等）。backfill（未物化空值）之后立即首扫一次+每 24h。
+		// 盖触发链漏网事件（组映射变化/meta 删除/hidden 化/资产后补）·
+		// 最大滞后=1 周期。
+		router.PublishTorrents().SweepMaterialization(ctx, sourceDetector, log)
+		ticker := time.NewTicker(24 * time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				router.PublishTorrents().SweepMaterialization(ctx, sourceDetector, log)
+			}
+		}
 	}()
 
 	orphanScanner := orphan.NewScanner(clientManager, db, log)
@@ -837,6 +852,12 @@ func main() {
 	}
 
 	downloadSyncer := download.NewSyncer(db, clientManager, runtimeCfg, log)
+	// §59.603 刀3: hidden 化重算钩注入（syncer→api 层闭包桥——§59.578 先例）
+	downloadSyncer.SetOnHiddenReclassify(func(ctx context.Context, hashes []string) {
+		if err := router.PublishTorrents().ReclassifyByHashes(ctx, hashes); err != nil {
+			log.Warn("reclassify after hidden failed", zap.Int("hashes", len(hashes)), zap.Error(err))
+		}
+	})
 	go downloadSyncer.Run(ctx)
 
 	if err := taskRegistry.Start(ctx); err != nil {

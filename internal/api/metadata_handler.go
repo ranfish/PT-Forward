@@ -130,9 +130,22 @@ func (h *MetadataHandler) handleDelete(w http.ResponseWriter, r *http.Request) {
 		query = query.Where("site_name = ?", siteName)
 	}
 
+	// §59.603 刀2: 删前取 hash 集（删后行没了拿不到）
+	var delHashes []string
+	query2 := h.db.WithContext(r.Context()).Model(&model.TorrentMetadata{}).
+		Where("info_hash = ?", infoHash)
+	if siteName != "" {
+		query2 = query2.Where("site_name = ?", siteName)
+	}
+	query2.Pluck("info_hash", &delHashes)
+
 	if err := query.Delete(&model.TorrentMetadata{}).Error; err != nil {
 		Error(w, http.StatusInternalServerError, 50000, "删除 metadata 失败")
 		return
+	}
+	// §59.603 刀2: meta 删除→重算物化（陈旧值防线——删后簇判定输入变化）
+	if h.onMetaChanged != nil && len(delHashes) > 0 {
+		h.onMetaChanged(r.Context(), delHashes)
 	}
 	Success(w, map[string]interface{}{"success": true})
 }

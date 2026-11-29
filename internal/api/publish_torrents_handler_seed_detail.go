@@ -839,6 +839,11 @@ func (h *PublishTorrentsHandler) handleDeleteSeed(w http.ResponseWriter, r *http
 		zap.Bool("cluster_scope", hasCluster),
 		zap.Int64("rows", result.RowsAffected),
 		zap.Error(result.Error))
+	// §59.603 刀2: 清除后重算物化（删 meta+清烙印=判定输入变化——单 hash
+	// 种子行扩簇重算覆盖全簇·防陈旧值残留；清除终态=unfetched）
+	if err := h.reclassifySnapshots(r.Context(), "hash = ?", infoHash); err != nil {
+		h.logger.Warn("reclassify after clear failed", zap.String("hash", infoHash), zap.Error(err))
+	}
 	Success(w, map[string]interface{}{"message": "已清除"})
 }
 

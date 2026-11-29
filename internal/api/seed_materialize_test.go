@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -398,5 +399,106 @@ func TestReclassifyHookPropagatesSurvivor(t *testing.T) {
 	env.db.Where("hash = ?", "clus006-b").First(&rowB)
 	if rowB.Status != "reviewed" {
 		t.Fatalf("锚⑥: 审核后幸存行物化应更新为 reviewed（钩子扩簇断裂·停留 %q）", rowB.Status)
+	}
+}
+
+// ---- §59.603 三刀锚（物化触发链缺口治本·三层防线）----
+//
+// 阴性对照（§59.603·临时退回验证红后恢复）：
+// A=删 SweepMaterialization 的 reclassify 调用（退回只扫不算）→ 锚S1 FAIL
+// B=删 seed_detail 清除后的 reclassify 调用 → 锚S2 FAIL
+// C=删 metadata_handler 删点 onMetaChanged 调用 → 锚S3 FAIL
+
+// 锚S1（刀1·sweep 纠偏）: 构造陈旧物化（meta 已 reviewed·物化列停留 pending）
+// → SweepMaterialization 全量重算 → 物化纠正为 reviewed。
+func TestSweepMaterializationCorrectsStale(t *testing.T) {
+	env := setupTestEnv(t)
+	now := time.Now()
+	env.db.Create(&model.TorrentSnapshot{
+		Hash: "swp001", Name: "Sweep Test 2020", ClientUID: 1, SavePath: "/data",
+		Progress: 1.0, Status: "pending", // 陈旧物化值（meta 已 reviewed 应为 reviewed）
+		CreatedAt: now, UpdatedAt: now,
+	})
+	env.db.Create(&model.TorrentMetadata{
+		InfoHash: "swp001", SiteName: "站点A", Title: "Sweep Test 2020",
+		Reviewed: true, Description: "d", MediaInfo: "mi", Poster: "p",
+		Screenshots: `["https://a/1.jpg","https://a/2.jpg","https://a/3.jpg"]`,
+		FetchSource: "batch_fetch", CreatedAt: now, UpdatedAt: now,
+	})
+	h := NewPublishTorrentsHandler(context.Background(), env.db, zap.NewNop(), publish.NewPipeline(env.db, zap.NewNop()))
+	h.SetSourceDetector(nil)
+	// 跑 sweep（全量·不含预热——names warmup 依赖 DB 有行 ✓）
+	h.SweepMaterialization(context.Background(), nil, zap.NewNop())
+	var snap model.TorrentSnapshot
+	env.db.Where("hash = ?", "swp001").First(&snap)
+	if snap.Status != "reviewed" {
+		t.Fatalf("锚S1: sweep 应纠正陈旧 pending→reviewed（实 %q——sweep 重算断裂）", snap.Status)
+	}
+}
+
+// 锚S2（刀2·清除后重算）: seed_detail 清除链（删 meta+清烙印+重算）→
+// 状态回 unfetched（不再停留 reviewed 陈旧值）。
+func TestClearSeedDataReclassifiesToUnfetched(t *testing.T) {
+	env := setupTestEnv(t)
+	now := time.Now()
+	env.db.Create(&model.TorrentSnapshot{
+		Hash: "clr001", Name: "Clear Test 2020 1080p BluRay AVC-HHWEB", ClientUID: 1, SavePath: "/data",
+		Progress: 1.0, Status: "reviewed", GroupName: "HHWEB", // 判定释放 reviewed
+		CreatedAt: now, UpdatedAt: now,
+	})
+	env.db.Create(&model.TorrentMetadata{
+		InfoHash: "clr001", SiteName: "憨憨", Title: "Clear Test 2020 1080p BluRay AVC-HHWEB",
+		Reviewed: true, Description: "d", MediaInfo: "mi", Poster: "p",
+		Screenshots: `["https://a/1.jpg","https://a/2.jpg","https://a/3.jpg"]`,
+		FetchSource: "batch_fetch", CreatedAt: now, UpdatedAt: now,
+	})
+	// 调清除链（handleClearSeedData 走 DELETE /seed-data/{hash} 形态——
+	// 直调等价：删 meta+清烙印+重算。用 API 形态）
+	var snap0 model.TorrentSnapshot
+	env.db.Where("hash = ?", "clr001").First(&snap0)
+	w := env.doRequest(http.MethodDelete, "/api/v1/publish/seeds/clr001", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("锚S2: 清除 → %d: %s", w.Code, w.Body.String()[:min(200, w.Body.Len())])
+	}
+	var snap model.TorrentSnapshot
+	env.db.Where("hash = ?", "clr001").First(&snap)
+	if snap.Status != "unfetched" {
+		t.Fatalf("锚S2: 清除后应重算回 unfetched（实 %q——清除重算断裂·陈旧值残留）", snap.Status)
+	}
+}
+
+// 锚S3（刀2·metadata_handler 删点钩）: 删 meta → onMetaChanged 回调触发
+// （hash 集）→ 物化重算（reviewed→unfetched）。
+func TestMetadataDeleteTriggersReclassify(t *testing.T) {
+	env := setupTestEnv(t)
+	now := time.Now()
+	env.db.Create(&model.TorrentSnapshot{
+		Hash: "mdel001", Name: "MetaDel Test 2020 1080p BluRay AVC-HHWEB", ClientUID: 1, SavePath: "/data",
+		Progress: 1.0, Status: "reviewed",
+		CreatedAt: now, UpdatedAt: now,
+	})
+	env.db.Create(&model.TorrentMetadata{
+		InfoHash: "mdel001", SiteName: "憨憨", Title: "MetaDel Test 2020 1080p BluRay AVC-HHWEB",
+		Reviewed: true, Description: "d", MediaInfo: "mi", Poster: "p",
+		Screenshots: `["https://a/1.jpg","https://a/2.jpg","https://a/3.jpg"]`,
+		FetchSource: "batch_fetch", CreatedAt: now, UpdatedAt: now,
+	})
+	// 注入重算闭包（main 装配同款形态）
+	h := NewPublishTorrentsHandler(context.Background(), env.db, zap.NewNop(), publish.NewPipeline(env.db, zap.NewNop()))
+	// metadata DELETE 端点（带注入回调的 handler 直测）
+	mh := NewMetadataHandler(env.db, zap.NewNop())
+	mh.SetOnMetaChanged(func(ctx context.Context, hashes []string) {
+		_ = h.ReclassifyByHashes(ctx, hashes)
+	})
+	rec := httptest.NewRequest(http.MethodDelete, "/api/v1/metadata?info_hash=mdel001", nil)
+	rw := httptest.NewRecorder()
+	mh.ServeHTTP(rw, rec)
+	if rw.Code != http.StatusOK {
+		t.Fatalf("锚S3: 删除 → %d: %s", rw.Code, rw.Body.String()[:min(200, rw.Body.Len())])
+	}
+	var snap model.TorrentSnapshot
+	env.db.Where("hash = ?", "mdel001").First(&snap)
+	if snap.Status != "unfetched" {
+		t.Fatalf("锚S3: 删 meta 后应重算回 unfetched（实 %q——删点回调断裂）", snap.Status)
 	}
 }

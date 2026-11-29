@@ -28,6 +28,14 @@ type Syncer struct {
 	runtimeCfg *setting.RuntimeConfig
 	logger     *zap.Logger
 	schedules  map[uint]*clientSchedule // §59.251: 键=client UID
+	// §59.603 刀3: hidden 化重算回调（闭包注入——§59.577 SetGroupKindChecker
+	// 先例·main 装配期注入 api 层 ReclassifyByHashes；nil 容忍——单测）
+	onHiddenReclassify func(ctx context.Context, hashes []string)
+}
+
+// SetOnHiddenReclassify §59.603 刀3: hidden 化重算回调注入（nil 容忍）。
+func (s *Syncer) SetOnHiddenReclassify(f func(ctx context.Context, hashes []string)) {
+	s.onHiddenReclassify = f
 }
 
 type clientSchedule struct {
@@ -290,9 +298,21 @@ func (s *Syncer) syncSnapshots(ctx context.Context, clientUID uint, torrents []*
 		}).Create(&records[i])
 	}
 
+	// §59.603 刀3: hidden 化触发物化重算（判定输入变化：幸存行选择/簇 metas
+	// hash 集变化）——hidden 化行做种子行（扩簇子查询经 hash→三元组·判定
+	// 重新选幸存行）。防陈旧值残留（GTR 案根族：hidden 化无钩）。
+	hiddenQ := s.db.WithContext(ctx).Model(&model.TorrentSnapshot{}).
+		Where("client_uid = ? AND last_seen < ? AND is_hidden = ?", clientUID, now, false)
+	var hiding []string
+	hiddenQ.Pluck("hash", &hiding)
+
 	s.db.WithContext(ctx).Model(&model.TorrentSnapshot{}).
 		Where("client_uid = ? AND last_seen < ? AND is_hidden = ?", clientUID, now, false).
 		Update("is_hidden", true)
+
+	if s.onHiddenReclassify != nil && len(hiding) > 0 {
+		s.onHiddenReclassify(ctx, hiding)
+	}
 }
 
 // torrentStatusOf §59.508 刀1: 种子状态判定单点（updateTaskProgress 与
