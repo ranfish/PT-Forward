@@ -14648,7 +14648,8 @@
         "JK@CMCT",
         "DAKEAI@CMCT",
         "SUB@CMCT",
-        "TEMP@CMCTV"
+        "TEMP@CMCTV",
+        "GTR"
       ],
       "title_format": "{\"separator\": \".\", \"order\": [\"title\", \"season\", \"year\", \"edition_info\", \"resolution\", \"platform\", \"medium\", \"hdr\", \"bit_depth\", \"video_codec\", \"group\"], \"strip_chinese\": true, \"forbidden\": [\"BDMV\", \"BDISO\", \"BDBOX\", \"DVDISO\", \"MKV\", \"MP4\"]}",
       "tracker_domains": [
