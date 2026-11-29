@@ -15,3 +15,6 @@ Sat Nov 28 15:43:48 CST 2026（21 篇 ConfigEventBus 消费链缺失复现采集
 go version go1.25.0 linux/amd64
 命令: $GO test ./internal/rss -run TestRepro21_BusHealthyButNoConsumer -count=1 -v（包内临时测试·取证后即删）
 原始输出: evidence/config-event-bus-consumer-repro.txt
+
+Sat Nov 29 21:49:28 CST 2026（21 篇四条非阻断观察即修·文档卫生）
+基线: d752dfdc（21 复审基线——三刀落地 6cf8c9bf 后·本轮纯文档零代码：00-总索引状态行/21 篇复审标注/本补记/AGENTS.md 主线状态；工具版本与 21 精读段一致零变化）
