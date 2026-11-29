@@ -5,7 +5,7 @@
 - **基线**：`78be47f6`（v0.0.1698 主线·审计系列 01-21 全毕且 21 复审通过并推送）。复现采集时 HEAD 同为 `78be47f6`。
 - **审计范围**：合规规则 `scope` 字段从写入侧（API CRUD、前端类型与标签、测试层）到检查侧（`internal/compliance/checker.go` 的 `CheckScope`/`scopeMatch`/`getFilteredRules` 与各检查入口）的**全链契约一致性**，并核对设计权威 `docs/31` 对该能力的两处相互矛盾的表述。
 - **审计方法**：三路盘点据实立项（旧候选复核 + 新方向扫描 + 设计权威对照），用户从 5 个候选中定题候选 1；包内临时测试直调生产 `Checker` 各入口 + 内存 SQLite 写入真实规则，取证后即删、工作区干净。
-- **证据文件**：`evidence/tool-versions.txt`（工具版本 + 各基线 + 采集时间）、`evidence/compliance-scope-repro.txt`（离线复现真实输出：scopeMatch 矩阵、七入口静默放行、share 对照命中、规则测试接口四场景全 Pass）。
+- **证据文件**：`evidence/tool-versions.txt`（工具版本 + 各基线 + 采集时间）、`evidence/compliance-scope-repro.txt`（离线复现真实输出：scopeMatch 矩阵、七入口静默放行、share 对照命中、规则测试接口四场景全 Pass）、`evidence/compliance-scope-negative-control.txt`（案 B 整改三阴性 A/B/C 对照实录——注入旧形态→锚红→复原→全绿）。
 
 > **定题前提修正（必读）**：盘点初报将本篇定性为「设计明定 `CheckForDownload`、实现漏做的契约断裂」。精读发现设计文档**自身口径分裂**——`docs/31:63398-63421` 明定 `CheckForDownload` 与下载层调用示例，而 `docs/31:63698-63702`（偏差4）明确写「分层方法推迟到有实际需求时再加（当前无 download-scope 或 publish-only 规则）、代码层未用」。因此不能简单说「设计明定、实现漏做」。但真实缺陷依然成立且更清晰：**写入侧放行 download 规则（含测试层承认其合法性），检查侧对 download 恒不匹配，导致配置静默失效**。整改方向（补齐 download 分层 vs 收窄写入入口）需用户裁决。
 
@@ -118,7 +118,9 @@ func scopeMatch(ruleScope string, checkScope CheckScope) bool {
 - 与 **21（配置热更新事件总线消费链）**：21 管运行时配置变更的通知链；本篇管规则数据的写入—检查静态契约，正交。
 - 与 **18（channel 关闭责任）/ 19（缓存键站点维度）**：并发与缓存键域，均无关。
 
-## 4. 整改建议（三案待用户裁决 + 通用锚要求）
+## 4. 整改建议（**已定案：案 B 收窄 v0.0.1700**·三案留档 + 通用锚要求）
+
+> **2026-11-29 终裁（用户）**：不需要 download 护栏——发布层已有系统级/站点级禁转限制·辅种层被 share 全场景默认防线罩住（零取证到 publish/reseed-only 规则）·下载偏好若将来有需求正确归属=RSS 过滤器。**演进定性**：按业务动作分域的五档图景已被 §59.580/593 权利模型+站点黑名单范式取代——download 在新范式里永久无家。整改四刀 v0.0.1700：①handleCreate 白名单去 ScopeDownload ②前端类型/scopeLabel 删 download（零存量取证 243+29：31 条全 share/builtin）③F-02 scopeMatch 未知值显式拒绝+getFilteredRules Warn ④handleTest 对 download 显式 400+docs/31 两处统一。31 条存量零动·辅种/发布/分享检查链零改动·model 枚举/DB 值域保留。三阴性 A/B/C 输出归档 `evidence/compliance-scope-negative-control.txt`。以下三案原文留档。
 
 > 本篇不替用户定整改方向。三案各有前提，裁决点列明如下。
 

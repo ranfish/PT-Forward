@@ -134,3 +134,35 @@ func TestComplianceCreate_WhitelistNoDownload(t *testing.T) {
 		}
 	}
 }
+
+// 锚7（静态·前端类型收窄）: exclusions.ts 的 scope 类型声明不含 download
+// （§59.606 附条件项 3——写入白名单/前端类型/测试接口三处静态覆盖补全）。
+func TestComplianceFrontendType_NoDownload(t *testing.T) {
+	src, err := os.ReadFile("../../web/src/api/exclusions.ts")
+	if err != nil {
+		t.Fatalf("read exclusions.ts: %v", err)
+	}
+	// scope 类型行指纹（'all' | 'publish' | ... 形态）不允许出现 download
+	for _, line := range bytes.Split(src, []byte("\n")) {
+		l := bytes.TrimSpace(line)
+		if bytes.HasPrefix(l, []byte("scope:")) && bytes.Contains(l, []byte("download")) {
+			t.Fatalf("exclusions.ts scope 类型不应含 download: %s", l)
+		}
+	}
+}
+
+// 锚8（静态·前端标签收窄）: ExclusionList.vue scopeLabel 映射不含 download 键
+// （同上——历史行兜底走 m[scope] || scope 原样回显）。
+func TestComplianceFrontendLabel_NoDownload(t *testing.T) {
+	src, err := os.ReadFile("../../web/src/views/publish/ExclusionList.vue")
+	if err != nil {
+		t.Fatalf("read ExclusionList.vue: %v", err)
+	}
+	if bytes.Contains(src, []byte("download: '仅下载'")) {
+		t.Fatal("ExclusionList.vue scopeLabel 不应含 download: '仅下载'")
+	}
+	// 创建表单下拉同样不允许新增 download 选项
+	if bytes.Contains(src, []byte(`value="download"`)) {
+		t.Fatal("ExclusionList.vue 创建表单不应含 download 选项")
+	}
+}

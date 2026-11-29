@@ -25,5 +25,5 @@ go version go1.25.0 linux/amd64
 命令: $GO test ./internal/compliance -run TestRepro22 -count=1 -v（包内临时测试·取证后即删）
 原始输出: evidence/compliance-scope-repro.txt
 
-Sun Nov 30 23:20:57 CST 2026（22 案B 整改·compliance scope 收窄）
+Sat Nov 29 23:20:57 CST 2026（22 案B 整改·compliance scope 收窄·时间戳笔误订正：原误写 Nov 30）
 基线: 3dd13e3b（22 精读基线 78be47f6 后·本轮案B 四刀+锚6+三阴性 A/B/C——零存量取证 243+29 31条全share；工具版本与 22 精读段一致零变化）

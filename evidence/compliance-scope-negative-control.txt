@@ -1,0 +1,31 @@
+# 审计 22 案B 三阴性对照实录（2026-11-29 23:1x CST·HEAD 3dd13e3b 后工作区=案B四刀已实施）
+# 方法：注入旧形态 → 跑锚 → 锚红实锤 → 复原 → 全绿（逐条实跑·会话终端原始输出誊录）
+
+== 阴性A: scopeMatch default 退回恒 true（未知值原当 all 放行）→ TestScopeMatch_Matrix 应红 ==
+注入: checker.go scopeMatch 尾部 return false → return true // INJECT-A
+--- FAIL: TestScopeMatch_Matrix (0.00s)
+    zz_scope_narrow_test.go:48: scopeMatch("no_such_scope", share) = true, want false
+    zz_scope_narrow_test.go:48: scopeMatch("no_such_scope", publish) = true, want false
+[复原后] ok  github.com/ranfish/pt-forward/internal/compliance  0.018s
+
+== 阴性B: handleCreate 白名单加回 ScopeDownload → 端到端+静态锚双红 ==
+注入: case 行尾加 , model.ScopeDownload: // INJECT-B
+--- FAIL: TestComplianceCreate_DownloadRejected (0.06s)
+    zz_compliance_scope_test.go:60: scope=download 应 400: got 200
+--- FAIL: TestComplianceCreate_WhitelistNoDownload (0.00s)
+[复原后] ok（注：B 复原时 sed 误吞 case 行尾冒号致 build failed 一次·补冒号复原成功——阴
+性C 注入因此改用 python 精确 replace 重跑·不影响 B 本身的红实锤）
+
+== 阴性C: handleTest 删 download 拒绝（退回 default 被当 share 测）→ 测试接口锚应红 ==
+注入: 删除 case "download": Error(...400...) return 块
+--- FAIL: TestComplianceTest_DownloadRejected (0.06s)
+    zz_compliance_scope_test.go:86: test scope=download 应 400: got 200
+[复原后] ok  github.com/ranfish/pt-forward/internal/api  0.224s
+git diff --stat 复核: internal/api/compliance_handler.go | 1 file changed, 10 insertions(+), 1 deletion(-)
+（=案B终态形态·三阴性全闭环）
+
+== 阴性D（附条件项3 补锚可触发性·2026-11-30）: 前端类型加回 download → 锚7 应红 ==
+注入: exclusions.ts scope 类型行加 | 'download'
+--- FAIL: TestComplianceFrontendType_NoDownload (0.00s)
+    zz_compliance_scope_test.go:149: exclusions.ts scope 类型不应含 download: scope: 'all' | 'publish' | 'reseed' | 'share' | 'download'
+[复原后] ok github.com/ranfish/pt-forward/internal/api 0.210s
