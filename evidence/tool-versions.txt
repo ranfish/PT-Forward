@@ -33,3 +33,9 @@ go version go1.25.0 linux/amd64
 基线: 195b27ae（v0.0.1700·01-22 全毕·22 案B 复审附条件通过；本轮纯文档零代码·授权范围 L0/I0 白盒）
 命令: $GO test ./internal/api -run TestRepro23 -count=1 -v（包内临时测试·取证后即删）
 原始输出: evidence/api-error-detail-repro.txt
+
+Mon Nov 30 07:51:06 CST 2026（23 案A 整改规格交付·审核基线采集）
+go version go1.25.0 linux/amd64
+基线: 0ba75fae（v0.0.1701·23 精读 + 22 附条件复审通过；案A 5xx/404 优先收敛）
+审核口径: 业主实施后 go test ./internal/api ./internal/seeding -count=1 + go vet ./internal/...（三阴性临时副本 /tmp/opencode）
+说明: 本次只交付规格文档，代码由业主实施，审计方仅审核；冻结代码基线 = 0ba75fae
