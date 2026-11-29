@@ -27,3 +27,9 @@ go version go1.25.0 linux/amd64
 
 Sat Nov 29 23:20:57 CST 2026（22 案B 整改·compliance scope 收窄·时间戳笔误订正：原误写 Nov 30）
 基线: 3dd13e3b（22 精读基线 78be47f6 后·本轮案B 四刀+锚6+三阴性 A/B/C——零存量取证 243+29 31条全share；工具版本与 22 精读段一致零变化）
+
+Mon Nov 30 06:49:45 CST 2026（23 篇 API 错误详情透传残留精读基线采集）
+go version go1.25.0 linux/amd64
+基线: 195b27ae（v0.0.1700·01-22 全毕·22 案B 复审附条件通过；本轮纯文档零代码·授权范围 L0/I0 白盒）
+命令: $GO test ./internal/api -run TestRepro23 -count=1 -v（包内临时测试·取证后即删）
+原始输出: evidence/api-error-detail-repro.txt

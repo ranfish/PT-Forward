@@ -1,0 +1,29 @@
+=== 审计 23 离线复现：API 错误详情 err.Error() 透传 ===
+时间: 2026-11-30 06:49:45 CST
+基线: 195b27ae9a7fae48cae03492a4ef63384646af43 (origin/main 195b27ae9a7fae48cae03492a4ef63384646af43)
+工具: go version go1.25.0 linux/amd64
+命令: /home/incast/.local/go/bin/go test ./internal/api -run TestRepro23 -count=1 -v
+# github.com/mattn/go-sqlite3
+sqlite3-binding.c: In function 'sqlite3ShadowTableName':
+sqlite3-binding.c:123133:9: warning: assignment discards 'const' qualifier from pointer target type [-Wdiscarded-qualifiers]
+123133 |   zTail = strrchr(zName, '_');
+       |         ^
+=== RUN   TestRepro23
+=== RUN   TestRepro23/form_config_404_detail
+    zz_repro23_test.go:61: form_config/get 404: HTTP 404 body={"error":"record not found"}
+=== RUN   TestRepro23/form_config_500_detail
+    zz_repro23_test.go:67: form_config/targets 500: HTTP 500 body={"code":500,"message":"no such table: sites"}
+=== RUN   TestRepro23/client_400_detail
+    zz_repro23_test.go:74: client/create 400: HTTP 400 body={"code":40001,"message":"url 不合法: URL scheme must be http or https, got \"ftp\""}
+=== RUN   TestRepro23/delete_rule_400_detail
+    zz_repro23_test.go:81: delete-rule/create 400: HTTP 400 body={"code":14004,"message":"条件校验失败: 条件 1 字段 \"no_such_field\" 不在支持清单（拼写错误？）"}
+=== RUN   TestRepro23/positive_stable_message
+    zz_repro23_test.go:88: 正例 delete-rule/list: HTTP 500 body={"code":50000,"message":"查询删种规则失败"}
+--- PASS: TestRepro23 (0.15s)
+    --- PASS: TestRepro23/form_config_404_detail (0.05s)
+    --- PASS: TestRepro23/form_config_500_detail (0.00s)
+    --- PASS: TestRepro23/client_400_detail (0.05s)
+    --- PASS: TestRepro23/delete_rule_400_detail (0.05s)
+    --- PASS: TestRepro23/positive_stable_message (0.00s)
+PASS
+ok  	github.com/ranfish/pt-forward/internal/api	0.192s
