@@ -699,10 +699,42 @@ func (h *PublishTorrentsHandler) handleListSeeds(w http.ResponseWriter, r *http.
 	})
 }
 
-// selfHealPending §59.598 B2: 域内待算行（status=”）补算——O3 覆盖
-// syncer 新建行（跨包·不走钩子）+ 漏网钩子 + name 变更。幂等（算完写
-// 回后下次查询零命中）。
+// selfHealRowLimit §59.599 刀2: 单轮补算上限（残量 trickle 尺寸——原 5000
+// 在 bulk 空值时=请求内重算风暴·22 复验 120s 超时实锤）。
+const selfHealRowLimit = 200
+
+// selfHealGateThreshold §59.599 刀2: 余量闸门——同域空值 > 阈值时跳过请求
+// 内自愈（bulk 归 backfill 责任域·防「backfill 死亡→请求内风暴重演」的
+// 纵深；闸门 Info 日志指向 backfill 日志排障）。
+const selfHealGateThreshold = 1000
+
+// selfHealPending §59.598 B2 + §59.599 刀2: 域内待算行（status=”）补算——
+// O3 覆盖 syncer 新建行（跨包·不走钩子）+ 漏网钩子 + name 变更。幂等（算
+// 完写回后下次查询零命中）。闸门+上限双控：同域空值 >1000 跳过（backfill
+// 全权批量·请求路径零写风暴）；≤1000 时单轮 ≤200 行（trickle 尺寸）。
 func (h *PublishTorrentsHandler) selfHealPending(ctx context.Context, q listSeedsQuery) int {
+	// 闸门前置 count（走 idx_snapshots_status 复合索引·§59.599 刀3 交付）
+	gate := h.db.WithContext(ctx).Model(&model.TorrentSnapshot{}).
+		Where("status = '' AND is_hidden = ?", false)
+	if q.clientUID != 0 {
+		gate = gate.Where("client_uid = ?", q.clientUID)
+	}
+	if q.savePath != "" {
+		gate = gate.Where("save_path = ?", q.savePath)
+	}
+	var emptyCount int64
+	if err := gate.Count(&emptyCount).Error; err != nil {
+		h.logger.Warn("self-heal gate count failed", zap.Error(err))
+		return 0
+	}
+	if emptyCount == 0 {
+		return 0
+	}
+	if emptyCount > selfHealGateThreshold {
+		h.logger.Info("self-heal skipped: bulk pending rows belong to backfill",
+			zap.Int64("empty", emptyCount))
+		return 0
+	}
 	heal := h.db.WithContext(ctx).Model(&model.TorrentSnapshot{}).
 		Where("status = '' AND is_hidden = ?", false)
 	if q.clientUID != 0 {
@@ -712,16 +744,19 @@ func (h *PublishTorrentsHandler) selfHealPending(ctx context.Context, q listSeed
 		heal = heal.Where("save_path = ?", q.savePath)
 	}
 	var rows []model.TorrentSnapshot
-	if err := heal.Limit(5000).Find(&rows).Error; err != nil || len(rows) == 0 {
+	if err := heal.Limit(selfHealRowLimit).Find(&rows).Error; err != nil || len(rows) == 0 {
 		return 0
 	}
 	// 限时禁转到期行（⑧ 轻校验）：status=forbidden 且 no_transfer_until
-	// 已过期→一并重算（查询时发现过期→顺手重算写回——B2 自愈）
+	// 已过期→一并重算（查询时发现过期→顺手重算写回——B2 自愈）·上限同
+	// selfHealRowLimit（对称防风暴）
 	var expired []model.TorrentSnapshot
-	h.db.WithContext(ctx).Model(&model.TorrentSnapshot{}).
+	if err := h.db.WithContext(ctx).Model(&model.TorrentSnapshot{}).
 		Where("status = 'forbidden' AND no_transfer_until IS NOT NULL AND no_transfer_until < ?",
 			time.Now()).
-		Limit(5000).Find(&expired)
+		Limit(selfHealRowLimit).Find(&expired).Error; err != nil {
+		h.logger.Warn("self-heal expired load failed", zap.Error(err))
+	}
 	rows = append(rows, expired...)
 	if err := h.reclassifyRows(ctx, rows); err != nil {
 		h.logger.Warn("seed_list self-heal failed", zap.Error(err))

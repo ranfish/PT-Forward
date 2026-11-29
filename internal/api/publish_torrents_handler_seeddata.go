@@ -146,25 +146,56 @@ func (h *PublishTorrentsHandler) handleBatchReview(w http.ResponseWriter, r *htt
 	Success(w, map[string]interface{}{"updated": result.RowsAffected})
 }
 
-// BackfillClassifyStatus §59.598（migration 首算·用户裁决④）: classify
-// 六态物化 backfill——启动检测式后台跑。幂等（零标记·count 驱动）。
-// detector 缓存预热（O4：先 Pluck distinct 组名→逐个 LookupGroup→行循环·
-// 避开 N×LOWER 全表扫）。
+// backfillRetryInterval §59.599 刀1: count 失败退避重试间隔——包级变量
+// 供测试注入缩短（生产 30s；5 次×30s=2.5min 覆盖启动期锁竞争瞬态窗口）。
+var backfillRetryInterval = 30 * time.Second
+
+// BackfillClassifyStatus §59.598（migration 首算·用户裁决④）+ §59.599 刀1
+// （P0-A 根修）: classify 六态物化 backfill——启动检测式后台跑。幂等（零
+// 标记·count 驱动）。detector 缓存预热（O4：先 Pluck distinct 组名→逐个
+// LookupGroup→行循环·避开 N×LOWER 全表扫）。
+//
+// §59.599 刀1 静默点全谱（22 复验实锤）：原实现 count 错误被吞→pending=0
+// 静默早退（启动期锁竞争→goroutine 死亡无痕——「失败可见吗」空态三问
+// Q3 违反）。本刀四修：①count 显式 Warn+退避重试+五连败 Error 级放弃
+// ②batch Find 错误 Warn 后 break（下次启动 count 驱动幂等续跑）③warmup
+// Pluck 错误 Warn（性能降级可见）④done 日志带 processed（半途可见）。
 func (h *PublishTorrentsHandler) BackfillClassifyStatus(ctx context.Context, detector *publish.SourceSiteDetector, logger *zap.Logger) {
 	if h.db == nil {
 		return
 	}
+	const maxAttempts = 5
 	var pending int64
-	h.db.WithContext(ctx).Model(&model.TorrentSnapshot{}).
-		Where("status = ''").Count(&pending)
-	if pending == 0 {
-		return
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		if err := h.db.WithContext(ctx).Model(&model.TorrentSnapshot{}).
+			Where("status = ''").Count(&pending).Error; err != nil {
+			logger.Warn("classify backfill count failed",
+				zap.Int("attempt", attempt), zap.Int("max_attempts", maxAttempts), zap.Error(err))
+			if attempt == maxAttempts {
+				logger.Error("classify backfill gave up: count failed after all attempts",
+					zap.Int("attempts", maxAttempts))
+				return
+			}
+			select {
+			case <-ctx.Done():
+				logger.Warn("classify backfill count retry aborted by shutdown", zap.Error(ctx.Err()))
+				return
+			case <-time.After(backfillRetryInterval):
+			}
+			continue
+		}
+		if pending == 0 {
+			return
+		}
+		break
 	}
 	logger.Info("classify backfill start", zap.Int64("pending", pending))
 	// 预热：物化前快照行 status 全空——先按 name/title 提取组名预热 detector
 	var names []string
-	h.db.WithContext(ctx).Model(&model.TorrentSnapshot{}).
-		Where("status = ''").Limit(100000).Pluck("name", &names)
+	if err := h.db.WithContext(ctx).Model(&model.TorrentSnapshot{}).
+		Where("status = ''").Limit(100000).Pluck("name", &names).Error; err != nil {
+		logger.Warn("classify backfill warmup (names) failed", zap.Error(err))
+	}
 	groupSet := make(map[string]struct{})
 	for _, n := range names {
 		if g := publish.ExtractGroupName(n); g != "" {
@@ -172,8 +203,10 @@ func (h *PublishTorrentsHandler) BackfillClassifyStatus(ctx context.Context, det
 		}
 	}
 	var titles []string
-	h.db.WithContext(ctx).Model(&model.TorrentMetadata{}).
-		Pluck("title", &titles)
+	if err := h.db.WithContext(ctx).Model(&model.TorrentMetadata{}).
+		Pluck("title", &titles).Error; err != nil {
+		logger.Warn("classify backfill warmup (titles) failed", zap.Error(err))
+	}
 	for _, t := range titles {
 		if g := publish.ExtractGroupName(t); g != "" {
 			groupSet[g] = struct{}{}
@@ -190,7 +223,12 @@ func (h *PublishTorrentsHandler) BackfillClassifyStatus(ctx context.Context, det
 	for {
 		var rows []model.TorrentSnapshot
 		if err := h.db.WithContext(ctx).Where("status = ''").
-			Order("id").Limit(batch).Offset(offset).Find(&rows).Error; err != nil || len(rows) == 0 {
+			Order("id").Limit(batch).Offset(offset).Find(&rows).Error; err != nil {
+			logger.Warn("classify backfill batch fetch failed, will resume on next boot",
+				zap.Int("offset", offset), zap.Error(err))
+			break
+		}
+		if len(rows) == 0 {
 			break
 		}
 		if err := h.reclassifyRows(ctx, rows); err != nil {
@@ -201,7 +239,7 @@ func (h *PublishTorrentsHandler) BackfillClassifyStatus(ctx context.Context, det
 			break
 		}
 	}
-	logger.Info("classify backfill done", zap.Int64("pending_was", pending))
+	logger.Info("classify backfill done", zap.Int64("pending_was", pending), zap.Int("processed", offset))
 }
 
 // reclassifyByMetaIDs §59.598 钩②辅助: meta 批量 ID→hash→重算对应快照行。

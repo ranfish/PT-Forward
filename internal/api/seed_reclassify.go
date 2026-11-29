@@ -2,12 +2,14 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/ranfish/pt-forward/internal/publish"
 	"go.uber.org/zap"
+	"gorm.io/gorm"
 )
 
 // §59.598（classify 六态物化）: 重算公共单点——八钩子全经此（B1）。
@@ -31,21 +33,36 @@ func (h *PublishTorrentsHandler) reclassifySnapshots(ctx context.Context, where 
 
 // reclassifyRows 按行集重算并写回（分批 UPDATE·单事务每批）。
 func (h *PublishTorrentsHandler) reclassifyRows(ctx context.Context, snaps []model.TorrentSnapshot) error {
+	// §59.599 刀1: 错误分类——meta 查询失败≠无 meta。NotFound=合法未获取
+	// （meta=nil 正确路径）；锁竞争/ctx 取消等瞬态错误=skip 本行不写（防
+	// 「无 meta 错分类」落库——WAL 下窗口极小但纪律封死）。聚合 Warn 仅在
+	// ctx 存活时（ctx 取消=客户端断连正常路径·不刷日志风暴）。
+	skipped := 0
 	for i := range snaps {
 		snap := &snaps[i]
 		var meta *model.TorrentMetadata
 		var m model.TorrentMetadata
-		if err := h.db.WithContext(ctx).Where("info_hash = ?", snap.Hash).First(&m).Error; err == nil {
+		err := h.db.WithContext(ctx).Where("info_hash = ?", snap.Hash).First(&m).Error
+		switch {
+		case err == nil:
 			meta = &m
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			meta = nil
+		default:
+			skipped++
+			continue
 		}
 		// isMusic 输入：与列表口径同源（§59.299 detail_source_json 的 music 键
 		// 在场判定——music_metas 独立表不存在·音乐信息在 metadata 的 JSON 列）。
 		isMusic := false
 		if meta != nil {
 			var count int64
-			h.db.WithContext(ctx).Model(&model.TorrentMetadata{}).
+			if err := h.db.WithContext(ctx).Model(&model.TorrentMetadata{}).
 				Where("info_hash = ? AND detail_source_json LIKE ?", meta.InfoHash, `%"music":{%`).
-				Count(&count)
+				Count(&count).Error; err != nil {
+				skipped++
+				continue
+			}
 			isMusic = count > 0
 		}
 		status := h.classifySeedStatusLite(ctx, snap.Name, meta, isMusic, snap.FetchFailedAt != nil)
@@ -73,6 +90,10 @@ func (h *PublishTorrentsHandler) reclassifyRows(ctx context.Context, snaps []mod
 					zap.String("hash", snap.Hash), zap.Uint("client_uid", snap.ClientUID), zap.Error(err))
 			}
 		}
+	}
+	if skipped > 0 && ctx.Err() == nil {
+		h.logger.Warn("reclassify: skipped rows on transient errors",
+			zap.Int("skipped", skipped), zap.Int("total", len(snaps)))
 	}
 	return nil
 }
