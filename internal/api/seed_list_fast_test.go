@@ -56,6 +56,9 @@ func seedFastFixture(t *testing.T, env *testEnv) {
 		mk("fold01", "Fast Seed D 2020", 1, "/fast", "forbidden", 1.0, 99),
 		// E0 三元组的 progress=0.5 副本（copy_count=2——页模式计数口径）
 		mk("fdup01", "Fast Seed E 2020", 1, "/fast", "pending", 0.5, 98),
+		// H 簇旧行（§59.601 辅种形态：meta 挂旧行 hash——幸存行无 meta·
+		// 空值触发 heal 落库=簇状态 reviewed——对拍覆盖物化簇语义）
+		mk("fh0001", "Fast Seed H 2020", 1, "/fast", "reviewed", 1.0, 96),
 		// 幸存行 11 个（updated_at 递减·唯一）
 		mk("fa0000", "Fast Seed A0 2020", 1, "/fast", "pending", 1.0, 2),
 		mk("fa0001", "Fast Seed A1 2020", 1, "/fast", "pending", 1.0, 1),
@@ -70,6 +73,8 @@ func seedFastFixture(t *testing.T, env *testEnv) {
 		mk("fe0000", "Fast Seed E 2020", 1, "/fast", "pending", 1.0, 11),
 		mk("ff0000", "Fast Seed F0 2020", 1, "/fast", "", 1.0, 12),
 		mk("fg0000", "Fast Seed G0 2020", 1, "/fast", "", 1.0, 13),
+		// H 簇幸存行（大 id·status 预空——heal 后应=簇状态 reviewed）
+		mk("fh0000", "Fast Seed H 2020", 1, "/fast", "", 1.0, 14),
 	}
 	for i := 0; i < len(rows); i += 500 {
 		end := i + 500
@@ -86,11 +91,13 @@ func seedFastFixture(t *testing.T, env *testEnv) {
 		t.Fatalf("夹具前置断言失败: 应 %d 实 %d（虚锚防线）", len(rows), seeded)
 	}
 	// metas：B0/B1 reviewed·F0（reviewed=false→兜底分类 pending）·D0 旧行
+	// ·H 簇旧行（fh0001——幸存行 heal 后=簇状态 reviewed 的判定源）
 	metas := []model.TorrentMetadata{
 		{InfoHash: "fb0000", SiteName: "站点B", Title: "Fast Seed B0 Title", Reviewed: true, Description: "d", MediaInfo: "mi", FetchSource: "batch_fetch", CreatedAt: now, UpdatedAt: now},
 		{InfoHash: "fb0001", SiteName: "站点B", Title: "Fast Seed B1 Title", Reviewed: true, Description: "d", MediaInfo: "mi", FetchSource: "batch_fetch", CreatedAt: now, UpdatedAt: now},
 		{InfoHash: "ff0000", SiteName: "站点F", Title: "Fast Seed F0 Title", Reviewed: false, Description: "d", MediaInfo: "mi", FetchSource: "batch_fetch", CreatedAt: now, UpdatedAt: now},
 		{InfoHash: "fold01", SiteName: "站点D", Title: "Old Fast Seed D Title", Reviewed: true, Description: "d", MediaInfo: "mi", FetchSource: "batch_fetch", CreatedAt: now, UpdatedAt: now},
+		{InfoHash: "fh0001", SiteName: "站点H", Title: "Fast Seed H Title", Reviewed: true, Description: "d", MediaInfo: "mi", FetchSource: "batch_fetch", CreatedAt: now, UpdatedAt: now},
 	}
 	if err := env.db.Create(&metas).Error; err != nil {
 		t.Fatalf("meta 夹具插入失败: %v", err)
@@ -152,6 +159,22 @@ func TestSeedListFastPathEquivalence(t *testing.T) {
 	seedFastFixture(t, env)
 	h := NewPublishTorrentsHandler(context.Background(), env.db, zap.NewNop(), publish.NewPipeline(env.db, zap.NewNop()))
 
+	// §59.601 H 簇 heal 落库验证：辅种形态幸存空值行（fh0000·无 meta）
+	// +旧行 meta（fh0001·reviewed）→ heal 扩簇物化=簇状态 reviewed
+	// （行级判定形态则 unfetched——243 回归形态）。此后两路径对拍在
+	// heal 后态（既有设计：F0/G0 一并落库）。
+	if _, _ = runSeedListPath(t, h, true, fastTestQ(nil)); true {
+		var h0 model.TorrentSnapshot
+		env.db.Where("hash = ?", "fh0000").First(&h0)
+		if h0.Status != "reviewed" {
+			t.Fatalf("等价锚: H 簇幸存空值行 heal 后应=簇状态 reviewed（物化簇语义断裂·实 %q）", h0.Status)
+		}
+		var h1 model.TorrentSnapshot
+		env.db.Where("hash = ?", "fh0001").First(&h1)
+		if h1.Status != "reviewed" {
+			t.Fatalf("等价锚: H 簇旧行应与幸存行同值（一簇一值·实 %q）", h1.Status)
+		}
+	}
 	cases := []struct {
 		name string
 		mut  func(*listSeedsQuery)
@@ -205,7 +228,7 @@ func TestSeedListFastPathPagination(t *testing.T) {
 		page, wantLen int
 		wantTotal     int64
 	}{
-		{1, 5, 13}, {2, 5, 13}, {3, 3, 13}, {4, 0, 13}, {99, 0, 13},
+		{1, 5, 14}, {2, 5, 14}, {3, 4, 14}, {4, 0, 14}, {99, 0, 14},
 	} {
 		items, total := runSeedListPath(t, h, true, fastTestQ(func(q *listSeedsQuery) {
 			q.pageSize = 5
@@ -227,8 +250,8 @@ func TestSeedListFastPathPagination(t *testing.T) {
 			seen[hh] = true
 		}
 	}
-	if len(seen) != 13 {
-		t.Fatalf("分页锚: 跨页并集应 13 实 %d", len(seen))
+	if len(seen) != 14 {
+		t.Fatalf("分页锚: 跨页并集应 14 实 %d", len(seen))
 	}
 }
 
@@ -241,16 +264,17 @@ func TestSeedListFastPathEmptyCountSemantics(t *testing.T) {
 	h := NewPublishTorrentsHandler(context.Background(), env.db, zap.NewNop(), publish.NewPipeline(env.db, zap.NewNop()))
 	ctx := context.Background()
 
-	// pending+空值=A6+D0/E0/F0/G0=10（幸存 pending 8+空值 2——fold01 旧行
-	// 不在幸存集（MAX(id) 去重·forbidden 态不入 pending 桶））
+	// pending+空值=A6+D0/E0/F0/G0/H0=11（幸存 pending 8+空值 3——fold01
+	// 旧行不在幸存集（MAX(id) 去重·forbidden 态不入 pending 桶）·H0 为
+	// §59.601 辅种形态幸存空值行）
 	total, err := h.countSeedsFast(ctx, fastTestQ(func(q *listSeedsQuery) { q.statusFilter = "pending" }))
 	if err != nil {
 		t.Fatalf("ε 锚: count 失败: %v", err)
 	}
-	if total != 10 {
-		t.Fatalf("ε 锚: pending+空值应 10 实 %d（status IN (?, '') 断裂——空值行未随桶拉取）", total)
+	if total != 11 {
+		t.Fatalf("ε 锚: pending+空值应 11 实 %d（status IN (?, '') 断裂——空值行未随桶拉取）", total)
 	}
-	// 空值行在页上（直调页装载·无 heal）——8 pending+2 空值
+	// 空值行在页上（直调页装载·无 heal）——8 pending+3 空值
 	rows, err := h.loadSeedSnapshotsPage(ctx, fastTestQ(func(q *listSeedsQuery) { q.statusFilter = "pending" }))
 	if err != nil {
 		t.Fatalf("ε 锚: 页装载失败: %v", err)
@@ -261,8 +285,8 @@ func TestSeedListFastPathEmptyCountSemantics(t *testing.T) {
 			empty++
 		}
 	}
-	if len(rows) != 10 || empty != 2 {
-		t.Fatalf("ε 锚: 页行应 10（含 2 空值）实 %d（空值 %d）", len(rows), empty)
+	if len(rows) != 11 || empty != 3 {
+		t.Fatalf("ε 锚: 页行应 11（含 3 空值）实 %d（空值 %d）", len(rows), empty)
 	}
 }
 

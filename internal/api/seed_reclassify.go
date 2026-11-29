@@ -2,14 +2,12 @@ package api
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/ranfish/pt-forward/internal/publish"
 	"go.uber.org/zap"
-	"gorm.io/gorm"
 )
 
 // §59.598（classify 六态物化）: 重算公共单点——八钩子全经此（B1）。
@@ -31,42 +29,150 @@ func (h *PublishTorrentsHandler) reclassifySnapshots(ctx context.Context, where 
 	return h.reclassifyRows(ctx, snaps)
 }
 
-// reclassifyRows 按行集重算并写回（分批 UPDATE·单事务每批）。
+// reclassifyRows §59.601（簇聚合判定）: 物化=列表簇状态缓存——行集按
+// 三元组扩簇，每簇取显示口径幸存行（is_hidden=0 ∧ progress>=1.0 的
+// MAX(id)——seedDedupSubquery 同款）+ 簇内 is_hidden=0 行全部 hash 的
+// metas（loadSeedMetas 三元组反查同源）→ selectSourceMeta best →
+// classifySeedStatusLite(幸存行.name, best, isMusic, 幸存行.FetchFailedAt)
+// → 一簇一值 → 簇内全行写三列（含 hidden 行——unhide 后值正确）。
+//
+// §59.598 回归修复（243 案）：原实现 meta 行级直查（info_hash = snap.Hash）
+// ——同簇行各自物化（主种 reviewed·辅种 unfetched），显示读幸存行物化列
+// =行级值 ≠ 旧行为簇聚合值。本刀判定层扩簇统一吸收钩子扩簇：hash/组名
+// 触发的钩子无需改 WHERE——判定层自动扩展到整簇。
+//
+// 错误分类（§59.599 刀1 语义保留·批量化形态）：扩簇/metas 查询瞬态错误
+// =整批 skip 返错（调用方 Warn·下次触发幂等重试）；metas NotFound=合法
+// 空集（无获取——unfetched 正确路径）；music 预查失败=降级 isMusic=false
+// （loadSeedMetas 同款 Warn 降级）；UPDATE 失败=逐行 Warn 不中断。
+// 幸存行缺失的簇（全 hidden/未完成——显示不可见）跳过：物化值语义=显示
+// 值缓存·不可见行无需缓存（unhide/完成后经钩子或自愈补算）。
 func (h *PublishTorrentsHandler) reclassifyRows(ctx context.Context, snaps []model.TorrentSnapshot) error {
-	// §59.599 刀1: 错误分类——meta 查询失败≠无 meta。NotFound=合法未获取
-	// （meta=nil 正确路径）；锁竞争/ctx 取消等瞬态错误=skip 本行不写（防
-	// 「无 meta 错分类」落库——WAL 下窗口极小但纪律封死）。聚合 Warn 仅在
-	// ctx 存活时（ctx 取消=客户端断连正常路径·不刷日志风暴）。
-	skipped := 0
+	if len(snaps) == 0 {
+		return nil
+	}
+	// ① 种子行 hash 去重 → 三元组子查询（row-value·loadSeedMetas 同款形态）
+	hashSet := make(map[string]struct{}, len(snaps))
 	for i := range snaps {
-		snap := &snaps[i]
-		var meta *model.TorrentMetadata
-		var m model.TorrentMetadata
-		err := h.db.WithContext(ctx).Where("info_hash = ?", snap.Hash).First(&m).Error
-		switch {
-		case err == nil:
-			meta = &m
-		case errors.Is(err, gorm.ErrRecordNotFound):
-			meta = nil
-		default:
-			skipped++
+		hashSet[snaps[i].Hash] = struct{}{}
+	}
+	hashes := make([]string, 0, len(hashSet))
+	for hs := range hashSet {
+		hashes = append(hashes, hs)
+	}
+	keySub := h.db.WithContext(ctx).
+		Table("torrent_snapshots").
+		Select("client_uid, save_path, name").
+		Where("hash IN ?", hashes)
+	// ② 扩簇加载：三元组反查全部行（含 hidden/幸存行——不限条件：物化
+	// 覆盖行全集·显示口径在 ③⑤ 内收窄）
+	var clusterRows []model.TorrentSnapshot
+	if err := h.db.WithContext(ctx).Model(&model.TorrentSnapshot{}).
+		Where("(client_uid, save_path, name) IN (?)", keySub).
+		Find(&clusterRows).Error; err != nil {
+		return fmt.Errorf("reclassify: cluster expand: %w", err)
+	}
+	if len(clusterRows) == 0 {
+		return nil
+	}
+	// ③ 按三元组分桶 + 显示口径幸存行 + metas hash 集合（is_hidden=0 行
+	// ——loadSeedMetas 反查同款·无 progress 条件）
+	type ckey struct {
+		uid  uint
+		path string
+		name string
+	}
+	type bucket struct {
+		rows     []model.TorrentSnapshot
+		survivor *model.TorrentSnapshot
+		hashes   map[string]struct{}
+	}
+	buckets := make(map[ckey]*bucket)
+	for i := range clusterRows {
+		row := &clusterRows[i]
+		k := ckey{uid: row.ClientUID, path: row.SavePath, name: row.Name}
+		b := buckets[k]
+		if b == nil {
+			b = &bucket{hashes: make(map[string]struct{})}
+			buckets[k] = b
+		}
+		b.rows = append(b.rows, *row)
+		if row.IsHidden {
 			continue
 		}
-		// isMusic 输入：与列表口径同源（§59.299 detail_source_json 的 music 键
-		// 在场判定——music_metas 独立表不存在·音乐信息在 metadata 的 JSON 列）。
-		isMusic := false
-		if meta != nil {
-			var count int64
-			if err := h.db.WithContext(ctx).Model(&model.TorrentMetadata{}).
-				Where("info_hash = ? AND detail_source_json LIKE ?", meta.InfoHash, `%"music":{%`).
-				Count(&count).Error; err != nil {
-				skipped++
-				continue
-			}
-			isMusic = count > 0
+		// metas 反查口径：is_hidden=0 行的 hash（loadSeedMetas 同款·无
+		// progress 条件——簇元数据不因下载未完成而缺席）
+		b.hashes[row.Hash] = struct{}{}
+		// 显示口径幸存行：is_hidden=0 ∧ progress>=1.0 的 MAX(id)
+		// （seedDedupSubquery 同款）
+		if row.Progress >= 1.0 && (b.survivor == nil || row.ID > b.survivor.ID) {
+			b.survivor = row
 		}
-		status := h.classifySeedStatusLite(ctx, snap.Name, meta, isMusic, snap.FetchFailedAt != nil)
-		groupName := publish.ExtractGroupName(snap.Name)
+	}
+	// ④ 全批簇 hash → metas 一次查询（瞬态错误=整批返错·NotFound=空集）
+	var allHashes []string
+	for _, b := range buckets {
+		for hs := range b.hashes {
+			allHashes = append(allHashes, hs)
+		}
+	}
+	var metas []model.TorrentMetadata
+	if len(allHashes) > 0 {
+		if err := h.db.WithContext(ctx).
+			Where("info_hash IN ?", allHashes).
+			Order("updated_at DESC").
+			Find(&metas).Error; err != nil {
+			return fmt.Errorf("reclassify: load metas: %w", err)
+		}
+	}
+	// music 批量预查（loadSeedMetas 同款·失败降级 isMusic=false）
+	musicMeta := make(map[string]bool)
+	if len(metas) > 0 {
+		type musicRow struct {
+			InfoHash string
+		}
+		var musicRows []musicRow
+		if err := h.db.WithContext(ctx).Model(&model.TorrentMetadata{}).
+			Select("info_hash").
+			Where("info_hash IN ? AND detail_source_json LIKE ?", allHashes, `%"music":{%`).
+			Scan(&musicRows).Error; err != nil && h.logger != nil {
+			h.logger.Warn("reclassify: music hash precheck failed, fallback to non-music",
+				zap.Error(err))
+		} else {
+			for _, mr := range musicRows {
+				musicMeta[mr.InfoHash] = true
+			}
+		}
+	}
+	// meta 按簇分桶（hash→簇经 ③ 的 hashes 归属——一 hash 只属一簇）
+	metaByCluster := make(map[ckey][]model.TorrentMetadata)
+	{
+		hashToKey := make(map[string]ckey, len(allHashes))
+		for k, b := range buckets {
+			for hs := range b.hashes {
+				hashToKey[hs] = k
+			}
+		}
+		for i := range metas {
+			k, ok := hashToKey[metas[i].InfoHash]
+			if ok {
+				metaByCluster[k] = append(metaByCluster[k], metas[i])
+			}
+		}
+	}
+	// ⑤ 每簇判定（幸存行缺失=跳过——显示不可见无需物化）+ 簇内全行写
+	for k, b := range buckets {
+		if b.survivor == nil {
+			continue
+		}
+		survivor := b.survivor
+		var meta *model.TorrentMetadata
+		if metas := metaByCluster[k]; len(metas) > 0 {
+			meta = h.selectSourceMeta(metas)
+		}
+		isMusic := meta != nil && musicMeta[meta.InfoHash]
+		status := h.classifySeedStatusLite(ctx, survivor.Name, meta, isMusic, survivor.FetchFailedAt != nil)
+		groupName := publish.ExtractGroupName(survivor.Name)
 		if groupName == "" && meta != nil {
 			groupName = publish.ExtractGroupName(meta.Title)
 			if groupName == "" {
@@ -77,23 +183,24 @@ func (h *PublishTorrentsHandler) reclassifyRows(ctx context.Context, snaps []mod
 		if meta != nil {
 			until = meta.NoTransferUntil
 		}
-		// 写回（仅变更时——避免无谓 UPDATE 放大 IO）
-		if snap.Status != status || snap.GroupName != groupName || !timePtrEqual(snap.NoTransferUntil, until) {
+		// 簇内全行写同值（仅变更时——避免无谓 UPDATE 放大 IO；WHERE
+		// hash+client_uid=syncer upsert 键精确单行）
+		for i := range b.rows {
+			row := &b.rows[i]
+			if row.Status == status && row.GroupName == groupName && timePtrEqual(row.NoTransferUntil, until) {
+				continue
+			}
 			if err := h.db.WithContext(ctx).Model(&model.TorrentSnapshot{}).
-				Where("hash = ? AND client_uid = ?", snap.Hash, snap.ClientUID).
+				Where("hash = ? AND client_uid = ?", row.Hash, row.ClientUID).
 				Updates(map[string]interface{}{
 					"status":            status,
 					"group_name":        groupName,
 					"no_transfer_until": until,
 				}).Error; err != nil {
 				h.logger.Warn("reclassify: update snapshot failed",
-					zap.String("hash", snap.Hash), zap.Uint("client_uid", snap.ClientUID), zap.Error(err))
+					zap.String("hash", row.Hash), zap.Uint("client_uid", row.ClientUID), zap.Error(err))
 			}
 		}
-	}
-	if skipped > 0 && ctx.Err() == nil {
-		h.logger.Warn("reclassify: skipped rows on transient errors",
-			zap.Int("skipped", skipped), zap.Int("total", len(snaps)))
 	}
 	return nil
 }

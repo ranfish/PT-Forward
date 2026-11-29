@@ -261,3 +261,142 @@ func TestSnapshotStatusCompositeIndexShape(t *testing.T) {
 		t.Fatalf("锚C: idx_snapshots_status 应为 %v·实=%v（GORM composite 写法回归·v0.0.1686 废件形态=(status,status,status)）", want, got)
 	}
 }
+
+// ---- §59.601 三锚（簇聚合语义回归修复·243 案）----
+//
+// 阴性对照（§59.601 三阴性·临时退回生产代码验证红后恢复）：
+// A=行级退回（reclassifyRows 的 metas 查询退回 info_hash = snap.Hash
+//   逐行直查·删扩簇判定）→ 锚④ FAIL（幸存行物化 unfetched·两行不同值）
+// B=删扩簇（keySub 退回 Where("hash IN ?", hashes) 不经三元组——种子行
+//   自身=处理集·幸存行不参与）→ 锚⑥ FAIL（旧行 meta 更新不传播幸存行）
+// C=既有锚①③保持绿（回归护栏——物化列权威性与自愈链不可回归）
+
+// 锚④（§59.601·243 案复现锚）: 辅种形态簇聚合——同簇两行（旧行 hash
+// 有 meta·幸存行 hash 无 meta）物化后**两行同值=reviewed**（旧行为簇
+// 聚合语义·§59.598 行级物化回归修复的锁定锚）。243 实锤形态：FRDS 路径
+// 69 行/簇·早期主种 hash 有 fetch 结果·幸存辅种行 unfetched→已审核桶
+// 归零。
+func TestReclassifyClusterAggregateSeedlings(t *testing.T) {
+	env := setupTestEnv(t)
+	now := time.Now()
+	// 同簇两行：旧行（小 id·hash clus004-a）先建·幸存行（大 id·hash
+	// clus004-b）后建——MAX(id) 幸存=clus004-b（无 meta）
+	env.db.Create(&model.TorrentSnapshot{
+		Hash: "clus004-a", Name: "Cluster Test 2020", ClientUID: 1, SavePath: "/data",
+		Progress: 1.0, Status: "", CreatedAt: now, UpdatedAt: now,
+	})
+	env.db.Create(&model.TorrentSnapshot{
+		Hash: "clus004-b", Name: "Cluster Test 2020", ClientUID: 1, SavePath: "/data",
+		Progress: 1.0, Status: "", CreatedAt: now, UpdatedAt: now,
+	})
+	// meta 挂旧行 hash（Reviewed=true——早期主种已人工审核）
+	env.db.Create(&model.TorrentMetadata{
+		InfoHash: "clus004-a", SiteName: "站点A", Title: "Cluster Test 2020",
+		Reviewed: true, Description: "d", MediaInfo: "mi",
+		FetchSource: "batch_fetch", CreatedAt: now, UpdatedAt: now,
+	})
+	// 直调判定单点（种子行=旧行——扩簇须自动纳入幸存行）
+	h := NewPublishTorrentsHandler(context.Background(), env.db, zap.NewNop(), publish.NewPipeline(env.db, zap.NewNop()))
+	var seedRow model.TorrentSnapshot
+	env.db.Where("hash = ?", "clus004-a").First(&seedRow)
+	if err := h.reclassifyRows(context.Background(), []model.TorrentSnapshot{seedRow}); err != nil {
+		t.Fatalf("锚④: reclassifyRows 失败: %v", err)
+	}
+	// 核心断言①：簇内两行同值（一簇一值——行级形态则幸存行 unfetched）
+	var rowA, rowB model.TorrentSnapshot
+	env.db.Where("hash = ?", "clus004-a").First(&rowA)
+	env.db.Where("hash = ?", "clus004-b").First(&rowB)
+	if rowA.Status != "reviewed" || rowB.Status != "reviewed" {
+		t.Fatalf("锚④: 簇聚合应两行同=reviewed（行级物化回归则幸存行非 reviewed）: a=%q b=%q", rowA.Status, rowB.Status)
+	}
+	// 核心断言②：显示侧——已审核桶命中该簇 1 项（243 total=0 复现锚）
+	total, names := seedListGet(t, env, "status=reviewed")
+	if total != 1 || len(names) != 1 || names[0] != "Cluster Test 2020" {
+		t.Fatalf("锚④: reviewed 筛选应命中簇 1 项: total=%v names=%v", total, names)
+	}
+}
+
+// 锚⑤（§59.601·烙印幸存行口径）: 幸存行烙印→簇状态=unsupported（烙印
+// 优先判定·输入=幸存行 FetchFailedAt——旧行为口径：旧行烙印不影响显示
+// ·烙印跟随幸存行）。
+func TestReclassifySurvivorImprintDominates(t *testing.T) {
+	env := setupTestEnv(t)
+	now := time.Now()
+	failAt := now.Add(-time.Hour)
+	env.db.Create(&model.TorrentSnapshot{
+		Hash: "clus005-a", Name: "Imprint Test 2020", ClientUID: 1, SavePath: "/data",
+		Progress: 1.0, Status: "", CreatedAt: now, UpdatedAt: now,
+	})
+	// 幸存行（大 id）带烙印
+	env.db.Create(&model.TorrentSnapshot{
+		Hash: "clus005-b", Name: "Imprint Test 2020", ClientUID: 1, SavePath: "/data",
+		Progress: 1.0, Status: "", FetchFailedAt: &failAt,
+		CreatedAt: now, UpdatedAt: now,
+	})
+	// 旧行 hash 有 meta（reviewed=true——若无烙印簇应 reviewed）
+	env.db.Create(&model.TorrentMetadata{
+		InfoHash: "clus005-a", SiteName: "站点A", Title: "Imprint Test 2020",
+		Reviewed: true, Description: "d", MediaInfo: "mi",
+		FetchSource: "batch_fetch", CreatedAt: now, UpdatedAt: now,
+	})
+	h := NewPublishTorrentsHandler(context.Background(), env.db, zap.NewNop(), publish.NewPipeline(env.db, zap.NewNop()))
+	var seedRow model.TorrentSnapshot
+	env.db.Where("hash = ?", "clus005-a").First(&seedRow)
+	if err := h.reclassifyRows(context.Background(), []model.TorrentSnapshot{seedRow}); err != nil {
+		t.Fatalf("锚⑤: reclassifyRows 失败: %v", err)
+	}
+	var rowA, rowB model.TorrentSnapshot
+	env.db.Where("hash = ?", "clus005-a").First(&rowA)
+	env.db.Where("hash = ?", "clus005-b").First(&rowB)
+	if rowA.Status != "unsupported" || rowB.Status != "unsupported" {
+		t.Fatalf("锚⑤: 幸存行烙印→簇=unsupported（烙印优先·幸存行口径）: a=%q b=%q", rowA.Status, rowB.Status)
+	}
+}
+
+// 锚⑥（§59.601·钩子扩簇闭环）: 旧行 meta 更新（审核 PUT seed-data·钩②
+// 种子行=旧行）→ 幸存行物化列更新（判定层扩簇实证——钩子无需改 WHERE）。
+func TestReclassifyHookPropagatesSurvivor(t *testing.T) {
+	env := setupTestEnv(t)
+	now := time.Now()
+	env.db.Create(&model.TorrentSnapshot{
+		Hash: "clus006-a", Name: "Hook Test 2020", ClientUID: 1, SavePath: "/data",
+		Progress: 1.0, Status: "", CreatedAt: now, UpdatedAt: now,
+	})
+	env.db.Create(&model.TorrentSnapshot{
+		Hash: "clus006-b", Name: "Hook Test 2020", ClientUID: 1, SavePath: "/data",
+		Progress: 1.0, Status: "", CreatedAt: now, UpdatedAt: now,
+	})
+	// 旧行 meta 未审核（物化=pending）·9 字段全
+	env.db.Create(&model.TorrentMetadata{
+		InfoHash: "clus006-a", SiteName: "站点A", Title: "Hook Test 2020",
+		Reviewed: false, Description: "d", MediaInfo: "mi", Poster: "p",
+		Screenshots: `["https://a/1.jpg","https://a/2.jpg","https://a/3.jpg"]`,
+		Resolution: "2160p", VideoCodec: "x265", AudioCodec: "dts",
+		FetchSource: "batch_fetch", CreatedAt: now, UpdatedAt: now,
+	})
+	// 预物化：pending（两行同值）
+	h := NewPublishTorrentsHandler(context.Background(), env.db, zap.NewNop(), publish.NewPipeline(env.db, zap.NewNop()))
+	var seedRow model.TorrentSnapshot
+	env.db.Where("hash = ?", "clus006-a").First(&seedRow)
+	if err := h.reclassifyRows(context.Background(), []model.TorrentSnapshot{seedRow}); err != nil {
+		t.Fatalf("锚⑥: 预物化失败: %v", err)
+	}
+	var rowB model.TorrentSnapshot
+	env.db.Where("hash = ?", "clus006-b").First(&rowB)
+	if rowB.Status != "pending" {
+		t.Fatalf("锚⑥: 预物化幸存行应 pending: %q", rowB.Status)
+	}
+	// 审核 PUT（钩②按 meta ids→hash IN 触发——种子行=旧行 clus006-a）
+	var meta model.TorrentMetadata
+	env.db.Where("info_hash = ?", "clus006-a").First(&meta)
+	w := env.doRequest(http.MethodPut, "/api/v1/publish/seed-data/"+fmt.Sprint(meta.ID),
+		map[string]interface{}{"title": "Hook Test 2020"})
+	if w.Code != http.StatusOK {
+		t.Fatalf("锚⑥: 审核 PUT → %d: %s", w.Code, w.Body.String()[:min(200, w.Body.Len())])
+	}
+	// 核心断言：幸存行物化列更新（扩簇传播——不扩簇则幸存行停留 pending）
+	env.db.Where("hash = ?", "clus006-b").First(&rowB)
+	if rowB.Status != "reviewed" {
+		t.Fatalf("锚⑥: 审核后幸存行物化应更新为 reviewed（钩子扩簇断裂·停留 %q）", rowB.Status)
+	}
+}
