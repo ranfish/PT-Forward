@@ -322,14 +322,13 @@ func (h *PublishTorrentsHandler) buildSeedClusterIndexPage(ctx context.Context, 
 		pageIDs = append(pageIDs, s.ID)
 	}
 	var hashKeyRows []seedHashKeyRow
+	// 子查询拼写进 WHERE 字符串（loadSeedMetas 同款已证形态——builder
+	// 子查询实参会被 sqlcheck 合成占位符破坏行值元数·§59.316 假阳性族）
 	h.db.WithContext(ctx).
 		Table("torrent_snapshots").
 		Select("hash, client_uid, save_path, name, tracker_domain").
 		Where("is_hidden = ? AND name != ''", false).
-		Where("(client_uid, save_path, name) IN (?)", h.db.WithContext(ctx).
-			Table("torrent_snapshots").
-			Select("client_uid, save_path, name").
-			Where("id IN ?", pageIDs)).
+		Where("(client_uid, save_path, name) IN (SELECT client_uid, save_path, name FROM torrent_snapshots WHERE id IN ?)", pageIDs).
 		Find(&hashKeyRows)
 	return buildClusterIndexFromRows(idx, hashKeyRows, metas)
 }
@@ -457,14 +456,12 @@ func (h *PublishTorrentsHandler) loadClusterCopyCountsPage(ctx context.Context, 
 		pageIDs = append(pageIDs, s.ID)
 	}
 	var countRows []seedClusterCountRow
+	// 子查询拼写进 WHERE 字符串（同上——sqlcheck 行值元数假阳性规避）
 	h.db.WithContext(ctx).
 		Table("torrent_snapshots").
 		Select("client_uid, save_path, name, COUNT(*) AS cnt").
 		Where("is_hidden = ? AND name != ''", false).
-		Where("(client_uid, save_path, name) IN (?)", h.db.WithContext(ctx).
-			Table("torrent_snapshots").
-			Select("client_uid, save_path, name").
-			Where("id IN ?", pageIDs)).
+		Where("(client_uid, save_path, name) IN (SELECT client_uid, save_path, name FROM torrent_snapshots WHERE id IN ?)", pageIDs).
 		Group("client_uid, save_path, name").Find(&countRows)
 	return copyCountMapFromRows(countRows)
 }
