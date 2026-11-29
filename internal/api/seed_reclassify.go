@@ -107,7 +107,11 @@ func (h *PublishTorrentsHandler) reclassifyRows(ctx context.Context, snaps []mod
 			b.survivor = row
 		}
 	}
-	// ④ 全批簇 hash → metas 一次查询（瞬态错误=整批返错·NotFound=空集）
+	// ④ 全批簇 hash → metas 一次查询（瞬态错误=整批返错·NotFound=空集）。
+	// §59.603 附（§59.1662 同型第三犯·29 生产实锤）：批 2000 种子行经扩簇
+	// 后 allHashes 可远超 SQLite 变量上限 32766（辅种巨簇·29 sweep 首扫
+	// last_id=65951810 批实锤 too many SQL variables）——分块查询根治
+	// （任何入口（sweep/backfill/钩子）统一安全）。
 	var allHashes []string
 	for _, b := range buckets {
 		for hs := range b.hashes {
@@ -115,31 +119,48 @@ func (h *PublishTorrentsHandler) reclassifyRows(ctx context.Context, snaps []mod
 		}
 	}
 	var metas []model.TorrentMetadata
-	if len(allHashes) > 0 {
+	const hashChunk = 30000 // < 32766 变量上限（含语句其它参数余量）
+	for i := 0; i < len(allHashes); i += hashChunk {
+		end := i + hashChunk
+		if end > len(allHashes) {
+			end = len(allHashes)
+		}
+		var part []model.TorrentMetadata
 		if err := h.db.WithContext(ctx).
-			Where("info_hash IN ?", allHashes).
+			Where("info_hash IN ?", allHashes[i:end]).
 			Order("updated_at DESC").
-			Find(&metas).Error; err != nil {
+			Find(&part).Error; err != nil {
 			return fmt.Errorf("reclassify: load metas: %w", err)
 		}
+		metas = append(metas, part...)
 	}
-	// music 批量预查（loadSeedMetas 同款·失败降级 isMusic=false）
+	// music 批量预查（loadSeedMetas 同款·失败降级 isMusic=false）——同
+	// §59.603 附变量上限分块（info_hash IN 大集同型）
 	musicMeta := make(map[string]bool)
 	if len(metas) > 0 {
 		type musicRow struct {
 			InfoHash string
 		}
 		var musicRows []musicRow
-		if err := h.db.WithContext(ctx).Model(&model.TorrentMetadata{}).
-			Select("info_hash").
-			Where("info_hash IN ? AND detail_source_json LIKE ?", allHashes, `%"music":{%`).
-			Scan(&musicRows).Error; err != nil && h.logger != nil {
-			h.logger.Warn("reclassify: music hash precheck failed, fallback to non-music",
-				zap.Error(err))
-		} else {
-			for _, mr := range musicRows {
-				musicMeta[mr.InfoHash] = true
+		for i := 0; i < len(allHashes); i += hashChunk {
+			end := i + hashChunk
+			if end > len(allHashes) {
+				end = len(allHashes)
 			}
+			var part []musicRow
+			if err := h.db.WithContext(ctx).Model(&model.TorrentMetadata{}).
+				Select("info_hash").
+				Where("info_hash IN ? AND detail_source_json LIKE ?", allHashes[i:end], `%"music":{%`).
+				Scan(&part).Error; err != nil && h.logger != nil {
+				h.logger.Warn("reclassify: music hash precheck failed, fallback to non-music",
+					zap.Error(err))
+				break // 降级（loadSeedMetas 同款语义——不中断主判定）
+			} else {
+				musicRows = append(musicRows, part...)
+			}
+		}
+		for _, mr := range musicRows {
+			musicMeta[mr.InfoHash] = true
 		}
 	}
 	// meta 按簇分桶（hash→簇经 ③ 的 hashes 归属——一 hash 只属一簇）

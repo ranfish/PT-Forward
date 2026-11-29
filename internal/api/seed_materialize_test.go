@@ -502,3 +502,38 @@ func TestMetadataDeleteTriggersReclassify(t *testing.T) {
 		t.Fatalf("锚S3: 删 meta 后应重算回 unfetched（实 %q——删点回调断裂）", snap.Status)
 	}
 }
+
+// 锚S4（§59.603 附·变量上限分块·29 生产实锤复现锚）: 巨簇（33000 行同
+// 三元组·allHashes=33000 超 SQLite 32766 变量上限）——修前 reclassify:
+// load metas: too many SQL variables（29 sweep 首扫 last_id=65951810 批
+// 实锤·§59.1662 同型第三犯）——分块后 sweep 全量通过不炸。
+// CreateInBatches 分插（锚E §59.1662 教训：整片 Create 同型炸）。
+func TestReclassifyHugeClusterChunked(t *testing.T) {
+	env := setupTestEnv(t)
+	const n = 33000
+	snaps := make([]model.TorrentSnapshot, 0, n)
+	for i := 0; i < n; i++ {
+		snaps = append(snaps, model.TorrentSnapshot{
+			Hash: fmt.Sprintf("huge%064d", i), Name: "Huge Cluster 2020", ClientUID: 1, SavePath: "/huge",
+			Progress: 1.0, Status: "",
+		})
+	}
+	if tx := env.db.CreateInBatches(snaps, 500); tx.Error != nil {
+		t.Fatalf("巨簇夹具分插失败: %v", tx.Error)
+	}
+	var seeded int64
+	env.db.Model(&model.TorrentSnapshot{}).Where("name = ?", "Huge Cluster 2020").Count(&seeded)
+	if seeded != n {
+		t.Fatalf("夹具前置断言失败: 应 %d 实 %d（虚锚防线）", n, seeded)
+	}
+	h := NewPublishTorrentsHandler(context.Background(), env.db, zap.NewNop(), publish.NewPipeline(env.db, zap.NewNop()))
+	h.SetSourceDetector(nil)
+	// 修前：批 1 扩簇 allHashes=33000 > 32766 → too many SQL variables
+	// → sweep 提前 return（幸存行无物化）。修后：分块 30000×2 → 全量通过。
+	h.SweepMaterialization(context.Background(), nil, zap.NewNop())
+	var withStatus int64
+	env.db.Model(&model.TorrentSnapshot{}).Where("name = ? AND status != ''", "Huge Cluster 2020").Count(&withStatus)
+	if withStatus != n {
+		t.Fatalf("锚S4: 巨簇应全量物化（实 %d/%d——分块断裂·变量上限回归）", withStatus, n)
+	}
+}
