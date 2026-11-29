@@ -1,0 +1,45 @@
+===== 22 篇离线复现 2026-11-29 22:10:26 CST =====
+命令: $GO test ./internal/compliance -run TestRepro22 -count=1 -v
+# github.com/mattn/go-sqlite3
+sqlite3-binding.c: In function 'sqlite3ShadowTableName':
+sqlite3-binding.c:123133:9: warning: assignment discards 'const' qualifier from pointer target type [-Wdiscarded-qualifiers]
+123133 |   zTail = strrchr(zName, '_');
+       |         ^
+=== RUN   TestRepro22_ScopeMatchMatrix
+=== scopeMatch(ruleScope, checkScope) 矩阵 ===
+ruleScope=all            | share   =true  | publish =true  | reseed  =true 
+ruleScope=publish        | share   =false | publish =true  | reseed  =false
+ruleScope=reseed         | share   =false | publish =false | reseed  =true 
+ruleScope=share          | share   =true  | publish =true  | reseed  =true 
+ruleScope=download       | share   =false | publish =false | reseed  =false
+ruleScope=no_such_scope  | share   =true  | publish =true  | reseed  =true 
+--- PASS: TestRepro22_ScopeMatchMatrix (0.00s)
+=== RUN   TestRepro22_DownloadRuleSilentlyIgnored
+=== 仅写入 scope='download' 规则后，各检查入口 ===
+Check (share)                          passed=true  reason="" category=""
+CheckWithTitleAndSubtitle (share)      passed=true  reason="" category=""
+CheckWithSite (publish)                passed=true  reason="" category=""
+CheckWithTask (reseed)                 passed=true  reason="" category=""
+CheckWithScope (share)                 passed=true  reason="" category=""
+CheckWithScope (publish)               passed=true  reason="" category=""
+CheckWithScope (reseed)                passed=true  reason="" category=""
+=== 对照：换成 scope='share' 规则后 ===
+Check (share) passed=false reason="雪月风花测试禁词" category="forbidden_transfer"
+--- PASS: TestRepro22_DownloadRuleSilentlyIgnored (0.00s)
+PASS
+ok  	github.com/ranfish/pt-forward/internal/compliance	0.016s
+命令: $GO test ./internal/api -run TestRepro22 -count=1 -v
+# github.com/mattn/go-sqlite3
+sqlite3-binding.c: In function 'sqlite3ShadowTableName':
+sqlite3-binding.c:123133:9: warning: assignment discards 'const' qualifier from pointer target type [-Wdiscarded-qualifiers]
+123133 |   zTail = strrchr(zName, '_');
+       |         ^
+=== RUN   TestRepro22_TestEndpointMapsDownloadToShare
+=== POST /api/v1/compliance/test（仅存在 scope='download' 规则）===
+req.scope=download -> HTTP 200 body={"code":0,"message":"ok","data":{"passed":true,"reason":"","category":""}}
+req.scope=publish  -> HTTP 200 body={"code":0,"message":"ok","data":{"passed":true,"reason":"","category":""}}
+req.scope=reseed   -> HTTP 200 body={"code":0,"message":"ok","data":{"passed":true,"reason":"","category":""}}
+req.scope=share    -> HTTP 200 body={"code":0,"message":"ok","data":{"passed":true,"reason":"","category":""}}
+--- PASS: TestRepro22_TestEndpointMapsDownloadToShare (0.00s)
+PASS
+ok  	github.com/ranfish/pt-forward/internal/api	0.039s

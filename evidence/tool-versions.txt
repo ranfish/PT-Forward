@@ -18,3 +18,9 @@ go version go1.25.0 linux/amd64
 
 Sat Nov 29 21:49:28 CST 2026（21 篇四条非阻断观察即修·文档卫生）
 基线: d752dfdc（21 复审基线——三刀落地 6cf8c9bf 后·本轮纯文档零代码：00-总索引状态行/21 篇复审标注/本补记/AGENTS.md 主线状态；工具版本与 21 精读段一致零变化）
+
+Sun Nov 29 22:08:39 CST 2026（22 篇合规 scope 写入—检查不对称精读基线采集）
+go version go1.25.0 linux/amd64
+基线: 78be47f6（21 复审后文档卫生收官·v0.0.1698 主线·22 精读基线·代码零改动·授权范围 L0/I0 白盒）
+命令: $GO test ./internal/compliance -run TestRepro22 -count=1 -v（包内临时测试·取证后即删）
+原始输出: evidence/compliance-scope-repro.txt
