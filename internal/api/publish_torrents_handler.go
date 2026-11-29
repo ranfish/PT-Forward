@@ -265,6 +265,12 @@ func (h *PublishTorrentsHandler) onBDInfoScanDone(task publish.BDInfoScanTask, r
 	// §59.319 附二十九: rep 是 DB 更新前读的（BDInfo=旧值/空）——
 	// reinferTagsForCluster 需要新报告，直接传入 report 参数
 	h.reinferTagsForCluster(ctx, task, rep, report, hashes)
+	// §59.605 刀3d: BDInfo 落库=完整性到达者（MI 口径字段后到）——物化重算
+	// （钩①跑在扫描入队前·扫描分钟级完成时物化已过期；hashes 簇集直传）
+	if err := h.reclassifySnapshots(ctx, "hash IN ?", hashes); err != nil {
+		h.logger.Warn("reclassify after bdinfo scan failed",
+			zap.String("name", task.Name), zap.Error(err))
+	}
 }
 
 // reinferTagsForCluster §59.319 附十七: 簇级标签重推（onDone 后置）。

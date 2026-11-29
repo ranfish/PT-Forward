@@ -480,6 +480,16 @@ func (h *PublishTorrentsHandler) handlePutSeed(w http.ResponseWriter, r *http.Re
 	if rv := h.resourceResolver.ResolveResource(r.Context(), infoHash); rv != nil && rv.Meta != nil {
 		infoHash = rv.Meta.InfoHash
 	}
+	// §59.605 刀3e: PUT 编辑/审核后物化重算（无条件——编辑字段 poster/
+	// screenshots/description 空变有/有变空都改完备度·「9 字段均带钩」用户
+	// 原则；Background ctx=写后不受请求取消影响——与 syncClusterReviewed
+	// defer 同款）。defer 注册序：本钩先注册→reviewed 分支 sync 后注册→
+	// LIFO 执行序=sync 先跑·重算后跑（读 reviewed 簇同步终态）。
+	defer func() {
+		if err := h.reclassifySnapshots(context.Background(), "hash = ?", infoHash); err != nil {
+			h.logger.Warn("reclassify after put-seed failed", zap.Error(err))
+		}
+	}()
 	query := h.db.WithContext(r.Context()).Where("info_hash = ?", infoHash)
 	if req.SiteName != "" {
 		query = query.Where("site_name = ?", req.SiteName)

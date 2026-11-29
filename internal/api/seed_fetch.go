@@ -317,10 +317,20 @@ func (h *PublishTorrentsHandler) runFetchPostArtifacts(ctx context.Context, meta
 				zap.Error(err))
 		} else {
 			propagateClusterMediainfoDB(h.db, h.logger, ctx, clientUID, savePath, name, meta.InfoHash, localMI)
+			// §59.605 刀3b: MI 落地=§59.500 完整性到达者——补调终局推理
+			// （推理产出+inferFinalTags 尾部物化重算一并获得；现状该链
+			// 无任何钩——钩①重算跑在 MI 落库之前·物化过期）
+			h.inferFinalTags(ctx, clientUID, meta.InfoHash, meta.SiteName)
 		}
 	}
 	// §59.236 ①/§59.286: 主链 PTGen 单点单责
 	_ = h.runMainlinePTGen(ctx, meta, force)
+	// §59.605 刀3c: PTGen 落库（description/poster）=完整性到达者——补调
+	// 终局推理（覆盖 PTGen 成败两态：幂等读 DB 终态·失败时推理/重算自然
+	// 空转或按当前字段判——钩①重算跑在 PTGen 落库之前·物化过期同补）
+	if meta != nil {
+		h.inferFinalTags(ctx, clientUID, meta.InfoHash, meta.SiteName)
+	}
 }
 
 // finalizeFetchProfile §59.26/§59.77/§59.514 附八/§59.500 刀1: 终态 Profile

@@ -858,6 +858,13 @@ func main() {
 			log.Warn("reclassify after hidden failed", zap.Int("hashes", len(hashes)), zap.Error(err))
 		}
 	})
+	// §59.605 刀3f: 手动链（Tab3 重截）截图落地+簇级覆盖后物化重算桥
+	// （跨 handler 闭包——SetOnHiddenReclassify 同款先例）
+	router.ManualForward().SetOnShotsLanded(func(ctx context.Context, hashes []string) {
+		if err := router.PublishTorrents().ReclassifyByHashes(ctx, hashes); err != nil {
+			log.Warn("reclassify after manual shots failed", zap.Int("hashes", len(hashes)), zap.Error(err))
+		}
+	})
 	go downloadSyncer.Run(ctx)
 
 	if err := taskRegistry.Start(ctx); err != nil {

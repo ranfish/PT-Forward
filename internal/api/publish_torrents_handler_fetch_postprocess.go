@@ -138,6 +138,19 @@ func (h *PublishTorrentsHandler) persistPTGenSource(ctx context.Context, infoHas
 // 到或失败=missing=不可发布=不定型；幂等（推理纯函数+无变化不写）；
 // 定型后簇回传（clusterInferredFields·§59.326 附四同款语义）。
 func (h *PublishTorrentsHandler) inferFinalTags(ctx context.Context, clientUID uint, infoHash, siteName string) {
+	// §59.605 刀3a: 终局推理出口统一挂物化重算（defer=全出口覆盖——含
+	// gated incomplete 早退：推理未产出时完备度也可能已变（截图/MI/PTGen
+	// 落地）·重算幂等读 DB 终态）。本函数是 fetch 主体/截图链（§59.500
+	// 「完整性到达者」）的收尾——钩在此=所有到达者链自动获得重算。
+	// 重算早退保护：行不存在时 reclassifyRows 自然空转。
+	if h.db != nil && infoHash != "" {
+		defer func() {
+			if err := h.reclassifySnapshots(ctx, "hash = ?", infoHash); err != nil {
+				h.logger.Warn("reclassify after infer-final failed",
+					zap.String("hash", infoHash[:min(10, len(infoHash))]), zap.Error(err))
+			}
+		}()
+	}
 	var m model.TorrentMetadata
 	if err := h.db.WithContext(ctx).
 		Where("info_hash = ? AND site_name = ?", infoHash, siteName).
@@ -375,8 +388,13 @@ func (h *PublishTorrentsHandler) applyScreenshotStrategy(clientUID uint, infoHas
 			zap.String("hash", infoHash[:10]), zap.Error(err))
 		return
 	}
-	// §59.61 第 4 步: 截图二次传播（策略异步完成后补簇内空行——元数据传播时未就绪）
-	h.propagateClusterScreenshots(ctx, clientUID, savePath, name, infoHash, string(data))
+	// §59.61 第 4 步: 截图二次传播——非 force：补簇内空行（元数据传播时未就绪）；
+	// §59.605 刀2: force（noCache）=强制重截链——簇级覆盖（旧图作废·用户定案）
+	if noCache {
+		h.overwriteClusterScreenshots(ctx, clientUID, savePath, name, infoHash, string(data))
+	} else {
+		h.propagateClusterScreenshots(ctx, clientUID, savePath, name, infoHash, string(data))
+	}
 	// §59.500 刀1: 截图落地=完整性最后到达者之一→终局推理触发
 	h.inferFinalTags(ctx, clientUID, infoHash, siteName)
 	h.logger.Info("screenshot strategy applied",

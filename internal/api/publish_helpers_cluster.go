@@ -139,11 +139,13 @@ func (h *PublishTorrentsHandler) propagateClusterReviewed(ctx context.Context, c
 		Where("client_uid = ? AND save_path = ? AND name = ? AND is_hidden = 0 AND hash != ?",
 			clientUID, savePath, name, selfHash).
 		Pluck("hash", &siblingHashes)
-	if len(siblingHashes) == 0 {
-		return
-	}
+	// §59.605 缺口1: siblingHashes 空不再早退——单 hash 簇形态下同 hash
+	// 异站行仍需同步（覆盖圈 selfHash 分支兜底；空 slice IN 恒假安全）
 	res := h.db.WithContext(ctx).Model(&model.TorrentMetadata{}).
-		Where("info_hash IN ?", siblingHashes).
+		// §59.605 缺口1: 覆盖圈含同 hash 异站行（原 `hash != selfHash` 排除致
+		// 同 hash 异站行 reviewed 恒 0——243 Inside Out 青蛙行实证；用户定案
+		// 「种子信息以簇为单位」——reviewed 也是种子信息·与截图覆盖同口径）
+		Where("info_hash IN ? OR info_hash = ?", siblingHashes, selfHash).
 		Update("reviewed", reviewed)
 	if res.Error != nil {
 		h.logger.Error("cluster reviewed propagate failed", zap.Error(res.Error))
@@ -345,6 +347,52 @@ var clusterInferredFields = []string{
 // （策略是分钟级异步任务，元数据传播时截图未就绪——此为二次传播）。
 func (h *PublishTorrentsHandler) propagateClusterScreenshots(ctx context.Context, clientUID uint, savePath, name, selfHash, screenshotsJSON string) {
 	propagateClusterScreenshotsDB(h.db, h.logger, ctx, clientUID, savePath, name, selfHash, screenshotsJSON)
+}
+
+// overwriteClusterScreenshots §59.605: 强制重截链簇级覆盖（用户定案：重截=
+// 对旧图不满意——簇内旧链接直接作废。种子信息以簇为单位·截图也是种子信息）。
+// 覆盖范围=簇全部 hash 的全部行（不带 site 条件——含同 hash 异站行）。
+// 手动链（Tab3）/自动链 force 分支共用；非 force 链走补空传播（propagate）。
+func (h *PublishTorrentsHandler) overwriteClusterScreenshots(ctx context.Context, clientUID uint, savePath, name, selfHash, screenshotsJSON string) {
+	overwriteClusterScreenshotsDB(h.db, h.logger, ctx, clientUID, savePath, name, selfHash, screenshotsJSON)
+}
+
+// overwriteClusterScreenshotsDB §59.605 包级实现（ManualForwardHandler 手动链
+// 共用——propagateClusterScreenshotsDB 同款形态）。快照圈空时 selfHash 保底
+// （防新图丢失）；空结果不覆盖（截图失败保留旧图）。
+func overwriteClusterScreenshotsDB(db *gorm.DB, logger *zap.Logger, ctx context.Context, clientUID uint, savePath, name, selfHash, screenshotsJSON string) {
+	if db == nil || logger == nil || screenshotsJSON == "" || screenshotsJSON == "[]" || selfHash == "" {
+		return
+	}
+	hashes := clusterHashesDB(db, ctx, clientUID, savePath, name)
+	found := false
+	for _, h := range hashes {
+		if h == selfHash {
+			found = true
+			break
+		}
+	}
+	if !found {
+		// 快照圈空/极端场景保底——至少覆盖请求行自身
+		hashes = append(hashes, selfHash)
+	}
+	if len(hashes) == 0 {
+		return
+	}
+	res := db.WithContext(ctx).Model(&model.TorrentMetadata{}).
+		Where("info_hash IN ?", hashes).
+		Update("screenshots", screenshotsJSON)
+	if res.Error != nil {
+		logger.Warn("cluster screenshots overwrite failed",
+			zap.String("hash", selfHash[:min(10, len(selfHash))]), zap.Error(res.Error))
+		return
+	}
+	if res.RowsAffected > 0 {
+		logger.Info("cluster screenshots overwritten",
+			zap.String("hash", selfHash[:min(10, len(selfHash))]),
+			zap.Int("hashes", len(hashes)),
+			zap.Int64("rows", res.RowsAffected))
+	}
 }
 
 // propagateClusterScreenshotsDB 簇截图二次传播（包级——ManualForwardHandler

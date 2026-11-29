@@ -35,6 +35,15 @@ type ManualForwardHandler struct {
 	complianceChecker   *compliance.Checker
 	imageHostMgr        *imagehost.Manager
 	screenshotCacheDays int // §59.63: 手动捕获结果写穿缓存（观察期与自动链同配）
+	// onShotsLanded §59.605 刀3f: 手动链截图落库+簇级覆盖后的物化重算桥
+	// （nil 容忍——单测；main 装配注入 ReclassifyByHashes·§59.603 刀3
+	// SetOnHiddenReclassify 同款闭包先例）
+	onShotsLanded func(ctx context.Context, hashes []string)
+}
+
+// SetOnShotsLanded §59.605: 注入截图落地后的物化重算回调（跨 handler 桥）。
+func (h *ManualForwardHandler) SetOnShotsLanded(fn func(ctx context.Context, hashes []string)) {
+	h.onShotsLanded = fn
 }
 
 // SeedingCacheProvider 从 seeding engine 读取已缓存的种子列表（避免直连下载器）。
@@ -579,9 +588,14 @@ func (h *ManualForwardHandler) handleScreenshotCaptureStart(w http.ResponseWrite
 				h.logger.Warn("screenshot capture persist failed",
 					zap.String("hash", req.InfoHash[:min(10, len(req.InfoHash))]), zap.Error(err))
 			}
-			// §59.169: 手动截图簇传播——与策略路径（screenshot cache hit 分支）对齐，
-			// 补簇内空截图行。海王2 45 副本死循环根因：手动只写单行。
-			propagateClusterScreenshotsDB(h.db, h.logger, ctx, req.ClientUID, req.SavePath, req.Name, req.InfoHash, string(data))
+			// §59.605 刀1: 簇级覆盖替换补空传播——重截=对旧图不满意·簇内
+			// 旧链接直接作废（含同 hash 异站行·用户定案「种子信息以簇为单位」）。
+			// persist 单行为保底（双保险·幂等）。
+			overwriteClusterScreenshotsDB(h.db, h.logger, ctx, req.ClientUID, req.SavePath, req.Name, req.InfoHash, string(data))
+			// §59.605 刀3f: 截图落地=完备度变化→物化重算（桥注入）
+			if h.onShotsLanded != nil {
+				h.onShotsLanded(ctx, []string{req.InfoHash})
+			}
 		}
 	}()
 
