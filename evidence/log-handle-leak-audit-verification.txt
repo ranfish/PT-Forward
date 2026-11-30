@@ -1,0 +1,50 @@
+# 审计 24 案A 整改复验记录（审计方独立实跑）
+
+时间: Mon Nov 30 10:53:30 CST 2026
+工具: go version go1.25.0 linux/amd64（CGO_ENABLED=1·/home/incast/.local/go/bin/go）
+复验对象: HEAD = d51d25d9（tag v0.0.1705「审计 24 案A 整改：日志端点句柄泄漏刀1-3」）
+基线: 9d386e24（精读基线）→ adf9c38c（v0.0.1704 三刀定案·纯文档）→ d51d25d9（整改实施）
+方法: 审计方 fetch + ff-only 同步到实施基线后独立复跑，不引用业主提交的 evidence/log-handle-leak-negative-control.txt 文本作结论；三阴性脚本 /tmp/opencode/ptf-verify24-negative.sh（python3 注入 → 跑锚 → trap git checkout 复原 → 全锚复核）
+
+## 1. 逐处 diff 核对（对照刀1/2/3 定案）
+- 整改触及 11 文件（git diff adf9c38c..d51d25d9）：核心仅 internal/api/system_handler.go 的 handleListLogs 函数体（87 行改动）；新增 internal/api/log_handle_leak_test.go（261 行·四锚）；其余 8 为文档/证据/索引同步 + 3 处 gofmt 存量格式顺修。
+- 刀1：循环体包 func(path string){...}(matches[i]) 立即闭包；闭包内 3 处 return 等价原 continue（os.Open 失败×2 + NewReader 失败），内层 for-j 的 2 处 continue 保留；gz 分支新增 defer gf.Close() + defer gz.Close() 双关（LIFO 先 gz 后 gf）；原 :239 手动 _ = gf.Close() 已删（防重复关闭）；limit 1000/level 过滤/scanner.Buffer/倒序输出/count 计数原样未动。灵魂四问核对：闭包捕获 path 走参数（不依赖循环变量语义）；count/entries/level/limit 外层变量闭包内读写回写正确；无 nil/边界新引入。
+- 刀2：四锚落地 log_handle_leak_test.go——端到端两场景（gz/plain）+ go/ast 静态双形态（Test24_StaticNoDeferInForDirectBody / Test24_StaticGzDoubleClose）。fd 探针 50µs 采样 /proc/self/fd、runtime.GC×2 沉淀前场、exited channel 同步 sampler 退出防 after 污染、handler 构造在 base 前、t.Cleanup 复位 cwd——姿势可复现非假绿。
+- 刀3：业主三阴性归档 evidence/log-handle-leak-negative-control.txt（A/B/C 全红 + 三项锚工程修正记录）。
+- gofmt 顺修核对：client_handler.go（+ 空格）、seed_materialize_test.go（字段对齐）、zz_screenshot_overwrite_test.go（import 序 + 注释缩进 + 删尾空行）——纯格式零行为变化，与审计正交，不构成越界改动。
+
+## 2. 正向编译/测试/格式（全绿）
+- gofmt -l 整改触及 5 个 go 文件：空（全已格式化）。全仓 gofmt -l 仅 2 处存量漂移（internal/db/migration188/189_*_gtr.go）——非本次触及，不判回归。
+- git diff --check：OK
+- go build ./internal/...：OK
+- go vet ./internal/...（单独）：OK。注：合并跑 ./internal/... ./cmd/pt-forward/ 时因 frontend/spa.go:11:12 embed 失败退出 1，属已知基线失败（见第 5 节），非 internal 包问题。
+- go test ./internal/api ./internal/seeding -count=1：api 154.539s ok / seeding 2.375s ok。
+- 四锚基线 Test24_（audit 独立实跑）：GzipFDNotRetained [fd] base=6 peak=7 after=6 PASS；PlainFDProfileZero [fd] base=6 peak=7 after=6 PASS；StaticNoDeferInForDirectBody PASS；StaticGzDoubleClose PASS。两场景 after-base=0/peak-base=1，远低于容差 5（原基线 gz retained=60 / peak=60）。
+
+## 3. 三阴性独立实跑（审计方自注入旧形态 → 锚红 → 复原 → 全绿）
+- 阴性A（删 gz 分支 defer gf.Close()）：Test24_GzipFDNotRetained 红——[fd] base=6 peak=39 after=20，after-base=14>5（V-01 滞留锚红）、peak-base=33>5（V-02 峰值锚红）。业主记录为 after-base=6/peak-base=32（GC 时机波动导致数值差异），红线判定一致。
+- 阴性B（三处 defer 改 closers 列表挂回函数级）：两场景 peak-base=60 红（gz [fd] base=6 peak=66 after=6、plain 同）——精确复现取证基线峰值 60。
+- 阴性C（for 直接语句体注入裸 defer）：Test24_StaticNoDeferInForDirectBody 红——go/ast 锚点名注入行（system_handler.go:233 附近）。
+- 复原后 Test24_ 全套：ok；git status -sb 回到 ## main...origin/main（干净）。
+
+## 4. 测试锚可靠性审查（防假绿）
+- fd 探针基于 /proc/self/fd 实际目录计数，非 mock；sampler 退出用 exited channel 同步，after 测量不被目录 fd 污染。
+- 静态锚 1 用 go/ast 且对 *ast.FuncLit return false（不下降进闭包——闭包内 defer 是修复本体），仅扫 for 直接语句体；阴性 C 注入实测点名，锚有效。
+- 静态锚 2 收集闭包内 DeferStmt 子树的 Close 接收者（gf/gz 必须双双在列），并禁止 gf.Close() 出现在非 defer 位置（原 :239 手动关回潮即红）。
+
+## 5. 已知三处基线失败比对（不判为回归）
+- go build ./cmd/pt-forward：exit=1，frontend/spa.go:11:12 pattern all:dist: no matching files found（embed 无 dist）。
+- go build ./frontend：exit=1，同上。
+- go build ./cmd/verify-pieces-hash：exit=1，cmd/verify-pieces-hash/main.go:46:6 main redeclared（diagnose.go:23:6 other declaration of main）。
+三处均与 23 篇复审基线失败形态一致，非本次引入。
+
+## 6. 文档同步核对
+- 24 篇状态行：已整改（刀1/2/3·v0.0.1705）——本次复审后改为「复审通过」✓
+- 00-总索引 24 行：本次同步为「复审通过」✓
+- AGENTS.md：版本行/主线状态/下一步本次同步 ✓
+- docs/31 §59.608：业主实施决策记录已在基线中 ✓
+- evidence/log-handle-leak-negative-control.txt：业主三阴性归档 ✓
+- evidence/tool-versions.txt：业主已补整改段时间戳与基线 ✓
+
+## 结论
+刀1-3 整改复验通过：闭包收口 + gz 底层双关落地（原 :239 手动关已删防重复），四锚正向全绿（gz/plain after-base=0、peak-base=1），业主+审计方两轮三阴性各三条全红，复原全绿；gofmt/vet/build/api+seeding 测试全通过；已知三处基线失败未变化。无业务影响信号。诚实边界不宣称项（finalizer 时机/生产 ulimit/fd 耗尽告警）维持原判。
