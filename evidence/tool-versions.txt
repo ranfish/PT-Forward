@@ -36,3 +36,11 @@ go version go1.25.0 linux/amd64
 
 Mon Nov 30 08:15:13 CST 2026（23 案A 整改·API 错误详情收敛）
 基线: 7279510f（23 精读+定案后·本轮案A 20 处收敛+信封统一 10 处+前端 2 处+锚 9 枚+三阴性 A/B/C 归档 evidence/api-error-negative-control.txt）
+
+Mon Nov 30 09:47:12 CST 2026（24 篇 日志端点句柄泄漏·精读取证基线采集）
+go version go1.25.0 linux/amd64
+基线: 9d386e24（v0.0.1702·01-23 二十三篇全毕·23 案A 复验通过；本轮纯文档零代码·授权范围 L0/I0 白盒）
+命令: $GO test ./internal/api -run '^TestRepro24_(GzipFDRetention|PlainFDProfile)$' -count=1 -v（包内临时测试·取证后即删）
+原始输出: evidence/log-handle-leak-repro.txt
+标准库确证: GOROOT=/home/incast/.local/go/src/compress/gzip/gunzip.go:287-290（Close 不关底层 reader）
+CGO_ENABLED=1；ulimit -n = 524288；/proc/self/fd 基线 = 4~6

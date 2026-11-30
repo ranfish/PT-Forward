@@ -1,0 +1,115 @@
+代码质量审计 24 · 日志端点句柄泄漏 · 只读取证原始输出
+========================================================
+
+采集时间: 2026-11-30 09:47 CST
+采集环境: Kali GNU/Linux Rolling / go version go1.25.0 linux/amd64 / CGO_ENABLED=1
+基线: 9d386e24（v0.0.1702·审计 23 案A 收官·01-23 二十三篇全毕）
+授权: L0/I0 白盒只读（临时包内测试取证后即删·工作区复原 git status -sb = ## main...origin/main）
+目标源码: internal/api/system_handler.go handleListLogs（:194-282）
+
+------------------------------------------------------------
+一、静态锚（sed -n '194,282p' internal/api/system_handler.go 关键行）
+------------------------------------------------------------
+194: func (h *SystemHandler) handleListLogs(w http.ResponseWriter, r *http.Request) {
+195: 	limit := int64(100)
+196: 	if v := r.URL.Query().Get("limit"); v != "" {
+197: 		n, err := parseInt64(v)
+198: 		if err == nil && n > 0 && n <= 1000 {
+199: 			limit = n
+200: 		}
+219: 	matches, _ := filepath.Glob(filepath.Join(logDir, "pt-forward-*.log"))
+220: 	matches2, _ := filepath.Glob(filepath.Join(logDir, "pt-forward-*.log.gz"))
+229: 	for i := 0; i < len(matches) && count < limit; i++ {
+231: 		if strings.HasSuffix(path, ".gz") {
+232: 			gf, err := os.Open(path)
+236: 			gz, err := gzip.NewReader(gf)
+238: 				_ = gf.Close()      // 仅 NewReader 失败分支关闭
+240: 			defer func() { _ = gz.Close() }()   // 【缺陷 A】gz.Close 不关底层 gf
+241: 			scanner = bufio.NewScanner(gz)
+243: 			f, err := os.Open(path)
+246: 			defer func() { _ = f.Close() }()    // 【缺陷 B】循环内 defer，函数级累积
+247: 			scanner = bufio.NewScanner(f)
+
+------------------------------------------------------------
+二、标准库确证（gzip.Reader.Close 不关底层 reader）
+------------------------------------------------------------
+GOROOT=/home/incast/.local/go
+命令: grep -n -B 3 'func (z \*Reader) Close' "$GOROOT/src/compress/gzip/gunzip.go"
+287: // Close closes the [Reader]. It does not close the underlying reader.
+288: // In order for the GZIP checksum to be verified, the reader must be
+289: // fully consumed until the [io.EOF].
+290: func (z *Reader) Close() error { return z.decompressor.Close() }
+
+------------------------------------------------------------
+三、可达性确证（生产确实生成 .gz 日志，端点 glob 命中）
+------------------------------------------------------------
+internal/config/config.go:62-65:
+  Log: model.LogConfig{
+    Directory:  "./logs",
+    MaxAgeDays: 30,
+    Compress:   true,        // ← 默认开启压缩
+    Format:     "json",
+  }
+cmd/pt-forward/main.go:968-995 newDateRotatingWriter:
+  972: func (w *dateRotatingWriter) todayFile() string {
+  973:   return filepath.Join(w.dir, w.prefix+"-"+time.Now().Format("2006-01-02")+".log")
+  980:   if w.curDate != today {           // 跨天轮转
+  983:     _ = w.current.Close()
+  984:     if w.compress {
+  985:       compressFile(oldName)         // ← 旧日文件压缩为 .log.gz
+  1041: w := newDateRotatingWriter(cfg.Directory, "pt-forward", cfg.Compress)
+路由认证（internal/api/router.go:526/630）:
+  526: systemHandler := rt.chain(rt.rateLimitMW, rt.systemHandler.ServeHTTP)
+  530: mux.Handle("/api/v1/system/logs", systemHandler)
+  630: func (rt *Router) chain(...) { return rt.corsMW(rt.recoveryMW(rlMW(rt.authMW(rt.secMW(...))))) }
+  → /api/v1/system/logs 走 JWTAuth，需认证（CVSS PR:L）
+
+------------------------------------------------------------
+四、端到端复现（包内临时测试 internal/api/zz_repro24_test.go 直调生产 ServeHTTP）
+------------------------------------------------------------
+方法: 每场景独立进程；chdir 到 t.TempDir()；构造 60 份 10 行日志；
+      GET /api/v1/system/logs?limit=1000；50µs 采样 /proc/self/fd 峰值。
+
+命令 A: $GO test ./internal/api -run '^TestRepro24_GzipFDRetention$' -count=1 -v
+=== RUN   TestRepro24_GzipFDRetention
+    zz_repro24_test.go:109: [gz] N=60 base=6 peak_during=66 after_return=66 retained=60
+--- PASS: TestRepro24_GzipFDRetention (0.05s)
+PASS
+ok  	github.com/ranfish/pt-forward/internal/api	0.080s
+
+命令 B: $GO test ./internal/api -run '^TestRepro24_PlainFDProfile$' -count=1 -v
+=== RUN   TestRepro24_PlainFDProfile
+    zz_repro24_test.go:118: [plain] N=60 base=6 peak_during=66 after_return=6 retained=0
+--- PASS: TestRepro24_PlainFDProfile (0.04s)
+PASS
+ok  	github.com/ranfish/pt-forward/internal/api	0.078s
+
+判读:
+  - gz 场景返回后 retained=60 → 底层 gf 未显式关闭（gz.Close 不关底层，标准库明示），
+    依赖 os.File finalizer 延迟回收而非即时释放；
+  - plain 场景返回后 retained=0 → 同函数 defer f.Close() 在函数返回时确实执行（正例对照）；
+  - 两场景请求期间 peak-base=60 → 循环内 defer 把每份文件的 Close 推迟到函数返回，
+    60 份 fd 在请求处理期间同时占用（limit 可到 1000，并发请求放大）。
+  - 关键差异仅「底层 gf 是否关闭」，故 gz 分支滞留可归因到 :240 的defer 形态。
+
+------------------------------------------------------------
+五、取证过程诚实记录（首版断言假设错误，保留以呈现证据演变）
+------------------------------------------------------------
+首轮（同进程连跑两场景）观察:
+  [gz] round=1/2/3 base=6 after=66 leaked=60（三轮未线性累积）
+  [gz] base=6 peak_during_request=112
+  [plain] base=66 after=6 delta=-60（基线被 gz 残留污染，数据无效）
+修正:
+  1) 原「三轮线性累积」假设错误——os.File finalizer 延迟回收使残留稳定在 60，
+     不宣称「无限线性增长」；结论收敛为「返回后 60 个 fd 滞留 + 请求期间峰值」；
+  2) 原「peak > after」假设错误——gz 分支 gf 从打开到函数返回一直挂着，
+     gz.Close() 执行与否都不改 gf，故 peak==after==66；
+  3) 修正为两场景独立进程运行，并用 plain 分支（defer 会执行）证明
+     「请求期间峰值累积」与「返回后归零」两个事实。
+最终断言全部 PASS，原始输出见上。
+
+------------------------------------------------------------
+六、清理确认
+------------------------------------------------------------
+rm -f internal/api/zz_repro24_test.go
+git status -sb → ## main...origin/main（工作区干净，零生产代码改动）
