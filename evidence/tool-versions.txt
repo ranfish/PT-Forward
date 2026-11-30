@@ -54,3 +54,6 @@ node v22.23.5 / npm 10.9.9（/home/incast/.local/node22/bin）· vitest 4.1.6（
 命令: cd web && PATH=/home/incast/.local/node22/bin:$PATH npm test -- --run src/api/zz_repro25.test.ts（临时测试·取证后即删）
 原始输出: evidence/token-refresh-queue-repro.txt（阴案 pending / 阳案 settled + 三阴性 A/B/C 翻红 + 复原全绿 87/87）
 设计权威: docs/31 §34.12.8 (:42572-42624) 伪代码 catch 同型缺队列通知
+
+Mon Nov 30 11:57:51 CST 2026（25 案A 整改·前端 Token 刷新排队刀1-3）
+基线: ceeceb99→工作区刀1 排队 reject+failRefreshQueue 双失败路径+docs31 §34.12.8 伪代码同步+七锚（阴阳 e2e+静态四+设计）+三阴性 A/B/C 归档 evidence/token-refresh-queue-negative-control.txt

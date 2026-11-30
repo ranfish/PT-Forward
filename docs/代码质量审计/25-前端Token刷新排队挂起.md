@@ -1,6 +1,6 @@
 # 25 前端 Token 刷新排队请求永久 pending（`client.ts` refreshSubscribers 失败分支不清）
 
-- **状态**：**已精读·已定案（三刀·待用户实施后复审）**。三路盘点据实立项（用户定题：前端 401 refresh 排队挂起）；前 24 篇几乎全聚焦后端 `internal/`，本篇是**首个系统性前端代码质量审计**。离线 vitest 临时测试实证阴案排队请求 `pending` / 阳案 `settled`，三阴性 A/B/C 注入翻红、复原全绿（87/87）——见 `evidence/token-refresh-queue-repro.txt`。
+- **状态**：**已整改（刀1-3 落地·v0.0.1708·2026-11-30 实施·待审计方复审）**。刀1 排队 reject 通道+failRefreshQueue 单点（catch 绑定 refreshErr/else 传原始 401——两路径各自保真归因）+docs/31 §34.12.8 伪代码同步（含口径标注）；刀2 七锚（阴阳 e2e+静态四·client.ts?raw+设计锚驻 Go 侧）；刀3 三阴性终态全红（每条双锚点名·evidence/token-refresh-queue-negative-control.txt）。锚工程两坑实证（happy-dom URL 遮蔽/vite fs.allow 拒绝跨根 ?raw——详见 docs/31 §59.609）。npm test 93/93·vue-tsc -b·eslint 全绿。三路盘点据实立项（用户定题：前端 401 refresh 排队挂起）；前 24 篇几乎全聚焦后端 `internal/`，本篇是**首个系统性前端代码质量审计**。离线 vitest 临时测试实证阴案排队请求 `pending` / 阳案 `settled`，三阴性 A/B/C 注入翻红、复原全绿（87/87）——见 `evidence/token-refresh-queue-repro.txt`。
 - **日期**：2026-11-30
 - **定案过程**：2026-11-30 三路盘点（前端源码扫描 + 后端未覆盖方向 + 已登记候选复核）后用户从短名单定题「前端 401 refresh 排队挂起」。照 01-24 单案模式：先讨论方案、技术文档直接给定案、不另起方案/规格篇。定案前提已取证：`docs/31 §34.12.8`（`:42572-42624`）的拦截器伪代码在 `catch` 里同样只 `clearTokens + redirect`、不通知排队者——**设计与实现同型盲点**，整改须连同设计伪代码一并修订。
 - **审计范围**：`web/src/api/client.ts:11-21/39-88` 的 axios 响应拦截器——401 自动刷新 Token 时的请求排队/重放机制；对照前端测试 `web/src/api/client.test.ts`（假测试，零生产覆盖）与设计权威 `docs/31 §34.12.8`。本篇是前端方向，与 01-24 后端审计正交。

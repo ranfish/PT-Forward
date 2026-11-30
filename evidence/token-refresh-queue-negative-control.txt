@@ -1,0 +1,36 @@
+# 审计 25 刀3 三阴性对照实录（2026-11-30·业主实施方·基线 ceeceb99 后工作区=刀1 已实施）
+# 方法：备份 client.ts（SHA256 d4cafe10bf06169f…）→ 注入旧形态 → 跑终态锚（?raw 重构后）
+# → 红 → cp 复原 → sha256 复核一致。每条阴性均双锚红（e2e+static 同步点名——双保险）
+
+== 阴性A: catch 删队列通知（failRefreshQueue(refreshErr) → refreshSubscribers = [] 裸清空）==
+× 失败路径通知队列：排队请求 settle 且 reject 携带刷新失败 err 371ms（expected 'pending' to be 'settled-rejected'——精确复现 V-01 挂起）
+× failRefreshQueue 单点：定义+两失败路径调用（≥3 处）（计数掉到 2）
+× 裸清空 refreshSubscribers = [] 只允许出现在两个通知 helper 内（恰 2 处）（计数涨到 3）
+[复原后] 绿
+
+== 阴性B: 排队 Promise 回退只带 resolve（删 reject 通道）==
+× 失败路径通知队列：排队请求 settle 且 reject 携带刷新失败 err 61ms（expected 'settled' to be 'settled-rejected'）
+× 排队 Promise 构造含 reject 通道（4ms）
+注: failRefreshQueue 通知 cb('',err) 被 resolve-only 回调忽略 err——空 token replay 被
+    测试 adapter 当 _retry 放行（fulfilled）；真实服务器会再 401 → reject。两种形态均
+    非「settled-rejected+携带刷新失败 err」锚定语义 → 红。保真断言
+    （rejects.toThrow('refresh failed')）使删 reject 通道单独可红——比文档预期
+    「复现挂起」更强（挂起已由阴性 A 锁定）
+[复原后] 绿
+
+== 阴性C: 成功路径删 onTokenRefreshed 通知 ==
+× 成功路径通知队列：排队请求 replay 后 settle 5005ms（vitest 5s 超时——排队请求永挂）
+× 成功路径保留 onTokenRefreshed 通知（定义+调用 ≥2 处）（计数掉到 1）
+[复原后] 绿
+
+复原复核: sha256sum 两行同哈希 d4cafe10bf06169f（client.ts 与备份逐字节一致）
+终态全量: npm test 93/93（基线 87+新锚 6）·vue-tsc -b exit 0·eslint exit 0
+
+# 实施细节（精读报告两处定夺的落地）：
+# 1. catch 绑定 refreshErr 传刷新失败真实原因（else 传原始 401 error）——两路径各自保真归因
+# 2. 阳案锚加 replay 计数断言（biz=4）+阴案锚加失败路径零 replay 断言（biz=2）
+# 3. 静态锚锚定 failRefreshQueue 计数≥3/裸清空恰 2/onTokenRefreshed 计数≥2+通知形态
+# 4. 锚工程两坑（实施中实证）：happy-dom 全局 URL 遮蔽 node file scheme（fs.read
+#    FileSync(URL) 不可用）；vite fs.allow 拒绝 web 根外 ?raw 导入（docs/31 Denied ID）
+#    ——静态锚改 client.ts?raw（tsconfig types 含 vite/client 类型安全）·设计锚驻
+#    Go 测试侧（internal/api/token_refresh_design_anchor_test.go·16-18 先例形态）
