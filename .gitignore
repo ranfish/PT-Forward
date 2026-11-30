@@ -77,6 +77,9 @@ sqlcheck
 xdy-codec-fix
 pt-forward.b*
 
+# 审计方专用授权凭证（仅本地留存，不入库——防开发 agent 误读为开发范围/开发指令）
+/授权与范围.md
+
 # .env 豁免：模板文件入库（真实 .env 不入库）
 !.env.example
 

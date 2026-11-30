@@ -1,0 +1,51 @@
+=== 命令 ===
+cd web && PATH=/home/incast/.local/node22/bin:$PATH npm test -- --run src/stores/zz_repro27.test.ts --reporter=verbose
+=== 时间 ===
+Mon Nov 30 17:16:52 CST 2026
+=== 工具版本 ===
+v22.23.5
+10.9.9
+vitest/4.1.6 linux-x64 node-v22.23.5
+=== 基线 ===
+代码 HEAD=origin/main=0cf105fd (v0.0.1714)；生产四文件 SHA256 见下
+=== 原始输出 ===
+
+> web@0.0.1 test
+> vitest run --run src/stores/zz_repro27.test.ts --reporter=verbose
+
+
+ RUN  v4.1.6 /home/incast/work/engagements/10.0.0.49/PT-Forward/web
+
+ ✓ src/stores/zz_repro27.test.ts > 27 WS stopped latch 取证 > 阳案 Y1 首次 connect 建连一次 35ms
+ ✓ src/stores/zz_repro27.test.ts > 27 WS stopped latch 取证 > 阳案 Y2 无 token 不建连 3ms
+ ✓ src/stores/zz_repro27.test.ts > 27 WS stopped latch 取证 > 阳案 Y3 新 Pinia 实例（模拟整页刷新）setup 重跑 latch 复位可重建——诚实边界 3ms
+ × src/stores/zz_repro27.test.ts > 27 WS stopped latch 取证 > 阴案 N connect→disconnect→connect 应重建实时通道（当前缺陷应翻红） 10ms
+   → expected 1 to be 2 // Object.is equality
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/stores/zz_repro27.test.ts > 27 WS stopped latch 取证 > 阴案 N connect→disconnect→connect 应重建实时通道（当前缺陷应翻红）
+AssertionError: expected 1 to be 2 // Object.is equality
+
+- Expected
++ Received
+
+- 2
++ 1
+
+ ❯ src/stores/zz_repro27.test.ts:79:25
+     77|     store.connect()
+     78|     // 设计权威 §34.12.9：disconnect 后可再 connect；期望第二次建连
+     79|     expect(constructed).toBe(2)
+       |                         ^
+     80|   })
+     81| })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 3 passed (4)
+   Start at  17:16:53
+   Duration  917ms (transform 68ms, setup 0ms, import 173ms, tests 53ms, environment 436ms)
+
