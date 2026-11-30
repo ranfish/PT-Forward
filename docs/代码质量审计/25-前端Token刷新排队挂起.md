@@ -1,6 +1,6 @@
 # 25 前端 Token 刷新排队请求永久 pending（`client.ts` refreshSubscribers 失败分支不清）
 
-- **状态**：**已整改（刀1-3 落地·v0.0.1708·2026-11-30 实施·待审计方复审）**。刀1 排队 reject 通道+failRefreshQueue 单点（catch 绑定 refreshErr/else 传原始 401——两路径各自保真归因）+docs/31 §34.12.8 伪代码同步（含口径标注）；刀2 七锚（阴阳 e2e+静态四·client.ts?raw+设计锚驻 Go 侧）；刀3 三阴性终态全红（每条双锚点名·evidence/token-refresh-queue-negative-control.txt）。锚工程两坑实证（happy-dom URL 遮蔽/vite fs.allow 拒绝跨根 ?raw——详见 docs/31 §59.609）。npm test 93/93·vue-tsc -b·eslint 全绿。三路盘点据实立项（用户定题：前端 401 refresh 排队挂起）；前 24 篇几乎全聚焦后端 `internal/`，本篇是**首个系统性前端代码质量审计**。离线 vitest 临时测试实证阴案排队请求 `pending` / 阳案 `settled`，三阴性 A/B/C 注入翻红、复原全绿（87/87）——见 `evidence/token-refresh-queue-repro.txt`。
+- **状态**：**已整改并复审通过（刀1-3 落地 v0.0.1708 → 审计方独立实跑复审通过 v0.0.1709·2026-11-30）**。刀1 排队 reject 通道+failRefreshQueue 单点（catch 绑定 refreshErr/else 传原始 401——两路径各自保真归因）+docs/31 §34.12.8 伪代码同步（含口径标注）；刀2 七锚（阴阳 e2e+静态四·client.ts?raw+设计锚驻 Go 侧）；刀3 三阴性终态全红（每条双锚点名·evidence/token-refresh-queue-negative-control.txt）。锚工程两坑实证（happy-dom URL 遮蔽/vite fs.allow 拒绝跨根 ?raw——详见 docs/31 §59.609）。npm test 93/93·vue-tsc -b·eslint 全绿。三路盘点据实立项（用户定题：前端 401 refresh 排队挂起）；前 24 篇几乎全聚焦后端 `internal/`，本篇是**首个系统性前端代码质量审计**。离线 vitest 临时测试实证阴案排队请求 `pending` / 阳案 `settled`，三阴性 A/B/C 注入翻红、复原全绿（87/87）——见 `evidence/token-refresh-queue-repro.txt`。
 - **日期**：2026-11-30
 - **定案过程**：2026-11-30 三路盘点（前端源码扫描 + 后端未覆盖方向 + 已登记候选复核）后用户从短名单定题「前端 401 refresh 排队挂起」。照 01-24 单案模式：先讨论方案、技术文档直接给定案、不另起方案/规格篇。定案前提已取证：`docs/31 §34.12.8`（`:42572-42624`）的拦截器伪代码在 `catch` 里同样只 `clearTokens + redirect`、不通知排队者——**设计与实现同型盲点**，整改须连同设计伪代码一并修订。
 - **审计范围**：`web/src/api/client.ts:11-21/39-88` 的 axios 响应拦截器——401 自动刷新 Token 时的请求排队/重放机制；对照前端测试 `web/src/api/client.test.ts`（假测试，零生产覆盖）与设计权威 `docs/31 §34.12.8`。本篇是前端方向，与 01-24 后端审计正交。
@@ -113,3 +113,16 @@
 - **已取证**：`client.ts:11-88` 全链路静态盘点；设计权威 §34.12.8 伪代码；阴阳双场景离线原始输出；三阴性 A/B/C 翻红实录与逐轮 SHA256 复原记录；假测试零生产覆盖确认。
 - **未验证/推断**：生产是否真实发生并发 401 + refresh 失败的用户可感事故；refreshToken 真实过期/吊销频率；refresh 端点失败的实际状态码（500/401/网络错误——结论不依赖具体形态）；其它模块是否有同型「排队 Promise 无 reject」形态（本轮只锚 client.ts 一处）。**均标注未验证，不宣称事故/全仓穷举**。
 - **工具版本与基线**：`node v22.23.5` / `npm 10.9.9` / `vitest 4.1.6`（happy-dom）；代码基线 `ceeceb99`；采集 `2026-11-30 11:20 CST`；原始输出 `evidence/token-refresh-queue-repro.txt`；工具版本快照 `evidence/tool-versions.txt`。
+
+## 6. 复审结论（2026-11-30·审计方独立实跑·v0.0.1709）
+
+**通过**。整改提交 `0732f276`（v0.0.1708）三刀逐处核对与定案一致，审计方不依赖业主自报，独立重跑正向验证与三阴性对照。
+
+- **逐处 diff 核对**：client.ts 只动 refresh 排队/失败分支——`refreshSubscribers` 签名携可选 `err`（`:13`）、`failRefreshQueue` 单点（`:27-30`）逐个通知后清空、catch 绑 `refreshErr` 保真归因（`:83-90`）、else 传原始 401 error（`:91-98`）、排队 Promise 带 reject 且 err 非空先 reject 不空 token replay（`:56-65`）；成功路径 onTokenRefreshed/isRefreshing/_retry 未动。docs/31 §34.12.8 伪代码同步（队列 reject+catch 通知+口径标注「设计 40101 vs 实现 HTTP 401」如实记录）。灵魂四问：两失败路径都通知（else 未漏）、reject 携带原始 err 保真、成功 replay 正例未动、设计伪代码同步——全过。
+- **正向验证（审计方实跑）**：`npm test` 7 files / 93 tests passed（基线 87 + 新锚 6）；`vue-tsc -b` exit 0；`eslint` 0 error / 221 warning（均为既有存量警告，与本案无关）；Go 侧设计锚 `go test ./internal/api -run Test25_DesignAnchor_RefreshQueueFailureNotify -count=1 -v` PASS。
+- **刀3 三阴性独立实跑（审计方自注入·非复用业主证据）**：备份 client.ts → 逐条注入 → `vitest run client-refresh-queue.test.ts --reporter=verbose` → 红 → cp 复原 → SHA256 逐轮核对一致。A（catch 回退裸清空）= 阴案 e2e 锚红（排队请求挂起精确复现）+ 静态 failRefreshQueue 计数/裸清空恰 2 两锚红（3 failed/6）；B（排队 Promise 回退 resolve-only）= 阴案 e2e 锚红（保真断言 `toThrow('refresh failed')` 使删 reject 通道单独可红）+ 静态 reject 通道锚红（2 failed/6）；C（成功路径删 onTokenRefreshed）= 阳案 e2e 锚红（5s 超时）+ 静态成功路径锚红（2 failed/6）。复原后全量 93/93 回绿，终态 SHA256 `d4cafe10…f584f83b` 与基线一致。
+- **七锚有效性**：三阴性 A/B/C 每条均命中对应 e2e 与/或静态锚，锚非虚设，能锁定刀1 修复形态不被回退。
+- **证据**：`evidence/token-refresh-queue-audit-verification.txt`（审计方独立复审原始输出：三阴性逐条 verbose 结果 + 退出码 + 逐轮 SHA256 + 复原全量）。业主实施证据 `evidence/token-refresh-queue-negative-control.txt` 归档在案，本次独立复跑结论一致。
+- **未验证项维持**：生产真实并发 401+刷新失败事故、refreshToken 真实过期频率、其它模块同型排队 Promise 形态——仍不宣称，复审不改变证据边界。
+
+**结论**：25 案 A 收官（01-25 二十五篇全毕）。审计方复审通过，无附条件。
