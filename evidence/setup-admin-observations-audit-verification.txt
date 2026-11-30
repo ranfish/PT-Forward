@@ -1,0 +1,87 @@
+# 审计 26 复审观察项处理复审实录（结论版本 v0.0.1714·复审对象 f82c9602/v0.0.1713·审计方独立实跑·不采信业主自报）
+
+复审对象: f82c9602ef1694fb296252302e93381c4fc560fc（v0.0.1713·父 7685ba26）
+区间: 7685ba26..f82c9602 = 0291b62b（观察项两案处理）+ f82c9602（CI secrets 门误报值级豁免·原 tag 0291b62b 撤回重打）
+复审时间: 2026-11-30 16:08-16:16 CST
+工具: go1.25.0 linux/amd64（/home/incast/.local/go/bin/go·CGO_ENABLED=1）
+授权: 代码仓库白盒·L0 只读净状态·I0/I1·注入后逐字节复原
+auth.go 复审前/后 SHA256: e104121c31523eaf353098cc4351c1333fca41bfb703901977b742b86a84c005（与 f82c9602 一致）
+上一轮复审基线: 9626fe4ddef5249cc7f160e0492efbcff0f07feaf7b31beb910cc1d5764b9f80（v0.0.1712·复审观察项提出时）
+
+## 1. 逐处 diff 核对（7685ba26..f82c9602·8 files +90 -6）
+
+### 项1：adminUser nil 契约补刀（0291b62b·生产改动 2 文件）
+- internal/auth/auth.go（+25 -6）：
+  - 新增包级哨兵 `errNoAdminUser = errors.New("auth: admin user not found")`（`errors` import 新增）✓
+  - `adminUser` 缓存路径收紧：`if user, err := m.repo.GetByUsername(ctx, name); err == nil && user != nil`（原仅 `err == nil`）✓
+  - `adminUser` 尾部：`user, err := m.repo.GetFirst(ctx)` → `if err != nil { return nil, err }` → `if user == nil { return nil, errNoAdminUser }` → `return user, nil`（契约违约归一）✓
+  - 单点保护：六消费点 Login:397 / VerifyPassword:521 / SetPassword:540 / ResetPassword:573 / GetUserInfo:582 / UpdateProfile:587 全部经 `adminUser`（grep 六处命中）✓
+- internal/auth/setup_admin_state_machine_test.go（+48）：新增 `contractViolatingRepo` stub（GetByUsername/GetFirst 返 (nil,nil)）+ 契约违约锚 N `Test26_AnchorN_NilContractRepoNoPanic`（六消费点不 panic·错误落地）✓
+- 语义核对：整改前 `GetByUsername(ctx,"admin")` 同为 `if err!=nil{return err}` 后直接解引用 → 违约 stub 下 5 消费点 panic（既有同构形态·生产 gorm 不可达）；本补丁把「用户名单一权威」节点同时做成「契约防御」单点，落地与 v0.0.1712 复审口径「repo 返回 nil user 时 helper 不崩」一致 ✓
+
+### 项2：EnsureAdminUser 裁决保留（0291b62b·无生产代码改动·纯裁决+文档）
+审计方事实核查（`cmd/pt-forward/main.go`）：
+  - `:238` `if err := auth.EnsureAdminUser(ctx, authRepo, log); err != nil { ... os.Exit(1) }`——同步调用（非 goroutine），在 main 装载阶段 ✓
+  - 主服务监听 `:919` `srv.ListenAndServeTLS(...)` / `:924` `srv.ListenAndServe()`——均在其后 ✓
+  - `internal/api/router.go:354-355` `/api/v1/auth/setup`、`/api/v1/auth/status` 为 `rt.public` 端点（PR:N 依据）✓
+  - `:115-117` pprof 仅 `localhost:6060`（go func 异步·本机回环）——非远程可达，不构成 public setup 抢占面 ✓
+  - 结论：fresh install 下 admin 在服务可远程访问前已建成，public /auth/setup 立即可达时返 409——「启动建 admin 关闭远程抢占窗口」事实成立；裁决保留有安全依据，审计方无异议。无代码改动可复验。
+
+### CI secrets 门误报值级豁免（f82c9602·.gitleaks.toml +2）
+- 追加 allowlist regexes `"9626fe4ddef5249cc7f160e0492efbcff0f07feaf7b31beb910cc1d5764b9f80"`（附注释「审计证据 SHA256 完整性指纹·generic-api-key 误报」）✓
+- 静态核查：该值在 evidence/ 下出现 11 次（setup-admin-audit-negative.txt 8 + setup-admin-audit-verification.txt 1 + tool-versions.txt 2），确系审计方 v0.0.1712 复审的 auth.go 复原校验指纹，非密钥/凭证/口令 ✓
+- 处置形态=值级精确豁免（regex 精确匹配该指纹），符合 §仓库安全-1 纪律；未用 `--no-verify` 绕过 ✓
+- **审计方 gitleaks 实跑（用户后续授权安装+值级豁免后补验·8.24.3 vs 本地 8.26.0 双版本）**：
+  - 静态确认豁免值 `9626fe4d…` 属审计证据指纹（见上），值级精确 allowlist 合规。
+  - **实证发现**：在用户安装 gitleaks 后用 CI 同版 `gitleaks dir . --config .gitleaks.toml --report-format json --exit-code 0` 扫描工作区（含本轮新证据），8.26.0 与 CI pinned 8.24.3 **均检出 1 处 baseline 外新泄漏**：`evidence/setup-admin-observations-negative.txt:217` 的 `e104121c…`（本轮复审基线指纹·`generic-api-key`）。基线 `.gitleaks-baseline.json` 为空集 → `scripts/gitleaks-baseline-diff.py` 退出码 1 → CI secrets job（ci/release/docker-publish）必败。
+  - **处置（用户明确授权「值级豁免并提交」）**：`.gitleaks.toml` allowlist regexes 追加 `e104121c…`（附注释「v0.0.1714 观察项复审基线指纹·同构误报」），与 `9626fe4d…` 同构、禁止 `--no-verify` 绕过。
+  - **复验**：豁免后 8.24.3 `dir .` 与 `git .`（3376 commits·102MB）均 `no leaks found`·检出 0 条·baseline-diff 退出码 0；本地 8.26.0 `git .` 亦 `no leaks found`。原始输出见 evidence/setup-admin-observations-gitleaks.txt。
+  - 结论：CI 误报风险已实证发现并处置闭环，不再标注「未验证」。
+
+## 2. 灵魂四问
+- nil 安全（本轮重点）：审计方独立探针（自造 `auditNilRepo1713` stub·不复用业主锚 N 的 stub），违约 repo `(nil,nil)` 下六消费点全部无 panic、错误落地（evidence/setup-admin-observations-nilprobe.txt）：
+  GetUserInfo / VerifyPassword / SetPassword / ResetPassword / UpdateProfile 返哨兵 `auth: admin user not found`；Login 返业务错误 `用户名或密码错误`。补丁前同形态 5 消费点 panic（v0.0.1712 探针），补丁后归零 ✓
+- 边界安全：空/弱密码 40001（锚 B）、非 admin 用户名全链可用（锚 C）、重启 DB 权威（锚 R）、契约违约（锚 N）、并发 setup 由 setupMu 串行化、锁重入避开（SetupAdmin 持锁→IsInitialized 走 GetFirst）✓
+- 回归：`go vet ./internal/auth ./internal/model` exit 0（仅 sqlite3-binding.c const qualifier 存量告警）；`gofmt -l` 四文件无输出；`go test ./internal/auth ./internal/api -count=1` 全绿（auth 16.778s / api 156.240s）✓
+- 前端：`web/` 零改动（git diff 区间无 web/ 路径），无 vue-tsc/eslint 步骤 ✓
+
+## 3. 正向八锚（审计方独立实跑）
+命令: `CGO_ENABLED=1 $GO test ./internal/auth -run 'Test26_' -count=1 -v`
+结果: exit 0·八锚全绿（原始输出 evidence/setup-admin-observations-positive.txt）：
+  AnchorA 首次建号成功 / AnchorB 失败不消耗门闩 / AnchorC 非 admin 全链可用 /
+  AnchorP 已初始化 409 / AnchorR 重启 DB 权威 / StaticShapeAnchors S1-S5 /
+  DesignAnchor_D44 / **AnchorN 契约违约 repo 六消费点不 panic**（本轮新增）全 PASS。
+
+## 4. 四阴性 A/B/C/N（审计方自注入·逐条翻红·不复用业主证据）
+脚本: /tmp/opencode/review1713-negative.sh（基线校验→备份→注入→跑八锚→cp 复原→SHA256 核对）
+原始输出: evidence/setup-admin-observations-negative.txt
+
+  阴性A 恢复闭包外 `setupErr == nil && m.IsInitialized(ctx)` 二次复检:
+    注入 SHA256 5ca23961…；翻红 AnchorA/B/C/R + StaticShapeAnchors(S2)；
+    AnchorA/B/C 精确复现「管理员账号已存在」（409 误报）；AnchorP/N 不受影响；exit 1；
+    复原 SHA256 e104121c… 一致 ✓
+  阴性B 失败分支置位 `m.setupDone`:
+    注入 SHA256 b097101d…；翻红 AnchorB（失败后重试应成功: 管理员账号已存在）
+    + StaticShapeAnchors(S5 got 2)；其余六锚不受影响（含 AnchorN）；exit 1；
+    复原 SHA256 e104121c… 一致 ✓
+  阴性C Login 恢复硬编码 `"admin"`:
+    注入 SHA256 bf435e51…；翻红 AnchorC（newadmin 登录 40100）+ AnchorR（重启登录 40100）
+    + StaticShapeAnchors(S3 got 2)；AnchorA 不受影响（锚特异性实证）；exit 1；
+    复原 SHA256 e104121c… 一致 ✓
+  阴性N 删 adminUser 尾判归一（本轮新增·针对项1补刀）:
+    注入 SHA256 3641f15b…；翻红 AnchorN **双形态**：① GetUserInfo 断言红
+    「契约违约 repo 下 GetUserInfo 应返回哨兵错误而非 (nil,nil)」② `panic: runtime error:
+    invalid memory address or nil pointer dereference`（Login 在 admin.Username 解引用·精确复现
+    v0.0.1712 探针原形态）；其余七锚不受影响（锚针对性实证）；exit 1；
+    复原 SHA256 e104121c… 一致 ✓
+  终态复跑八锚: 全绿；auth.go SHA256 = e104121c…（与复审基线逐字节一致）
+
+## 5. 工作区净状态（复审结束）
+git status --porcelain: 仅 授权与范围.md（M·复审授权切换）+ 本轮复审交付物文档/证据；
+生产代码 auth.go SHA256 e104121c… 与 f82c9602 一致 · 临时探针 zz_review1713_test.go 已删 ·
+四阴性注入全部复原 · 无生产源码净改动。
+
+## 6. 复审结论
+**通过（无附条件）**。两条观察项均闭环：项1 补刀硬化落地（哨兵+尾判+缓存收紧+锚 N+阴性 N 双形态红·审计方独立探针六消费点不 panic 实证）；项2 裁决保留（事实核查成立·无代码改动·安全正资产）。CI 豁免为值级精确豁免、值属审计证据指纹非密钥（gitleaks 8.24.3/8.26.0 双版本实跑：先实证检出 e104121c… 会阻断 CI，用户授权追加同构值级豁免后 dir/git 均 no leaks found·baseline-diff 退出码 0·闭环）。灵魂四问全过、正向八锚全绿、全包回归绿、web 零改动；审计方独立四阴性 A/B/C/N 逐条翻红、每轮复原 SHA256 一致、终态回绿；生产代码净改动零。
+
+未验证（不宣称）: 生产首次配置事故、真实用户名分布、JWT `sub` 契约兼容性、违反 repo 契约场景的生产可达性（production gorm 不可达）。gitleaks 已本地实跑闭环（不再列为未验证）。审计 26 全部复审阶段至此收官，无新增挂账。

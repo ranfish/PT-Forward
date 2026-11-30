@@ -1,0 +1,15 @@
+# github.com/mattn/go-sqlite3
+sqlite3-binding.c: In function 'sqlite3ShadowTableName':
+sqlite3-binding.c:123133:9: warning: assignment discards 'const' qualifier from pointer target type [-Wdiscarded-qualifiers]
+123133 |   zTail = strrchr(zName, '_');
+       |         ^
+=== RUN   TestReview1713_NilContractSixConsumers
+    zz_review1713_test.go:48: GetUserInfo err=auth: admin user not found（无 panic·错误落地）
+    zz_review1713_test.go:52: Login err=用户名或密码错误（无 panic·错误落地）
+    zz_review1713_test.go:56: VerifyPassword err=auth: admin user not found（无 panic·错误落地）
+    zz_review1713_test.go:57: SetPassword err=auth: admin user not found（无 panic·错误落地）
+    zz_review1713_test.go:58: ResetPassword err=auth: admin user not found（无 panic·错误落地）
+    zz_review1713_test.go:59: UpdateProfile err=auth: admin user not found（无 panic·错误落地）
+--- PASS: TestReview1713_NilContractSixConsumers (1.18s)
+PASS
+ok  	github.com/ranfish/pt-forward/internal/auth	1.191s

@@ -1,0 +1,31 @@
+# gitleaks 实证复审原始输出（v0.0.1714 观察项复审·CI 同版 8.24.3 + 本地 8.26.0）
+时间: 2026-11-30 16:24-16:35 CST
+工具: CI pinned gitleaks 8.24.3（curl 下载自 GitHub release·sha 无 pin 但版本对齐 CI）+ 系统 gitleaks 8.26.0（dpkg）
+命令: gitleaks <git|dir> . --config .gitleaks.toml --report-format json --report-path ... --exit-code 0 → scripts/gitleaks-baseline-diff.py <report> .gitleaks-baseline.json
+
+## A. 豁免前·工作区 dir .（8.24.3）→ 检出 1 处 baseline 外新泄漏
+Leak: evidence/setup-admin-observations-negative.txt:217 [generic-api-key] e104121c31523eaf353098cc4351c1333fca41bfb703901977b742b86a84c005
+baseline-diff: ✗ 检出 baseline 外新泄漏 1 处（扫描 1·基线 0）·exit 1 → CI secrets job 必败
+
+## B. 豁免前·已提交历史 git .（8.24.3）
+[90m4:26PM[0m [32mINF[0m [1mscanned ~102388071 bytes (102.39 MB) in 46.6s[0m
+[90m4:26PM[0m [32mINF[0m [1mno leaks found[0m
+baseline-diff: ✓ 0 findings 全在基线·exit 0
+
+## C. 处置：.gitleaks.toml allowlist regexes 追加 e104121c…（用户授权值级豁免）
+
+## D. 豁免后·工作区 dir .（8.24.3）
+[90m4:34PM[0m [32mINF[0m [1mscanned ~26987124 bytes (26.99 MB) in 2.22s[0m
+[90m4:34PM[0m [32mINF[0m [1mno leaks found[0m
+检出 0 条·baseline-diff ✓ exit 0
+
+## E. 豁免后·全历史 git .（8.24.3·3376 commits/102.39MB）
+[90m4:35PM[0m [32mINF[0m [1mscanned ~102388071 bytes (102.39 MB) in 45.8s[0m
+[90m4:35PM[0m [32mINF[0m [1mno leaks found[0m
+检出 0 条·baseline-diff ✓ exit 0
+
+## F. 本地 8.26.0 交叉复验
+[90m4:24PM[0m [32mINF[0m [1mno leaks found[0m
+
+## 结论
+e104121c… 系 v0.0.1714 复审基线 auth.go 完整性 SHA256（非密钥）·generic-api-key 误报·与 9626fe4d… 同构。值级精确豁免后 CI 同版 8.24.3 全绿·CI secrets job 不再阻断。

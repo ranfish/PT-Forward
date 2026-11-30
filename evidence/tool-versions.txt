@@ -89,5 +89,15 @@ nil 探针: 违反 repo 契约 stub 返 (nil,nil) 致 5 消费点 panic——既
 Mon Nov 30 14:54:44 CST 2026（26 案A 整改·SetupAdmin 状态机刀1-3）
 基线: a9f3e084→工作区刀1 可重试门闩+删二次复检+用户名单一权威（GetFirst+adminUser helper）+repo GetFirst+D44 伪代码同步+七锚（阴阳 A/B/C+P+重启 R+静态 S1-S5+设计）+三阴性 A/B/C 归档 evidence/setup-admin-negative-control.txt
 
+Mon Nov 30 16:16:44 CST 2026（26 案A 观察项处理复审通过·v0.0.1714·审计方独立实跑·不采信业主自报）
+复审对象: f82c9602ef1694fb296252302e93381c4fc560fc（v0.0.1713·父 7685ba26）·区间 7685ba26..f82c9602 = 0291b62b(观察项两案)+f82c9602(CI 豁免·原 tag 撤回重打)
+go1.25.0 linux/amd64（/home/incast/.local/go/bin/go·CGO_ENABLED=1）
+逐处 diff: 8 files +90 -6·项1 auth.go +25 -6（errNoAdminUser 哨兵+adminUser 尾判归一+缓存路径 err==nil&&user!=nil 收紧·六消费点经单点）·测试 +48（contractViolatingRepo stub+契约违约锚 N）·项2 无代码改动（裁决保留·审计方核查 main.go:238 同步 EnsureAdminUser 在监听 :919/:924 前·pprof 仅 localhost:6060 非远程面）·CI 豁免 .gitleaks.toml +2（值 9626fe4d… 在 evidence/ 出现 11 次=审计证据指纹非密钥·值级精确 allowlist）
+正向: go test ./internal/auth -run 'Test26_' -count=1 -v exit 0 八锚全绿（新增 AnchorN）·go vet exit 0（sqlite3 存量告警）·gofmt -l 无输出·go test ./internal/auth ./internal/api -count=1 全绿（auth 16.778s / api 156.240s）·web 零改动
+nil 探针: 审计方自造 auditNilRepo1713 stub（不复用业主锚 N stub）·违约 repo (nil,nil) 下六消费点全不 panic·错误落地（5 处哨兵 errNoAdminUser + Login 业务错误 40100）·对照 v0.0.1712 探针 5 消费点 panic
+四阴性: 审计方自注入 A/B/C/N（基线校验→备份→注入→跑八锚→cp 复原→SHA256 核对）——A 恢复二次复检→AnchorA/B/C/R+S2 红（409 误报）·B 失败分支置位→AnchorB+S5(got2) 红·C Login 硬编码→AnchorC/R+S3(got2) 红且 AnchorA 不受影响·N 删尾判→AnchorN 双形态红（GetUserInfo 断言红+Login nil 解引用 panic 复现原形态）其余七锚不受影响；每轮复原 SHA256=e104121c31523eaf353098cc4351c1333fca41bfb703901977b742b86a84c005 逐轮一致·终态八锚回绿
+gitleaks 实证闭环: 用户安装后 CI 同版 8.24.3（curl GitHub release）+系统 8.26.0（dpkg）双版本实跑。豁免前 dir . 检出本轮基线指纹 e104121c…（negative.txt:217·generic-api-key）·空基线→baseline-diff exit 1（CI secrets job 必败）→用户授权值级豁免 .gitleaks.toml 追加 e104121c…（与 9626fe4d… 同构）→豁免后 dir .(0 条)+git .(3376 commits/102.39MB) 均 no leaks found·baseline-diff exit 0·CI 不阻断。原始输出 evidence/setup-admin-observations-gitleaks.txt。不再列为未验证。
+结论: 观察项处理复审通过无附条件·两观察项闭环无新增挂账·审计 26 全部复审阶段收官·证据 evidence/setup-admin-observations-audit-verification.txt（+positive/negative/nilprobe/fullreg 四份原始输出）
+
 Mon Nov 30 15:52:27 CST 2026（26 案A 复审观察项两案处理·v0.0.1713）
 项1 补刀: adminUser 尾判+哨兵 errNoAdminUser+契约违约锚 N+阴性 N 双形态红（panic 复现）·项2: EnsureAdminUser 裁决保留（监听前运行关抢占窗口·安全正资产）·挂账关闭为已裁决倾向
