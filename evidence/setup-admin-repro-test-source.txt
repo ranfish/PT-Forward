@@ -1,0 +1,143 @@
+// 审计 26 临时取证测试源码（原路径 internal/auth/zz_repro26_test.go，取证后已删）
+// 复现：拷回该路径 → CGO_ENABLED=1 go test ./internal/auth -run 'TestRepro26_' -count=1 -v → 删之
+package auth
+
+import (
+	"context"
+	"sync"
+	"testing"
+
+	"github.com/ranfish/pt-forward/internal/model"
+)
+
+const repro26Pass = "NewP@ss123!"
+
+func repro26Code(err error) int {
+	if err == nil {
+		return 0
+	}
+	if ae, ok := err.(*model.AppError); ok {
+		return ae.Code
+	}
+	return -1
+}
+
+// 阴案 A：首次用 "admin" 成功建号，却被末尾复检改写为 409「已存在」。
+func TestRepro26_A_FirstAdminSuccessReportedAsConflict(t *testing.T) {
+	mgr, db := newAuthManager(t)
+	err := mgr.SetupAdmin(context.Background(), "admin", repro26Pass)
+	var n int64
+	db.Model(&model.User{}).Where("username = ?", "admin").Count(&n)
+	t.Logf("A: err=%v code=%d db_admin_count=%d IsInitialized=%v", err, repro26Code(err), n, mgr.IsInitialized(context.Background()))
+	if repro26Code(err) != 40900 || n != 1 {
+		t.Fatalf("A 阴案未复现: want code=40900 db_admin_count=1, got code=%d count=%d", repro26Code(err), n)
+	}
+}
+
+// 阴案 B：首次校验失败消耗 setupOnce，同进程再提交合规参数 → 假成功且什么都没建。
+func TestRepro26_B_ConsumedOnceThenFalseSuccess(t *testing.T) {
+	mgr, db := newAuthManager(t)
+	err1 := mgr.SetupAdmin(context.Background(), "", "")
+	err2 := mgr.SetupAdmin(context.Background(), "admin", repro26Pass)
+	var n int64
+	db.Model(&model.User{}).Count(&n)
+	initialized := mgr.IsInitialized(context.Background())
+	t.Logf("B: first_err=%v code=%d second_err=%v code=%d db_user_count=%d IsInitialized=%v", err1, repro26Code(err1), err2, repro26Code(err2), n, initialized)
+	if repro26Code(err1) != 40001 || err2 != nil || n != 0 || initialized {
+		t.Fatalf("B 阴案未复现: want first=40001 second=nil count=0 initialized=false, got first=%d second=%v count=%d init=%v", repro26Code(err1), err2, n, initialized)
+	}
+}
+
+// 阴案 C：非 admin 用户名建成成功，但 IsInitialized/GetUserInfo/Login 硬编码查 "admin" → 半残。
+func TestRepro26_C_NonAdminNameHalfInitialized(t *testing.T) {
+	mgr, db := newAuthManager(t)
+	err := mgr.SetupAdmin(context.Background(), "newadmin", repro26Pass)
+	var n int64
+	db.Model(&model.User{}).Where("username = ?", "newadmin").Count(&n)
+	initialized := mgr.IsInitialized(context.Background())
+	_, getErr := mgr.GetUserInfo(context.Background())
+	_, loginErr := mgr.Login(context.Background(), "newadmin", repro26Pass, "1.2.3.4")
+	t.Logf("C: err=%v code=%d db_newadmin_count=%d IsInitialized=%v GetUserInfo_err=%v Login_err=%v Login_code=%d", err, repro26Code(err), n, initialized, getErr, loginErr, repro26Code(loginErr))
+	if err != nil || n != 1 || initialized || getErr == nil || repro26Code(loginErr) != 40100 {
+		t.Fatalf("C 阴案未复现: want err=nil count=1 init=false getErr!=nil login=40100, got err=%v count=%d init=%v getErr=%v login=%d", err, n, initialized, getErr, repro26Code(loginErr))
+	}
+}
+
+// 正例对照：DB 已有 admin 时，当前代码确能正确拒绝重复初始化（证明缺陷集中在首次路径）。
+func TestRepro26_Positive_AlreadyInitializedRejects(t *testing.T) {
+	mgr, db := newAuthManager(t)
+	createAdminUser(t, db, repro26Pass)
+	err := mgr.SetupAdmin(context.Background(), "admin", repro26Pass)
+	t.Logf("P: err=%v code=%d", err, repro26Code(err))
+	if repro26Code(err) != 40900 {
+		t.Fatalf("P 正例未通过: want 40900, got %d", repro26Code(err))
+	}
+}
+
+// 阳案规格（参照实现，非生产代码）：整改应有语义——失败不消耗一次性门闩、成功不二次复检、
+// 按实际创建的用户名判初始化。整改后锚须改为驱动生产 SetupAdmin。
+type repro26Correct struct {
+	repo      model.AuthRepository
+	mu        sync.Mutex
+	adminUser string
+}
+
+func (c *repro26Correct) setup(ctx context.Context, username, password string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.adminUser != "" {
+		return &model.AppError{Code: 40900, Message: "管理员账号已存在"}
+	}
+	if username == "" || password == "" {
+		return &model.AppError{Code: 40001, Message: "用户名和密码不能为空"}
+	}
+	if err := ValidatePasswordStrength(password); err != nil {
+		return &model.AppError{Code: 40001, Message: err.Error()}
+	}
+	hash, err := HashPassword(password)
+	if err != nil {
+		return err
+	}
+	if err := c.repo.Create(ctx, &model.User{Username: username, DisplayName: username, PasswordHash: hash}); err != nil {
+		return err
+	}
+	c.adminUser = username
+	return nil
+}
+
+func (c *repro26Correct) initialized() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.adminUser != ""
+}
+
+func TestRepro26_Yang_CorrectStateMachineSpec(t *testing.T) {
+	_, db := newAuthManager(t)
+	c := &repro26Correct{repo: NewGormAuthRepository(db)}
+
+	// Y1：首次 admin 成功 → nil + initialized=true
+	err := c.setup(context.Background(), "admin", repro26Pass)
+	t.Logf("Y1: err=%v initialized=%v", err, c.initialized())
+	if err != nil || !c.initialized() {
+		t.Fatalf("Y1: want nil+true, got %v/%v", err, c.initialized())
+	}
+
+	// Y2：首次弱密码失败 → 40001；再提交合规 → nil + 建成（门闩未被失败消耗）
+	_, db2 := newAuthManager(t)
+	c2 := &repro26Correct{repo: NewGormAuthRepository(db2)}
+	err1 := c2.setup(context.Background(), "admin", "weak")
+	err2 := c2.setup(context.Background(), "admin", repro26Pass)
+	t.Logf("Y2: first_err=%v second_err=%v initialized=%v", err1, err2, c2.initialized())
+	if err1 == nil || err2 != nil || !c2.initialized() {
+		t.Fatalf("Y2: want 40001/nil/true, got %v/%v/%v", err1, err2, c2.initialized())
+	}
+
+	// Y3：非 admin 用户名 → nil + initialized=true（按实际用户名）
+	_, db3 := newAuthManager(t)
+	c3 := &repro26Correct{repo: NewGormAuthRepository(db3)}
+	err3 := c3.setup(context.Background(), "newadmin", repro26Pass)
+	t.Logf("Y3: err=%v initialized=%v adminUser=%s", err3, c3.initialized(), c3.adminUser)
+	if err3 != nil || !c3.initialized() || c3.adminUser != "newadmin" {
+		t.Fatalf("Y3: want nil/true/newadmin, got %v/%v/%s", err3, c3.initialized(), c3.adminUser)
+	}
+}

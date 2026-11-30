@@ -65,3 +65,13 @@ node v22.23.5 / npm 10.9.9（/home/incast/.local/node22/bin）· vitest 4.1.6（
 三阴性: 审计方自注入 A/B/C（vitest run client-refresh-queue.test.ts --reporter=verbose）—— A 3 failed/6（阴案 e2e+failRefreshQueue 计数+裸清空恰2）· B 2 failed/6（阴案 e2e+reject 通道静态）· C 2 failed/6（阳案 e2e 5s超时+成功路径静态）；每轮 cp 复原 SHA256=d4cafe10bf06169fc6e1ed8f6daaad4f5f16d7de8821da1f6c922f17f584f83b 一致；复原后全量 93/93 回绿
 原始输出: evidence/token-refresh-queue-audit-verification.txt
 结论: 通过无附条件·25 案 A 收官·01-25 二十五篇全毕
+
+Mon Nov 30 12:54:42 CST 2026（26 篇 管理员初始化 SetupAdmin 状态机·精读取证基线采集）
+go version go1.25.0 linux/amd64（/home/incast/.local/go/bin/go·CGO_ENABLED=1）
+基线: a9f3e084（v0.0.1709·01-25 全毕·25 复审通过；本轮纯文档零代码·授权范围 L0/I0 白盒）
+命令: CGO_ENABLED=1 $GO test ./internal/auth -run 'TestRepro26_' -count=1 -v（包内临时测试 zz_repro26_test.go·取证后即删）
+原始输出: evidence/setup-admin-state-machine-repro.txt（三阴案 A/B/C+正例 P+阳案规格 Y1/Y2/Y3）
+临时测试源码: evidence/setup-admin-repro-test-source.txt
+生产代码 SHA256: internal/auth/auth.go = aa93c2dbe6995a53fda528b6a5856d5896d933462b136a97b4a150be834f5ecf（取证前后一致·生产代码净改动零）
+设计权威: docs/31 D44 初始设置流程 (:48114-48130) + §34.12.x (:42785-42803)
+证据边界: 未验证生产首次配置事故/真实用户名分布/JWT sub 契约——不宣称

@@ -1,0 +1,82 @@
+# 审计 26 案A · SetupAdmin 初始化状态机阴阳实证（2026-11-30 · 代码基线 a9f3e084 v0.0.1709）
+
+## 取证方法
+
+- 目标：`internal/auth/auth.go:510-574`（`IsInitialized`/`GetUserInfo`/`ResetPassword`/`UpdateProfile`/`SetupAdmin`）、`:341-360`（`Login` 硬编码 `admin`）、`internal/api/auth_handler.go:78-127`（status/setup）、`web/src/views/auth/Login.vue:107-124`（前端 setup 流程）。
+- 方式：临时 Go 测试 `internal/auth/zz_repro26_test.go`（包内复用 `newAuthManager` + sqlite 内存库 + 真实 gorm repo），驱动**生产 `AuthManager.SetupAdmin`** 三阴案 + 正例对照；阳案用同文件内联参照实现 `repro26Correct` 演示整改应有语义。取证后临时测试已删，生产代码 SHA256 前后一致 `aa93c2dbe6995a53fda528b6a5856d5896d933462b136a97b4a150be834f5ecf`。
+- 关键输入：`password = "NewP@ss123!"`（满足 `ValidatePasswordStrength`：≥8 位 + 大小写 + 数字 + 特殊字符）。
+- 三阴案断言的是**当前错误行为**（复现证据）；整改后端到端锚须翻转为断言应有行为（见定案文档刀2）。
+- 正例 P：DB 已有 admin → 当前代码正确返回 409（证明缺陷集中在首次路径，不是全局崩溃）。
+- 阳案 Y1/Y2/Y3：参照实现演示整改目标语义（首次 admin 成功=0、失败不消耗门闩、非 admin 用户名也完整可用）——**参照实现非生产代码**，整改后锚须改驱动生产 `SetupAdmin`。
+
+## 环境
+
+- 时间：2026-11-30 12:54:42 CST（首轮 12:53:52，二轮补 Login 断言后重跑）
+- 工具：go1.25.0 linux/amd64（`/home/incast/.local/go/bin/go`，`CGO_ENABLED=1`）
+- 命令：`CGO_ENABLED=1 /home/incast/.local/go/bin/go test ./internal/auth -run 'TestRepro26_' -count=1 -v`
+- 退出码：0（三阴案 + 正例 + 阳案全部断言命中，测试 PASS 表示**缺陷按预期复现/规格按预期成立**）
+
+## 原始输出（去除 ANSI 色码，GORM `record not found` 日志为 IsInitialized 查库预期噪声）
+
+```
+# github.com/mattn/go-sqlite3
+sqlite3-binding.c: In function 'sqlite3ShadowTableName':
+sqlite3-binding.c:123133:9: warning: assignment discards 'const' qualifier from pointer target type [-Wdiscarded-qualifiers]
+123133 |   zTail = strrchr(zName, '_');
+       |         ^
+=== RUN   TestRepro26_A_FirstAdminSuccessReportedAsConflict
+
+2026/11/30 12:54:44 .../internal/auth/repository.go:20 record not found
+[0.066ms] [rows:0] SELECT * FROM `users` WHERE username = "admin" ORDER BY `users`.`id` LIMIT 1
+    zz_repro26_test.go:30: A: err=管理员账号已存在 code=40900 db_admin_count=1 IsInitialized=true
+--- PASS: TestRepro26_A_FirstAdminSuccessReportedAsConflict (0.42s)
+=== RUN   TestRepro26_B_ConsumedOnceThenFalseSuccess
+
+2026/11/30 12:54:44 .../internal/auth/repository.go:20 record not found
+[0.050ms] [rows:0] SELECT * FROM `users` WHERE username = "admin" ORDER BY `users`.`id` LIMIT 1
+
+2026/11/30 12:54:44 .../internal/auth/repository.go:20 record not found
+[0.049ms] [rows:0] SELECT * FROM `users` WHERE username = "admin" ORDER BY `users`.`id` LIMIT 1
+
+2026/11/30 12:54:44 .../internal/auth/repository.go:20 record not found
+[0.032ms] [rows:0] SELECT * FROM `users` WHERE username = "admin" ORDER BY `users`.`id` LIMIT 1
+    zz_repro26_test.go:44: B: first_err=用户名和密码不能为空 code=40001 second_err=<nil> code=0 db_user_count=0 IsInitialized=false
+--- PASS: TestRepro26_B_ConsumedOnceThenFalseSuccess (0.00s)
+=== RUN   TestRepro26_C_NonAdminNameHalfInitialized
+
+2026/11/30 12:54:44 .../internal/auth/repository.go:20 record not found
+[0.044ms] [rows:0] SELECT * FROM `users` WHERE username = "admin" ORDER BY `users`.`id` LIMIT 1
+
+2026/11/30 12:54:44 .../internal/auth/repository.go:20 record not found
+[0.068ms] [rows:0] SELECT * FROM `users` WHERE username = "admin" ORDER BY `users`.`id` LIMIT 1
+
+2026/11/30 12:54:44 .../internal/auth/repository.go:20 record not found
+[0.035ms] [rows:0] SELECT * FROM `users` WHERE username = "admin" ORDER BY `users`.`id` LIMIT 1
+
+2026/11/30 12:54:44 .../internal/auth/repository.go:20 record not found
+[0.034ms] [rows:0] SELECT * FROM `users` WHERE username = "admin" ORDER BY `users`.`id` LIMIT 1
+    zz_repro26_test.go:59: C: err=<nil> code=0 db_newadmin_count=1 IsInitialized=false GetUserInfo_err=record not found Login_err=用户名或密码错误 Login_code=40100
+--- PASS: TestRepro26_C_NonAdminNameHalfInitialized (0.76s)
+=== RUN   TestRepro26_Positive_AlreadyInitializedRejects
+    zz_repro26_test.go:70: P: err=管理员账号已存在 code=40900
+--- PASS: TestRepro26_Positive_AlreadyInitializedRejects (0.37s)
+=== RUN   TestRepro26_Yang_CorrectStateMachineSpec
+    zz_repro26_test.go:120: Y1: err=<nil> initialized=true
+    zz_repro26_test.go:130: Y2: first_err=密码长度至少 8 位 second_err=<nil> initialized=true
+    zz_repro26_test.go:139: Y3: err=<nil> initialized=true adminUser=newadmin
+--- PASS: TestRepro26_Yang_CorrectStateMachineSpec (1.12s)
+PASS
+ok  	github.com/ranfish/pt-forward/internal/auth	2.687s
+```
+
+## 结论对应
+
+- **A**：`SetupAdmin("admin", valid)` 实返 `40900 管理员账号已存在`，但 DB 确有 1 个 admin、`IsInitialized=true` → 建成却误报失败，前端 `handleSetup` 走 catch 不自动登录。
+- **B**：首次 `("", "")` 返 `40001`，第二次合规参数返 `nil`、DB 用户数 0、`IsInitialized=false` → 假成功 + 同进程再无初始化机会（不重启永久卡死）。
+- **C**：`SetupAdmin("newadmin", valid)` 返 `nil`、DB 有 newadmin，但 `IsInitialized=false`、`GetUserInfo=record not found`、`Login=40100` → 建成却完全不可用，且一次性门闩已消耗无法重建。
+- **P**：DB 已有 admin 时正确 409（对照，缺陷不在「已初始化拒绝」）。
+- **Y1/Y2/Y3**：整改语义参照实现三场景全绿，作为刀2阳案锚的可执行规格（整改后改驱动生产代码）。
+
+## 附录 · 临时测试源码（取证后已删，可用此复现）
+
+见本文件同级 `evidence/setup-admin-repro-test-source.txt`（同批落盘）；重建路径 `internal/auth/zz_repro26_test.go`，跑完即删。
