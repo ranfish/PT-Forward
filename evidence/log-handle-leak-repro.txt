@@ -5,10 +5,12 @@
 采集环境: Kali GNU/Linux Rolling / go version go1.25.0 linux/amd64 / CGO_ENABLED=1
 基线: 9d386e24（v0.0.1702·审计 23 案A 收官·01-23 二十三篇全毕）
 授权: L0/I0 白盒只读（临时包内测试取证后即删·工作区复原 git status -sb = ## main...origin/main）
-目标源码: internal/api/system_handler.go handleListLogs（:194-282）
+目标源码: internal/api/system_handler.go handleListLogs（:194-280）
+行号说明: 2026-11-30 以 `nl -ba internal/api/system_handler.go | sed -n '194,281p'` 重新取值，
+          初版沿用的早期笔记行号（:238/:240/:246）有误，已按权威值订正（详见本文第一节）。
 
 ------------------------------------------------------------
-一、静态锚（sed -n '194,282p' internal/api/system_handler.go 关键行）
+一、静态锚（权威输出：`nl -ba internal/api/system_handler.go | sed -n '194,281p'`，2026-11-30 重取）
 ------------------------------------------------------------
 194: func (h *SystemHandler) handleListLogs(w http.ResponseWriter, r *http.Request) {
 195: 	limit := int64(100)
@@ -19,16 +21,52 @@
 200: 		}
 219: 	matches, _ := filepath.Glob(filepath.Join(logDir, "pt-forward-*.log"))
 220: 	matches2, _ := filepath.Glob(filepath.Join(logDir, "pt-forward-*.log.gz"))
+221: 	matches = append(matches, matches2...)
+226: 	sort.Sort(sort.Reverse(sort.StringSlice(matches)))
+228: 	count := int64(0)
 229: 	for i := 0; i < len(matches) && count < limit; i++ {
-231: 		if strings.HasSuffix(path, ".gz") {
-232: 			gf, err := os.Open(path)
-236: 			gz, err := gzip.NewReader(gf)
-238: 				_ = gf.Close()      // 仅 NewReader 失败分支关闭
-240: 			defer func() { _ = gz.Close() }()   // 【缺陷 A】gz.Close 不关底层 gf
-241: 			scanner = bufio.NewScanner(gz)
-243: 			f, err := os.Open(path)
-246: 			defer func() { _ = f.Close() }()    // 【缺陷 B】循环内 defer，函数级累积
-247: 			scanner = bufio.NewScanner(f)
+230: 		path := matches[i]
+231: 		var scanner *bufio.Scanner
+232: 		if strings.HasSuffix(path, ".gz") {
+233: 			gf, err := os.Open(path) //nolint:gosec // 日志目录内部文件
+234: 			if err != nil {
+235: 				continue
+236: 			}
+237: 			gz, err := gzip.NewReader(gf)
+238: 			if err != nil {
+239: 				_ = gf.Close()      // 仅 NewReader 失败分支关闭（成功路径无 gf.Close）
+240: 				continue
+241: 			}
+242: 			defer func() { _ = gz.Close() }()   // 【缺陷 A】gz.Close 不关底层 gf（标准库明示）
+243: 			scanner = bufio.NewScanner(gz)
+244: 		} else {
+245: 			f, err := os.Open(path) //nolint:gosec // 日志目录内部文件
+246: 			if err != nil {
+247: 				continue
+248: 			}
+249: 			defer func() { _ = f.Close() }()    // 【缺陷 B】循环内 defer，函数级累积
+250: 			scanner = bufio.NewScanner(f)
+251: 		}
+252: 		scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+253: 		var allLines []string
+254: 		for scanner.Scan() {
+255: 			allLines = append(allLines, scanner.Text())
+256: 		}
+258: 		for j := len(allLines) - 1; j >= 0 && count < limit; j-- {
+272: 			count++
+273: 		}
+274: 	}
+275:
+276: 	Success(w, map[string]interface{}{
+277: 		"items": entries,
+278: 		"total": len(entries),
+279: 	})
+280: }
+
+订正记录: 初版静态锚沿用早期手写笔记行号（gf 打开 :232 / NewReader :236 / 失败关 gf :238 /
+          defer gz :240 / f 打开 :243 / defer f :246），与基线源码不符；2026-11-30 以
+          `nl -ba ... | sed -n '194,281p'` 重取，权威值为 :233 / :237 / :239 / :242 / :245 / :249。
+          两处缺陷的定性、离线数据与结论不变，仅行号订正。
 
 ------------------------------------------------------------
 二、标准库确证（gzip.Reader.Close 不关底层 reader）
@@ -90,7 +128,7 @@ ok  	github.com/ranfish/pt-forward/internal/api	0.078s
   - plain 场景返回后 retained=0 → 同函数 defer f.Close() 在函数返回时确实执行（正例对照）；
   - 两场景请求期间 peak-base=60 → 循环内 defer 把每份文件的 Close 推迟到函数返回，
     60 份 fd 在请求处理期间同时占用（limit 可到 1000，并发请求放大）。
-  - 关键差异仅「底层 gf 是否关闭」，故 gz 分支滞留可归因到 :240 的defer 形态。
+  - 关键差异仅「底层 gf 是否关闭」，故 gz 分支滞留可归因到 :242 的 defer 形态。
 
 ------------------------------------------------------------
 五、取证过程诚实记录（首版断言假设错误，保留以呈现证据演变）
