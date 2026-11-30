@@ -1,0 +1,197 @@
+================================================================================
+审计 33 — OrphanFiles.vue 卸载定时器未清理 · 离线取证原始输出
+================================================================================
+采集时间：2026-11-30
+目标：PT-Forward 前端孤儿文件页（白盒源码精读 + 本地离线复现，不碰靶机/生产/用户数据）
+基线：git HEAD 3678de9e（32 篇 F-02 并入定案已推送·纯文档零生产代码改动）
+工具版本：node v22.23.5 / npm 10.9.9 / vitest 4.1.6 / vue 3.5.33 /
+  @vue/test-utils 2.4.10 / happy-dom 20.9.0（详见 evidence/tool-versions.txt）
+命令：
+  export LANG=C LC_ALL=C
+  PATH=/home/incast/.local/node22/bin:$PATH
+  cd web && npx vitest run src/views/system/zz_repro33.test.ts --reporter=verbose
+临时测试：web/src/views/system/zz_repro33.test.ts（取证后即删，不入库）
+
+生产文件 SHA256（取证前后一致·工作区零生产改动）：
+  0e7eb8a79ab80d565e39702f69dc91a89d31eebcc5cc317e73b9b6f9c28c082c  OrphanFiles.vue
+
+缺陷形态（精读）：
+  :430  recoverOrphan 内 setInterval（onProgress 进度上报）—— :461 finally clearInterval(timer)，正例，非缺陷
+  :478  recover() 成功分支 setTimeout(() => fetchOrphans(), 2000)——裸句柄，无 clearTimeout
+  :566  batchRecover() 有 found 分支 setTimeout(() => fetchOrphans(), 2000)——裸句柄，无 clearTimeout
+  :643  onMounted 独存；全文无 onUnmounted/onBeforeUnmount
+  设计权威 docs/31 §59.32 修复清单第 6 项(:68021) 直接点名
+    「OrphanFiles.vue 恢复轮询 onUnmounted 清理（防离开页面定时器泄漏与死组件写入）」
+    ——实现违反既有设计（比 28 篇更强：设计条目原始点名对象反而漏网）
+
+取证分两层：
+  A) 静态形态锚（?raw 读真实生产 .vue 源码）——A1 无卸载钩子翻红、A2 两处裸刷新 timer 翻红、
+     A3 正例（setInterval/finally/clearInterval 共存）常绿、A4 注入自证（句柄捕获 + onUnmounted
+     清理后 A1/A2 转绿，证明锚非恒红虚锚）。
+  B) 行为阴阳复现（真实 Vue 生命周期 + fake timers，与生产同构的最小组件）——
+     B1 阴案实测「卸载后到点仍触发 fetchOrphans」、B2 阳案补清理后归零。
+     注：行为层用同构最小组件，非挂载真实大组件（依赖重、内部 ref 不暴露）；
+     针对真实源码的确凿结论以 A 层静态锚为准，B 层证因果机制。
+
+预期终态：A1/A2 两条翻红（缺陷存在）+ A3/A4/B1/B2 四条通过（正例/自证/阴阳）。
+下方为两轮原始输出（两轮一致）。
+
+================================================================================
+
+
+=== RUN 1 ===
+
+ RUN  v4.1.6 /home/incast/work/engagements/10.0.0.49/PT-Forward/web
+
+stdout | src/views/system/zz_repro33.test.ts > A 静态形态锚（真实生产 OrphanFiles.vue 源码） > A1 当前应有卸载钩子（当前翻红——全文仅 onMounted，无 onUnmounted/onBeforeUnmount）
+[A1] {"hasUnmount":false,"bareRefresh":2,"intervalClearedInFinally":true}
+
+stdout | src/views/system/zz_repro33.test.ts > A 静态形态锚（真实生产 OrphanFiles.vue 源码） > A2 当前不应有裸的延迟刷新 timer（当前翻红——:478/:566 两处 setTimeout 无句柄无清理）
+[A2] {"hasUnmount":false,"bareRefresh":2,"intervalClearedInFinally":true}
+
+stdout | src/views/system/zz_repro33.test.ts > A 静态形态锚（真实生产 OrphanFiles.vue 源码） > A3 正例：recoverOrphan 的 setInterval 在 finally 内 clearInterval（文件内已有正确清理范式，常绿）
+[A3] {"hasUnmount":false,"bareRefresh":2,"intervalClearedInFinally":true}
+
+stdout | src/views/system/zz_repro33.test.ts > A 静态形态锚（真实生产 OrphanFiles.vue 源码） > A4 锚自证：注入句柄捕获 + onUnmounted 清理后 A1/A2 应转绿（证明锚非恒红虚锚）
+[A4] {"hasUnmount":true,"bareRefresh":0,"intervalClearedInFinally":true}
+
+stdout | src/views/system/zz_repro33.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B1 阴案：延迟刷新 timer 未清——卸载后到点仍触发 fetchOrphans（翻红证明 bug 机制）
+[B1] 卸载后 calls= ["fetchOrphans"]
+
+stdout | src/views/system/zz_repro33.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B2 阳案：补 onUnmounted 清理——卸载后不再触发
+[B2] 卸载后 calls= []
+
+ × src/views/system/zz_repro33.test.ts > A 静态形态锚（真实生产 OrphanFiles.vue 源码） > A1 当前应有卸载钩子（当前翻红——全文仅 onMounted，无 onUnmounted/onBeforeUnmount） 13ms
+   → OrphanFiles.vue 应有 onUnmounted/onBeforeUnmount 清理钩子: expected false to be true // Object.is equality
+ × src/views/system/zz_repro33.test.ts > A 静态形态锚（真实生产 OrphanFiles.vue 源码） > A2 当前不应有裸的延迟刷新 timer（当前翻红——:478/:566 两处 setTimeout 无句柄无清理） 2ms
+   → 裸 setTimeout(() => fetchOrphans(), 2000) 数量应为 0: expected 2 to be +0 // Object.is equality
+ ✓ src/views/system/zz_repro33.test.ts > A 静态形态锚（真实生产 OrphanFiles.vue 源码） > A3 正例：recoverOrphan 的 setInterval 在 finally 内 clearInterval（文件内已有正确清理范式，常绿） 1ms
+ ✓ src/views/system/zz_repro33.test.ts > A 静态形态锚（真实生产 OrphanFiles.vue 源码） > A4 锚自证：注入句柄捕获 + onUnmounted 清理后 A1/A2 应转绿（证明锚非恒红虚锚） 1ms
+ ✓ src/views/system/zz_repro33.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B1 阴案：延迟刷新 timer 未清——卸载后到点仍触发 fetchOrphans（翻红证明 bug 机制） 23ms
+ ✓ src/views/system/zz_repro33.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B2 阳案：补 onUnmounted 清理——卸载后不再触发 4ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/views/system/zz_repro33.test.ts > A 静态形态锚（真实生产 OrphanFiles.vue 源码） > A1 当前应有卸载钩子（当前翻红——全文仅 onMounted，无 onUnmounted/onBeforeUnmount）
+AssertionError: OrphanFiles.vue 应有 onUnmounted/onBeforeUnmount 清理钩子: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ src/views/system/zz_repro33.test.ts:24:81
+     22|   it('A1 当前应有卸载钩子（当前翻红——全文仅 onMounted，无 onUnmounted/onBeforeUnmount）',…
+     23|     console.log('[A1]', JSON.stringify(a))
+     24|     expect(a.hasUnmount, 'OrphanFiles.vue 应有 onUnmounted/onBeforeUnmou…
+       |                                                                                 ^
+     25|   })
+     26|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  src/views/system/zz_repro33.test.ts > A 静态形态锚（真实生产 OrphanFiles.vue 源码） > A2 当前不应有裸的延迟刷新 timer（当前翻红——:478/:566 两处 setTimeout 无句柄无清理）
+AssertionError: 裸 setTimeout(() => fetchOrphans(), 2000) 数量应为 0: expected 2 to be +0 // Object.is equality
+
+- Expected
++ Received
+
+- 0
++ 2
+
+ ❯ src/views/system/zz_repro33.test.ts:29:78
+     27|   it('A2 当前不应有裸的延迟刷新 timer（当前翻红——:478/:566 两处 setTimeout 无句柄无清理）', () …
+     28|     console.log('[A2]', JSON.stringify(a))
+     29|     expect(a.bareRefresh, '裸 setTimeout(() => fetchOrphans(), 2000) 数量…
+       |                                                                              ^
+     30|   })
+     31|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 4 passed (6)
+   Start at  20:58:04
+   Duration  1.02s (transform 71ms, setup 0ms, import 233ms, tests 45ms, environment 456ms)
+
+
+
+=== RUN 2 ===
+
+ RUN  v4.1.6 /home/incast/work/engagements/10.0.0.49/PT-Forward/web
+
+stdout | src/views/system/zz_repro33.test.ts > A 静态形态锚（真实生产 OrphanFiles.vue 源码） > A1 当前应有卸载钩子（当前翻红——全文仅 onMounted，无 onUnmounted/onBeforeUnmount）
+[A1] {"hasUnmount":false,"bareRefresh":2,"intervalClearedInFinally":true}
+
+stdout | src/views/system/zz_repro33.test.ts > A 静态形态锚（真实生产 OrphanFiles.vue 源码） > A2 当前不应有裸的延迟刷新 timer（当前翻红——:478/:566 两处 setTimeout 无句柄无清理）
+[A2] {"hasUnmount":false,"bareRefresh":2,"intervalClearedInFinally":true}
+
+stdout | src/views/system/zz_repro33.test.ts > A 静态形态锚（真实生产 OrphanFiles.vue 源码） > A3 正例：recoverOrphan 的 setInterval 在 finally 内 clearInterval（文件内已有正确清理范式，常绿）
+[A3] {"hasUnmount":false,"bareRefresh":2,"intervalClearedInFinally":true}
+
+stdout | src/views/system/zz_repro33.test.ts > A 静态形态锚（真实生产 OrphanFiles.vue 源码） > A4 锚自证：注入句柄捕获 + onUnmounted 清理后 A1/A2 应转绿（证明锚非恒红虚锚）
+[A4] {"hasUnmount":true,"bareRefresh":0,"intervalClearedInFinally":true}
+
+stdout | src/views/system/zz_repro33.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B1 阴案：延迟刷新 timer 未清——卸载后到点仍触发 fetchOrphans（翻红证明 bug 机制）
+[B1] 卸载后 calls= ["fetchOrphans"]
+
+stdout | src/views/system/zz_repro33.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B2 阳案：补 onUnmounted 清理——卸载后不再触发
+[B2] 卸载后 calls= []
+
+ × src/views/system/zz_repro33.test.ts > A 静态形态锚（真实生产 OrphanFiles.vue 源码） > A1 当前应有卸载钩子（当前翻红——全文仅 onMounted，无 onUnmounted/onBeforeUnmount） 15ms
+   → OrphanFiles.vue 应有 onUnmounted/onBeforeUnmount 清理钩子: expected false to be true // Object.is equality
+ × src/views/system/zz_repro33.test.ts > A 静态形态锚（真实生产 OrphanFiles.vue 源码） > A2 当前不应有裸的延迟刷新 timer（当前翻红——:478/:566 两处 setTimeout 无句柄无清理） 2ms
+   → 裸 setTimeout(() => fetchOrphans(), 2000) 数量应为 0: expected 2 to be +0 // Object.is equality
+ ✓ src/views/system/zz_repro33.test.ts > A 静态形态锚（真实生产 OrphanFiles.vue 源码） > A3 正例：recoverOrphan 的 setInterval 在 finally 内 clearInterval（文件内已有正确清理范式，常绿） 1ms
+ ✓ src/views/system/zz_repro33.test.ts > A 静态形态锚（真实生产 OrphanFiles.vue 源码） > A4 锚自证：注入句柄捕获 + onUnmounted 清理后 A1/A2 应转绿（证明锚非恒红虚锚） 1ms
+ ✓ src/views/system/zz_repro33.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B1 阴案：延迟刷新 timer 未清——卸载后到点仍触发 fetchOrphans（翻红证明 bug 机制） 27ms
+ ✓ src/views/system/zz_repro33.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B2 阳案：补 onUnmounted 清理——卸载后不再触发 4ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/views/system/zz_repro33.test.ts > A 静态形态锚（真实生产 OrphanFiles.vue 源码） > A1 当前应有卸载钩子（当前翻红——全文仅 onMounted，无 onUnmounted/onBeforeUnmount）
+AssertionError: OrphanFiles.vue 应有 onUnmounted/onBeforeUnmount 清理钩子: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ src/views/system/zz_repro33.test.ts:24:81
+     22|   it('A1 当前应有卸载钩子（当前翻红——全文仅 onMounted，无 onUnmounted/onBeforeUnmount）',…
+     23|     console.log('[A1]', JSON.stringify(a))
+     24|     expect(a.hasUnmount, 'OrphanFiles.vue 应有 onUnmounted/onBeforeUnmou…
+       |                                                                                 ^
+     25|   })
+     26|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  src/views/system/zz_repro33.test.ts > A 静态形态锚（真实生产 OrphanFiles.vue 源码） > A2 当前不应有裸的延迟刷新 timer（当前翻红——:478/:566 两处 setTimeout 无句柄无清理）
+AssertionError: 裸 setTimeout(() => fetchOrphans(), 2000) 数量应为 0: expected 2 to be +0 // Object.is equality
+
+- Expected
++ Received
+
+- 0
++ 2
+
+ ❯ src/views/system/zz_repro33.test.ts:29:78
+     27|   it('A2 当前不应有裸的延迟刷新 timer（当前翻红——:478/:566 两处 setTimeout 无句柄无清理）', () …
+     28|     console.log('[A2]', JSON.stringify(a))
+     29|     expect(a.bareRefresh, '裸 setTimeout(() => fetchOrphans(), 2000) 数量…
+       |                                                                              ^
+     30|   })
+     31|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 4 passed (6)
+   Start at  20:58:06
+   Duration  945ms (transform 60ms, setup 0ms, import 214ms, tests 54ms, environment 407ms)
+
