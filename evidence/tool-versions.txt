@@ -161,3 +161,17 @@ Go go1.25.0 linux/amd64（/home/incast/.local/go/bin/go·CGO_ENABLED=1）
 生产两文件 SHA256（取证前后一致·工作区零生产改动）: manager.go=9c370832ecfdb023ac94c9408e5ca99f74fbe038e2b086ccb1bbbc0758d8c270 · manager_test.go=c6e8aa37d1a204eab36f37a695e36495fa0a051d31d2a856a4096224e26bae54
 设计权威核查: docs/31 §50.8(:57143-57151)「reload 时旧 HTTP 连接池须显式 Close」+ §59.22(:67087-67104) 全量 Reload/单客户端 ReloadClient 两路径并存——既有设计锚·实现违反设计（F-01）·刀2 引用既有条目不改正文
 证据边界: 未验证生产 fd 累积事故/Reload 频率/真实连接释放数量——不宣称事故；§50.8 字面写「被移除的旧 client」而本篇聚焦同 ID 覆盖替换（意图内但未逐字点名）诚实登记
+
+Mon Nov 30 19:22-19:25 CST 2026（32 篇 A4 孤儿扫描端点解锁后无锁读共享字段·精读取证）
+Go go1.25.0 linux/amd64（/home/incast/.local/go/bin/go·CGO_ENABLED=1·go test -race 竞态检测）
+基线: 3d7d6f32（31 篇定案已推送·纯文档零生产代码改动·生产源码自 1ed0ecde 未变；本轮纯文档零代码·授权范围 L0/I0-I1 白盒）
+命令: cd internal/api && CGO_ENABLED=1 /home/incast/.local/go/bin/go test -race -run '^TestRepro32_' -v -count=1 .（包内临时测试 zz_repro32_test.go·取证后即删）
+原始输出: evidence/orphan-scan-unlocked-read-race-repro.txt（610 行·两轮一致：写 :108 对读 :114 DATA RACE 栈稳定复现）
+阴案 A（生产 handleScan 解锁后 :114 裸读 vs 同构锁内写·5000x2 轮）: -race 检出 DATA RACE（写栈顶 orphan_handler.go:108 / 读栈顶 :114）翻红
+同型 A2（3 个真实 handleScan 并发·2000x3 轮·F-02 独立登记不并入刀1）: 另检出 scanner.go:28 Scanner.SetIgnoredPaths 无锁写 map 竞态 + A4 的 :108/:114 竞态
+正例 P（生产 handleList RLock 读 + 持 Lock 写·400x2 轮）: -race 零告警 绿
+阳案 B（测试内同构修复版：锁内快照 scannedAt + 锁外局部值）: -race 零告警 绿
+静态形态锚（go/ast 位置敏感· Success(w,map{...}) 两实参解析 + defer RUnlock 区间处理）: A 当前红（:114 锁外裸读）·P 绿（:126 在 RLock 区间）·S 注入自证绿（限 handleScan 行号替换后 A 翻绿）
+生产两文件 SHA256（取证前后一致·工作区零生产改动）: orphan_handler.go=119a7fabd3e8cd0b8070372a3a28ebc00a38e9abb67bc6ebe7a79c4e45e0d677 · scanner.go=afa56d231d61ca100e05d13598ba6779f39c1e55bb5906d64e1cc6c0473377f2
+设计权威核查: docs/31 §59.314(:74459-74469) 只管 skipped_paths 可观测化——设计层无通用同步铁律（空白）·但代码层 handleList:120-121/handleRecover:149-157 的 RLock 为正例铁证·定性「实现内部不对称」·刀2 不擅自改设计正文
+证据边界: 未验证生产真实并发扫描/错误响应/事故/竞态窗口宽度/F-02 生产可达性——不宣称事故；取证迭代两处工程缺陷（单 scan+list 组合无写读竞态·静态锚两实参/注入行号）已自审修正并两轮复核一致

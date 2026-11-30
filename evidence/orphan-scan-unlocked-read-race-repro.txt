@@ -1,0 +1,610 @@
+代码质量审计 32（A4 孤儿扫描端点解锁后无锁读共享字段）离线 -race 取证原始记录
+================================================================================
+
+- 时间：2026-11-30 19:22-19:25 CST（两轮）
+- 基线：HEAD = origin/main = 3d7d6f328e74cdb2cd21dbdfa04ea5580f711e64（31 篇定案已推送）
+- 工具：Go go1.25.0 linux/amd64（/home/incast/.local/go/bin/go），CGO_ENABLED=1，Linux 竞态检测器（-race）
+- 授权：L0（只读）/ I0-I1（白盒源码精读 + 本地离线驱动）；不碰靶机/生产/真实用户数据
+- 命令（两轮同）：
+    cd internal/api
+    CGO_ENABLED=1 /home/incast/.local/go/bin/go test -race -run '^TestRepro32_' -v -count=1 .
+- 临时测试：internal/api/zz_repro32_test.go（包内，直接 import 生产包；取证后已删除，源码全文见文末）
+- 构造说明：零值 orphan.Scanner（provider==nil → scanner.go:64-66 早返回空 ScanResult），
+  因此无需 DB/provider/adapter 即可用 httptest 直驱生产 handleScan / handleList。
+- 阴案 A 隔离说明：主阴案用「生产 handleScan（:108 写 + :114 解锁后裸读）」并发「与 :105-109
+  完全同构的 h.mu.Lock()/写 scannedAt/Unlock()」——避免多 handleScan 并发时
+  Scanner.SetIgnoredPaths（scanner.go:28）的独立竞态混淆 A4 取证；该独立竞态另以同型 A2 登记。
+- 先前的取证迭代记录（诚实留痕）：最初用「单 handleScan + handleList」并发未检出竞态——
+  因为 handleList 的 RLock 读与锁内写存在 happens-before，不构成写-读竞态；改为并发写侧后
+  稳定检出。静态锚首版亦有两处工程缺陷（Success(w, map{...}) 两实参解析漏检；注入点未按 AST
+  行号限定导致误改 handleList 正例），均已自审修正并重跑两轮一致。
+
+--------------------------------------------------------------------------------
+第 1 轮原始输出
+--------------------------------------------------------------------------------
+# github.com/mattn/go-sqlite3
+sqlite3-binding.c: In function 'sqlite3ShadowTableName':
+sqlite3-binding.c:123133:9: warning: assignment discards 'const' qualifier from pointer target type [-Wdiscarded-qualifiers]
+123133 |   zTail = strrchr(zName, '_');
+       |         ^
+=== RUN   TestRepro32_UnlockedReadRace
+==================
+WARNING: DATA RACE
+Write at 0x00c00023af18 by goroutine 38:
+  github.com/ranfish/pt-forward/internal/api.TestRepro32_UnlockedReadRace.func2()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/zz_repro32_test.go:82 +0x10c
+
+Previous read at 0x00c00023af18 by goroutine 37:
+  runtime.convT()
+      /home/incast/.local/go/src/runtime/iface.go:334 +0x0
+  github.com/ranfish/pt-forward/internal/api.(*OrphanHandler).handleScan()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/orphan_handler.go:114 +0x793
+  github.com/ranfish/pt-forward/internal/api.repro32Scan()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/zz_repro32_test.go:31 +0x164
+  github.com/ranfish/pt-forward/internal/api.TestRepro32_UnlockedReadRace.func1()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/zz_repro32_test.go:75 +0x99
+
+Goroutine 38 (running) created at:
+  github.com/ranfish/pt-forward/internal/api.TestRepro32_UnlockedReadRace()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/zz_repro32_test.go:78 +0x48c
+  testing.tRunner()
+      /home/incast/.local/go/src/testing/testing.go:1934 +0x21c
+  testing.(*T).Run.gowrap1()
+      /home/incast/.local/go/src/testing/testing.go:1997 +0x44
+
+Goroutine 37 (running) created at:
+  github.com/ranfish/pt-forward/internal/api.TestRepro32_UnlockedReadRace()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/zz_repro32_test.go:72 +0x3e4
+  testing.tRunner()
+      /home/incast/.local/go/src/testing/testing.go:1934 +0x21c
+  testing.(*T).Run.gowrap1()
+      /home/incast/.local/go/src/testing/testing.go:1997 +0x44
+==================
+    zz_repro32_test.go:87: [阴案A] 生产 handleScan 解锁后裸读 vs 同构锁内写，5000x2 轮（-race 检出 :108/:114 DATA RACE 即锚红）
+    testing.go:1617: race detected during execution of test
+--- FAIL: TestRepro32_UnlockedReadRace (0.41s)
+=== RUN   TestRepro32_A2ConcurrentScansExtraRace
+==================
+WARNING: DATA RACE
+Write at 0x00c00098b460 by goroutine 40:
+  github.com/ranfish/pt-forward/internal/orphan.(*Scanner).SetIgnoredPaths()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/orphan/scanner.go:28 +0x57
+  github.com/ranfish/pt-forward/internal/api.(*OrphanHandler).handleScan()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/orphan_handler.go:93 +0x38b
+  github.com/ranfish/pt-forward/internal/api.repro32Scan()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/zz_repro32_test.go:31 +0x164
+  github.com/ranfish/pt-forward/internal/api.TestRepro32_A2ConcurrentScansExtraRace.func1()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/zz_repro32_test.go:100 +0x99
+
+Previous write at 0x00c00098b460 by goroutine 42:
+  github.com/ranfish/pt-forward/internal/orphan.(*Scanner).SetIgnoredPaths()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/orphan/scanner.go:28 +0x57
+  github.com/ranfish/pt-forward/internal/api.(*OrphanHandler).handleScan()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/orphan_handler.go:93 +0x38b
+  github.com/ranfish/pt-forward/internal/api.repro32Scan()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/zz_repro32_test.go:31 +0x164
+  github.com/ranfish/pt-forward/internal/api.TestRepro32_A2ConcurrentScansExtraRace.func1()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/zz_repro32_test.go:100 +0x99
+
+Goroutine 40 (running) created at:
+  github.com/ranfish/pt-forward/internal/api.TestRepro32_A2ConcurrentScansExtraRace()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/zz_repro32_test.go:97 +0x339
+  testing.tRunner()
+      /home/incast/.local/go/src/testing/testing.go:1934 +0x21c
+  testing.(*T).Run.gowrap1()
+      /home/incast/.local/go/src/testing/testing.go:1997 +0x44
+
+Goroutine 42 (running) created at:
+  github.com/ranfish/pt-forward/internal/api.TestRepro32_A2ConcurrentScansExtraRace()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/zz_repro32_test.go:97 +0x339
+  testing.tRunner()
+      /home/incast/.local/go/src/testing/testing.go:1934 +0x21c
+  testing.(*T).Run.gowrap1()
+      /home/incast/.local/go/src/testing/testing.go:1997 +0x44
+==================
+==================
+WARNING: DATA RACE
+Write at 0x00c000388558 by goroutine 40:
+  github.com/ranfish/pt-forward/internal/api.(*OrphanHandler).handleScan()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/orphan_handler.go:108 +0x5f7
+  github.com/ranfish/pt-forward/internal/api.repro32Scan()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/zz_repro32_test.go:31 +0x164
+  github.com/ranfish/pt-forward/internal/api.TestRepro32_A2ConcurrentScansExtraRace.func1()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/zz_repro32_test.go:100 +0x99
+
+Previous read at 0x00c000388558 by goroutine 42:
+  runtime.convT()
+      /home/incast/.local/go/src/runtime/iface.go:334 +0x0
+  github.com/ranfish/pt-forward/internal/api.(*OrphanHandler).handleScan()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/orphan_handler.go:114 +0x793
+  github.com/ranfish/pt-forward/internal/api.repro32Scan()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/zz_repro32_test.go:31 +0x164
+  github.com/ranfish/pt-forward/internal/api.TestRepro32_A2ConcurrentScansExtraRace.func1()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/zz_repro32_test.go:100 +0x99
+
+Goroutine 40 (running) created at:
+  github.com/ranfish/pt-forward/internal/api.TestRepro32_A2ConcurrentScansExtraRace()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/zz_repro32_test.go:97 +0x339
+  testing.tRunner()
+      /home/incast/.local/go/src/testing/testing.go:1934 +0x21c
+  testing.(*T).Run.gowrap1()
+      /home/incast/.local/go/src/testing/testing.go:1997 +0x44
+
+Goroutine 42 (running) created at:
+  github.com/ranfish/pt-forward/internal/api.TestRepro32_A2ConcurrentScansExtraRace()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/zz_repro32_test.go:97 +0x339
+  testing.tRunner()
+      /home/incast/.local/go/src/testing/testing.go:1934 +0x21c
+  testing.(*T).Run.gowrap1()
+      /home/incast/.local/go/src/testing/testing.go:1997 +0x44
+==================
+    zz_repro32_test.go:105: [同型A2] 3x2000 轮真实并发扫描端点：应同时登记 :108/:114（A4）与 scanner.go:28（F-02 独立）两条竞态
+    testing.go:1617: race detected during execution of test
+--- FAIL: TestRepro32_A2ConcurrentScansExtraRace (0.78s)
+=== RUN   TestRepro32_PositiveListRLock
+    zz_repro32_test.go:128: [正例P] 生产 handleList 持 RLock 读 + 持 Lock 写，400x2 轮完成（-race 零告警=绿）
+--- PASS: TestRepro32_PositiveListRLock (0.03s)
+=== RUN   TestRepro32_FixedSnapshotNoRace
+    zz_repro32_test.go:149: [阳案B] 锁内快照 scannedAt + 锁外局部值，400x2 轮完成（-race 零告警=绿）
+--- PASS: TestRepro32_FixedSnapshotNoRace (0.07s)
+=== RUN   TestRepro32_StaticAnchors
+    zz_repro32_test.go:253: [静态锚A] handleScan scanned_at 取值="h.scannedAt"（源码行 114），锁外裸读=true（当前应 true=红，整改后须 false=绿）
+    zz_repro32_test.go:256: [静态锚P] handleList scanned_at 取值="h.scannedAt"（源码行 126），RLock 区间内=true（当前应 true=绿）
+    zz_repro32_test.go:272: [静态锚S] 注入修复形态后 A 缺陷检测=false（当前应 false=绿，证明 A 非恒红虚锚）
+--- PASS: TestRepro32_StaticAnchors (0.01s)
+FAIL
+FAIL	github.com/ranfish/pt-forward/internal/api	1.494s
+FAIL
+
+--------------------------------------------------------------------------------
+第 2 轮原始输出（与第 1 轮一致：两条 DATA RACE 栈、正例/阳案/静态锚结论相同）
+--------------------------------------------------------------------------------
+# github.com/mattn/go-sqlite3
+sqlite3-binding.c: In function 'sqlite3ShadowTableName':
+sqlite3-binding.c:123133:9: warning: assignment discards 'const' qualifier from pointer target type [-Wdiscarded-qualifiers]
+123133 |   zTail = strrchr(zName, '_');
+       |         ^
+=== RUN   TestRepro32_UnlockedReadRace
+==================
+WARNING: DATA RACE
+Write at 0x00c0001e0d78 by goroutine 38:
+  github.com/ranfish/pt-forward/internal/api.TestRepro32_UnlockedReadRace.func2()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/zz_repro32_test.go:82 +0x10c
+
+Previous read at 0x00c0001e0d78 by goroutine 37:
+  runtime.convT()
+      /home/incast/.local/go/src/runtime/iface.go:334 +0x0
+  github.com/ranfish/pt-forward/internal/api.(*OrphanHandler).handleScan()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/orphan_handler.go:114 +0x793
+  github.com/ranfish/pt-forward/internal/api.repro32Scan()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/zz_repro32_test.go:31 +0x164
+  github.com/ranfish/pt-forward/internal/api.TestRepro32_UnlockedReadRace.func1()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/zz_repro32_test.go:75 +0x99
+
+Goroutine 38 (running) created at:
+  github.com/ranfish/pt-forward/internal/api.TestRepro32_UnlockedReadRace()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/zz_repro32_test.go:78 +0x48c
+  testing.tRunner()
+      /home/incast/.local/go/src/testing/testing.go:1934 +0x21c
+  testing.(*T).Run.gowrap1()
+      /home/incast/.local/go/src/testing/testing.go:1997 +0x44
+
+Goroutine 37 (running) created at:
+  github.com/ranfish/pt-forward/internal/api.TestRepro32_UnlockedReadRace()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/zz_repro32_test.go:72 +0x3e4
+  testing.tRunner()
+      /home/incast/.local/go/src/testing/testing.go:1934 +0x21c
+  testing.(*T).Run.gowrap1()
+      /home/incast/.local/go/src/testing/testing.go:1997 +0x44
+==================
+    zz_repro32_test.go:87: [阴案A] 生产 handleScan 解锁后裸读 vs 同构锁内写，5000x2 轮（-race 检出 :108/:114 DATA RACE 即锚红）
+    testing.go:1617: race detected during execution of test
+--- FAIL: TestRepro32_UnlockedReadRace (0.44s)
+=== RUN   TestRepro32_A2ConcurrentScansExtraRace
+==================
+WARNING: DATA RACE
+Write at 0x00c0004f4a20 by goroutine 40:
+  github.com/ranfish/pt-forward/internal/orphan.(*Scanner).SetIgnoredPaths()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/orphan/scanner.go:28 +0x57
+  github.com/ranfish/pt-forward/internal/api.(*OrphanHandler).handleScan()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/orphan_handler.go:93 +0x38b
+  github.com/ranfish/pt-forward/internal/api.repro32Scan()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/zz_repro32_test.go:31 +0x164
+  github.com/ranfish/pt-forward/internal/api.TestRepro32_A2ConcurrentScansExtraRace.func1()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/zz_repro32_test.go:100 +0x99
+
+Previous write at 0x00c0004f4a20 by goroutine 42:
+  github.com/ranfish/pt-forward/internal/orphan.(*Scanner).SetIgnoredPaths()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/orphan/scanner.go:28 +0x57
+  github.com/ranfish/pt-forward/internal/api.(*OrphanHandler).handleScan()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/orphan_handler.go:93 +0x38b
+  github.com/ranfish/pt-forward/internal/api.repro32Scan()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/zz_repro32_test.go:31 +0x164
+  github.com/ranfish/pt-forward/internal/api.TestRepro32_A2ConcurrentScansExtraRace.func1()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/zz_repro32_test.go:100 +0x99
+
+Goroutine 40 (running) created at:
+  github.com/ranfish/pt-forward/internal/api.TestRepro32_A2ConcurrentScansExtraRace()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/zz_repro32_test.go:97 +0x339
+  testing.tRunner()
+      /home/incast/.local/go/src/testing/testing.go:1934 +0x21c
+  testing.(*T).Run.gowrap1()
+      /home/incast/.local/go/src/testing/testing.go:1997 +0x44
+
+Goroutine 42 (running) created at:
+  github.com/ranfish/pt-forward/internal/api.TestRepro32_A2ConcurrentScansExtraRace()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/zz_repro32_test.go:97 +0x339
+  testing.tRunner()
+      /home/incast/.local/go/src/testing/testing.go:1934 +0x21c
+  testing.(*T).Run.gowrap1()
+      /home/incast/.local/go/src/testing/testing.go:1997 +0x44
+==================
+==================
+WARNING: DATA RACE
+Write at 0x00c0001e0f18 by goroutine 40:
+  github.com/ranfish/pt-forward/internal/api.(*OrphanHandler).handleScan()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/orphan_handler.go:108 +0x5f7
+  github.com/ranfish/pt-forward/internal/api.repro32Scan()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/zz_repro32_test.go:31 +0x164
+  github.com/ranfish/pt-forward/internal/api.TestRepro32_A2ConcurrentScansExtraRace.func1()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/zz_repro32_test.go:100 +0x99
+
+Previous read at 0x00c0001e0f18 by goroutine 42:
+  runtime.convT()
+      /home/incast/.local/go/src/runtime/iface.go:334 +0x0
+  github.com/ranfish/pt-forward/internal/api.(*OrphanHandler).handleScan()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/orphan_handler.go:114 +0x793
+  github.com/ranfish/pt-forward/internal/api.repro32Scan()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/zz_repro32_test.go:31 +0x164
+  github.com/ranfish/pt-forward/internal/api.TestRepro32_A2ConcurrentScansExtraRace.func1()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/zz_repro32_test.go:100 +0x99
+
+Goroutine 40 (running) created at:
+  github.com/ranfish/pt-forward/internal/api.TestRepro32_A2ConcurrentScansExtraRace()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/zz_repro32_test.go:97 +0x339
+  testing.tRunner()
+      /home/incast/.local/go/src/testing/testing.go:1934 +0x21c
+  testing.(*T).Run.gowrap1()
+      /home/incast/.local/go/src/testing/testing.go:1997 +0x44
+
+Goroutine 42 (running) created at:
+  github.com/ranfish/pt-forward/internal/api.TestRepro32_A2ConcurrentScansExtraRace()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/zz_repro32_test.go:97 +0x339
+  testing.tRunner()
+      /home/incast/.local/go/src/testing/testing.go:1934 +0x21c
+  testing.(*T).Run.gowrap1()
+      /home/incast/.local/go/src/testing/testing.go:1997 +0x44
+==================
+    zz_repro32_test.go:105: [同型A2] 3x2000 轮真实并发扫描端点：应同时登记 :108/:114（A4）与 scanner.go:28（F-02 独立）两条竞态
+    testing.go:1617: race detected during execution of test
+--- FAIL: TestRepro32_A2ConcurrentScansExtraRace (0.73s)
+=== RUN   TestRepro32_PositiveListRLock
+    zz_repro32_test.go:128: [正例P] 生产 handleList 持 RLock 读 + 持 Lock 写，400x2 轮完成（-race 零告警=绿）
+--- PASS: TestRepro32_PositiveListRLock (0.03s)
+=== RUN   TestRepro32_FixedSnapshotNoRace
+    zz_repro32_test.go:149: [阳案B] 锁内快照 scannedAt + 锁外局部值，400x2 轮完成（-race 零告警=绿）
+--- PASS: TestRepro32_FixedSnapshotNoRace (0.06s)
+=== RUN   TestRepro32_StaticAnchors
+    zz_repro32_test.go:253: [静态锚A] handleScan scanned_at 取值="h.scannedAt"（源码行 114），锁外裸读=true（当前应 true=红，整改后须 false=绿）
+    zz_repro32_test.go:256: [静态锚P] handleList scanned_at 取值="h.scannedAt"（源码行 126），RLock 区间内=true（当前应 true=绿）
+    zz_repro32_test.go:272: [静态锚S] 注入修复形态后 A 缺陷检测=false（当前应 false=绿，证明 A 非恒红虚锚）
+--- PASS: TestRepro32_StaticAnchors (0.01s)
+FAIL
+FAIL	github.com/ranfish/pt-forward/internal/api	1.467s
+FAIL
+
+--------------------------------------------------------------------------------
+取证结论摘要
+--------------------------------------------------------------------------------
+阴案 A（缺陷确凿）：-race 检出 DATA RACE，写栈顶 orphan_handler.go:108（h.scannedAt = time.Now()
+在 h.mu.Lock() 内），读栈顶 orphan_handler.go:114（"scanned_at": h.scannedAt 在 h.mu.Unlock() 之后，
+经 runtime.convT 装箱）；两轮一致 → 锚红。
+同型 A2（独立发现·非本篇定题）：3 个真实 handleScan 并发时除上述 :108/:114 竞态外，还检出
+scanner.go:28（Scanner.SetIgnoredPaths 无锁写 ignoredPaths map）的 DATA RACE → 登记 F-02，
+不并入刀1，是否整改待用户裁决。
+正例 P（绿）：生产 handleList 的 RLock 读与持 Lock 写并发 400x2 轮，-race 零告警。
+阳案 B（绿）：测试内同构修复版（锁内快照 scannedAt 到局部变量、锁外只用局部值）与生产
+handleList 并发 400x2 轮，-race 零告警 → 修复形态标杆。
+静态锚 A（当前红）：go/ast 解析 handleScan 的 Success(map) 中 "scanned_at" 取值为 h.scannedAt
+（源码行 114），且该行不在任何锁区域内 → 缺陷检测 true。
+静态锚 P（当前绿）：handleList 的 "scanned_at" 取值 h.scannedAt（源码行 126），位置敏感判定
+落在 h.mu.RLock() 与 defer h.mu.RUnlock() 区间内（defer 释放点按函数末尾计算）。
+静态锚 S（注入自证绿）：按 AST 行号把 handleScan 的取值替换为局部 scannedAt 后重解析，
+A 缺陷检测翻为 false → 证明 A 非恒红虚锚。
+
+--------------------------------------------------------------------------------
+生产文件 SHA256（取证前 = 取证后；工作区无生产代码改动）
+--------------------------------------------------------------------------------
+取证前：119a7fabd3e8cd0b8070372a3a28ebc00a38e9abb67bc6ebe7a79c4e45e0d677  internal/api/orphan_handler.go
+        afa56d231d61ca100e05d13598ba6779f39c1e55bb5906d64e1cc6c0473377f2  internal/orphan/scanner.go
+取证后：119a7fabd3e8cd0b8070372a3a28ebc00a38e9abb67bc6ebe7a79c4e45e0d677  internal/api/orphan_handler.go
+        afa56d231d61ca100e05d13598ba6779f39c1e55bb5906d64e1cc6c0473377f2  internal/orphan/scanner.go
+临时测试 internal/api/zz_repro32_test.go 取证后已删除；git status --porcelain 无输出（干净）。
+
+--------------------------------------------------------------------------------
+设计权威与诚实边界
+--------------------------------------------------------------------------------
+- docs/31-模块设计决策记录.md §59.314（:74459-74469）只规定 skipped_paths 可观测化，
+  无「解锁后读共享字段须持锁」通用口径 → 设计层属空白，刀2 不擅自改设计正文。
+- 代码层正例铁证：同 handler handleList:120-121、handleRecover:149-157 均持 RLock 读同一组
+  共享字段 → 定性为「实现内部不对称」，不是「全仓无锚」。
+- 未验证：生产是否真实发生并发扫描导致的错误 scanned_at/可观察功能异常、真实并发频率、
+  竞态窗口宽度、Scanner.SetIgnoredPaths 竞态在生产端点是否可达（需真实并发扫描请求）——
+  均不宣称事故；本报告只给源码形态与离线 -race 机制实证。
+
+--------------------------------------------------------------------------------
+临时测试源码全文（取证后已删除，存档供复现）
+--------------------------------------------------------------------------------
+package api
+
+import (
+	"context"
+	"go/ast"
+	"go/parser"
+	"go/printer"
+	"go/token"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/ranfish/pt-forward/internal/orphan"
+	"go.uber.org/zap"
+)
+
+// 审计 A4 临时取证测试（取证后即删，不入库）。
+// 只 import 生产包；零值 orphan.Scanner 在 provider==nil 时 ScanWithSkip 早返回空结果，
+// 因此无需 DB/provider/adapter 即可直驱生产 handler。
+
+func repro32Handler() *OrphanHandler {
+	return &OrphanHandler{scanner: &orphan.Scanner{}, logger: zap.NewNop()}
+}
+
+func repro32Scan(h *OrphanHandler) {
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest("POST", "/api/v1/orphans/scan", nil)
+	h.handleScan(w, r)
+}
+
+func repro32List(h *OrphanHandler) {
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest("GET", "/api/v1/orphans", nil)
+	h.handleList(w, r)
+}
+
+// 阳案 B：测试内同构修复版——锁内快照 scannedAt，锁外只用局部值。
+func repro32ScanFixed(h *OrphanHandler) {
+	h.scanner.SetIgnoredPaths(nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	res, err := h.scanner.ScanWithSkip(ctx)
+	if err != nil {
+		return
+	}
+	orphans := res.Orphans
+	h.mu.Lock()
+	h.lastResults = orphans
+	h.lastSkipped = res.SkippedPaths
+	h.scannedAt = time.Now()
+	scannedAt := h.scannedAt // 锁内快照
+	h.mu.Unlock()
+	Success(httptest.NewRecorder(), map[string]interface{}{
+		"orphans":       orphans,
+		"count":         len(orphans),
+		"scanned_at":    scannedAt, // 锁外只读局部值
+		"skipped_paths": res.SkippedPaths,
+	})
+}
+
+// 阴案 A：生产 handleScan（其 :114 解锁后裸读）与「另一扫描请求的锁内写阶段」并发。
+// 写侧用与生产 :105-109 完全同构的 h.mu.Lock()/写 scannedAt/Unlock() 直接驱动，
+// 目的是隔离 A4 主题——多 handleScan 并发会额外触发 Scanner.SetIgnoredPaths 的独立竞态（F-02），
+// 不在本篇定题内，故主阴案用同构写侧排除混淆。
+func TestRepro32_UnlockedReadRace(t *testing.T) {
+	h := repro32Handler()
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 5000; i++ {
+			repro32Scan(h) // 生产 handler：:108 写 + :114 解锁后裸读
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 5000; i++ {
+			h.mu.Lock()
+			h.scannedAt = time.Now() // 与生产 :108 同构的写
+			h.mu.Unlock()
+		}
+	}()
+	wg.Wait()
+	t.Log("[阴案A] 生产 handleScan 解锁后裸读 vs 同构锁内写，5000x2 轮（-race 检出 :108/:114 DATA RACE 即锚红）")
+}
+
+// 同型 A2（登记用）：3 个真实 handleScan 并发，除 A4 的 :108/:114 竞态外，
+// 还会触发 Scanner.SetIgnoredPaths(scanner.go:28) 无锁写 map 的独立竞态（F-02 登记，不并入本篇刀1）。
+func TestRepro32_A2ConcurrentScansExtraRace(t *testing.T) {
+	h := repro32Handler()
+	var wg sync.WaitGroup
+	for g := 0; g < 3; g++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := 0; i < 2000; i++ {
+				repro32Scan(h)
+			}
+		}()
+	}
+	wg.Wait()
+	t.Log("[同型A2] 3x2000 轮真实并发扫描端点：应同时登记 :108/:114（A4）与 scanner.go:28（F-02 独立）两条竞态")
+}
+
+// 正例 P：生产 handleList 的 RLock 读与持 Lock 写入互斥，-race 应零告警。
+func TestRepro32_PositiveListRLock(t *testing.T) {
+	h := repro32Handler()
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 400; i++ {
+			h.mu.Lock()
+			h.scannedAt = time.Now()
+			h.mu.Unlock()
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 400; i++ {
+			repro32List(h)
+		}
+	}()
+	wg.Wait()
+	t.Log("[正例P] 生产 handleList 持 RLock 读 + 持 Lock 写，400x2 轮完成（-race 零告警=绿）")
+}
+
+// 阳案 B：同构修复版（锁内快照）与生产 handleList 并发，-race 应零告警。
+func TestRepro32_FixedSnapshotNoRace(t *testing.T) {
+	h := repro32Handler()
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 400; i++ {
+			repro32ScanFixed(h)
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 400; i++ {
+			repro32List(h)
+		}
+	}()
+	wg.Wait()
+	t.Log("[阳案B] 锁内快照 scannedAt + 锁外局部值，400x2 轮完成（-race 零告警=绿）")
+}
+
+// 静态锚：按 scanned_at 取值表达式 + 锁区域位置判定，不以「文件里出现 RLock」弱判定。
+func repro32Parse(t *testing.T, src string) (*ast.File, *token.FileSet) {
+	t.Helper()
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "orphan_handler.go", src, 0)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	return f, fset
+}
+
+func repro32Func(f *ast.File, name string) *ast.FuncDecl {
+	for _, d := range f.Decls {
+		if fn, ok := d.(*ast.FuncDecl); ok && fn.Name.Name == name {
+			return fn
+		}
+	}
+	return nil
+}
+
+// 返回函数体内 Success(map{"scanned_at": value}) 的 value 表达式文本与源码位置。
+func repro32ScannedAtValue(fn *ast.FuncDecl) (string, token.Pos) {
+	if fn == nil {
+		return "", token.NoPos
+	}
+	var found string
+	var pos token.Pos
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		for _, arg := range call.Args {
+			lit, ok := arg.(*ast.CompositeLit)
+			if !ok {
+				continue
+			}
+			for _, elt := range lit.Elts {
+				kv, ok := elt.(*ast.KeyValueExpr)
+				if !ok {
+					continue
+				}
+				key, ok := kv.Key.(*ast.BasicLit)
+				if !ok || key.Value != `"scanned_at"` {
+					continue
+				}
+				var sb strings.Builder
+				_ = printer.Fprint(&sb, token.NewFileSet(), kv.Value)
+				found = sb.String()
+				pos = kv.Value.Pos()
+			}
+		}
+		return true
+	})
+	return found, pos
+}
+
+// 判定 pos 所在行落在同函数 RLock 行之后、RUnlock 行之前（位置敏感，非全文弱锚）。
+func repro32InsideRLock(src string, fset *token.FileSet, fn *ast.FuncDecl, pos token.Pos) bool {
+	if fn == nil || pos == token.NoPos {
+		return false
+	}
+	lines := strings.Split(src, "\n")
+	begin, end, target := fset.Position(fn.Pos()).Line, fset.Position(fn.End()).Line, fset.Position(pos).Line
+	if target < begin || target > end {
+		return false
+	}
+	rlockLine, runlockLine := -1, -1
+	for i := begin; i <= end && i <= len(lines); i++ {
+		line := lines[i-1]
+		if rlockLine < 0 && strings.Contains(line, "h.mu.RLock()") {
+			rlockLine = i
+		}
+		if runlockLine < 0 && strings.Contains(line, "h.mu.RUnlock()") {
+			// 形如 defer h.mu.RUnlock() 的释放点实际在函数返回时生效，
+			// 锁区间延伸到函数末尾，不能用 defer 语句所在行做上界。
+			if strings.Contains(line, "defer h.mu.RUnlock()") {
+				runlockLine = end
+			} else {
+				runlockLine = i
+			}
+		}
+	}
+	return rlockLine > 0 && target > rlockLine && runlockLine >= target
+}
+
+func TestRepro32_StaticAnchors(t *testing.T) {
+	srcBytes, err := os.ReadFile("orphan_handler.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(srcBytes)
+	f, fset := repro32Parse(t, src)
+
+	scanFn := repro32Func(f, "handleScan")
+	scanVal, scanPos := repro32ScannedAtValue(scanFn)
+	listFn := repro32Func(f, "handleList")
+	listVal, listPos := repro32ScannedAtValue(listFn)
+
+	// 静态锚 A（缺陷检测器）：handleScan 的 scanned_at 直接取 h.scannedAt → 当前 true（红）。
+	defect := scanVal == "h.scannedAt"
+	t.Logf("[静态锚A] handleScan scanned_at 取值=%q（源码行 %d），锁外裸读=%v（当前应 true=红，整改后须 false=绿）", scanVal, fset.Position(scanPos).Line, defect)
+	// 静态锚 P（正例）：handleList 的 scanned_at 直接取 h.scannedAt 且该行在 RLock/RUnlock 区间内 → 绿。
+	positive := listVal == "h.scannedAt" && repro32InsideRLock(src, fset, listFn, listPos)
+	t.Logf("[静态锚P] handleList scanned_at 取值=%q（源码行 %d），RLock 区间内=%v（当前应 true=绿）", listVal, fset.Position(listPos).Line, positive)
+
+	// 静态锚 S（注入自证）：把 handleScan Success 里的 h.scannedAt 改为局部 scannedAt 后重解析，A 须翻绿。
+	lines := strings.Split(src, "\n")
+	injected := append([]string(nil), lines...)
+	targetLine := fset.Position(scanPos).Line // 按 AST 行号限定在 handleScan，避免误改 handleList 正例
+	if targetLine <= 0 || targetLine > len(injected) {
+		t.Fatalf("handleScan scanned_at 行号越界: %d", targetLine)
+	}
+	line := injected[targetLine-1]
+	if !strings.Contains(line, `"scanned_at":`) || !strings.Contains(line, "h.scannedAt") {
+		t.Fatalf("注入点不符预期（行 %d）: %q", targetLine, line)
+	}
+	injected[targetLine-1] = strings.Replace(line, "h.scannedAt", "scannedAt", 1)
+	f2, _ := repro32Parse(t, strings.Join(injected, "\n"))
+	scanVal2, _ := repro32ScannedAtValue(repro32Func(f2, "handleScan"))
+	t.Logf("[静态锚S] 注入修复形态后 A 缺陷检测=%v（当前应 false=绿，证明 A 非恒红虚锚）", scanVal2 == "h.scannedAt")
+}
