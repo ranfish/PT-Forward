@@ -1,0 +1,186 @@
+# 审计 29 离线取证原始输出 — usePagination 并发回写竞态
+# 生成时间：2026-11-30 18:16:54 CST
+# 操作机：Kali GNU/Linux Rolling
+# 工具版本：node v22.23.5 / vitest 4.1.6（web/node_modules 本地）/ 环境 happy-dom
+# 命令（web 目录下）：PATH=/home/incast/.local/node22/bin:$PATH ./node_modules/.bin/vitest run src/composables/zz_repro29.test.ts --reporter=verbose
+# 临时测试文件 zz_repro29.test.ts 取证后即删，不入库；生产文件零改动。
+
+==================== 第一轮 ====================
+
+ RUN  v4.1.6 /home/incast/work/engagements/10.0.0.49/PT-Forward/web
+
+ × src/composables/zz_repro29.test.ts > 审计29 阴案（真实生产 usePagination·当前形态应翻红） > A1 旧请求晚返回覆盖新结果：fetch(1) 慢 / fetch(3) 快 19ms
+   → expected [ 'page1-data' ] to deeply equal [ 'page3-data' ]
+ × src/composables/zz_repro29.test.ts > 审计29 阴案（真实生产 usePagination·当前形态应翻红） > A2 旧请求先 settle 提前清 loading：fetch(1) 快 / fetch(3) 慢 2ms
+   → expected false to be true // Object.is equality
+ × src/composables/zz_repro29.test.ts > 审计29 阴案（真实生产 usePagination·当前形态应翻红） > A3 error 竞态：旧请求抛错污染最新请求的错误状态 1ms
+   → expected 'stale-error' to be null // Object.is equality
+ ✓ src/composables/zz_repro29.test.ts > 审计29 阳案（请求序号门闩形态·应全绿） > B1 修复版旧请求晚返回不覆盖新结果 1ms
+ ✓ src/composables/zz_repro29.test.ts > 审计29 阳案（请求序号门闩形态·应全绿） > B2 修复版旧请求先 settle 不清 loading 1ms
+ ✓ src/composables/zz_repro29.test.ts > 审计29 阳案（请求序号门闩形态·应全绿） > B3 修复版陈旧失败不污染 error 1ms
+ ✓ src/composables/zz_repro29.test.ts > 审计29 静态形态锚（?raw 真实源码） > S1 当前生产源码应无请求序号门闩（翻红=确凿漏缺） 1ms
+ ✓ src/composables/zz_repro29.test.ts > 审计29 静态形态锚（?raw 真实源码） > S2 注入门闩后的源码文本应转绿（自证锚非恒红虚锚） 1ms
+ ✓ src/composables/zz_repro29.test.ts > 审计29 静态形态锚（?raw 真实源码） > S3 正例锚：6 个消费页面均调用 usePagination.fetch/onPageChange（覆盖可达） 1ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/composables/zz_repro29.test.ts > 审计29 阴案（真实生产 usePagination·当前形态应翻红） > A1 旧请求晚返回覆盖新结果：fetch(1) 慢 / fetch(3) 快
+AssertionError: expected [ 'page1-data' ] to deeply equal [ 'page3-data' ]
+
+- Expected
++ Received
+
+  [
+-   "page3-data",
++   "page1-data",
+  ]
+
+ ❯ src/composables/zz_repro29.test.ts:43:26
+     41|     // 当前实现翻红：data 被覆盖为 page1
+     42|     expect(calls).toEqual([1, 3])
+     43|     expect(p.data.value).toEqual(['page3-data'])
+       |                          ^
+     44|     expect(p.total.value).toBe(30)
+     45|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  src/composables/zz_repro29.test.ts > 审计29 阴案（真实生产 usePagination·当前形态应翻红） > A2 旧请求先 settle 提前清 loading：fetch(1) 快 / fetch(3) 慢
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ src/composables/zz_repro29.test.ts:57:29
+     55|     // 应有行为：还有在途请求 → loading 应仍为 true
+     56|     // 当前实现翻红：finally 无条件置 false
+     57|     expect(p.loading.value).toBe(true)
+       |                             ^
+     58|     // 收尾
+     59|     d3.resolve(resp('page3-data', 30))
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  src/composables/zz_repro29.test.ts > 审计29 阴案（真实生产 usePagination·当前形态应翻红） > A3 error 竞态：旧请求抛错污染最新请求的错误状态
+AssertionError: expected 'stale-error' to be null // Object.is equality
+
+- Expected:
+null
+
++ Received:
+"stale-error"
+
+ ❯ src/composables/zz_repro29.test.ts:74:27
+     72|     // 应有行为：陈旧失败不应写入 error（最新请求尚未失败）
+     73|     // 当前实现翻红：error 被写为 stale-error
+     74|     expect(p.error.value).toBe(null)
+       |                           ^
+     75|     d3.resolve(resp('page3-data', 30))
+     76|     await f3
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed | 6 passed (9)
+   Start at  18:16:37
+   Duration  996ms (transform 97ms, setup 0ms, import 252ms, tests 31ms, environment 447ms)
+
+
+==================== 第二轮 ====================
+
+ RUN  v4.1.6 /home/incast/work/engagements/10.0.0.49/PT-Forward/web
+
+ × src/composables/zz_repro29.test.ts > 审计29 阴案（真实生产 usePagination·当前形态应翻红） > A1 旧请求晚返回覆盖新结果：fetch(1) 慢 / fetch(3) 快 16ms
+   → expected [ 'page1-data' ] to deeply equal [ 'page3-data' ]
+ × src/composables/zz_repro29.test.ts > 审计29 阴案（真实生产 usePagination·当前形态应翻红） > A2 旧请求先 settle 提前清 loading：fetch(1) 快 / fetch(3) 慢 2ms
+   → expected false to be true // Object.is equality
+ × src/composables/zz_repro29.test.ts > 审计29 阴案（真实生产 usePagination·当前形态应翻红） > A3 error 竞态：旧请求抛错污染最新请求的错误状态 1ms
+   → expected 'stale-error' to be null // Object.is equality
+ ✓ src/composables/zz_repro29.test.ts > 审计29 阳案（请求序号门闩形态·应全绿） > B1 修复版旧请求晚返回不覆盖新结果 1ms
+ ✓ src/composables/zz_repro29.test.ts > 审计29 阳案（请求序号门闩形态·应全绿） > B2 修复版旧请求先 settle 不清 loading 1ms
+ ✓ src/composables/zz_repro29.test.ts > 审计29 阳案（请求序号门闩形态·应全绿） > B3 修复版陈旧失败不污染 error 1ms
+ ✓ src/composables/zz_repro29.test.ts > 审计29 静态形态锚（?raw 真实源码） > S1 当前生产源码应无请求序号门闩（翻红=确凿漏缺） 1ms
+ ✓ src/composables/zz_repro29.test.ts > 审计29 静态形态锚（?raw 真实源码） > S2 注入门闩后的源码文本应转绿（自证锚非恒红虚锚） 0ms
+ ✓ src/composables/zz_repro29.test.ts > 审计29 静态形态锚（?raw 真实源码） > S3 正例锚：6 个消费页面均调用 usePagination.fetch/onPageChange（覆盖可达） 1ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/composables/zz_repro29.test.ts > 审计29 阴案（真实生产 usePagination·当前形态应翻红） > A1 旧请求晚返回覆盖新结果：fetch(1) 慢 / fetch(3) 快
+AssertionError: expected [ 'page1-data' ] to deeply equal [ 'page3-data' ]
+
+- Expected
++ Received
+
+  [
+-   "page3-data",
++   "page1-data",
+  ]
+
+ ❯ src/composables/zz_repro29.test.ts:43:26
+     41|     // 当前实现翻红：data 被覆盖为 page1
+     42|     expect(calls).toEqual([1, 3])
+     43|     expect(p.data.value).toEqual(['page3-data'])
+       |                          ^
+     44|     expect(p.total.value).toBe(30)
+     45|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  src/composables/zz_repro29.test.ts > 审计29 阴案（真实生产 usePagination·当前形态应翻红） > A2 旧请求先 settle 提前清 loading：fetch(1) 快 / fetch(3) 慢
+AssertionError: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ src/composables/zz_repro29.test.ts:57:29
+     55|     // 应有行为：还有在途请求 → loading 应仍为 true
+     56|     // 当前实现翻红：finally 无条件置 false
+     57|     expect(p.loading.value).toBe(true)
+       |                             ^
+     58|     // 收尾
+     59|     d3.resolve(resp('page3-data', 30))
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  src/composables/zz_repro29.test.ts > 审计29 阴案（真实生产 usePagination·当前形态应翻红） > A3 error 竞态：旧请求抛错污染最新请求的错误状态
+AssertionError: expected 'stale-error' to be null // Object.is equality
+
+- Expected:
+null
+
++ Received:
+"stale-error"
+
+ ❯ src/composables/zz_repro29.test.ts:74:27
+     72|     // 应有行为：陈旧失败不应写入 error（最新请求尚未失败）
+     73|     // 当前实现翻红：error 被写为 stale-error
+     74|     expect(p.error.value).toBe(null)
+       |                           ^
+     75|     d3.resolve(resp('page3-data', 30))
+     76|     await f3
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed | 6 passed (9)
+   Start at  18:16:45
+   Duration  959ms (transform 93ms, setup 0ms, import 221ms, tests 26ms, environment 455ms)
+
+
+==================== 取证后生产文件 SHA256 基线核验 ====================
+# 应与取证前基线完全一致（证明审计方未改生产源码）
+0df6c9fd5286d013a326051c5f0083baa31ed65a2fa7081321acc66fd68baf4c  web/src/composables/usePagination.ts
+0d22364a926d5c0537240c8d4b77bacbcb6c1898889f003583547961312f1b43  web/src/views/reseed/ReseedTaskList.vue
+15c0c6360a250a161d6be610fbd2939663cd37486de4870779f27c67762f4229  web/src/views/fingerprints/FingerprintList.vue
+48a620c90ab042dadff5148bbca280fe1866ed198d5fcc43c97c723ad52014f6  web/src/views/downloaders/DownloaderList.vue
+eb773d0dcf989da50708ef6bc7ea15b96f25e289f2a4f08c04dc6484ac56599d  web/src/views/subscriptions/SubscriptionList.vue
+bfba11324e2312995de687ac46a45149336f9764eb0f142cdab439d9272d36a6  web/src/views/settings/FilterRuleList.vue
+f005d6b0b50c4396952b2434d0ce7452293cfab9d0f5f24b5de10c1ab65e8605  web/src/views/seeding/SeedingTorrentList.vue
