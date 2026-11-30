@@ -192,7 +192,9 @@ async function doParse() {
   } catch (e: any) {
     // §59.270: 解析失败必须可见（此前无 catch——422/5xx/超时全部静默吞掉，
     // "没反应+原文框不清空"形态；常见 422=粘贴的非发布表单页/登录页源码）
-    message.error('解析失败：' + (e?.response?.data?.error || e?.response?.data?.message || e?.message || '未知错误'))
+    // §59.607 案A: 读序修正——e.message 为主路径（拦截器已把 body.message
+    // 提取为 Error.message·旧 error 键第一优先是运行时死分支·保留兜底过渡）
+    message.error('解析失败：' + (e?.message || e?.response?.data?.message || e?.response?.data?.error || '未知错误'))
   } finally {
     parsing.value = false
   }
@@ -207,7 +209,8 @@ async function doApply() {
     diffs.value = null
     merged.value = null
   } catch (e: any) {
-    message.error('落库失败：' + (e?.response?.data?.error || e?.response?.data?.message || e?.message || '未知错误'))
+    // §59.607 案A: 读序修正（同上——e.message 主路径）
+    message.error('落库失败：' + (e?.message || e?.response?.data?.message || e?.response?.data?.error || '未知错误'))
   }
 }
 

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"go.uber.org/zap"
 	"gorm.io/gorm"
 
 	"github.com/ranfish/pt-forward/internal/model"
@@ -43,7 +44,9 @@ func (h *FormConfigHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasSuffix(path, "/publish/form-config/set-offer") && r.Method == http.MethodPost:
 		h.handleSetOffer(w, r)
 	default:
-		writeJSON(w, http.StatusNotFound, map[string]any{"error": "not found"})
+		// §59.607 F-01: 裸信封统一——原 {"error":"not found"}（前端拦截器读
+		// message 键·裸 error 键被吞成 axios 通用文案）
+		Error(w, http.StatusNotFound, 40400, "not found")
 	}
 }
 
@@ -51,12 +54,16 @@ func (h *FormConfigHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (h *FormConfigHandler) handleGet(w http.ResponseWriter, r *http.Request) {
 	siteName := r.URL.Query().Get("site_name")
 	if siteName == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "site_name 必填"})
+		// §59.607 F-01: 裸信封统一
+		Error(w, http.StatusBadRequest, 40001, "site_name 必填")
 		return
 	}
 	site, err := h.loadSite(r.Context(), siteName)
 	if err != nil {
-		writeJSON(w, http.StatusNotFound, map[string]any{"error": err.Error()})
+		// §59.607 案A: 404 稳定文案（原裸信封 err.Error()——GORM record not
+		// found 等内部细节不外泄·原始 err 只入服务端日志）
+		zap.L().Error("form config load site failed", zap.String("op", "form_config_get"), zap.String("site", siteName), zap.Error(err))
+		Error(w, http.StatusNotFound, 40401, "站点不存在，请查看服务端日志")
 		return
 	}
 	Success(w, map[string]any{
@@ -75,12 +82,16 @@ func (h *FormConfigHandler) handleParse(w http.ResponseWriter, r *http.Request) 
 		HTML     string `json:"html"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.SiteName == "" || req.HTML == "" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "site_name 与 html 必填"})
+		// §59.607 F-01: 裸信封统一
+		Error(w, http.StatusBadRequest, 40001, "site_name 与 html 必填")
 		return
 	}
 	site, err := h.loadSite(r.Context(), req.SiteName)
 	if err != nil {
-		writeJSON(w, http.StatusNotFound, map[string]any{"error": err.Error()})
+		// §59.607 案A: 404 稳定文案。HTML 即弃敏感输入——日志只记站点名
+		// 与 err·绝不记 body/HTML（表单可能含 auth/token）
+		zap.L().Error("form config load site failed", zap.String("op", "form_config_parse"), zap.String("site", req.SiteName), zap.Error(err))
+		Error(w, http.StatusNotFound, 40401, "站点不存在，请查看服务端日志")
 		return
 	}
 	current := model.ParseFormConfig(site.PublishFormConfig)
@@ -90,7 +101,9 @@ func (h *FormConfigHandler) handleParse(w http.ResponseWriter, r *http.Request) 
 	}
 	draft := publish.ParsePublishFormHTML(req.HTML, currentFields)
 	if draft == nil {
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "HTML 无可识别发布表单（select/tags checkbox 均未命中）"})
+		// §59.607 F-01: 裸信封统一（固定文案——原裸信封被拦截器吞成 axios
+		// 通用文案·§59.270 422 静默问题的机制根源·统一后恢复显示）
+		Error(w, http.StatusUnprocessableEntity, 40001, "HTML 无可识别发布表单（select/tags checkbox 均未命中）")
 		return
 	}
 	merged, diffs := publish.MergeDraftWithCurrent(model.ParseFormConfig(site.PublishFormConfig), draft)
@@ -110,25 +123,31 @@ func (h *FormConfigHandler) handleApply(w http.ResponseWriter, r *http.Request) 
 		Note     string                   `json:"note"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.SiteName == "" || req.Config == nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "site_name 与 config 必填"})
+		// §59.607 F-01: 裸信封统一
+		Error(w, http.StatusBadRequest, 40001, "site_name 与 config 必填")
 		return
 	}
 	site, err := h.loadSite(r.Context(), req.SiteName)
 	if err != nil {
-		writeJSON(w, http.StatusNotFound, map[string]any{"error": err.Error()})
+		// §59.607 案A: 404 稳定文案
+		zap.L().Error("form config load site failed", zap.String("op", "form_config_apply"), zap.String("site", req.SiteName), zap.Error(err))
+		Error(w, http.StatusNotFound, 40401, "站点不存在，请查看服务端日志")
 		return
 	}
 	// §59.318 D7: 发布适配门槛——未适配站不允许启用发布配置（保存草稿不拦，
 	// 拦 enabled=true——适配放开时已配好的草稿一键启用）
 	if req.Config.Enabled && !sitepkg.IsPublishSupported(site.Domain) {
-		writeJSON(w, http.StatusForbidden, map[string]any{"error": "站点未适配发布，无法启用发布配置"})
+		// §59.607 F-01: 裸信封统一（固定文案——原被拦截器吞·恢复显示）
+		Error(w, http.StatusForbidden, 40300, "站点未适配发布，无法启用发布配置")
 		return
 	}
 	prev := site.PublishFormConfig
 	if err := h.db.WithContext(r.Context()).Model(&model.Site{}).
 		Where("id = ?", site.ID).
 		Update("publish_form_config", req.Config.Serialize()).Error; err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		// §59.607 案A: 500 稳定文案（原裸信封 err.Error()——SQL 细节不外泄）
+		zap.L().Error("form config apply save failed", zap.String("op", "form_config_apply"), zap.String("site", req.SiteName), zap.Error(err))
+		Error(w, http.StatusInternalServerError, 50001, "保存失败，请查看服务端日志")
 		return
 	}
 	// §59.318 D3: is_target 冗余列同步（form_config.enabled 的两个写点之一——
@@ -164,7 +183,9 @@ func (h *FormConfigHandler) loadSite(ctx context.Context, name string) (*model.S
 func (h *FormConfigHandler) handleTargets(w http.ResponseWriter, r *http.Request) {
 	var sites []model.Site
 	if err := h.db.WithContext(r.Context()).Find(&sites).Error; err != nil {
-		Error(w, http.StatusInternalServerError, 500, err.Error())
+		// §59.607 案A: 500 稳定文案（原 err.Error()——SQL 细节不外泄）
+		zap.L().Error("form config list targets failed", zap.String("op", "form_config_targets"), zap.Error(err))
+		Error(w, http.StatusInternalServerError, 500, "查询站点列表失败，请查看服务端日志")
 		return
 	}
 	type target struct {
@@ -198,7 +219,9 @@ func (h *FormConfigHandler) handleSetAnonymous(w http.ResponseWriter, r *http.Re
 	}
 	site, err := h.loadSite(r.Context(), req.SiteName)
 	if err != nil {
-		Error(w, http.StatusNotFound, 40401, err.Error())
+		// §59.607 案A: 404 稳定文案
+		zap.L().Error("form config load site failed", zap.String("op", "form_config_set_anonymous"), zap.String("site", req.SiteName), zap.Error(err))
+		Error(w, http.StatusNotFound, 40401, "站点不存在，请查看服务端日志")
 		return
 	}
 	cfg := model.ParseFormConfig(site.PublishFormConfig)
@@ -218,7 +241,9 @@ func (h *FormConfigHandler) handleSetAnonymous(w http.ResponseWriter, r *http.Re
 	if err := h.db.WithContext(r.Context()).Model(&model.Site{}).
 		Where("id = ?", site.ID).
 		Update("publish_form_config", cfg.Serialize()).Error; err != nil {
-		Error(w, http.StatusInternalServerError, 50001, err.Error())
+		// §59.607 案A: 500 稳定文案
+		zap.L().Error("form config anonymous save failed", zap.String("op", "form_config_set_anonymous"), zap.String("site", req.SiteName), zap.Error(err))
+		Error(w, http.StatusInternalServerError, 50001, "保存失败，请查看服务端日志")
 		return
 	}
 	h.db.WithContext(context.Background()).Create(&model.OperationAuditLog{
@@ -248,7 +273,9 @@ func (h *FormConfigHandler) handleSetOffer(w http.ResponseWriter, r *http.Reques
 	}
 	site, err := h.loadSite(r.Context(), req.SiteName)
 	if err != nil {
-		Error(w, http.StatusNotFound, 40401, err.Error())
+		// §59.607 案A: 404 稳定文案
+		zap.L().Error("form config load site failed", zap.String("op", "form_config_set_offer"), zap.String("site", req.SiteName), zap.Error(err))
+		Error(w, http.StatusNotFound, 40401, "站点不存在，请查看服务端日志")
 		return
 	}
 	cfg := model.ParseFormConfig(site.PublishFormConfig)
@@ -260,7 +287,9 @@ func (h *FormConfigHandler) handleSetOffer(w http.ResponseWriter, r *http.Reques
 	if err := h.db.WithContext(r.Context()).Model(&model.Site{}).
 		Where("id = ?", site.ID).
 		Update("publish_form_config", cfg.Serialize()).Error; err != nil {
-		Error(w, http.StatusInternalServerError, 50001, "保存失败: "+err.Error())
+		// §59.607 案A: 500 稳定文案（原 "保存失败: "+err.Error()——拼接细节不外泄）
+		zap.L().Error("form config offer save failed", zap.String("op", "form_config_set_offer"), zap.String("site", req.SiteName), zap.Error(err))
+		Error(w, http.StatusInternalServerError, 50001, "保存失败，请查看服务端日志")
 		return
 	}
 	warn := ""

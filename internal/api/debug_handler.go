@@ -42,7 +42,10 @@ func NewDebugSearchHandler(siteProvider *site.Provider) http.HandlerFunc {
 
 		results, err := adapter.SearchTorrents(ctx, config, keyword, nil)
 		if err != nil {
-			Error(w, http.StatusInternalServerError, 50000, "search error: "+err.Error())
+			// §59.607 案A: 500 稳定文案（原 "search error: "+err.Error()——
+			// 站点适配器内部错误不外泄·原始 err 只入服务端日志）
+			zap.L().Error("debug search failed", zap.String("op", "debug_search"), zap.String("site", siteName), zap.Error(err))
+			Error(w, http.StatusInternalServerError, 50000, "搜索失败，请查看服务端日志")
 			return
 		}
 

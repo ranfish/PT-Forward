@@ -140,7 +140,10 @@ func (h *DeleteRuleHandler) handleCreate(w http.ResponseWriter, r *http.Request)
 
 	if req.Type == "expr" && req.Expr != "" {
 		if err := seeding.ValidateExpr(req.Expr); err != nil {
-			Error(w, http.StatusBadRequest, 14003, "表达式语法错误: "+err.Error())
+			// §59.607 案A: 400 稳定文案（原拼接解析器细节——生产配置端点
+			// 收敛·白名单内部文案不外泄·原始 err 只入服务端日志）
+			h.logger.Warn("invalid delete rule expr", zap.String("op", "delete_rule_create"), zap.Error(err))
+			Error(w, http.StatusBadRequest, 14003, "表达式语法错误，请查看服务端日志")
 			return
 		}
 	}
@@ -149,7 +152,10 @@ func (h *DeleteRuleHandler) handleCreate(w http.ResponseWriter, r *http.Request)
 	// 静默失效）。
 	if req.Conditions != "" {
 		if err := seeding.ValidateConditions(req.Conditions); err != nil {
-			Error(w, http.StatusBadRequest, 14004, "条件校验失败: "+err.Error())
+			// §59.607 案A: 400 稳定文案（原拼接字段白名单内部文案——
+			// 如「字段 "no_such_field" 不在支持清单」细节不外泄）
+			h.logger.Warn("invalid delete rule conditions", zap.String("op", "delete_rule_create"), zap.Error(err))
+			Error(w, http.StatusBadRequest, 14004, "条件校验失败，请查看服务端日志")
 			return
 		}
 	}
@@ -225,7 +231,9 @@ func (h *DeleteRuleHandler) handleUpdate(w http.ResponseWriter, r *http.Request,
 	if v, ok := req["conditions"].(string); ok {
 		// 15 刀3（v0.0.1661）: 更新路径同校验（与 create 对称）。
 		if err := seeding.ValidateConditions(v); err != nil {
-			Error(w, http.StatusBadRequest, 14004, "条件校验失败: "+err.Error())
+			// §59.607 案A: 400 稳定文案（与 create 对称）
+			h.logger.Warn("invalid delete rule conditions", zap.String("op", "delete_rule_update"), zap.Error(err))
+			Error(w, http.StatusBadRequest, 14004, "条件校验失败，请查看服务端日志")
 			return
 		}
 		updates["conditions"] = v
@@ -267,7 +275,9 @@ func (h *DeleteRuleHandler) handleUpdate(w http.ResponseWriter, r *http.Request,
 		}
 		if effectiveType == "expr" {
 			if err := seeding.ValidateExpr(exprVal); err != nil {
-				Error(w, http.StatusBadRequest, 14003, "表达式语法错误: "+err.Error())
+				// §59.607 案A: 400 稳定文案（与 create 对称）
+				h.logger.Warn("invalid delete rule expr", zap.String("op", "delete_rule_update"), zap.Error(err))
+				Error(w, http.StatusBadRequest, 14003, "表达式语法错误，请查看服务端日志")
 				return
 			}
 		}
@@ -445,6 +455,9 @@ func (h *DeleteRuleHandler) handleTestRuleDryrun(w http.ResponseWriter, r *http.
 
 	if rule.Type == "expr" && rule.Expr != "" {
 		if err := seeding.ValidateExpr(rule.Expr); err != nil {
+			// §59.607 案A 裁决: dryrun 测试端点保留详情（调试语义·纯内存构造
+			// 不触达真实用户数据·04 §8「调试类可留」）——只补日志不改响应
+			h.logger.Warn("delete rule dryrun expr invalid", zap.String("op", "delete_rule_dryrun"), zap.Any("id", rule.ID), zap.Error(err))
 			reason = "表达式语法错误: " + err.Error()
 		} else {
 			rc := &seeding.RuleContext{
@@ -465,6 +478,8 @@ func (h *DeleteRuleHandler) handleTestRuleDryrun(w http.ResponseWriter, r *http.
 			}
 			ok, err := seeding.EvalExprForTest(rule.Expr, rc)
 			if err != nil {
+				// §59.607 案A 裁决: dryrun 保留详情（同上）——只补日志
+				h.logger.Warn("delete rule dryrun eval failed", zap.String("op", "delete_rule_dryrun"), zap.Any("id", rule.ID), zap.Error(err))
 				reason = "表达式求值错误: " + err.Error()
 			} else if ok {
 				matched = true

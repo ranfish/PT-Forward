@@ -1,0 +1,25 @@
+# 审计 23 案A 三阴性对照实录（2026-11-30·HEAD 7279510f 后工作区=案A 20 处收敛已实施）
+# 方法：注入旧形态 → 跑锚 → 锚红实锤 → 复原 → 全绿（逐条实跑·会话终端原始输出誊录）
+
+== 阴性A: form_config handleGet 退回裸信封 err.Error() 透传 → 探针1+静态锚A 双红 ==
+注入: Error(404,40401,稳定文案) → writeJSON(404, {"error": err.Error()})
+--- FAIL: TestAPIError23_FormConfigGet404 (0.06s)
+    api_error_message_test.go:68: 不得含 GORM 内部细节: {"error":"record not found"}
+    api_error_message_test.go:71: 不得有裸 error 键（信封统一）: {"error":"record not found"}
+--- FAIL: TestAPIError23_StaticErrErrorAllowance (0.00s)
+    api_error_message_test.go:184: form_config_handler.go err.Error() 非注释行数=1·预期 0（全收敛）
+[复原后] ok
+
+== 阴性B: form_config handleApply 退回裸信封（固定文案）→ 静态锚B 红 ==
+注入: Error(403,40300,文案) → writeJSON(403, {"error": 文案})
+--- FAIL: TestAPIError23_StaticNoBareEnvelope (0.00s)
+    api_error_message_test.go:196: form_config 不得再有裸 {"error":...} 信封（F-01 统一）
+[复原后] ok
+
+== 阴性C: 前端读序回退（error 键第一优先·可选链形态）→ 前端锚D 双断言红 ==
+注入: e?.message 主路径 → e?.response?.data?.error 第一优先（可选链形态——审计方规格
+     原点号 grep 模式对可选链不匹配是虚锚·本锚修正为可选链形态·注：交叉验证发现）
+--- FAIL: TestAPIError23_FrontendReadOrder (0.00s)
+    api_error_message_test.go:232: e.message 主路径读序应 2 处: got 0
+    api_error_message_test.go:236: 不得再以 error 键为第一优先（死分支回退）
+[复原后] ok github.com/ranfish/pt-forward/internal/api 0.352s

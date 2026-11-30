@@ -248,7 +248,10 @@ func (h *ClientHandler) HandleCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := middleware.ValidateSafeURL(req.URL); err != nil {
-		Error(w, http.StatusBadRequest, 40001, "url 不合法: "+err.Error())
+		// §59.607 案A: 400 稳定文案（原拼接 scheme 解析细节不外泄）。
+		// URL 原值不写日志——URL 可能携带凭据；ValidateSafeURL 错误文案只入日志
+		h.logger.Warn("invalid client url", zap.String("op", "client_create"), zap.Error(err))
+		Error(w, http.StatusBadRequest, 40001, "url 不合法")
 		return
 	}
 	if req.Type != "qbittorrent" && req.Type != "transmission" {
@@ -382,7 +385,9 @@ func (h *ClientHandler) HandleUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.URL != "" {
 		if err := middleware.ValidateSafeURL(req.URL); err != nil {
-			Error(w, http.StatusBadRequest, 40001, "url 不合法: "+err.Error())
+			// §59.607 案A: 400 稳定文案（URL 原值不写日志——可能含凭据）
+			h.logger.Warn("invalid client url", zap.String("op", "client_update"), zap.Error(err))
+			Error(w, http.StatusBadRequest, 40001, "url 不合法")
 			return
 		}
 		client.URL = req.URL
@@ -665,27 +670,33 @@ func (h *ClientHandler) HandleFreeSpace(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *ClientHandler) testConnection(ctx context.Context, cfg *model.ClientConfig) (bool, string, string) {
+	// §59.607 案A: 四分支 err.Error() 收敛稳定文案（原作 message 经 handleTest
+	// 的 502/11003 回显——下载器构造/连接细节不外泄·原始 err 只入服务端日志）
 	switch cfg.Type {
 	case "qbittorrent":
 		c, err := qbittorrent.NewQBClient(cfg, nil, h.logger)
 		if err != nil {
-			return false, err.Error(), ""
+			h.logger.Error("test connection create client failed", zap.String("op", "client_test_qb"), zap.Uint("id", cfg.ID), zap.Error(err))
+			return false, "创建 qBittorrent 客户端失败，请查看服务端日志", ""
 		}
 		if err := c.Connect(ctx); err != nil {
-			return false, err.Error(), ""
+			h.logger.Error("test connection connect failed", zap.String("op", "client_test_qb"), zap.Uint("id", cfg.ID), zap.Error(err))
+			return false, "连接下载器失败，请查看服务端日志", ""
 		}
 		return true, "连接成功", c.Version()
 	case "transmission":
 		c, err := transmission.NewTRClient(cfg, nil, h.logger)
 		if err != nil {
-			return false, err.Error(), ""
+			h.logger.Error("test connection create client failed", zap.String("op", "client_test_tr"), zap.Uint("id", cfg.ID), zap.Error(err))
+			return false, "创建 Transmission 客户端失败，请查看服务端日志", ""
 		}
 		if err := c.Connect(ctx); err != nil {
-			return false, err.Error(), ""
+			h.logger.Error("test connection connect failed", zap.String("op", "client_test_tr"), zap.Uint("id", cfg.ID), zap.Error(err))
+			return false, "连接下载器失败，请查看服务端日志", ""
 		}
 		return true, "连接成功", ""
 	default:
-		return false, "不支持的下载器类型: " + cfg.Type, ""
+		return false, "不支持的下载器类型: "+cfg.Type, ""
 	}
 }
 
@@ -721,7 +732,10 @@ func (h *ClientHandler) buildClient(ctx context.Context, id uint) (model.Downloa
 	case "qbittorrent":
 		c, err := qbittorrent.NewQBClient(&cfg, sharedPaths, h.logger)
 		if err != nil {
-			return nil, &model.AppError{Code: 11002, Message: "创建 qBittorrent 客户端失败: " + err.Error()}
+			// §59.607 案A: AppError Message 稳定文案（Code 11002→writeAppError
+			// 映射 500 不变——下载器构造细节不外泄·原始 err 只入服务端日志）
+			h.logger.Error("build client failed", zap.String("op", "client_build_qb"), zap.Uint("id", cfg.ID), zap.Error(err))
+			return nil, &model.AppError{Code: 11002, Message: "创建 qBittorrent 客户端失败，请查看服务端日志"}
 		}
 		if err := c.Connect(ctx); err != nil {
 			return nil, err
@@ -730,7 +744,9 @@ func (h *ClientHandler) buildClient(ctx context.Context, id uint) (model.Downloa
 	case "transmission":
 		c, err := transmission.NewTRClient(&cfg, sharedPaths, h.logger)
 		if err != nil {
-			return nil, &model.AppError{Code: 11002, Message: "创建 Transmission 客户端失败: " + err.Error()}
+			// §59.607 案A: 同上（Code 11002 映射不变）
+			h.logger.Error("build client failed", zap.String("op", "client_build_tr"), zap.Uint("id", cfg.ID), zap.Error(err))
+			return nil, &model.AppError{Code: 11002, Message: "创建 Transmission 客户端失败，请查看服务端日志"}
 		}
 		if err := c.Connect(ctx); err != nil {
 			return nil, err
