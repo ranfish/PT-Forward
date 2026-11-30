@@ -1,0 +1,31 @@
+== 审计 27 整改三阴性实录（v0.0.1715·业主自跑·复审方将独立重跑）==
+命令: cd web && PATH=node22 npm test -- --run src/stores/websocket.test.ts
+基线: e6df0fc0 工作区（刀1+刀2 落地后·18 tests 全绿）
+websocket.ts SHA256 8712c9cd…（注入前=复原后逐轮一致）
+websocket.test.ts SHA256 0ff32045…（注入前=复原后逐轮一致）
+
+== 阴性A（删 connect 复位 stopped = false）==
+× 复位语义锚：disconnect→connect 重建的连接保持被动断线自动重连（行为级——
+  复位的作用不在重建本身（门闩已删）而在重建后的被动断线重连能力：
+  stopped 残留 true → onclose !stopped 恒假 → 重建连接成僵尸（永不重连））
+× stopped 四类出现各一（静态形态级——复位形态缺失）
+[说明] 本实现刀1 形态为「门闩删除+复位」而非「门闩保留+复位绕过」——重建
+路径不再经过 stopped 读取，故阴锚 N（计数=2）在 A 注入下不红（重建仍成立）；
+复位的行为语义由「复位语义锚」单独锁定（sock2 被动断线→退避→count=3）。
+A 检出=复位语义锚+静态复位锚双红（行为+形态）。
+
+== 阴性B（门闩前移：token 校验后、复位前插 if (stopped) return）==
+× 阴锚 N：connect→disconnect→connect 同实例重建连接（计数停在 1）
+× 复位语义锚（重建被拦·首断言 count≠2）
+× 迟到关闭守卫（重建被拦·sock2 缺失）
+× connect 入口永久门闩禁止回归（静态门闩形态在场）
+4 锚红=复位点位置有效性证明（门闩在复位之前则永久拦截复活）。
+
+== 阴性C（测试回退：重建断言改回只断言 connected=false 假绿形态）==
+× 测试文件含 disconnect→connect 重建断言（动态拼针 '§59.611 阴锚断言
+  重建计数=2' 消失——needle 以 join 拼接避免锚自源码命中）
+[说明] 回退后阴锚 N 用例本身假绿通过（connected=false 断言在两种实现下都
+成立——F-01 原始形态），静态锚是唯一检出层。
+
+== 复原终态 ==
+18/18 全绿·SHA256 8712c9cd…/0ff32045… 与注入前逐轮一致

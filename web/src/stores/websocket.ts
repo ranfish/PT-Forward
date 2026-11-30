@@ -29,10 +29,16 @@ export const useWebSocketStore = defineStore('websocket', () => {
   }
 
   function connect() {
-    if (stopped) return
-
     const token = localStorage.getItem('pt-forward-access-token')
     if (!token) return
+
+    // §59.611（审计 27 刀1）: 本标志语义 =「本次断开是否由主动 disconnect 引起」
+    // 的一次性状态。connect 入口复位（token 校验通过后、new WebSocket 之前）：
+    // disconnect 后再次 connect 可重建连接；无 token 不复位——保留主动断开窗口，
+    // 迟到 onclose 不会在未登录期触发重连。主动断开后不自动重连由两条既有机制
+    // 保证：disconnect 清 reconnectTimer + onclose 的取反窗口（原 connect 入口
+    // 的永久门闩形态已废弃，静态锚禁止回归）。
+    stopped = false
 
     if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
       return
@@ -41,13 +47,16 @@ export const useWebSocketStore = defineStore('websocket', () => {
     const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
     const url = `${protocol}//${location.host}/api/v1/ws`
 
-    ws = new WebSocket(url)
+    // §59.611 迟到关闭守卫：handler 绑定本实例——被新连接取代后的迟到
+    // onclose/onerror 不清当前连接、不误关新 socket、不触发重连。
+    const sock = new WebSocket(url)
+    ws = sock
 
-    ws.onopen = () => {
-      ws!.send(JSON.stringify({ type: 'auth', token }))
+    sock.onopen = () => {
+      sock.send(JSON.stringify({ type: 'auth', token }))
     }
 
-    ws.onmessage = (event) => {
+    sock.onmessage = (event) => {
       try {
         const msg = JSON.parse(event.data)
         if (msg.type === 'server.connected') {
@@ -55,12 +64,12 @@ export const useWebSocketStore = defineStore('websocket', () => {
           reconnectAttempts = 0
           startHeartbeat()
           if (activeChannels.value.length > 0) {
-            ws!.send(JSON.stringify({ type: 'subscribe', channels: activeChannels.value }))
+            sock.send(JSON.stringify({ type: 'subscribe', channels: activeChannels.value }))
           }
           return
         }
         if (msg.type === 'error' && !connected.value) {
-          ws?.close()
+          sock.close()
           return
         }
         messages.value = [...messages.value, msg]
@@ -72,7 +81,8 @@ export const useWebSocketStore = defineStore('websocket', () => {
       }
     }
 
-    ws.onclose = () => {
+    sock.onclose = () => {
+      if (ws !== sock) return
       connected.value = false
       ws = null
       stopHeartbeat()
@@ -81,8 +91,9 @@ export const useWebSocketStore = defineStore('websocket', () => {
       }
     }
 
-    ws.onerror = () => {
-      ws?.close()
+    sock.onerror = () => {
+      if (ws !== sock) return
+      sock.close()
     }
   }
 

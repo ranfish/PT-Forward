@@ -175,3 +175,6 @@ Go go1.25.0 linux/amd64（/home/incast/.local/go/bin/go·CGO_ENABLED=1·go test 
 生产两文件 SHA256（取证前后一致·工作区零生产改动）: orphan_handler.go=119a7fabd3e8cd0b8070372a3a28ebc00a38e9abb67bc6ebe7a79c4e45e0d677 · scanner.go=afa56d231d61ca100e05d13598ba6779f39c1e55bb5906d64e1cc6c0473377f2
 设计权威核查: docs/31 §59.314(:74459-74469) 只管 skipped_paths 可观测化——设计层无通用同步铁律（空白）·但代码层 handleList:120-121/handleRecover:149-157 的 RLock 为正例铁证·定性「实现内部不对称」·刀2 不擅自改设计正文
 证据边界: 未验证生产真实并发扫描/错误响应/事故/竞态窗口宽度/F-02 生产可达性——不宣称事故；取证迭代两处工程缺陷（单 scan+list 组合无写读竞态·静态锚两实参/注入行号）已自审修正并两轮复核一致
+
+Mon Nov 30 19:47:33 CST 2026（审计 27 案整改·WS stopped 生命周期刀1-3·v0.0.1715）
+node v22.23.5/vitest 4.1.6（web 根）+go1.25（设计锚）: 刀1 门闩删除+复位+迟到关闭守卫·刀2 阴阳锚(Y1/Y2/Y3/阴N/正向/复位语义/守卫)+静态四锚+设计锚(Go侧)·刀3 三阴性A(复位语义+静态双红)/B(四锚红)/C(静态红)·18/18绿·SHA256逐轮一致
