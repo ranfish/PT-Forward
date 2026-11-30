@@ -1,0 +1,38 @@
+# 审计 26 刀3 三阴性对照实录（2026-11-30·业主实施方·基线 a9f3e084 后工作区=刀1 已实施）
+# 方法：备份 auth.go（SHA256 0a0f4714bcfae3ec…）→ 注入回潮形态 → 跑终态锚 → 红 → cp 复原 → sha256 复核一致
+
+== 阴性A: 恢复闭包外二次复检（成功路径 setupErr==nil && IsInitialized→409）==
+× Test26_AnchorA_FirstSetupSucceeds（首次合规建号应成功: 管理员账号已存在——精确复现 A 分支误报 409）
+× Test26_StaticShapeAnchors S2（不得出现闭包外二次复检形态 setupErr == nil && m.IsInitialized(）
+注: 注入同时使 B/C 阴案红（回潮形态天然全局作用·A 为预期主锚）
+[复原后] 绿
+
+== 阴性B: 失败分支置位门闩（失败也消耗→sync.Once 语义回潮）==
+× Test26_AnchorB_FailureDoesNotConsumeLatch（失败后重试应成功: 管理员账号已存在——精确复现 B 分支门闩消耗）
+× Test26_StaticShapeAnchors S5（m.setupDone = true 应恰 1 处: got 2——失败路径置位可计数锁定）
+[复原后] 绿
+
+== 阴性C: Login 用户名门硬编码回潮（username != "admin"）==
+× Test26_AnchorC_NonAdminUsernameFullyUsable（newadmin 登录应成功: 用户名或密码错误——精确复现 C 分支 40100）
+× Test26_StaticShapeAnchors S3（非注释 "admin" 字面量应恰 1 处: got 2——字面量计数锁定）
+注: A 阴案不受此注入影响（admin 名登录仍通）——C 注入的锚特异性实证
+[复原后] 绿
+
+复原复核: sha256sum 两行同哈希 0a0f4714bcfae3ec（auth.go 与备份逐字节一致）
+终态全量: Test26_ 七锚全绿（A/B/C/P/R/静态 S1-S5/设计锚）
+
+# 实施中发现（交叉验证报告两处要点的落地+新发现）：
+# 1. 用户名单一权威=GetFirst（DB 首个用户即管理员·单管理员系统）——进程内
+#    setupAdminName 缓存+GetFirst 回退；重启权威锚 R 实测（新 manager 实例
+#    同 DB→IsInitialized/Login 均成立）
+# 2. JWT sub 契约层保留为命名常量 jwtSubAdmin（唯一 "admin" 字面量·S3 锚定
+#    计数=1；ValidateAccessToken 仅解析不比对 sub——契约安全）
+# 3. 实施中新发现（挂账）: main.go:238 EnsureAdminUser 启动无条件建 "admin"
+#    （随机密码打印控制台）→ 标准启动流下 setup 向导 status 恒 true 不出现
+#    ——D44 问题陈述自指的旧链路与向导并存·向导可达性被启动链遮蔽。属
+#    D44 设计冲突（向导 vs 控制台随机密码二选一）·不在审计 26 三刀范围
+#    （状态机缺陷独立于该遮蔽成立——API 直调/setup 幂等语义均需正确）·
+#    待用户裁决是否移除启动链 EnsureAdminUser（fresh-install UX 从控制台
+#    密码切向导）
+# 4. 静态锚 S1 模式取 setupOnce.Do（功能形态）——注释中「替代原 setupOnce」
+#    历史说明文本不误伤（首版锚误伤自证·即修）

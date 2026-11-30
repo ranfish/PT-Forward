@@ -146,7 +146,12 @@ type AuthManager struct {
 	settingRepo   SettingStore
 	logger        *zap.Logger
 	mu            sync.RWMutex
-	setupOnce     sync.Once
+	// §59.610 刀1（审计 26）: 可重试初始化门闩——替代原 setupOnce（sync.Once
+	// 失败也消耗·首次校验失败后同进程永久卡死）。setupDone 仅在 SetupAdmin
+	// 成功建号后置位；校验/hash/DB 失败均不消耗，同进程可再次提交。
+	setupMu        sync.Mutex
+	setupDone      bool
+	setupAdminName string
 
 	persistCh chan struct{}
 	persistWg sync.WaitGroup
@@ -338,6 +343,30 @@ func (m *AuthManager) persistRefreshTokens() {
 	}
 }
 
+// jwtSubAdmin §59.610（审计 26）: JWT sub 契约层固定标识。原 9 处散落
+// "admin" 字面量经 adminUser 单一权威消除后，唯此契约层保留为命名常量
+// （审计 26 §5 明示 JWT sub 契约变更不列必选项；校验链不依赖 sub 值——
+// ValidateAccessToken 仅解析不比对）。
+const jwtSubAdmin = "admin"
+
+// adminUser 用户名单一权威（§59.610 刀1）: 取管理员用户。
+// 优先用 SetupAdmin 成功置位的进程内用户名缓存；缓存缺失/失效（重启、
+// 用户被外部删除）时回退 DB 首个用户（GetFirst——重启后以 DB 为权威，
+// 不把既有安装回归成未初始化）。返回错误形态与原 GetByUsername 一致
+// （未初始化=record not found）。
+func (m *AuthManager) adminUser(ctx context.Context) (*model.User, error) {
+	m.setupMu.Lock()
+	name := m.setupAdminName
+	m.setupMu.Unlock()
+	if name != "" {
+		if user, err := m.repo.GetByUsername(ctx, name); err == nil {
+			return user, nil
+		}
+		// 进程内缓存失效 → 落回 DB 权威
+	}
+	return m.repo.GetFirst(ctx)
+}
+
 func (m *AuthManager) Login(ctx context.Context, username, password, clientIP string) (*TokenPair, error) {
 	if err := m.loginLimiter.CheckLocked(clientIP); err != nil {
 		m.logger.Warn("login locked",
@@ -346,19 +375,16 @@ func (m *AuthManager) Login(ctx context.Context, username, password, clientIP st
 		return nil, &model.AppError{Code: 42901, Message: err.Error()}
 	}
 
-	if username != "admin" {
+	// §59.610 刀1: 用户名门经 adminUser 单一权威（原硬编码 "admin"——
+	// 非 admin 用户名经 setup 建成后被此门整体拒绝·40100 永不可登录）
+	admin, err := m.adminUser(ctx)
+	if err != nil || username != admin.Username {
 		_ = bcrypt.CompareHashAndPassword([]byte("$2a$12$dummyhashfortimingpadding000000000000000000000000000000000"), []byte(password))
 		m.loginLimiter.RecordFailure(clientIP)
 		return nil, &model.AppError{Code: 40100, Message: "用户名或密码错误"}
 	}
 
-	user, err := m.repo.GetByUsername(ctx, username)
-	if err != nil {
-		m.loginLimiter.RecordFailure(clientIP)
-		return nil, &model.AppError{Code: 40100, Message: "用户名或密码错误"}
-	}
-
-	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)); err != nil {
+	if err := bcrypt.CompareHashAndPassword([]byte(admin.PasswordHash), []byte(password)); err != nil {
 		m.loginLimiter.RecordFailure(clientIP)
 		m.logger.Warn("login failed: wrong password", zap.String("ip", clientIP))
 		return nil, &model.AppError{Code: 40100, Message: "用户名或密码错误"}
@@ -381,7 +407,7 @@ func (m *AuthManager) IssueTokenPair() (*TokenPair, error) {
 	refreshJTI := uuid.New().String()
 
 	accessClaims := AccessTokenClaims{
-		Sub:  "admin",
+		Sub:  jwtSubAdmin,
 		Type: "access",
 		Iat:  now.Unix(),
 		Exp:  now.Add(accessTokenDuration).Unix(),
@@ -393,7 +419,7 @@ func (m *AuthManager) IssueTokenPair() (*TokenPair, error) {
 	}
 
 	refreshClaims := jwt.MapClaims{
-		"sub":  "admin",
+		"sub":  jwtSubAdmin,
 		"type": "refresh",
 		"iat":  now.Unix(),
 		"exp":  now.Add(refreshTokenDuration).Unix(),
@@ -474,7 +500,8 @@ func (m *AuthManager) ValidateAccessToken(tokenStr string) (*AccessTokenClaims, 
 }
 
 func (m *AuthManager) VerifyPassword(ctx context.Context, password string) error {
-	user, err := m.repo.GetByUsername(ctx, "admin")
+	// §59.610 刀1: 用户名单一权威（原硬编码 "admin"）
+	user, err := m.adminUser(ctx)
 	if err != nil {
 		return err
 	}
@@ -492,7 +519,8 @@ func (m *AuthManager) SetPassword(ctx context.Context, password string) error {
 	if err != nil {
 		return authError(ErrAuthPassword, "bcrypt hash", err)
 	}
-	user, err := m.repo.GetByUsername(ctx, "admin")
+	// §59.610 刀1: 用户名单一权威（原硬编码 "admin"）
+	user, err := m.adminUser(ctx)
 	if err != nil {
 		return err
 	}
@@ -507,8 +535,12 @@ func (m *AuthManager) RevokeAllRefreshTokens() {
 	m.triggerPersist()
 }
 
+// IsInitialized 报告是否已有管理员（§59.610 刀1: DB 为权威——存在任一用户
+// 即已初始化·单管理员系统首个用户即管理员。原判定绑定字面量 "admin"——
+// 非 admin 用户名建成后 status 恒 false 且门闩已消耗无法重建）。
+// 注：不走进程内缓存（SetupAdmin 持 setupMu 时调用本方法·避免锁重入）。
 func (m *AuthManager) IsInitialized(ctx context.Context) bool {
-	_, err := m.repo.GetByUsername(ctx, "admin")
+	_, err := m.repo.GetFirst(ctx)
 	return err == nil
 }
 
@@ -520,7 +552,8 @@ func (m *AuthManager) ResetPassword(ctx context.Context, password string) error 
 	if err != nil {
 		return authError(ErrAuthPassword, "bcrypt hash", err)
 	}
-	user, err := m.repo.GetByUsername(ctx, "admin")
+	// §59.610 刀1: 用户名单一权威（原硬编码 "admin"）
+	user, err := m.adminUser(ctx)
 	if err != nil {
 		return err
 	}
@@ -528,11 +561,13 @@ func (m *AuthManager) ResetPassword(ctx context.Context, password string) error 
 }
 
 func (m *AuthManager) GetUserInfo(ctx context.Context) (*model.User, error) {
-	return m.repo.GetByUsername(ctx, "admin")
+	// §59.610 刀1: 用户名单一权威（原硬编码 "admin"）
+	return m.adminUser(ctx)
 }
 
 func (m *AuthManager) UpdateProfile(ctx context.Context, displayName string) error {
-	user, err := m.repo.GetByUsername(ctx, "admin")
+	// §59.610 刀1: 用户名单一权威（原硬编码 "admin"）
+	user, err := m.adminUser(ctx)
 	if err != nil {
 		return err
 	}
@@ -540,37 +575,49 @@ func (m *AuthManager) UpdateProfile(ctx context.Context, displayName string) err
 	return m.repo.Update(ctx, user)
 }
 
+// SetupAdmin 创建首个管理员（§59.610 刀1 三处同批根修）：
+// ①可重试门闩——setupMu 受锁保护·setupDone 仅成功建号后置位（校验/hash/DB
+//
+//	失败均不消耗·同进程可再次提交——原 sync.Once 失败也消耗·首次失败后
+//	同进程再提交假报成功而库空·不重启永久无法初始化）；
+//
+// ②删闭包外二次复检——原 setupErr==nil && IsInitialized 把首次成功建号
+//
+//	改报 409「已存在」（前端走 catch 不自动登录·与 D44「创建成功后自动
+//	登录」相悖）；
+//
+// ③前置拒绝走 DB 权威（IsInitialized=GetFirst·重启后仍成立）+ 进程内
+//
+//	setupDone 快路径。
 func (m *AuthManager) SetupAdmin(ctx context.Context, username, password string) error {
-	var setupErr error
-	m.setupOnce.Do(func() {
-		if m.IsInitialized(ctx) {
-			setupErr = &model.AppError{Code: 40900, Message: "管理员账号已存在"}
-			return
-		}
-		if username == "" || password == "" {
-			setupErr = &model.AppError{Code: 40001, Message: "用户名和密码不能为空"}
-			return
-		}
-		if err := ValidatePasswordStrength(password); err != nil {
-			setupErr = &model.AppError{Code: 40001, Message: err.Error()}
-			return
-		}
-		hash, err := HashPassword(password)
-		if err != nil {
-			setupErr = authError(ErrAuthPassword, "hash password", err)
-			return
-		}
-		user := &model.User{
-			Username:     username,
-			DisplayName:  username,
-			PasswordHash: hash,
-		}
-		setupErr = m.repo.Create(ctx, user)
-	})
-	if setupErr == nil && m.IsInitialized(ctx) {
-		setupErr = &model.AppError{Code: 40900, Message: "管理员账号已存在"}
+	m.setupMu.Lock()
+	defer m.setupMu.Unlock()
+
+	if m.setupDone || m.IsInitialized(ctx) {
+		return &model.AppError{Code: 40900, Message: "管理员账号已存在"}
 	}
-	return setupErr
+	if username == "" || password == "" {
+		return &model.AppError{Code: 40001, Message: "用户名和密码不能为空"}
+	}
+	if err := ValidatePasswordStrength(password); err != nil {
+		return &model.AppError{Code: 40001, Message: err.Error()}
+	}
+	hash, err := HashPassword(password)
+	if err != nil {
+		return authError(ErrAuthPassword, "hash password", err)
+	}
+	user := &model.User{
+		Username:     username,
+		DisplayName:  username,
+		PasswordHash: hash,
+	}
+	if err := m.repo.Create(ctx, user); err != nil {
+		return err
+	}
+	// 仅创建成功后置位（失败路径不消耗门闩）
+	m.setupDone = true
+	m.setupAdminName = username
+	return nil
 }
 
 func (m *AuthManager) signToken(claims jwt.MapClaims) (string, error) {

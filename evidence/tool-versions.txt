@@ -75,3 +75,6 @@ go version go1.25.0 linux/amd64（/home/incast/.local/go/bin/go·CGO_ENABLED=1�
 生产代码 SHA256: internal/auth/auth.go = aa93c2dbe6995a53fda528b6a5856d5896d933462b136a97b4a150be834f5ecf（取证前后一致·生产代码净改动零）
 设计权威: docs/31 D44 初始设置流程 (:48114-48130) + §34.12.x (:42785-42803)
 证据边界: 未验证生产首次配置事故/真实用户名分布/JWT sub 契约——不宣称
+
+Mon Nov 30 14:54:44 CST 2026（26 案A 整改·SetupAdmin 状态机刀1-3）
+基线: a9f3e084→工作区刀1 可重试门闩+删二次复检+用户名单一权威（GetFirst+adminUser helper）+repo GetFirst+D44 伪代码同步+七锚（阴阳 A/B/C+P+重启 R+静态 S1-S5+设计）+三阴性 A/B/C 归档 evidence/setup-admin-negative-control.txt

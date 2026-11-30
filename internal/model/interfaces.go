@@ -177,6 +177,7 @@ type DownloaderProvider interface {
 
 type AuthRepository interface {
 	GetByUsername(ctx context.Context, username string) (*User, error)
+	GetFirst(ctx context.Context) (*User, error)
 	Create(ctx context.Context, user *User) error
 	Update(ctx context.Context, user *User) error
 	UpdatePassword(ctx context.Context, userID uint, hash string) error
