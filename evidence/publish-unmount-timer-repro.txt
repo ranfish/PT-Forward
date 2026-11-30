@@ -1,0 +1,256 @@
+================================================================================
+审计 28 — 发布页组件卸载定时器未清理 · 离线取证原始输出
+================================================================================
+采集时间：2026-11-30
+目标：PT-Forward 前端发布页（白盒源码精读 + 本地离线复现，不碰靶机/生产/用户数据）
+基线：git HEAD 1ed0ecde（origin/main 同）
+工具版本：node v22.23.5 / npm 10.9.9 / vitest 4.1.6 / vue 3.5.33 /
+  @vue/test-utils 2.4.10 / happy-dom 20.9.0（详见 evidence/tool-versions.txt）
+命令：
+  export LANG=C LC_ALL=C
+  PATH=/home/incast/.local/node22/bin:$PATH
+  cd web && npx vitest run src/views/publish/zz_repro28.test.ts --reporter=verbose
+临时测试：web/src/views/publish/zz_repro28.test.ts（取证后即删，不入库）
+
+生产四文件 SHA256（取证前后一致）：
+  d210c91b11ec06bd8ca66719db6fc23d81e15465f89b26c6235b52d37a7b6186  PublishTorrents.vue
+  b227f9f36f6b095667c6bcbdfb94317df8a650aebf5fc5ab6225b3cf9afd75ba  PublishData.vue
+  0bb3f81e2d47c745f8a0054c56a1b8ab4a057f73ba4f636f18c794557b286aa9  SeedConfig.vue
+  5f575bc66ee113c94289309a48286b9f80d9a904504ffde298ab6602cc3b0122  PublishList.vue（正例对照）
+
+取证分两层：
+  A) 静态形态锚（?raw 读真实生产 .vue 源码）——A1/A2/A3 当前应翻红（漏清确凿），
+     A4 正例存在，A5 注入清理后应转绿（证明锚非恒红虚锚）。
+  B) 行为阴阳复现（真实 Vue 生命周期 + fake timers，与生产同构的最小组件）——
+     B1/B3 阴案实测"卸载后回调仍触发/递归轮询持续续期"，B2/B4 阳案补清理后归零。
+     注：行为层用同构最小组件，非挂载真实大组件（依赖重、内部 ref 不暴露）；
+     针对真实源码的确凿结论以 A 层静态锚为准，B 层证因果机制。
+
+预期终态：A1/A2/A3 三条翻红（缺陷存在）+ A4/A5/B1/B2/B3/B4 六条通过（正例/自证/阴阳）。
+下方为两轮原始输出（第一轮 A5 注入锚命中错处致红，修正注入点后第二轮全绿；两轮均如实保留）。
+
+================================================================================
+
+ RUN  v4.1.6 /home/incast/work/engagements/10.0.0.49/PT-Forward/web
+
+stdout | src/views/publish/zz_repro28.test.ts > A 静态形态锚（真实生产 .vue 源码） > A1 PublishTorrents.vue：timer 全部须在卸载钩子清理（当前应翻红——无卸载钩子，searchTimer 漏清）
+[A1] timers= ["searchTimer"] unmountHook= 无 cleared= []
+
+stdout | src/views/publish/zz_repro28.test.ts > A 静态形态锚（真实生产 .vue 源码） > A2 PublishData.vue：timer 全部须在卸载钩子清理（当前应翻红——injectSearchTimer 漏清）
+[A2] timers= ["pollTimer","injectSearchTimer"] cleared= ["pollTimer"]
+
+stdout | src/views/publish/zz_repro28.test.ts > A 静态形态锚（真实生产 .vue 源码） > A3 SeedConfig.vue：timer 全部须在卸载钩子清理（当前应翻红——recompute/declBackfill/search 三漏）
+[A3] timers= ["recomputeTimer","ntrTimer","declBackfillTimer","searchTimer"] cleared= ["ntrTimer"]
+
+stdout | src/views/publish/zz_repro28.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B1 阴案：防抖 timer 未清——卸载后到点仍触发 fetchList 回调（翻红证明 bug）
+[B1] 卸载后 calls= ["fetchList"]
+
+ × src/views/publish/zz_repro28.test.ts > A 静态形态锚（真实生产 .vue 源码） > A1 PublishTorrents.vue：timer 全部须在卸载钩子清理（当前应翻红——无卸载钩子，searchTimer 漏清） 18ms
+   → PublishTorrents.vue 应有卸载钩子: expected null not to be null
+ × src/views/publish/zz_repro28.test.ts > A 静态形态锚（真实生产 .vue 源码） > A2 PublishData.vue：timer 全部须在卸载钩子清理（当前应翻红——injectSearchTimer 漏清） 8ms
+   → 漏清: injectSearchTimer: expected [ 'injectSearchTimer' ] to deeply equal []
+ × src/views/publish/zz_repro28.test.ts > A 静态形态锚（真实生产 .vue 源码） > A3 SeedConfig.vue：timer 全部须在卸载钩子清理（当前应翻红——recompute/declBackfill/search 三漏） 3ms
+   → 漏清: recomputeTimer,declBackfillTimer,searchTimer: expected [ 'recomputeTimer', …(2) ] to deeply equal []
+ ✓ src/views/publish/zz_repro28.test.ts > A 静态形态锚（真实生产 .vue 源码） > A4 PublishList.vue 正例：有卸载钩子且调用 stopCandidatePoll（项目内正确范式存在） 1ms
+ × src/views/publish/zz_repro28.test.ts > A 静态形态锚（真实生产 .vue 源码） > A5 锚自证：注入清理后三处均转绿（证明 A1-A3 非恒红虚锚） 3ms
+   → A2 注入后应清零: expected [ 'injectSearchTimer' ] to deeply equal []
+stdout | src/views/publish/zz_repro28.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B2 阳案：补 onUnmounted 清理——卸载后不再触发
+[B2] 卸载后 calls= []
+
+stdout | src/views/publish/zz_repro28.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B3 阴案：递归轮询 timer 未清——卸载后持续续期并写死组件状态（SeedConfig 两处轮询形态）
+[B3] 卸载后再推进 5 周期 pollCount= 5
+
+stdout | src/views/publish/zz_repro28.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B4 阳案：递归轮询补 onUnmounted 清理——卸载后续期立即终止
+[B4] 卸载后再推进 5 周期 pollCount= 0
+
+ ✓ src/views/publish/zz_repro28.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B1 阴案：防抖 timer 未清——卸载后到点仍触发 fetchList 回调（翻红证明 bug） 75ms
+ ✓ src/views/publish/zz_repro28.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B2 阳案：补 onUnmounted 清理——卸载后不再触发 7ms
+ ✓ src/views/publish/zz_repro28.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B3 阴案：递归轮询 timer 未清——卸载后持续续期并写死组件状态（SeedConfig 两处轮询形态） 5ms
+ ✓ src/views/publish/zz_repro28.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B4 阳案：递归轮询补 onUnmounted 清理——卸载后续期立即终止 6ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 4 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/views/publish/zz_repro28.test.ts > A 静态形态锚（真实生产 .vue 源码） > A1 PublishTorrents.vue：timer 全部须在卸载钩子清理（当前应翻红——无卸载钩子，searchTimer 漏清）
+AssertionError: PublishTorrents.vue 应有卸载钩子: expected null not to be null
+ ❯ src/views/publish/zz_repro28.test.ts:43:61
+     41|     const s = parseShape(srcTorrents)
+     42|     console.log('[A1] timers=', JSON.stringify(s.timers), 'unmountHook…
+     43|     expect(s.unmountHook, 'PublishTorrents.vue 应有卸载钩子').not.toBeNull()
+       |                                                             ^
+     44|     expect(missing(s), `漏清: ${missing(s).join(',')}`).toEqual([])
+     45|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/4]⎯
+
+ FAIL  src/views/publish/zz_repro28.test.ts > A 静态形态锚（真实生产 .vue 源码） > A2 PublishData.vue：timer 全部须在卸载钩子清理（当前应翻红——injectSearchTimer 漏清）
+AssertionError: 漏清: injectSearchTimer: expected [ 'injectSearchTimer' ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "injectSearchTimer",
++ ]
+
+ ❯ src/views/publish/zz_repro28.test.ts:50:55
+     48|     const s = parseShape(srcData)
+     49|     console.log('[A2] timers=', JSON.stringify(s.timers), 'cleared=', …
+     50|     expect(missing(s), `漏清: ${missing(s).join(',')}`).toEqual([])
+       |                                                       ^
+     51|   })
+     52|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/4]⎯
+
+ FAIL  src/views/publish/zz_repro28.test.ts > A 静态形态锚（真实生产 .vue 源码） > A3 SeedConfig.vue：timer 全部须在卸载钩子清理（当前应翻红——recompute/declBackfill/search 三漏）
+AssertionError: 漏清: recomputeTimer,declBackfillTimer,searchTimer: expected [ 'recomputeTimer', …(2) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "recomputeTimer",
++   "declBackfillTimer",
++   "searchTimer",
++ ]
+
+ ❯ src/views/publish/zz_repro28.test.ts:56:55
+     54|     const s = parseShape(srcSeed)
+     55|     console.log('[A3] timers=', JSON.stringify(s.timers), 'cleared=', …
+     56|     expect(missing(s), `漏清: ${missing(s).join(',')}`).toEqual([])
+       |                                                       ^
+     57|   })
+     58|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/4]⎯
+
+ FAIL  src/views/publish/zz_repro28.test.ts > A 静态形态锚（真实生产 .vue 源码） > A5 锚自证：注入清理后三处均转绿（证明 A1-A3 非恒红虚锚）
+AssertionError: A2 注入后应清零: expected [ 'injectSearchTimer' ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "injectSearchTimer",
++ ]
+
+ ❯ src/views/publish/zz_repro28.test.ts:79:59
+     77|     )
+     78|     expect(missing(parseShape(patchedTorrents)), 'A1 注入后应清零').toEqual(…
+     79|     expect(missing(parseShape(patchedData)), 'A2 注入后应清零').toEqual([])
+       |                                                           ^
+     80|     expect(missing(parseShape(patchedSeed)), 'A3 注入后应清零').toEqual([])
+     81|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/4]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  4 failed | 5 passed (9)
+   Start at  17:49:11
+   Duration  1.22s (transform 111ms, setup 0ms, import 314ms, tests 130ms, environment 493ms)
+
+
+ RUN  v4.1.6 /home/incast/work/engagements/10.0.0.49/PT-Forward/web
+
+stdout | src/views/publish/zz_repro28.test.ts > A 静态形态锚（真实生产 .vue 源码） > A1 PublishTorrents.vue：timer 全部须在卸载钩子清理（当前应翻红——无卸载钩子，searchTimer 漏清）
+[A1] timers= ["searchTimer"] unmountHook= 无 cleared= []
+
+stdout | src/views/publish/zz_repro28.test.ts > A 静态形态锚（真实生产 .vue 源码） > A2 PublishData.vue：timer 全部须在卸载钩子清理（当前应翻红——injectSearchTimer 漏清）
+[A2] timers= ["pollTimer","injectSearchTimer"] cleared= ["pollTimer"]
+
+stdout | src/views/publish/zz_repro28.test.ts > A 静态形态锚（真实生产 .vue 源码） > A3 SeedConfig.vue：timer 全部须在卸载钩子清理（当前应翻红——recompute/declBackfill/search 三漏）
+[A3] timers= ["recomputeTimer","ntrTimer","declBackfillTimer","searchTimer"] cleared= ["ntrTimer"]
+
+stdout | src/views/publish/zz_repro28.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B1 阴案：防抖 timer 未清——卸载后到点仍触发 fetchList 回调（翻红证明 bug）
+[B1] 卸载后 calls= ["fetchList"]
+
+stdout | src/views/publish/zz_repro28.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B2 阳案：补 onUnmounted 清理——卸载后不再触发
+[B2] 卸载后 calls= []
+
+stdout | src/views/publish/zz_repro28.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B3 阴案：递归轮询 timer 未清——卸载后持续续期并写死组件状态（SeedConfig 两处轮询形态）
+[B3] 卸载后再推进 5 周期 pollCount= 5
+
+stdout | src/views/publish/zz_repro28.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B4 阳案：递归轮询补 onUnmounted 清理——卸载后续期立即终止
+[B4] 卸载后再推进 5 周期 pollCount= 0
+
+ × src/views/publish/zz_repro28.test.ts > A 静态形态锚（真实生产 .vue 源码） > A1 PublishTorrents.vue：timer 全部须在卸载钩子清理（当前应翻红——无卸载钩子，searchTimer 漏清） 12ms
+   → PublishTorrents.vue 应有卸载钩子: expected null not to be null
+ × src/views/publish/zz_repro28.test.ts > A 静态形态锚（真实生产 .vue 源码） > A2 PublishData.vue：timer 全部须在卸载钩子清理（当前应翻红——injectSearchTimer 漏清） 6ms
+   → 漏清: injectSearchTimer: expected [ 'injectSearchTimer' ] to deeply equal []
+ × src/views/publish/zz_repro28.test.ts > A 静态形态锚（真实生产 .vue 源码） > A3 SeedConfig.vue：timer 全部须在卸载钩子清理（当前应翻红——recompute/declBackfill/search 三漏） 2ms
+   → 漏清: recomputeTimer,declBackfillTimer,searchTimer: expected [ 'recomputeTimer', …(2) ] to deeply equal []
+ ✓ src/views/publish/zz_repro28.test.ts > A 静态形态锚（真实生产 .vue 源码） > A4 PublishList.vue 正例：有卸载钩子且调用 stopCandidatePoll（项目内正确范式存在） 1ms
+ ✓ src/views/publish/zz_repro28.test.ts > A 静态形态锚（真实生产 .vue 源码） > A5 锚自证：注入清理后三处均转绿（证明 A1-A3 非恒红虚锚） 1ms
+ ✓ src/views/publish/zz_repro28.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B1 阴案：防抖 timer 未清——卸载后到点仍触发 fetchList 回调（翻红证明 bug） 44ms
+ ✓ src/views/publish/zz_repro28.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B2 阳案：补 onUnmounted 清理——卸载后不再触发 5ms
+ ✓ src/views/publish/zz_repro28.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B3 阴案：递归轮询 timer 未清——卸载后持续续期并写死组件状态（SeedConfig 两处轮询形态） 4ms
+ ✓ src/views/publish/zz_repro28.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B4 阳案：递归轮询补 onUnmounted 清理——卸载后续期立即终止 4ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/views/publish/zz_repro28.test.ts > A 静态形态锚（真实生产 .vue 源码） > A1 PublishTorrents.vue：timer 全部须在卸载钩子清理（当前应翻红——无卸载钩子，searchTimer 漏清）
+AssertionError: PublishTorrents.vue 应有卸载钩子: expected null not to be null
+ ❯ src/views/publish/zz_repro28.test.ts:43:61
+     41|     const s = parseShape(srcTorrents)
+     42|     console.log('[A1] timers=', JSON.stringify(s.timers), 'unmountHook…
+     43|     expect(s.unmountHook, 'PublishTorrents.vue 应有卸载钩子').not.toBeNull()
+       |                                                             ^
+     44|     expect(missing(s), `漏清: ${missing(s).join(',')}`).toEqual([])
+     45|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  src/views/publish/zz_repro28.test.ts > A 静态形态锚（真实生产 .vue 源码） > A2 PublishData.vue：timer 全部须在卸载钩子清理（当前应翻红——injectSearchTimer 漏清）
+AssertionError: 漏清: injectSearchTimer: expected [ 'injectSearchTimer' ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "injectSearchTimer",
++ ]
+
+ ❯ src/views/publish/zz_repro28.test.ts:50:55
+     48|     const s = parseShape(srcData)
+     49|     console.log('[A2] timers=', JSON.stringify(s.timers), 'cleared=', …
+     50|     expect(missing(s), `漏清: ${missing(s).join(',')}`).toEqual([])
+       |                                                       ^
+     51|   })
+     52|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  src/views/publish/zz_repro28.test.ts > A 静态形态锚（真实生产 .vue 源码） > A3 SeedConfig.vue：timer 全部须在卸载钩子清理（当前应翻红——recompute/declBackfill/search 三漏）
+AssertionError: 漏清: recomputeTimer,declBackfillTimer,searchTimer: expected [ 'recomputeTimer', …(2) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "recomputeTimer",
++   "declBackfillTimer",
++   "searchTimer",
++ ]
+
+ ❯ src/views/publish/zz_repro28.test.ts:56:55
+     54|     const s = parseShape(srcSeed)
+     55|     console.log('[A3] timers=', JSON.stringify(s.timers), 'cleared=', …
+     56|     expect(missing(s), `漏清: ${missing(s).join(',')}`).toEqual([])
+       |                                                       ^
+     57|   })
+     58|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed | 6 passed (9)
+   Start at  17:49:34
+   Duration  1.06s (transform 112ms, setup 0ms, import 289ms, tests 83ms, environment 429ms)
+

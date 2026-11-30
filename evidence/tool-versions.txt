@@ -112,3 +112,13 @@ node v22.23.5 / npm 10.9.9（/home/incast/.local/node22/bin）· vitest 4.1.6（
 
 Mon Nov 30 15:52:27 CST 2026（26 案A 复审观察项两案处理·v0.0.1713）
 项1 补刀: adminUser 尾判+哨兵 errNoAdminUser+契约违约锚 N+阴性 N 双形态红（panic 复现）·项2: EnsureAdminUser 裁决保留（监听前运行关抢占窗口·安全正资产）·挂账关闭为已裁决倾向
+
+Mon Nov 30 (2026)（28 篇 发布页组件卸载 timer 未清理·精读取证）
+node v22.23.5 / npm 10.9.9（/home/incast/.local/node22/bin）· vitest 4.1.6（happy-dom）· vue 3.5.33 · @vue/test-utils 2.4.10 · happy-dom 20.9.0
+基线: 1ed0ecde（27 篇定案已推送·纯文档零生产代码改动；本轮纯文档零代码·授权范围 L0/I0-I1 白盒）
+命令: cd web && PATH=/home/incast/.local/node22/bin:$PATH npx vitest run src/views/publish/zz_repro28.test.ts --reporter=verbose（包内临时测试 zz_repro28.test.ts·取证后即删）
+原始输出: evidence/publish-unmount-timer-repro.txt（两轮原始输出如实保留：首轮 A5 注入锚命中错处致红·修正注入点后次轮全绿）
+静态形态锚（?raw 读真实生产 .vue 源码·确凿层）: A1 PublishTorrents timers=["searchTimer"] unmountHook=无 cleared=[] 翻红·A2 PublishData timers=["pollTimer","injectSearchTimer"] cleared=["pollTimer"] 翻红·A3 SeedConfig timers=["recomputeTimer","ntrTimer","declBackfillTimer","searchTimer"] cleared=["ntrTimer"] 翻红·A4 PublishList 正例绿（onUnmounted+stopCandidatePoll）·A5 注入清理自证绿（三处注入后漏清均清零·证明锚非恒红虚锚）
+行为阴阳（真实 Vue 生命周期+fake timers·同构最小组件·机制层）: B1 防抖阴案卸载后 calls=["fetchList"] 翻红·B2 补清阳案 calls=[] 绿·B3 递归轮询阴案卸载后推进 5 周期 pollCount=5 翻红·B4 补清阳案 pollCount=0 绿
+生产四文件 SHA256（取证前后一致）: PublishTorrents.vue=d210c91b11ec06bd8ca66719db6fc23d81e15465f89b26c6235b52d37a7b6186 · PublishData.vue=b227f9f36f6b095667c6bcbdfb94317df8a650aebf5fc5ab6225b3cf9afd75ba · SeedConfig.vue=0bb3f81e2d47c745f8a0054c56a1b8ab4a057f73ba4f636f18c794557b286aa9 · PublishList.vue（正例）=5f575bc66ee113c94289309a48286b9f80d9a904504ffde298ab6602cc3b0122（工作区零生产改动）
+结论: 三处漏清确凿（静态锚 A1-A3 翻红）+正例/自证/阴阳机制全符合预期；整改取向 A（逐处补齐·不抽公共 composable）已由用户裁决；三刀待实施后复审·不采信自报证据
