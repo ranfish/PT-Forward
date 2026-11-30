@@ -334,7 +334,7 @@ func MetaEpisodeBlocked(meta *model.TorrentMetadata) (bool, string) {
 	if seasonPackFormRe.MatchString(se) {
 		return false, "" // S01 纯季 / S01-S02 跨季——合集形态放行
 	}
-	return true, fmt.Sprintf("剧集分集形态（源站标题 %s·无完结信号）——系统规则仅允许合集/完结/全集发布（放行信号：源站完结标签 / 主·副标题 Complete·完结词形 / 全集数对照）", se)
+	return true, "禁转分集"
 }
 
 // episodeReleaseBlocked §59.424: 系统级禁发剧集分集（用户定案——所有
@@ -366,7 +366,7 @@ func episodeReleaseBlocked(meta *model.TorrentMetadata, tp *titleparser.TechProf
 		return true, reason
 	}
 	if fileTreeContradictsPack(fileTree) && !metaCompleteSignal(meta) {
-		return true, "剧集分集事实（文件树单视频文件/集号非 E01 起·无完结信号）——系统规则仅允许合集/完结/全集发布"
+		return true, "禁转分集"
 	}
 	switch meta.Category {
 	case "category.tv_series", "category.animation", "category.tv_shows":
@@ -398,7 +398,7 @@ func episodeReleaseBlocked(meta *model.TorrentMetadata, tp *titleparser.TechProf
 			}
 		}
 	}
-	return true, fmt.Sprintf("剧集分集形态（%s）——系统规则仅允许合集/完结/全集发布（放行信号：源站完结标签 / 主·副标题 Complete·完结词形 / 全集数对照）", se)
+	return true, "禁转分集"
 }
 
 // crossSeasonCollectionSites §59.177: 覆写组——跨季=合集（Session Pack 语义）。
