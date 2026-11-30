@@ -47,3 +47,10 @@ CGO_ENABLED=1；ulimit -n = 524288；/proc/self/fd 基线 = 4~6
 
 Mon Nov 30 10:21:34 CST 2026（24 案A 整改·日志端点句柄泄漏刀1-3）
 基线: 9d386e24→工作区刀1 闭包收口+gz 双关+四锚（e2e 两场景+go/ast 静态双形态）+三阴性 A/B/C 归档 evidence/log-handle-leak-negative-control.txt
+
+Mon Nov 30 11:20 CST 2026（25 篇 前端 401 refresh 排队挂起·精读取证基线采集）
+node v22.23.5 / npm 10.9.9（/home/incast/.local/node22/bin）· vitest 4.1.6（happy-dom）
+基线: ceeceb99（v0.0.1706·01-24 全毕·24 复验通过；本轮纯文档零代码·授权范围 L0/I0 白盒）
+命令: cd web && PATH=/home/incast/.local/node22/bin:$PATH npm test -- --run src/api/zz_repro25.test.ts（临时测试·取证后即删）
+原始输出: evidence/token-refresh-queue-repro.txt（阴案 pending / 阳案 settled + 三阴性 A/B/C 翻红 + 复原全绿 87/87）
+设计权威: docs/31 §34.12.8 (:42572-42624) 伪代码 catch 同型缺队列通知

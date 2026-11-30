@@ -1,0 +1,46 @@
+# 审计 25 案A 精读取证记录（401 refresh 排队请求永久 pending）
+
+时间: Mon Nov 30 11:20 CST 2026
+工具: node v22.23.5 / npm 10.9.9（/home/incast/.local/node22/bin）· vitest 4.1.6（happy-dom）
+基线: ceeceb99（v0.0.1706·01-24 二十四篇全毕·24 复验通过；本轮纯文档零代码·授权范围 L0/I0 白盒）
+对象: web/src/api/client.ts:45-51（排队 Promise）+ :69-82（refresh 失败/无 token 两路径）
+设计权威: docs/31-模块设计决策记录.md §34.12.8 (:42572-42624) —— 伪代码 catch 同样只 reject 当前请求、不清队列（设计与实现同型盲点）
+方法: 临时测试 web/src/api/zz_repro25.test.ts 经 vitest + 自定义 axios adapter 离线驱动生产 client 拦截器（mock 仅 router/i18n 副作用，client.ts 本体真实 import），取证与三阴性注入后即删；client.ts 每轮从 /tmp/opencode/ptf-client25-orig.ts 复原（SHA256 前后一致）
+
+## 1. 正向取证（阴案=缺陷复现，阳案=成功路径对照）
+
+命令: cd web && PATH=/home/incast/.local/node22/bin:$PATH npm test -- --run src/api/zz_repro25.test.ts --disableConsoleIntercept --reporter=verbose
+
+原始输出（关键行）:
+  [repro25] A settled=true B verdict=pending
+  ✓ 阴案: refresh 失败时排队请求永不 settle 233ms
+  [repro25-positive] verdict=settled
+  ✓ 阳案对照: refresh 成功时排队请求被 replay 并 settle 47ms
+  Test Files 1 passed (1) / Tests 2 passed (2)
+
+机制: 两个并发请求同撞 401 → 首个进入 refresh（adapter 延迟 40ms 后返 500），第二个 isRefreshing=true 进 refreshSubscribers 队列（:45-51，Promise 只带 resolve）；refresh catch（:69-75）只 refreshSubscribers=[] 不清不通知 → 排队 Promise 永不 settle。阳案 refresh 成功走 onTokenRefreshed 逐个回调 → 正常 replay，证明缺陷只在失败分支。
+
+## 2. 三阴性因果验证（注入修复/破坏形态 → 对应断言翻红 → 复原 → 全绿）
+
+备份 SHA256: d9a3bd3577b281b26a33037b6a09edf3288ed1b58ac722c16c753573dae729c9（web/src/api/client.ts == /tmp/opencode/ptf-client25-orig.ts，每轮复原后复核一致）
+
+- 阴性 A（catch 补通知: refreshSubscribers.forEach(cb => cb('')) 后清空）:
+  原始输出 [repro25] A settled=true B verdict=settled；× 阴案 FAIL（期望 pending 实得 settled）；阳案仍 ✓。证明阴案断言锁定「失败路径不通知队列」这一处机制。
+- 阴性 B（完整整改形态: 排队 Promise 改 (resolve,reject)，订阅者签名带 err?，catch 逐个 reject）:
+  原始输出 [repro25] A settled=true B verdict=settled；× 阴案 FAIL；阳案 ✓。证明整改方案形态确能消除挂起。
+- 阴性 C（成功路径删 onTokenRefreshed 通知）:
+  原始输出 [repro25-positive] verdict=pending；× 阳案 FAIL（期望 settled 实得 pending）；阴案仍 ✓。证明阳案断言锁定「成功路径通知队列」机制，非恒绿。
+
+每轮注入 → npm test 断言翻红 → cp 复原 → sha256sum 复核 → 最终 client.ts 与备份逐字节一致。
+
+## 3. 复原后确认
+
+- sha256sum web/src/api/client.ts /tmp/opencode/ptf-client25-orig.ts → 两行同哈希 d9a3bd35…（工作区干净）
+- git status -sb → ## main...origin/main（无改动）
+- 全量前端测试: cd web && npm test → Test Files 6 passed (6) / Tests 87 passed (87)（1.0s，临时测试已删）
+
+## 4. 未验证项（不宣称）
+
+- 生产环境是否真实发生「并发 401 + refresh 失败」导致页面永久 loading 的用户可感事故——未取证，不宣称。
+- refreshToken 过期/被吊销的真实触发频率、refresh 端点实际返回形态（500 vs 401 vs 网络错误）——本次 adapter 以 500 模拟 refresh 失败，失败语义 ANY 均落入同一 catch，结论不依赖具体状态码。
+- 其它是否存在同类「排队 Promise 无 reject/超时」形态（如 WebSocket 订阅队列）——本轮只锚 client.ts 一处，未全仓穷举。
