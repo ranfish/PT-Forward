@@ -1,0 +1,183 @@
+审计方独立三阴性 A/B/C（复审基线 a3f33a3b·auth.go SHA256 9626fe4ddef5249cc7f160e0492efbcff0f07feaf7b31beb910cc1d5764b9f80）
+方法: 备份→注入旧形态→go test ./internal/auth -run 'Test26_' -count=1 -v→cp 复原→SHA256 核对
+
+== 阴性A: 恢复闭包外 setupErr==nil && m.IsInitialized(ctx) 二次复检（成功建号改报 409） ==
+备份 SHA256: 9626fe4ddef5249cc7f160e0492efbcff0f07feaf7b31beb910cc1d5764b9f80
+注入后 SHA256: c478144443b30e7f0a2f7ebc42326547d64ffbe4db4a327f1d257a00e352986d
+--- 命令: CGO_ENABLED=1 $GO test ./internal/auth -run 'Test26_' -count=1 -v ---
+# github.com/mattn/go-sqlite3
+sqlite3-binding.c: In function 'sqlite3ShadowTableName':
+sqlite3-binding.c:123133:9: warning: assignment discards 'const' qualifier from pointer target type [-Wdiscarded-qualifiers]
+123133 |   zTail = strrchr(zName, '_');
+       |         ^
+=== RUN   Test26_AnchorA_FirstSetupSucceeds
+
+2026/11/30 15:36:26 [31;1m/home/incast/work/engagements/10.0.0.49/PT-Forward/internal/auth/repository.go:31 [35;1mrecord not found
+[0m[33m[0.058ms] [34;1m[rows:0][0m SELECT * FROM `users` ORDER BY `users`.`id` LIMIT 1
+    setup_admin_state_machine_test.go:41: 首次合规建号应成功（D44 创建成功后自动登录）: 管理员账号已存在
+--- FAIL: Test26_AnchorA_FirstSetupSucceeds (0.39s)
+=== RUN   Test26_AnchorB_FailureDoesNotConsumeLatch
+
+2026/11/30 15:36:27 [31;1m/home/incast/work/engagements/10.0.0.49/PT-Forward/internal/auth/repository.go:31 [35;1mrecord not found
+[0m[33m[0.074ms] [34;1m[rows:0][0m SELECT * FROM `users` ORDER BY `users`.`id` LIMIT 1
+
+2026/11/30 15:36:27 [31;1m/home/incast/work/engagements/10.0.0.49/PT-Forward/internal/auth/repository.go:31 [35;1mrecord not found
+[0m[33m[0.036ms] [34;1m[rows:0][0m SELECT * FROM `users` ORDER BY `users`.`id` LIMIT 1
+    setup_admin_state_machine_test.go:69: 失败后重试应成功: 管理员账号已存在
+--- FAIL: Test26_AnchorB_FailureDoesNotConsumeLatch (0.37s)
+=== RUN   Test26_AnchorC_NonAdminUsernameFullyUsable
+
+2026/11/30 15:36:27 [31;1m/home/incast/work/engagements/10.0.0.49/PT-Forward/internal/auth/repository.go:31 [35;1mrecord not found
+[0m[33m[0.039ms] [34;1m[rows:0][0m SELECT * FROM `users` ORDER BY `users`.`id` LIMIT 1
+    setup_admin_state_machine_test.go:89: 非 admin 用户名建号应成功: 管理员账号已存在
+--- FAIL: Test26_AnchorC_NonAdminUsernameFullyUsable (0.37s)
+=== RUN   Test26_AnchorP_AlreadyInitializedRejects
+--- PASS: Test26_AnchorP_AlreadyInitializedRejects (0.37s)
+=== RUN   Test26_AnchorR_RestartDBAuthority
+
+2026/11/30 15:36:28 [31;1m/home/incast/work/engagements/10.0.0.49/PT-Forward/internal/auth/repository.go:31 [35;1mrecord not found
+[0m[33m[0.039ms] [34;1m[rows:0][0m SELECT * FROM `users` ORDER BY `users`.`id` LIMIT 1
+    setup_admin_state_machine_test.go:131: SetupAdmin: 管理员账号已存在
+--- FAIL: Test26_AnchorR_RestartDBAuthority (0.37s)
+=== RUN   Test26_StaticShapeAnchors
+    setup_admin_state_machine_test.go:161: S2: 不得出现闭包外二次复检形态 setupErr == nil && m.IsInitialized(
+--- FAIL: Test26_StaticShapeAnchors (0.00s)
+=== RUN   Test26_DesignAnchor_D44
+--- PASS: Test26_DesignAnchor_D44 (0.00s)
+FAIL
+FAIL	github.com/ranfish/pt-forward/internal/auth	1.901s
+FAIL
+go test 退出码: 1（非 0 = 预期翻红）
+复原 SHA256: 9626fe4ddef5249cc7f160e0492efbcff0f07feaf7b31beb910cc1d5764b9f80
+复原核对: 逐字节一致
+
+== 阴性B: 失败分支置位 m.setupDone（门闩失败也消耗回潮） ==
+备份 SHA256: 9626fe4ddef5249cc7f160e0492efbcff0f07feaf7b31beb910cc1d5764b9f80
+注入后 SHA256: 0e2205dbce251ff04670d59d592d50f1d3d7d472789baa627f979c9dd2b316a5
+--- 命令: CGO_ENABLED=1 $GO test ./internal/auth -run 'Test26_' -count=1 -v ---
+# github.com/mattn/go-sqlite3
+sqlite3-binding.c: In function 'sqlite3ShadowTableName':
+sqlite3-binding.c:123133:9: warning: assignment discards 'const' qualifier from pointer target type [-Wdiscarded-qualifiers]
+123133 |   zTail = strrchr(zName, '_');
+       |         ^
+=== RUN   Test26_AnchorA_FirstSetupSucceeds
+
+2026/11/30 15:36:30 [31;1m/home/incast/work/engagements/10.0.0.49/PT-Forward/internal/auth/repository.go:31 [35;1mrecord not found
+[0m[33m[0.063ms] [34;1m[rows:0][0m SELECT * FROM `users` ORDER BY `users`.`id` LIMIT 1
+--- PASS: Test26_AnchorA_FirstSetupSucceeds (0.79s)
+=== RUN   Test26_AnchorB_FailureDoesNotConsumeLatch
+
+2026/11/30 15:36:31 [31;1m/home/incast/work/engagements/10.0.0.49/PT-Forward/internal/auth/repository.go:31 [35;1mrecord not found
+[0m[33m[0.046ms] [34;1m[rows:0][0m SELECT * FROM `users` ORDER BY `users`.`id` LIMIT 1
+    setup_admin_state_machine_test.go:69: 失败后重试应成功: 管理员账号已存在
+--- FAIL: Test26_AnchorB_FailureDoesNotConsumeLatch (0.00s)
+=== RUN   Test26_AnchorC_NonAdminUsernameFullyUsable
+
+2026/11/30 15:36:31 [31;1m/home/incast/work/engagements/10.0.0.49/PT-Forward/internal/auth/repository.go:31 [35;1mrecord not found
+[0m[33m[0.050ms] [34;1m[rows:0][0m SELECT * FROM `users` ORDER BY `users`.`id` LIMIT 1
+--- PASS: Test26_AnchorC_NonAdminUsernameFullyUsable (0.74s)
+=== RUN   Test26_AnchorP_AlreadyInitializedRejects
+--- PASS: Test26_AnchorP_AlreadyInitializedRejects (0.38s)
+=== RUN   Test26_AnchorR_RestartDBAuthority
+
+2026/11/30 15:36:32 [31;1m/home/incast/work/engagements/10.0.0.49/PT-Forward/internal/auth/repository.go:31 [35;1mrecord not found
+[0m[33m[0.060ms] [34;1m[rows:0][0m SELECT * FROM `users` ORDER BY `users`.`id` LIMIT 1
+--- PASS: Test26_AnchorR_RestartDBAuthority (0.74s)
+=== RUN   Test26_StaticShapeAnchors
+    setup_admin_state_machine_test.go:182: S5: m.setupDone = true 应恰 1 处（仅成功置位）: got 2
+--- FAIL: Test26_StaticShapeAnchors (0.00s)
+=== RUN   Test26_DesignAnchor_D44
+--- PASS: Test26_DesignAnchor_D44 (0.01s)
+FAIL
+FAIL	github.com/ranfish/pt-forward/internal/auth	2.674s
+FAIL
+go test 退出码: 1（非 0 = 预期翻红）
+复原 SHA256: 9626fe4ddef5249cc7f160e0492efbcff0f07feaf7b31beb910cc1d5764b9f80
+复原核对: 逐字节一致
+
+== 阴性C: Login 用户名门恢复硬编码 "admin"（非 admin 登录 40100） ==
+备份 SHA256: 9626fe4ddef5249cc7f160e0492efbcff0f07feaf7b31beb910cc1d5764b9f80
+注入后 SHA256: 03ca16f2cee96acda5ace8d2442fda8feb6644608a53ea4d8231d7a831efa472
+--- 命令: CGO_ENABLED=1 $GO test ./internal/auth -run 'Test26_' -count=1 -v ---
+# github.com/mattn/go-sqlite3
+sqlite3-binding.c: In function 'sqlite3ShadowTableName':
+sqlite3-binding.c:123133:9: warning: assignment discards 'const' qualifier from pointer target type [-Wdiscarded-qualifiers]
+123133 |   zTail = strrchr(zName, '_');
+       |         ^
+=== RUN   Test26_AnchorA_FirstSetupSucceeds
+
+2026/11/30 15:36:34 [31;1m/home/incast/work/engagements/10.0.0.49/PT-Forward/internal/auth/repository.go:31 [35;1mrecord not found
+[0m[33m[0.062ms] [34;1m[rows:0][0m SELECT * FROM `users` ORDER BY `users`.`id` LIMIT 1
+--- PASS: Test26_AnchorA_FirstSetupSucceeds (0.78s)
+=== RUN   Test26_AnchorB_FailureDoesNotConsumeLatch
+
+2026/11/30 15:36:35 [31;1m/home/incast/work/engagements/10.0.0.49/PT-Forward/internal/auth/repository.go:31 [35;1mrecord not found
+[0m[33m[0.044ms] [34;1m[rows:0][0m SELECT * FROM `users` ORDER BY `users`.`id` LIMIT 1
+
+2026/11/30 15:36:35 [31;1m/home/incast/work/engagements/10.0.0.49/PT-Forward/internal/auth/repository.go:31 [35;1mrecord not found
+[0m[33m[0.056ms] [34;1m[rows:0][0m SELECT * FROM `users` ORDER BY `users`.`id` LIMIT 1
+--- PASS: Test26_AnchorB_FailureDoesNotConsumeLatch (0.38s)
+=== RUN   Test26_AnchorC_NonAdminUsernameFullyUsable
+
+2026/11/30 15:36:36 [31;1m/home/incast/work/engagements/10.0.0.49/PT-Forward/internal/auth/repository.go:31 [35;1mrecord not found
+[0m[33m[0.048ms] [34;1m[rows:0][0m SELECT * FROM `users` ORDER BY `users`.`id` LIMIT 1
+    setup_admin_state_machine_test.go:99: newadmin 登录应成功（原 Login 硬编码门 40100）: 用户名或密码错误
+--- FAIL: Test26_AnchorC_NonAdminUsernameFullyUsable (0.82s)
+=== RUN   Test26_AnchorP_AlreadyInitializedRejects
+--- PASS: Test26_AnchorP_AlreadyInitializedRejects (0.37s)
+=== RUN   Test26_AnchorR_RestartDBAuthority
+
+2026/11/30 15:36:37 [31;1m/home/incast/work/engagements/10.0.0.49/PT-Forward/internal/auth/repository.go:31 [35;1mrecord not found
+[0m[33m[0.039ms] [34;1m[rows:0][0m SELECT * FROM `users` ORDER BY `users`.`id` LIMIT 1
+    setup_admin_state_machine_test.go:142: 重启后 newadmin 登录应成功（GetFirst 权威回退）: 用户名或密码错误
+--- FAIL: Test26_AnchorR_RestartDBAuthority (0.74s)
+=== RUN   Test26_StaticShapeAnchors
+    setup_admin_state_machine_test.go:174: S3: 非注释 "admin" 字面量应恰 1 处（jwtSubAdmin 常量）: got 2
+--- FAIL: Test26_StaticShapeAnchors (0.00s)
+=== RUN   Test26_DesignAnchor_D44
+--- PASS: Test26_DesignAnchor_D44 (0.01s)
+FAIL
+FAIL	github.com/ranfish/pt-forward/internal/auth	3.110s
+FAIL
+go test 退出码: 1（非 0 = 预期翻红）
+复原 SHA256: 9626fe4ddef5249cc7f160e0492efbcff0f07feaf7b31beb910cc1d5764b9f80
+复原核对: 逐字节一致
+
+=== 三阴性轮次结束·终态 auth.go SHA256: 9626fe4ddef5249cc7f160e0492efbcff0f07feaf7b31beb910cc1d5764b9f80 ===
+=== 终态复跑七锚 ===
+# github.com/mattn/go-sqlite3
+sqlite3-binding.c: In function 'sqlite3ShadowTableName':
+sqlite3-binding.c:123133:9: warning: assignment discards 'const' qualifier from pointer target type [-Wdiscarded-qualifiers]
+123133 |   zTail = strrchr(zName, '_');
+       |         ^
+=== RUN   Test26_AnchorA_FirstSetupSucceeds
+
+2026/11/30 15:36:39 [31;1m/home/incast/work/engagements/10.0.0.49/PT-Forward/internal/auth/repository.go:31 [35;1mrecord not found
+[0m[33m[0.060ms] [34;1m[rows:0][0m SELECT * FROM `users` ORDER BY `users`.`id` LIMIT 1
+--- PASS: Test26_AnchorA_FirstSetupSucceeds (0.87s)
+=== RUN   Test26_AnchorB_FailureDoesNotConsumeLatch
+
+2026/11/30 15:36:40 [31;1m/home/incast/work/engagements/10.0.0.49/PT-Forward/internal/auth/repository.go:31 [35;1mrecord not found
+[0m[33m[0.050ms] [34;1m[rows:0][0m SELECT * FROM `users` ORDER BY `users`.`id` LIMIT 1
+
+2026/11/30 15:36:40 [31;1m/home/incast/work/engagements/10.0.0.49/PT-Forward/internal/auth/repository.go:31 [35;1mrecord not found
+[0m[33m[0.038ms] [34;1m[rows:0][0m SELECT * FROM `users` ORDER BY `users`.`id` LIMIT 1
+--- PASS: Test26_AnchorB_FailureDoesNotConsumeLatch (0.37s)
+=== RUN   Test26_AnchorC_NonAdminUsernameFullyUsable
+
+2026/11/30 15:36:40 [31;1m/home/incast/work/engagements/10.0.0.49/PT-Forward/internal/auth/repository.go:31 [35;1mrecord not found
+[0m[33m[0.072ms] [34;1m[rows:0][0m SELECT * FROM `users` ORDER BY `users`.`id` LIMIT 1
+--- PASS: Test26_AnchorC_NonAdminUsernameFullyUsable (0.74s)
+=== RUN   Test26_AnchorP_AlreadyInitializedRejects
+--- PASS: Test26_AnchorP_AlreadyInitializedRejects (0.37s)
+=== RUN   Test26_AnchorR_RestartDBAuthority
+
+2026/11/30 15:36:41 [31;1m/home/incast/work/engagements/10.0.0.49/PT-Forward/internal/auth/repository.go:31 [35;1mrecord not found
+[0m[33m[0.060ms] [34;1m[rows:0][0m SELECT * FROM `users` ORDER BY `users`.`id` LIMIT 1
+--- PASS: Test26_AnchorR_RestartDBAuthority (0.74s)
+=== RUN   Test26_StaticShapeAnchors
+--- PASS: Test26_StaticShapeAnchors (0.00s)
+=== RUN   Test26_DesignAnchor_D44
+--- PASS: Test26_DesignAnchor_D44 (0.01s)
+PASS
+ok  	github.com/ranfish/pt-forward/internal/auth	3.118s

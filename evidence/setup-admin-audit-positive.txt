@@ -1,0 +1,36 @@
+# github.com/mattn/go-sqlite3
+sqlite3-binding.c: In function 'sqlite3ShadowTableName':
+sqlite3-binding.c:123133:9: warning: assignment discards 'const' qualifier from pointer target type [-Wdiscarded-qualifiers]
+123133 |   zTail = strrchr(zName, '_');
+       |         ^
+=== RUN   Test26_AnchorA_FirstSetupSucceeds
+
+2026/11/30 15:39:29 [31;1m/home/incast/work/engagements/10.0.0.49/PT-Forward/internal/auth/repository.go:31 [35;1mrecord not found
+[0m[33m[0.057ms] [34;1m[rows:0][0m SELECT * FROM `users` ORDER BY `users`.`id` LIMIT 1
+--- PASS: Test26_AnchorA_FirstSetupSucceeds (0.81s)
+=== RUN   Test26_AnchorB_FailureDoesNotConsumeLatch
+
+2026/11/30 15:39:30 [31;1m/home/incast/work/engagements/10.0.0.49/PT-Forward/internal/auth/repository.go:31 [35;1mrecord not found
+[0m[33m[0.044ms] [34;1m[rows:0][0m SELECT * FROM `users` ORDER BY `users`.`id` LIMIT 1
+
+2026/11/30 15:39:30 [31;1m/home/incast/work/engagements/10.0.0.49/PT-Forward/internal/auth/repository.go:31 [35;1mrecord not found
+[0m[33m[0.037ms] [34;1m[rows:0][0m SELECT * FROM `users` ORDER BY `users`.`id` LIMIT 1
+--- PASS: Test26_AnchorB_FailureDoesNotConsumeLatch (0.38s)
+=== RUN   Test26_AnchorC_NonAdminUsernameFullyUsable
+
+2026/11/30 15:39:30 [31;1m/home/incast/work/engagements/10.0.0.49/PT-Forward/internal/auth/repository.go:31 [35;1mrecord not found
+[0m[33m[0.102ms] [34;1m[rows:0][0m SELECT * FROM `users` ORDER BY `users`.`id` LIMIT 1
+--- PASS: Test26_AnchorC_NonAdminUsernameFullyUsable (0.75s)
+=== RUN   Test26_AnchorP_AlreadyInitializedRejects
+--- PASS: Test26_AnchorP_AlreadyInitializedRejects (0.38s)
+=== RUN   Test26_AnchorR_RestartDBAuthority
+
+2026/11/30 15:39:31 [31;1m/home/incast/work/engagements/10.0.0.49/PT-Forward/internal/auth/repository.go:31 [35;1mrecord not found
+[0m[33m[0.040ms] [34;1m[rows:0][0m SELECT * FROM `users` ORDER BY `users`.`id` LIMIT 1
+--- PASS: Test26_AnchorR_RestartDBAuthority (0.76s)
+=== RUN   Test26_StaticShapeAnchors
+--- PASS: Test26_StaticShapeAnchors (0.00s)
+=== RUN   Test26_DesignAnchor_D44
+--- PASS: Test26_DesignAnchor_D44 (0.01s)
+PASS
+ok  	github.com/ranfish/pt-forward/internal/auth	3.092s

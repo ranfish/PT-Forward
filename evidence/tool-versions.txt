@@ -76,5 +76,15 @@ go version go1.25.0 linux/amd64（/home/incast/.local/go/bin/go·CGO_ENABLED=1�
 设计权威: docs/31 D44 初始设置流程 (:48114-48130) + §34.12.x (:42785-42803)
 证据边界: 未验证生产首次配置事故/真实用户名分布/JWT sub 契约——不宣称
 
+Mon Nov 30 15:40:17 CST 2026（26 案A 复审通过·审计方独立实跑·不采信业主自报）
+复审对象: a3f33a3b744f81e53604a3ac9a7e3472432609df（v0.0.1711·父 0d9d1e15）
+go1.25.0 linux/amd64（/home/incast/.local/go/bin/go·CGO_ENABLED=1）
+正向: go test ./internal/auth -run 'Test26_' -count=1 -v exit 0 七锚全绿 · go vet 无输出 · gofmt -l 无输出 · go test ./internal/auth ./internal/api -count=1 全绿（auth 15.412s / api 156.063s）· web/ 零改动
+三阴性: 审计方自注入 A/B/C（备份→注入→跑七锚→cp 复原→SHA256 核对）—— A 恢复二次复检翻红 AnchorA/B/C/R+S2 · B 失败分支置位翻红 AnchorB+S5(got2) · C Login 硬编码翻红 AnchorC/R+S3(got2)；每轮复原 SHA256=9626fe4ddef5249cc7f160e0492efbcff0f07feaf7b31beb910cc1d5764b9f80 一致；终态七锚回绿
+nil 探针: 违反 repo 契约 stub 返 (nil,nil) 致 5 消费点 panic——既有同构形态（整改前 GetByUsername 同样直接解引用）·production gorm 不可达·列观察项不阻断（evidence/setup-admin-audit-nilprobe.txt）
+原始输出: evidence/setup-admin-audit-verification.txt（结论）+ -positive.txt / -negative.txt / -nilprobe.txt
+生产代码 SHA256: internal/auth/auth.go = 9626fe4ddef5249cc7f160e0492efbcff0f07feaf7b31beb910cc1d5764b9f80（复审前后一致·净改动零）
+结论: 通过无附条件·26 案 A 收官·01-26 二十六篇全毕（观察项：main.go:238 EnsureAdminUser 遮蔽向导待用户裁决）
+
 Mon Nov 30 14:54:44 CST 2026（26 案A 整改·SetupAdmin 状态机刀1-3）
 基线: a9f3e084→工作区刀1 可重试门闩+删二次复检+用户名单一权威（GetFirst+adminUser helper）+repo GetFirst+D44 伪代码同步+七锚（阴阳 A/B/C+P+重启 R+静态 S1-S5+设计）+三阴性 A/B/C 归档 evidence/setup-admin-negative-control.txt

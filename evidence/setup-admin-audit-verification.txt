@@ -1,0 +1,90 @@
+# 审计 26 案A 复审实录（审计方独立实跑·不采信业主自报）
+
+复审对象: a3f33a3b744f81e53604a3ac9a7e3472432609df（v0.0.1711·父 0d9d1e15）
+复审时间: 2026-11-30 15:28-15:40 CST
+工具: go1.25.0 linux/amd64（/home/incast/.local/go/bin/go·CGO_ENABLED=1）
+授权: 代码仓库白盒·L0 只读净状态·I0/I1·三阴性注入后逐字节复原
+auth.go 复审基线 SHA256: 9626fe4ddef5249cc7f160e0492efbcff0f07feaf7b31beb910cc1d5764b9f80
+
+## 1. 逐处 diff 核对（0d9d1e15..a3f33a3b·9 files +399 -50）
+生产改动 4 文件: internal/auth/auth.go（+139 -50）/ internal/auth/repository.go（+11）/
+internal/model/interfaces.go（+1）/ internal/auth/setup_admin_state_machine_test.go（+208 新）。
+文档证据 5 文件: AGENTS.md / docs/31 §59.610 / 26 篇状态 / tool-versions /
+evidence/setup-admin-negative-control.txt。web/ 零改动（git diff --stat web/ 空）。
+刀1 逐条核对:
+  - setupOnce sync.Once → setupMu sync.Mutex + setupDone bool + setupAdminName string（:146-153）✓
+  - SetupAdmin（:592-621）持 setupMu 串行化；前置 m.setupDone || m.IsInitialized(ctx) 返 409；
+    校验/hash/Create 失败直接 return 不置位；仅 Create 成功后 m.setupDone=true+m.setupAdminName=username ✓
+  - 闭包外二次复检 setupErr==nil && m.IsInitialized(ctx) 已删除（S2 锚绿）✓
+  - 用户名单一权威 adminUser helper（:357-368）：进程内 setupAdminName 缓存→GetByUsername，
+    缓存失效回退 repo.GetFirst；六消费点 Login/GetUserInfo/UpdateProfile/ResetPassword/
+    VerifyPassword/SetPassword 全部经 helper（:380/:556/:565/:570/等）✓
+  - IsInitialized（:542-545）= GetFirst 存在判定·锁外调用（SetupAdmin 持 setupMu 时注 :541 明避开重入）✓
+  - 非注释 "admin" 字面量归零到唯一 jwtSubAdmin 常量（:350）✓（S3 锚绿·jwt sub 契约层保留）
+  - repo 接口 + gorm 实现新增 GetFirst（id 升序首用户·repository.go:29-36）✓
+  - docs/31 §59.610 伪代码同步 + DEPRECATED 口径标注（设计锚绿）✓
+锁重入边界: SetupAdmin 持 setupMu → IsInitialized 走 repo.GetFirst（不取 setupMu）→ 无重入死锁 ✓
+             adminUser 取 setupMu 仅读 name 即 Unlock → 后续 DB 查询不在锁内 ✓
+
+## 2. 灵魂四问
+- nil 安全: adminUser 透传 repo 返回值（repo 未命中返 gorm.ErrRecordNotFound 非 nil，production
+  gorm 实现 GetByUsername/GetFirst 均 err!=nil 时返 nil,user——err==nil 时 user 非 nil）。
+  审计方构造违反该契约的 stub（GetByUsername/GetFirst 返 (nil,nil)）探针: 5 消费点 panic
+  （evidence/setup-admin-audit-nilprobe.txt）。定性: 既有同构形态——整改前 GetByUsername(ctx,"admin")
+  同样 if err!=nil{return err} 后直接解引用（0d9d1e15 VerifyPassword/SetPassword/ResetPassword /
+  UpdateProfile/Login 全同构），非本次整改引入；production gorm repo 不可达。列观察项，不阻断。
+- 边界安全: 空密码 40001、弱密码 40001、非 admin 用户名全链可用（锚 A/B/C）、
+  重启后 DB 权威（锚 R）、并发 setup 由 setupMu 串行化、锁重入已避开 ✓
+- 回归: go vet ./internal/auth ./internal/model 无输出；gofmt -l 四文件无输出；
+  go test ./internal/auth ./internal/api -count=1 全绿（auth 15.412s / api 156.063s）✓
+- 前端: web/ 零改动，无 vue-tsc/eslint 步骤 ✓
+
+## 3. 正向七锚（审计方独立实跑·Test26_）
+命令: CGO_ENABLED=1 $GO test ./internal/auth -run 'Test26_' -count=1 -v
+结果: exit 0·七锚全绿（原始输出 evidence/setup-admin-audit-positive.txt）:
+  Test26_AnchorA_FirstSetupSucceeds      PASS（首次 admin 成功+DB 1+IsInitialized+Login 通）
+  Test26_AnchorB_FailureDoesNotConsumeLatch PASS（空值 40001→重试成功+库 1+IsInitialized）
+  Test26_AnchorC_NonAdminUsernameFullyUsable PASS（newadmin 建成+GetUserInfo+Login 通）
+  Test26_AnchorP_AlreadyInitializedRejects PASS（已初始化 40900+不新建）
+  Test26_AnchorR_RestartDBAuthority      PASS（新 manager 同 DB→IsInitialized+Login 通）
+  Test26_StaticShapeAnchors              PASS（S1 无 setupOnce.Do / S2 无二次复检 /
+                                             S3 "admin" 字面量恰 1 / S4 setupMu.Lock / S5 setupDone=true 恰 1）
+  Test26_DesignAnchor_D44                PASS（D44 §59.610 三形态标记）
+
+## 4. 三阴性 A/B/C（审计方自注入·逐条翻红·不复用业主证据）
+脚本: /tmp/opencode/review26-negative.sh（备份→注入→跑七锚→cp 复原→SHA256 核对）
+原始输出: evidence/setup-admin-audit-negative.txt
+首轮脚本缺陷（备份发生在注入之后·复原核对失败提前退出）已自审发现→git checkout -- auth.go
+恢复基线→修正为「注入前备份+前置指纹校验」后重跑三轮。
+
+  阴性A 恢复闭包外 setupErr==nil && m.IsInitialized(ctx) 二次复检:
+    注入 SHA256 c4781444…；翻红 Test26_AnchorA/B/C/R + StaticShapeAnchors(S2)；
+    AnchorA 精确复现「管理员账号已存在」（409 误报）；exit 1；复原 SHA256 9626fe4d… 一致 ✓
+  阴性B 失败分支置位 m.setupDone（门闩失败也消耗回潮）:
+    注入 SHA256 0e2205db…；翻红 Test26_AnchorB（失败后重试应成功: 管理员账号已存在）
+    + StaticShapeAnchors(S5 got 2)；exit 1；复原 SHA256 9626fe4d… 一致 ✓
+  阴性C Login 用户名门恢复硬编码 "admin":
+    注入 SHA256 03ca16f2…；翻红 Test26_AnchorC（newadmin 登录 40100）+AnchorR（重启登录失败）
+    + StaticShapeAnchors(S3 got 2)；AnchorA 不受影响（注入锚特异性实证）；
+    exit 1；复原 SHA256 9626fe4d… 一致 ✓
+  终态复跑七锚: 全绿；auth.go SHA256 = 9626fe4d…（与复审基线逐字节一致）
+
+## 5. 工作区净状态（复审结束）
+git status --porcelain: 仅 授权与范围.md（M·复审阶段授权更新）+ 复审交付物文档/证据；
+生产代码 auth.go SHA256 9626fe4d… 与 a3f33a3b 一致 · 临时探针 zz_review26_test.go 已删 ·
+三阴性注入全部复原 · 无生产源码净改动。
+
+## 6. 复审结论
+**通过（无附条件）**。三刀逐处落实、锁重入边界正确、正向七锚全绿、
+go vet/gofmt/全包回归（auth+api）全绿、web 零改动；审计方独立三阴性 A/B/C 逐条翻红、
+每轮复原 SHA256 一致、终态回绿。生产代码净状态零改动。
+
+观察项（不阻断·非本次引入）:
+  - adminUser 链路依赖 repo「err==nil ⟹ user 非 nil」契约（production gorm 满足）；
+    若未来引入违反该契约的 repo 实现（如测试 stub 返 (nil,nil)），六消费点会 panic——
+    整改前后同构，属既有边界假设，建议后续按需在 helper 内加 nil 守卫，不列本次三刀。
+  - main.go:238 EnsureAdminUser 启动无条件建 admin 遮蔽 setup 向导可达性（D44 设计冲突·
+    定案已显式挂账待用户裁决，不改变本次三刀复审结论）。
+
+未验证（不宣称）: 生产首次配置事故、真实用户名分布、JWT sub 契约兼容性、
+违反 repo 契约场景下生产可达性（production gorm 不可达）。

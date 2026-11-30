@@ -1,0 +1,17 @@
+# github.com/mattn/go-sqlite3
+sqlite3-binding.c: In function 'sqlite3ShadowTableName':
+sqlite3-binding.c:123133:9: warning: assignment discards 'const' qualifier from pointer target type [-Wdiscarded-qualifiers]
+123133 |   zTail = strrchr(zName, '_');
+       |         ^
+=== RUN   TestReview26_AdminUserNilSafety
+    zz_review26_test.go:32: adminUser 直接返回: user=<nil> err=<nil>
+    zz_review26_test.go:54: GetUserInfo 正常返回: err=<nil>
+    zz_review26_test.go:50: VerifyPassword PANIC: runtime error: invalid memory address or nil pointer dereference
+    zz_review26_test.go:50: SetPassword PANIC: runtime error: invalid memory address or nil pointer dereference
+    zz_review26_test.go:50: ResetPassword PANIC: runtime error: invalid memory address or nil pointer dereference
+    zz_review26_test.go:50: UpdateProfile PANIC: runtime error: invalid memory address or nil pointer dereference
+    zz_review26_test.go:50: Login PANIC: runtime error: invalid memory address or nil pointer dereference
+--- FAIL: TestReview26_AdminUserNilSafety (0.77s)
+FAIL
+FAIL	github.com/ranfish/pt-forward/internal/auth	0.779s
+FAIL
