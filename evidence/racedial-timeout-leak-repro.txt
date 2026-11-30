@@ -1,0 +1,404 @@
+================================================================================
+第 30 篇审计 · 竞速拨号超时分支不回收迟到连接 · 离线取证原始输出
+================================================================================
+时间：2026-11-30（本次会话）
+基线：HEAD = origin/main = 1dcc7b91（29 篇定案已推送·纯文档零生产代码改动）
+环境：Go 1.25.0（/home/incast/.local/go/bin/go）· CGO_ENABLED=1
+命令：cd internal/httpclient && CGO_ENABLED=1 /home/incast/.local/go/bin/go test -run '^TestRepro30_' -v -count=1 .
+临时测试：internal/httpclient/zz_repro30_test.go（包内白盒测试·直接调生产 raceDial/drainLosers·取证后即删·不提交）
+取证口径：可控注入 dial 函数（延迟后返回成功 conn·忽略 ctx 模拟迟到成功连接），
+          驱动真实生产 raceDial 与测试内同构修复版 raceDialFixed；
+          阴案 A=超时分支迟到 conn 未回收（应红）；正例 P=成功分支败者被 drain（应绿）；
+          阳案 B=修复形态超时分支补 drain（应绿）；静态 S1=成功分支有 drain（绿）/
+          S2=超时分支有 drain（当前红）/S3=注入修复自证（绿）。
+诚实边界：标准 net.Dialer.DialContext 在 ctx cancel 后通常返回 error，迟到成功窗口较窄；
+          但 dial 是 dialContextSmart 的注入参数（可替换实现，如 azuretls 自定义拨号），
+          且存在 conn 已建立而 select 选了 Done 分支的竞争窗口——形态真实可达。
+          未跑生产 fd 监控/告警，不宣称生产事故；只证明代码形态与设计 §59.334③ 不符。
+
+取证前生产文件 SHA256（应与取证后一致——证明审计方未改生产源码）：
+018d1767fc007156dc46dd022ff78259bfadfbc2294323df889ab19b64243dee  internal/httpclient/smart_dial.go
+012a77352dbc473be714104d3389701c33945cd435a463c583d7ed72839e65d4  internal/httpclient/client.go
+9ce76bc5569ba520aff84304e7028de7dda994da1257368f3668a3e5c5792e2b  internal/httpclient/smart_dial_test.go
+
+设计权威：docs/31-模块设计决策记录.md §59.334（:76137-76163）实施清单第③项
+          「竞速败者连接回收（goroutine drain）」——无分支例外，实现违反设计。
+成功分支正例：smart_dial.go:128 go drainLosers(resultCh)
+超时分支漏接：smart_dial.go:132-133 裸 return errRaceTimeout（无 drainLosers）
+回收函数：smart_dial.go:138-144 drainLosers 遍历 resultCh 并 Close 每个 conn
+
+================================================================================
+第 1 轮原始输出
+================================================================================
+# github.com/mattn/go-sqlite3
+sqlite3-binding.c: In function 'sqlite3ShadowTableName':
+sqlite3-binding.c:123133:9: warning: assignment discards 'const' qualifier from pointer target type [-Wdiscarded-qualifiers]
+123133 |   zTail = strrchr(zName, '_');
+       |         ^
+=== RUN   TestRepro30_A_TimeoutLeaksLateConns
+    zz_repro30_test.go:135: [阴案A] 超时分支迟到 conn 总数=2 已关闭=0
+    zz_repro30_test.go:137: [阴案A] 翻红：超时分支迟到成功 conn 未回收 closed=0/2（设计 §59.334③ 要求全部回收）
+--- FAIL: TestRepro30_A_TimeoutLeaksLateConns (0.54s)
+=== RUN   TestRepro30_P_SuccessBranchDrainsLosers
+    zz_repro30_test.go:161: [正例P] 成功分支 conn 总数=2 已关闭=2
+--- PASS: TestRepro30_P_SuccessBranchDrainsLosers (0.18s)
+=== RUN   TestRepro30_B_FixedTimeoutDrainsLateConns
+    zz_repro30_test.go:226: [阳案B] 修复版超时分支迟到 conn 总数=2 已关闭=2
+--- PASS: TestRepro30_B_FixedTimeoutDrainsLateConns (0.24s)
+=== RUN   TestRepro30_S_StaticAnchors
+    zz_repro30_test.go:279: [静态S1] 成功分支含 drainLosers = true
+    zz_repro30_test.go:289: [静态S2] 超时分支含 drainLosers = false
+    zz_repro30_test.go:291: [静态S2] 翻红：超时分支缺 drainLosers（设计 §59.334③）
+    zz_repro30_test.go:305: [静态S3] 注入修复后超时分支含 drainLosers = true
+--- FAIL: TestRepro30_S_StaticAnchors (0.00s)
+FAIL
+FAIL	github.com/ranfish/pt-forward/internal/httpclient	0.978s
+FAIL
+
+================================================================================
+第 2 轮原始输出（与第 1 轮一致）
+================================================================================
+# github.com/mattn/go-sqlite3
+sqlite3-binding.c: In function 'sqlite3ShadowTableName':
+sqlite3-binding.c:123133:9: warning: assignment discards 'const' qualifier from pointer target type [-Wdiscarded-qualifiers]
+123133 |   zTail = strrchr(zName, '_');
+       |         ^
+=== RUN   TestRepro30_A_TimeoutLeaksLateConns
+    zz_repro30_test.go:135: [阴案A] 超时分支迟到 conn 总数=2 已关闭=0
+    zz_repro30_test.go:137: [阴案A] 翻红：超时分支迟到成功 conn 未回收 closed=0/2（设计 §59.334③ 要求全部回收）
+--- FAIL: TestRepro30_A_TimeoutLeaksLateConns (0.54s)
+=== RUN   TestRepro30_P_SuccessBranchDrainsLosers
+    zz_repro30_test.go:161: [正例P] 成功分支 conn 总数=2 已关闭=2
+--- PASS: TestRepro30_P_SuccessBranchDrainsLosers (0.18s)
+=== RUN   TestRepro30_B_FixedTimeoutDrainsLateConns
+    zz_repro30_test.go:226: [阳案B] 修复版超时分支迟到 conn 总数=2 已关闭=2
+--- PASS: TestRepro30_B_FixedTimeoutDrainsLateConns (0.24s)
+=== RUN   TestRepro30_S_StaticAnchors
+    zz_repro30_test.go:279: [静态S1] 成功分支含 drainLosers = true
+    zz_repro30_test.go:289: [静态S2] 超时分支含 drainLosers = false
+    zz_repro30_test.go:291: [静态S2] 翻红：超时分支缺 drainLosers（设计 §59.334③）
+    zz_repro30_test.go:305: [静态S3] 注入修复后超时分支含 drainLosers = true
+--- FAIL: TestRepro30_S_StaticAnchors (0.00s)
+FAIL
+FAIL	github.com/ranfish/pt-forward/internal/httpclient	0.985s
+FAIL
+
+================================================================================
+临时测试源码 zz_repro30_test.go（取证后即删·供复现）
+================================================================================
+package httpclient
+
+// 第 30 篇审计离线取证临时测试（取证后即删，不提交）。
+// 直接调用生产 raceDial / drainLosers（同包白盒），可控注入 dial 函数编排“迟到成功连接”。
+// 阴案 A：超时分支迟到 conn 未被回收（当前实现应翻红）
+// 正例 P：成功分支败者 conn 被 drain（当前实现应绿）
+// 阳案 B：测试内同构修复版（超时分支补 drain）迟到 conn 全关（应绿）
+// 静态锚 S1/S2/S3：源码 AST 形态（当前红/注入自证绿）
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/printer"
+	"go/token"
+	"net"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// ---------- 可控 net.Conn：Close 可观测 ----------
+
+type reproAddr string
+
+func (a reproAddr) Network() string { return "tcp" }
+func (a reproAddr) String() string  { return string(a) }
+
+type reproConn struct {
+	addr      string
+	tr        *reproTracker
+	closed    chan struct{}
+	closeOnce sync.Once
+}
+
+func (c *reproConn) Close() error {
+	c.closeOnce.Do(func() {
+		close(c.closed)
+		c.tr.closedCh <- struct{}{}
+	})
+	return nil
+}
+func (c *reproConn) Read([]byte) (int, error) { return 0, fmt.Errorf("repro: no read") }
+func (c *reproConn) Write(b []byte) (int, error) { return len(b), nil }
+func (c *reproConn) LocalAddr() net.Addr  { return reproAddr(c.addr) }
+func (c *reproConn) RemoteAddr() net.Addr { return reproAddr(c.addr) }
+func (c *reproConn) SetDeadline(time.Time) error      { return nil }
+func (c *reproConn) SetReadDeadline(time.Time) error  { return nil }
+func (c *reproConn) SetWriteDeadline(time.Time) error { return nil }
+
+type reproTracker struct {
+	mu       sync.Mutex
+	conns    []*reproConn
+	dialDone chan struct{}
+	closedCh chan struct{}
+}
+
+func newReproTracker() *reproTracker {
+	return &reproTracker{dialDone: make(chan struct{}, 16), closedCh: make(chan struct{}, 16)}
+}
+func (t *reproTracker) add(c *reproConn) {
+	t.mu.Lock()
+	t.conns = append(t.conns, c)
+	t.mu.Unlock()
+	t.dialDone <- struct{}{}
+}
+func (t *reproTracker) count() int { t.mu.Lock(); defer t.mu.Unlock(); return len(t.conns) }
+
+// 等待 n 次 dial 完成（即迟到 conn 已建立并写入 resultCh）
+func waitSignals(ch <-chan struct{}, n int, timeout time.Duration) int {
+	got := 0
+	deadline := time.NewTimer(timeout)
+	defer deadline.Stop()
+	for got < n {
+		select {
+		case <-ch:
+			got++
+		case <-deadline.C:
+			return got
+		}
+	}
+	return got
+}
+
+// 可控 dial：按 host 决定延迟，延迟后返回成功 conn（忽略 ctx——模拟迟到成功连接）
+func reproDial(tr *reproTracker, delays map[string]time.Duration) func(context.Context, string, string) (net.Conn, error) {
+	return func(_ context.Context, _ string, addr string) (net.Conn, error) {
+		host, _, _ := net.SplitHostPort(addr)
+		if d := delays[host]; d > 0 {
+			time.Sleep(d)
+		}
+		c := &reproConn{addr: addr, tr: tr, closed: make(chan struct{})}
+		tr.add(c)
+		return c, nil
+	}
+}
+
+func reproAddrs(hosts ...string) []net.IPAddr {
+	out := make([]net.IPAddr, 0, len(hosts))
+	for _, h := range hosts {
+		out = append(out, net.IPAddr{IP: net.ParseIP(h)})
+	}
+	return out
+}
+
+// ---------- 阴案 A：超时分支迟到连接未回收 ----------
+
+func TestRepro30_A_TimeoutLeaksLateConns(t *testing.T) {
+	tr := newReproTracker()
+	dial := reproDial(tr, map[string]time.Duration{
+		"10.10.0.1": 180 * time.Millisecond,
+		"10.10.0.2": 240 * time.Millisecond,
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
+	defer cancel()
+
+	conn, err := raceDial(ctx, "leak-a.example", "443", reproAddrs("10.10.0.1", "10.10.0.2"), dial)
+	if conn != nil {
+		t.Errorf("超时分支不应返回 conn，实际 %v", conn)
+	}
+	if err == nil || !strings.Contains(err.Error(), "race timeout") {
+		t.Errorf("应返回 race timeout 错误，实际 %v", err)
+	}
+
+	// 等两个迟到 dial 都完成（conn 已写入 buffered resultCh）
+	if got := waitSignals(tr.dialDone, 2, 2*time.Second); got != 2 {
+		t.Fatalf("迟到 dial 未完成 %d/2", got)
+	}
+	// 再给回收 goroutine 一点调度时间
+	closed := waitSignals(tr.closedCh, 2, 300*time.Millisecond)
+	t.Logf("[阴案A] 超时分支迟到 conn 总数=%d 已关闭=%d", tr.count(), closed)
+	if closed != tr.count() {
+		t.Errorf("[阴案A] 翻红：超时分支迟到成功 conn 未回收 closed=%d/%d（设计 §59.334③ 要求全部回收）", closed, tr.count())
+	}
+}
+
+// ---------- 正例 P：成功分支败者被 drain（当前实现应有此能力） ----------
+
+func TestRepro30_P_SuccessBranchDrainsLosers(t *testing.T) {
+	tr := newReproTracker()
+	dial := reproDial(tr, map[string]time.Duration{
+		"10.20.0.1": 15 * time.Millisecond,  // 赢家
+		"10.20.0.2": 180 * time.Millisecond, // 迟到败者
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	conn, err := raceDial(ctx, "drain-p.example", "443", reproAddrs("10.20.0.1", "10.20.0.2"), dial)
+	if err != nil || conn == nil {
+		t.Fatalf("快 IP 应胜出：err=%v conn=%v", err, conn)
+	}
+	_ = conn.Close() // 赢家由调用方关闭，也会计入 closedCh
+	if got := waitSignals(tr.dialDone, 2, 2*time.Second); got != 2 {
+		t.Fatalf("dial 未完成 %d/2", got)
+	}
+	closed := waitSignals(tr.closedCh, 2, 500*time.Millisecond)
+	t.Logf("[正例P] 成功分支 conn 总数=%d 已关闭=%d", tr.count(), closed)
+	if closed != tr.count() {
+		t.Errorf("[正例P] 失败：成功分支败者未被 drain closed=%d/%d", closed, tr.count())
+	}
+}
+
+// ---------- 阳案 B：测试内同构修复版（超时分支补 drain） ----------
+
+func raceDialFixed(ctx context.Context, host, port string, addrs []net.IPAddr,
+	dial func(ctx context.Context, network, addr string) (net.Conn, error)) (net.Conn, error) {
+
+	raceTimeout := 5 * time.Second
+	if deadline, ok := ctx.Deadline(); ok {
+		if remaining := time.Until(deadline); remaining < raceTimeout {
+			raceTimeout = remaining
+		}
+	}
+	raceCtx, raceCancel := context.WithTimeout(ctx, raceTimeout)
+	defer raceCancel()
+
+	resultCh := make(chan raceResult, len(addrs))
+	var wg sync.WaitGroup
+	for _, addr := range addrs {
+		wg.Add(1)
+		go func(a net.IPAddr) {
+			defer wg.Done()
+			c, err := dial(raceCtx, "tcp", net.JoinHostPort(a.IP.String(), port))
+			if err == nil {
+				resultCh <- raceResult{conn: c, ip: a.IP.String()}
+			}
+		}(addr)
+	}
+	go func() { wg.Wait(); close(resultCh) }()
+
+	select {
+	case r, ok := <-resultCh:
+		if ok {
+			rememberHealthy(host, r.ip)
+			go drainLosers(resultCh)
+			return r.conn, nil
+		}
+		return nil, &net.OpError{Op: "dial", Net: "tcp", Err: errAllFailed{host: host}}
+	case <-raceCtx.Done():
+		go drainLosers(resultCh) // ★ 修复：超时分支也回收迟到连接
+		return nil, &net.OpError{Op: "dial", Net: "tcp", Err: errRaceTimeout{host: host}}
+	}
+}
+
+func TestRepro30_B_FixedTimeoutDrainsLateConns(t *testing.T) {
+	tr := newReproTracker()
+	dial := reproDial(tr, map[string]time.Duration{
+		"10.30.0.1": 180 * time.Millisecond,
+		"10.30.0.2": 240 * time.Millisecond,
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
+	defer cancel()
+
+	conn, err := raceDialFixed(ctx, "fixed-b.example", "443", reproAddrs("10.30.0.1", "10.30.0.2"), dial)
+	if conn != nil || err == nil {
+		t.Fatalf("修复版仍应超时返回：conn=%v err=%v", conn, err)
+	}
+	if got := waitSignals(tr.dialDone, 2, 2*time.Second); got != 2 {
+		t.Fatalf("迟到 dial 未完成 %d/2", got)
+	}
+	closed := waitSignals(tr.closedCh, 2, 500*time.Millisecond)
+	t.Logf("[阳案B] 修复版超时分支迟到 conn 总数=%d 已关闭=%d", tr.count(), closed)
+	if closed != tr.count() {
+		t.Errorf("[阳案B] 失败：修复形态未全关 closed=%d/%d", closed, tr.count())
+	}
+}
+
+// ---------- 静态锚：AST 检查 raceDial 的 select 分支是否含 drainLosers ----------
+
+func branchHasDrain(src string, wantDone bool) (bool, error) {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "smart_dial.go", src, 0)
+	if err != nil {
+		return false, err
+	}
+	found := false
+	ast.Inspect(f, func(n ast.Node) bool {
+		fd, ok := n.(*ast.FuncDecl)
+		if !ok || fd.Name.Name != "raceDial" {
+			return true
+		}
+		ast.Inspect(fd.Body, func(n2 ast.Node) bool {
+			cc, ok := n2.(*ast.CommClause)
+			if !ok {
+				return true
+			}
+			var commBuf, bodyBuf bytes.Buffer
+			_ = printer.Fprint(&commBuf, fset, cc.Comm)
+			for _, s := range cc.Body {
+				_ = printer.Fprint(&bodyBuf, fset, s)
+			}
+			isDone := strings.Contains(commBuf.String(), "raceCtx.Done")
+			if isDone == wantDone && strings.Contains(bodyBuf.String(), "drainLosers") {
+				found = true
+			}
+			return true
+		})
+		return false
+	})
+	return found, nil
+}
+
+func TestRepro30_S_StaticAnchors(t *testing.T) {
+	raw, err := os.ReadFile("smart_dial.go")
+	if err != nil {
+		t.Fatalf("读生产源码失败：%v（go test 工作目录应为包目录）", err)
+	}
+	src := string(raw)
+
+	// S1 成功分支有 drain（正例，当前应绿）
+	ok1, err := branchHasDrain(src, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("[静态S1] 成功分支含 drainLosers = %v", ok1)
+	if !ok1 {
+		t.Error("[静态S1] 失败：成功分支缺 drainLosers")
+	}
+
+	// S2 超时分支有 drain（当前应红）
+	ok2, err := branchHasDrain(src, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("[静态S2] 超时分支含 drainLosers = %v", ok2)
+	if !ok2 {
+		t.Error("[静态S2] 翻红：超时分支缺 drainLosers（设计 §59.334③）")
+	}
+
+	// S3 注入自证：测试内把超时分支补 drain（不落盘），锚应转绿——证明 S2 非恒红虚锚
+	marker := "case <-raceCtx.Done():"
+	idx := strings.Index(src, marker)
+	if idx < 0 {
+		t.Fatal("未找到超时分支标记")
+	}
+	fixed := src[:idx] + marker + "\n\t\tgo drainLosers(resultCh)" + src[idx+len(marker):]
+	ok3, err := branchHasDrain(fixed, true)
+	if err != nil {
+		t.Fatalf("注入修复后源码解析失败（锚应容忍合法 Go 文本）：%v", err)
+	}
+	t.Logf("[静态S3] 注入修复后超时分支含 drainLosers = %v", ok3)
+	if !ok3 {
+		t.Error("[静态S3] 失败：注入自证未转绿，锚为虚锚")
+	}
+}
+
+================================================================================
+取证后生产文件 SHA256 复核（应与取证前完全一致）
+================================================================================
+018d1767fc007156dc46dd022ff78259bfadfbc2294323df889ab19b64243dee  internal/httpclient/smart_dial.go
+012a77352dbc473be714104d3389701c33945cd435a463c583d7ed72839e65d4  internal/httpclient/client.go
+9ce76bc5569ba520aff84304e7028de7dda994da1257368f3668a3e5c5792e2b  internal/httpclient/smart_dial_test.go

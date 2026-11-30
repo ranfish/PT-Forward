@@ -134,3 +134,16 @@ node v22.23.5 / npm 10.9.9（/home/incast/.local/node22/bin）· vitest 4.1.6（
 生产七文件 SHA256（取证前后一致·工作区零生产改动）: usePagination.ts=0df6c9fd5286d013a326051c5f0083baa31ed65a2fa7081321acc66fd68baf4c · ReseedTaskList.vue=0d22364a926d5c0537240c8d4b77bacbcb6c1898889f003583547961312f1b43 · FingerprintList.vue=15c0c6360a250a161d6be610fbd2939663cd37486de4870779f27c67762f4229 · DownloaderList.vue=48a620c90ab042dadff5148bbca280fe1866ed198d5fcc43c97c723ad52014f6 · SubscriptionList.vue=eb773d0dcf989da50708ef6bc7ea15b96f25e289f2a4f08c04dc6484ac56599d · FilterRuleList.vue=bfba11324e2312995de687ac46a45149336f9764eb0f142cdab439d9272d36a6 · SeedingTorrentList.vue=f005d6b0b50c4396952b2434d0ce7452293cfab9d0f5f24b5de10c1ab65e8605
 设计权威核查: docs/31 §34.11.19(:42058-42067) 仅后端分页参数规范 · P2-09(:86245) 仅 UI 渐进挂账——无前端并发回写口径，属设计空白（F-01）·刀2 需新增通用铁律
 证据边界: 未验证真实用户换页频率/真实网络时序分布/事故投诉——不宣称；门闩不取消在途请求（带宽浪费仍在）为最小修复诚实登记
+
+Mon Nov 30 2026（30 篇 竞速拨号超时分支不回收迟到连接·精读取证）
+Go go1.25.0 linux/amd64（/home/incast/.local/go/bin/go·CGO_ENABLED=1）
+基线: 1dcc7b91（29 篇定案已推送·纯文档零生产代码改动；生产源码自 1ed0ecde 未变；本轮纯文档零代码·授权范围 L0/I0-I1 白盒）
+命令: cd internal/httpclient && CGO_ENABLED=1 /home/incast/.local/go/bin/go test -run '^TestRepro30_' -v -count=1 .（包内临时测试 zz_repro30_test.go·取证后即删）
+原始输出: evidence/racedial-timeout-leak-repro.txt（404 行·两轮原始输出一致）
+阴案（直调生产 raceDial·注入 dial 延迟 180ms/240ms 后返回成功 conn 忽略 ctx·外层 ctx 60ms 超时）: A 超时分支迟到 conn 总数=2 已关闭=0 closed=0/2 翻红
+正例（成功分支同处回收能力自证）: P 成功分支 conn 总数=2 已关闭=2 绿
+阳案（测试内同构修复版 raceDialFixed·超时分支补 go drainLosers）: B 迟到 conn 总数=2 已关闭=2 绿
+静态形态锚（go/ast 按 raceDial select CommClause 判定分支体）: S1 成功分支含 drainLosers=true 绿 · S2 超时分支含 drainLosers=false 红 · S3 注入修复后超时分支含 drainLosers=true 自证绿
+生产三文件 SHA256（取证前后一致·工作区零生产改动）: smart_dial.go=018d1767fc007156dc46dd022ff78259bfadfbc2294323df889ab19b64243dee · client.go=012a77352dbc473be714104d3389701c33945cd435a463c583d7ed72839e65d4 · smart_dial_test.go=9ce76bc5569ba520aff84304e7028de7dda994da1257368f3668a3e5c5792e2b
+设计权威核查: docs/31 §59.334(:76137) 实施清单第③项 :76161「竞速败者连接回收（goroutine drain）」无分支例外——既有设计锚·实现违反设计（F-01）·刀2 引用既有条目不改正文
+证据边界: 未验证生产 fd 耗尽事故/真实网络触发频率/标准库 ctx cancel 后迟到成功窗口宽度——不宣称事故
