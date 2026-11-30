@@ -66,6 +66,12 @@ func (m *Manager) LoadClients(ctx context.Context) error {
 		}
 		cancel()
 
+		// §50.8（审计 31 刀1）：覆盖前 Close 旧实例——仍在配置中的同名同 ID
+		// 重连覆盖路径（与 ReloadClient 覆盖前 Close 同构·connect 成功之后防
+		// 新连接失败误关旧实例造成服务中断窗口）。
+		if old, ok := m.clients[cfg.ID]; ok {
+			old.Close()
+		}
 		m.clients[cfg.ID] = client
 		m.logger.Info("client connected", zap.String("name", cfg.Name), zap.String("type", cfg.Type))
 	}
