@@ -15,6 +15,7 @@ import (
 	"unicode"
 
 	"github.com/ranfish/pt-forward/internal/model"
+	"github.com/ranfish/pt-forward/internal/publish"
 	"github.com/ranfish/pt-forward/internal/titleparser"
 	"github.com/ranfish/pt-forward/internal/util"
 	"go.uber.org/zap"
@@ -515,6 +516,14 @@ func (h *PublishTorrentsHandler) buildSeedListItems(r *http.Request, sc *seedLis
 			item["flags"] = meta.Flags
 			item["source_category"] = meta.SourceCategory
 			item["fetch_source"] = meta.FetchSource
+			// §59.613: 入口段分集判定行字段（meta 直查·与发布链 v2 兜底直查
+			// 同源——列表拦→发布必拦）。消费：publish/data+publish/torrents
+			// 红标禁选（行级发布按钮同禁）；publish/seeds 种配页不渲染（数据
+			// 维护可见）——展示差异在前端组件层。
+			if blocked, reason := publish.MetaEpisodeBlocked(meta); blocked {
+				item["episode_blocked"] = true
+				item["episode_block_reason"] = reason
+			}
 			item["has_mediainfo"] = meta.MediaInfo != "" || meta.SourceMediaInfo != "" || meta.BDInfo != ""
 			item["is_disc"] = meta.BDInfo != ""
 			discOnDisk := h.bdinfoScanner != nil &&

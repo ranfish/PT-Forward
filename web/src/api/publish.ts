@@ -173,6 +173,11 @@ export interface SeedListItem {
   is_music?: boolean
   // §59.469 附九: 字段列音乐行红绿标（方案 1a·与审核门同构）
   music_artist?: string
+  // §59.613: 分集禁选（入口段信号=源站标题直查·与发布链 v2 兜底同源）——
+  // publish/data+publish/torrents 红标+禁选（行级发布按钮同禁）；publish/seeds
+  // 种配页不渲染（数据维护可见——展示差异在组件层）
+  episode_blocked?: boolean
+  episode_block_reason?: string
   music_album?: string
   // §59.131 ②: 簇口径增量字段（发布页一种多站）
   copy_count?: number

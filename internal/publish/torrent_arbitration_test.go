@@ -43,7 +43,7 @@ func TestArbitrateQuacks(t *testing.T) {
 		t.Errorf("Quacks 修正后 SE=%q want S01（notes=%v）", tp.SeasonEpisode, notes)
 	}
 	// §59.424 门：归一后 S01 纯季放行（此前裸 E01 走无信号豁免误发）
-	if blocked, _ := episodeReleaseBlocked(meta, &tp); blocked {
+	if blocked, _ := episodeReleaseBlocked(meta, &tp, nil); blocked {
 		t.Error("归一 S01 后应放行")
 	}
 }
@@ -157,7 +157,7 @@ func TestBareE01GateAndNormalize(t *testing.T) {
 	if tp2.SeasonEpisode != "E01" {
 		t.Fatalf("前置: SE=%q", tp2.SeasonEpisode)
 	}
-	if blocked, _ := episodeReleaseBlocked(meta2, &tp2); !blocked {
+	if blocked, _ := episodeReleaseBlocked(meta2, &tp2, nil); !blocked {
 		t.Error("无信号裸 E01 应被 §59.424 拦截")
 	}
 	// BBC 单剧（E01+eps=1）：裸单集归一排除（§59.424 定案不禁亦不归一）
@@ -195,7 +195,7 @@ func TestArbitrateUBSplitEpisodeGate(t *testing.T) {
 		}
 	}
 	// 端到端：门生效后 §59.424 拦截（episode_split 形态无完结信号）
-	if blocked, _ := episodeReleaseBlocked(meta, &tp); !blocked {
+	if blocked, _ := episodeReleaseBlocked(meta, &tp, nil); !blocked {
 		t.Error("借颜 S01E20 分集形态应被 §59.424 拦截（门后保持分集形态）")
 	}
 }
@@ -220,7 +220,7 @@ func TestArbitrateUBDoubleEpisodeGate(t *testing.T) {
 	if tp.SeasonEpisode != "S01E16-S01E17" {
 		t.Errorf("双集包: SE=%q want S01E16-S01E17（起点 E16 矛盾·notes=%v）", tp.SeasonEpisode, notes)
 	}
-	if blocked, _ := episodeReleaseBlocked(meta, &tp); !blocked {
+	if blocked, _ := episodeReleaseBlocked(meta, &tp, nil); !blocked {
 		t.Error("双集包应被 §59.424 拦截")
 	}
 }
@@ -294,5 +294,98 @@ func TestArbitrateGateEvidenceAbsent(t *testing.T) {
 		})
 	if tp2.SeasonEpisode != "S01" {
 		t.Errorf("token 缺席: SE=%q want S01（token miss 不覆盖·notes=%v）", tp2.SeasonEpisode, notes2)
+	}
+}
+
+// §59.613 附一 刀2 锚：MetaEpisodeBlocked 共享纯函数九态（入口段信号——
+// 列表禁选与发布链 v2 兜底直查同源）。
+func TestMetaEpisodeBlocked(t *testing.T) {
+	mk := func(cat, title, sub, tags string, ptgen string) *model.TorrentMetadata {
+		return &model.TorrentMetadata{Category: cat, Title: title, Subtitle: sub, Tags: tags, PTGenSourceJSON: ptgen}
+	}
+	cases := []struct {
+		name    string
+		meta    *model.TorrentMetadata
+		blocked bool
+	}{
+		// 阳性（拦·借宴案形态）
+		{"借颜单集S01E20无信号", mk("category.tv_series", "Visage and Soul 2026 S01E20 1080p WEB-DL H264 AAC-UBWEB", "借颜 | 第20集 | 导演: X", `["episode_split","ongoing"]`, ""), true},
+		{"双集包区间S01E16-E17", mk("category.tv_series", "Rise Again 2026 S01E16-S01E17 2160p WEB-DL", "白日飞升 | 第16-17集", "", ""), true},
+		{"单集E01非全集（eps=12）", mk("category.tv_series", "Show S01E01 1080p", "", "", `{"episodes":"12"}`), true},
+		{"incomplete不误命中", mk("category.tv_series", "Show S01E05 Incomplete", "", "", ""), true},
+		// 阴性（放·四源+范围+形态）
+		{"①tags complete放", mk("category.tv_series", "Show S01E05 1080p", "", `["complete"]`, ""), false},
+		{"②主标Complete放", mk("category.tv_series", "Show Complete Series 2020", "", "", ""), false},
+		{"③副标全N集放", mk("category.tv_series", "Show S01E05 1080p", "全12集完结", "", ""), false},
+		{"④全集一集E01∧eps=1放", mk("category.tv_series", "BBC Single Drama S01E01", "", "", `{"episodes":"1"}`), false},
+		{"范围外电影豁免", mk("category.movie", "Some Film S01E20 1080p", "第20集", "", ""), false},
+		{"纯季S01合集放", mk("category.tv_series", "Show S01 2020 1080p", "", "", ""), false},
+		{"跨季S01-S02放", mk("category.tv_series", "Show S01-S02 2020-2022", "", "", ""), false},
+	}
+	for _, c := range cases {
+		blocked, reason := MetaEpisodeBlocked(c.meta)
+		if blocked != c.blocked {
+			t.Errorf("%s: 期望 blocked=%v 实得 %v（reason=%q）", c.name, c.blocked, blocked, reason)
+		}
+	}
+	// nil 防御
+	if b, _ := MetaEpisodeBlocked(nil); b {
+		t.Error("nil 输入应不拦")
+	}
+}
+
+// §59.613 附一 刀2 锚：episodeReleaseBlocked v2 文件树独立信号（优堡反向
+// 形态真实增量——标题纯季+文件树单视频文件→拦；完更放行保护——副标全20集
+// +文件树单文件→放）。
+func TestEpisodeGateFileTreeSignal(t *testing.T) {
+	// 优堡反向形态：标题/name 都说 S01 纯季（MetaEpisodeBlocked=false·tp=S01
+	// 基线也放）但文件树单视频文件 → 文件树独立信号拦。
+	meta := &model.TorrentMetadata{
+		Category: "category.tv_series",
+		Title:    "Some Show S01 2026 1080p WEB-DL H264 AAC-UBWEB",
+		Subtitle: "某剧 | 第一季",
+		Tags:     `["chinese_subtitle"]`,
+	}
+	tp := titleparser.BuildTechProfile(meta.Title, "", "", "", "", "")
+	if tp.SeasonEpisode != "S01" {
+		t.Fatalf("前置: SE=%q", tp.SeasonEpisode)
+	}
+	if blocked, _ := MetaEpisodeBlocked(meta); blocked {
+		t.Fatal("前置: 纯季形态 meta 直查应不拦")
+	}
+	if blocked, reason := episodeReleaseBlocked(meta, &tp, map[string]int64{
+		"Some.Show.S01E20.1080p.mkv": 68 * 1024 * 1024,
+	}); !blocked {
+		t.Error("文件树独立信号：标题纯季+单视频文件应拦（优堡反向形态）")
+	} else {
+		t.Log("文件树独立信号 reason:", reason)
+	}
+	// 完更放行保护：副标全20集（完结四源）+文件树单文件 → 宁放勿拦。
+	meta2 := &model.TorrentMetadata{
+		Category: "category.tv_series",
+		Title:    "Some Show S01 2026 1080p WEB-DL H264 AAC-UBWEB",
+		Subtitle: "某剧 全20集完结",
+		Tags:     `["chinese_subtitle"]`,
+	}
+	tp2 := titleparser.BuildTechProfile(meta2.Title, "", "", "", "", "")
+	if blocked, _ := episodeReleaseBlocked(meta2, &tp2, map[string]int64{
+		"Some.Show.S01E20.1080p.mkv": 68 * 1024 * 1024,
+	}); blocked {
+		t.Error("完更放行保护：副标全20集+文件树单文件应放（宁放勿拦）")
+	}
+	// 借颜案端到端（v2 全信号）：meta 直查命中（标题 S01E20 无信号）——
+	// 即使 tp 被洗白 S01+fileTree 也在场 → 拦。
+	meta3 := &model.TorrentMetadata{
+		Category: "category.tv_series",
+		Title:    "Visage and Soul 2026 S01E20 1080p WEB-DL H264 AAC-UBWEB",
+		Subtitle: "借颜 | 第20集",
+		Tags:     `["episode_split","ongoing"]`,
+	}
+	tp3 := titleparser.BuildTechProfile("Some.Show.S01.2026", "", "", "", "", "") // tp 已被洗白成纯季形态
+	if tp3.SeasonEpisode != "S01" {
+		t.Fatalf("前置: 洗白形态 SE=%q", tp3.SeasonEpisode)
+	}
+	if blocked, _ := episodeReleaseBlocked(meta3, &tp3, nil); !blocked {
+		t.Error("v2 meta 直查兜底：tp 被洗白 S01 时仍应拦（借颜案根修的第二深度）")
 	}
 }

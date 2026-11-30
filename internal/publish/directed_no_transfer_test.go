@@ -697,13 +697,13 @@ func TestEpisodeReleaseBlocked(t *testing.T) {
 	}
 	for _, c := range cases {
 		tp := tpOf(c.se)
-		blocked, _ := episodeReleaseBlocked(c.meta, &tp)
+		blocked, _ := episodeReleaseBlocked(c.meta, &tp, nil)
 		if blocked != c.blocked {
 			t.Errorf("%s: 期望 blocked=%v 实得 %v", c.name, c.blocked, blocked)
 		}
 	}
 	// nil 防御
-	if b, _ := episodeReleaseBlocked(nil, nil); b {
+	if b, _ := episodeReleaseBlocked(nil, nil, nil); b {
 		t.Error("nil 输入应不拦")
 	}
 }

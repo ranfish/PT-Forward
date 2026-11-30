@@ -104,7 +104,11 @@
             // §59.274: 未审核行禁选（观察期同列）——审核门前置到选种层，
             // 已审核才可进批次（用户定案：选不上优于发布时报错）
             getCheckboxProps: (record: SeedListItem) => ({
-              disabled: !isValidHash(record.hash) || !record.reviewed,
+              // §59.274: 未审核行禁选（观察期同列）——审核门前置到选种层，
+              // 已审核才可进批次（用户定案：选不上优于发布时报错）
+              // §59.613: 分集行禁选（入口段硬门 α——系统级禁发分集·选不上
+              // 自然发不出·发布链 v2 终审兜底 API 直调）
+              disabled: !isValidHash(record.hash) || !record.reviewed || !!record.episode_blocked,
             }),
           }"
           @change="onInjectTableChange"
@@ -115,6 +119,10 @@
                 {{ record.name }}
                 <a-tag v-if="!isValidHash(record.hash)" color="default" style="margin-left: 4px">观察期</a-tag>
                 <a-tag v-if="!record.reviewed" color="red" style="margin-left: 4px">未审核</a-tag>
+                <!-- §59.613: 分集行红标（悬停判定依据·与发布链 v2 同源文案） -->
+                <a-tooltip v-if="record.episode_blocked" :title="record.episode_block_reason">
+                  <a-tag color="volcano" style="margin-left: 4px">分集</a-tag>
+                </a-tooltip>
               </div>
               <div v-if="record.title && record.title !== record.name" class="cluster-title">{{ record.title }}</div>
             </template>

@@ -83,7 +83,13 @@
     >
       <template #bodyCell="{ column, record }">
         <template v-if="column.key === 'name'">
-          <div class="cluster-name">{{ record.name }}</div>
+          <div class="cluster-name">
+            {{ record.name }}
+            <!-- §59.613: 分集行红标（悬停判定依据·与发布链 v2 同源文案） -->
+            <a-tooltip v-if="record.episode_blocked" :title="record.episode_block_reason">
+              <a-tag color="volcano" style="margin-left: 4px">分集</a-tag>
+            </a-tooltip>
+          </div>
           <div v-if="record.title && record.title !== record.name" class="cluster-title">{{ record.title }}</div>
         </template>
         <template v-if="column.key === 'category'">
@@ -120,7 +126,12 @@
             <template v-if="record.reviewed">
               <!-- §59.469 附九→§59.485 刀3: 音乐种放开选站发布（乌托邦已适配——
                    modal 内目标站过滤为乌托邦 only·后端 executor 双重收口） -->
-              <a-button type="primary" size="small" @click="openExecute(record)">选站发布</a-button>
+              <!-- §59.613: 分集行行级发布入口禁用（α 硬禁选——本页无勾选·
+                   行级「选站发布」是唯一发布入口·禁用=发不出） -->
+              <a-tooltip v-if="record.episode_blocked" :title="record.episode_block_reason">
+                <a-button type="primary" size="small" disabled>选站发布</a-button>
+              </a-tooltip>
+              <a-button v-else type="primary" size="small" @click="openExecute(record)">选站发布</a-button>
               <a-button size="small" @click="previewSeed(record)">预览种子</a-button>
             </template>
             <!-- §59.469 附九: 非 reviewed 音乐种显"预览种子"（MDP 只读·与 PublishData 同款） -->

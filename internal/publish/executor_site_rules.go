@@ -274,6 +274,69 @@ var singleEpisodeRe = regexp.MustCompile(`^(?:S\d{1,2})?E(\d{1,4})$`)
 // 单位数 S1-2）——海胆 collages 合集勾选判定。
 var haidanCrossSeasonRe = regexp.MustCompile(`^S\d{1,2}-S?\d{1,2}$`)
 
+// metaCompleteSignal §59.613: §59.424 完结信号四源直查放行（宁放勿拦——
+// 用户定案信号集。①tags complete ②主标题中英词形 ③副标题中英词形直查
+// ④全集一集 E01∧PTGen episodes=1）。v2 各拦截信号统一前置放行保护。
+func metaCompleteSignal(meta *model.TorrentMetadata) bool {
+	if meta == nil {
+		return false
+	}
+	if strings.Contains(meta.Tags, `"complete"`) { // ①源站采集标签（归一 tag.complete）
+		return true
+	}
+	if mainTitleCompleteRe.MatchString(meta.Title) { // ②主标题中英词形
+		return true
+	}
+	if completeSignalRe.MatchString(meta.Subtitle) { // ③副标题中英词形直查（P2）
+		return true
+	}
+	// ④全集一集：主标题呈单集 E01 形态 ∧ PTGen episodes=1（整部剧就一集）
+	if m := singleEpisodeRe.FindStringSubmatch(titleSEOfMeta(meta)); m != nil && m[1] == "01" {
+		if src, err := metadata.UnmarshalPTGenSource(meta.PTGenSourceJSON); err == nil && src != nil {
+			if v, perr := strconv.Atoi(strings.TrimSpace(src.Episodes)); perr == nil && v == 1 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// titleSEOfMeta §59.613: 主标题 S/E 形态直提（轻量单源 title 解析——
+// 不依赖 tp 派生值·列表层/直查共用）。
+func titleSEOfMeta(meta *model.TorrentMetadata) string {
+	if meta == nil || meta.Title == "" {
+		return ""
+	}
+	return titleparser.BuildTechProfile(meta.Title, "", "", "", "", "").SeasonEpisode
+}
+
+// MetaEpisodeBlocked §59.613: meta 直查分集判定（入口段信号——列表禁选
+// 行字段与发布链 v2 兜底直查同源消费）。P2 哲学：只吃 meta 原文（title/
+// subtitle/tags/PTGen），不依赖 tp 派生值（可污染——本案仲裁洗白铁证）。
+// 导出：internal/api 列表行字段消费。
+// 拦截 = 范围内 ∧ 无放行四源 ∧ 主标题 S/E 直提呈分集形态（单集/区间）。
+func MetaEpisodeBlocked(meta *model.TorrentMetadata) (bool, string) {
+	if meta == nil {
+		return false, ""
+	}
+	switch meta.Category {
+	case "category.tv_series", "category.animation", "category.tv_shows":
+	default:
+		return false, "" // 范围外（电影/短剧/音乐/MV/体育等）——豁免
+	}
+	if metaCompleteSignal(meta) { // §59.424 宁放勿拦——四源先行放行
+		return false, ""
+	}
+	se := titleSEOfMeta(meta)
+	if se == "" {
+		return false, "" // 无 S/E 信号（含动漫电影/OVA 形态）——豁免
+	}
+	if seasonPackFormRe.MatchString(se) {
+		return false, "" // S01 纯季 / S01-S02 跨季——合集形态放行
+	}
+	return true, fmt.Sprintf("剧集分集形态（源站标题 %s·无完结信号）——系统规则仅允许合集/完结/全集发布（放行信号：源站完结标签 / 主·副标题 Complete·完结词形 / 全集数对照）", se)
+}
+
 // episodeReleaseBlocked §59.424: 系统级禁发剧集分集（用户定案——所有
 // 站点仅允许合集/完结/全集形态发布；与"转存发布禁勾首发"同层行为铁律，
 // 纯代码规则零配置）。
@@ -291,9 +354,19 @@ var haidanCrossSeasonRe = regexp.MustCompile(`^S\d{1,2}-S?\d{1,2}$`)
 // 无任何完结信号。
 // 边界（漏判放行·定案）：S01 标题权威（内容半季不判读文件清单）/
 // 多区间复杂形态按第一组锚/源站误标 movie 等范围外豁免。
-func episodeReleaseBlocked(meta *model.TorrentMetadata, tp *titleparser.TechProfile) (bool, string) {
+func episodeReleaseBlocked(meta *model.TorrentMetadata, tp *titleparser.TechProfile, fileTree map[string]int64) (bool, string) {
 	if meta == nil || tp == nil {
 		return false, ""
+	}
+	// §59.613 v2 双新信号前置（不可污染信号源——本案 tp 被仲裁洗白铁证的
+	// 结构性根除）：①meta 直查（源站标题原文）∥②文件树事实（刀1 事实门
+	// 函数升格独立信号·优堡反向形态真实增量：标题纯季+文件树单视频文件）。
+	// ②放行保护：完结四源在场 → 宁放勿拦（§59.424 保持）。
+	if blocked, reason := MetaEpisodeBlocked(meta); blocked {
+		return true, reason
+	}
+	if fileTreeContradictsPack(fileTree) && !metaCompleteSignal(meta) {
+		return true, "剧集分集事实（文件树单视频文件/集号非 E01 起·无完结信号）——系统规则仅允许合集/完结/全集发布"
 	}
 	switch meta.Category {
 	case "category.tv_series", "category.animation", "category.tv_shows":

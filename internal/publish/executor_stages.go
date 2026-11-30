@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ranfish/pt-forward/internal/fingerprint"
 	"github.com/ranfish/pt-forward/internal/metadata/extract"
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/ranfish/pt-forward/internal/pusher"
@@ -132,11 +133,18 @@ func (e *PublishExecutor) buildExecuteForm(ctx context.Context, in ExecuteInput,
 	if len(arbNotes) > 0 && e.logger != nil {
 		e.logger.Info("torrent-arbitration", zap.String("info_hash", meta.InfoHash), zap.Strings("notes", arbNotes))
 	}
+	// §59.613: 文件树事实二次解析（v2 拦截独立信号——发布链非热路径毫秒
+	// 级·不动 FinalizeTitle 三链同源签名；arbitrateWithTorrent 内部解析
+	// 为局部变量不出域·此处独立取一次）。
+	var episodeGateFileTree map[string]int64
+	if tm, terr := fingerprint.ComputeFromTorrent(torrentData); terr == nil && tm != nil {
+		episodeGateFileTree = tm.FileTree
+	}
 	// §59.424: 系统级禁发剧集分集（用户定案——所有站点仅允许合集/完结/
 	// 全集形态）。挂载点=归一后（tp.SeasonEpisode 已是归一终态）+PushOnly
 	// 分支之后（P1 定案：补推豁免——形态恒定检查与时变检查（flags）挂载
 	// 策略不同，补推重放重查只误伤存量加种）。DryRun 同拦（预览可见）。
-	if blocked, reason := episodeReleaseBlocked(meta, &tp); blocked {
+	if blocked, reason := episodeReleaseBlocked(meta, &tp, episodeGateFileTree); blocked {
 		return nil, "ineligible", reason, true
 	}
 	// §59.425: 碟粉站点级双检查（五年规则+禁欧美——用户定案）。挂载
