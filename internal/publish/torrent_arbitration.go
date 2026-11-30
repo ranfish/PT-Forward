@@ -52,9 +52,11 @@ func (e *PublishExecutor) arbitrateWithTorrent(ctx context.Context, meta *model.
 	}
 	var notes []string
 
-	// ① .torrent name 权威仲裁（发布组命名——五案全对的证据源）
+	// ① .torrent name 权威仲裁（发布组命名——五案全对的证据源）。
+	// §59.613: name 仲裁季集分支挂文件树事实门（tm.FileTree 同源传入——
+	// name 声明与文件树事实冲突时不采信 name·优堡分集种沿用全集名案）。
 	if tm.Name != "" {
-		notes = append(notes, e.arbitrateNameTokens(meta, tp, tm.Name)...)
+		notes = append(notes, e.arbitrateNameTokens(meta, tp, tm.Name, tm.FileTree)...)
 	}
 	// ② 文件树证据（事实层——季集合构造/裸单集错标/年份区间）
 	notes = append(notes, e.arbitrateFileTree(tp, tm.FileTree)...)
@@ -78,7 +80,9 @@ func (e *PublishExecutor) arbitrateWithTorrent(ctx context.Context, meta *model.
 
 // arbitrateNameTokens name 的 S/E/年/来源/品牌 token 与标题 tp 仲裁。
 // name 是 .torrent name（发布组命名——下载器做种目录名的数学权威版）。
-func (e *PublishExecutor) arbitrateNameTokens(meta *model.TorrentMetadata, tp *titleparser.TechProfile, name string) []string {
+// fileTree §59.613: 同源 .torrent 文件树（事实层）——季集仲裁分支的
+// 事实门入参（nil/空=证据缺席·保守采信 name）。
+func (e *PublishExecutor) arbitrateNameTokens(meta *model.TorrentMetadata, tp *titleparser.TechProfile, name string, fileTree map[string]int64) []string {
 	var notes []string
 	np := titleparser.BuildTechProfile(name, "", "", "", "", "")
 
@@ -90,7 +94,11 @@ func (e *PublishExecutor) arbitrateNameTokens(meta *model.TorrentMetadata, tp *t
 		nameIsPack := nameForm.Form == titleparser.FormSeasonPack || nameForm.Form == titleparser.FormCrossSeason
 		titleIsPack := titleForm.Form == titleparser.FormSeasonPack || titleForm.Form == titleparser.FormCrossSeason
 		// name=合集形态 ∧（标题非合集形态或标题形态更窄）→ name 赢
-		if nameIsPack && (!titleIsPack || (titleForm.Form == titleparser.FormSeasonPack && nameForm.Form == titleparser.FormCrossSeason)) {
+		// §59.613 事实门：文件树与 name 合集声明矛盾（单视频文件/集号
+		// 非 E01 起——优堡 episode_split 分集种沿用全集 name 案）→ 不
+		// 采信 name·tp 保持标题分集形态交 §59.424 拦截判定。
+		if nameIsPack && (!titleIsPack || (titleForm.Form == titleparser.FormSeasonPack && nameForm.Form == titleparser.FormCrossSeason)) &&
+			!fileTreeContradictsPack(fileTree) {
 			old := tp.SeasonEpisode
 			tp.SeasonEpisode = nameForm.SeasonEpisode
 			notes = append(notes, "季集仲裁(name): "+old+" → "+nameForm.SeasonEpisode)
@@ -143,6 +151,47 @@ func (e *PublishExecutor) arbitrateNameTokens(meta *model.TorrentMetadata, tp *t
 		notes = append(notes, "品牌补全(name): "+np.EditionInfo)
 	}
 	return notes
+}
+
+// fileTreeContradictsPack §59.613: 文件树事实与 name 合集声明的矛盾判定
+// （方案 A 证据分层修正——「文件树（事实）> .torrent name（声明）」分层
+// 原则的实现补全）。返回 true=矛盾→name 季集仲裁不采信。
+//   - 单视频文件（videoCount==1）：一个视频撑不起合集声明——硬事实矛盾
+//     （E01 单文件形态交 §59.424 全集一集豁免判定，非此处放行）；
+//   - 集号非 E01 起（min(eps)≠1）：E20/E16/E33 分集起点=分集包非全集；
+//   - 其余采信 name：文件树缺席（nil/空）·多视频集号 token 缺席
+//     （Quacks 哲学 token miss 不覆盖）·E01 起多文件区间（Quacks E01-E06
+//     /Time 两季正例）。
+// 残留窗口（§59.613 定案不预实施）：E01 起部分包（与完整合集同形需
+// PTGen 总集数对照）/中文集号文件名（token 不识别）。
+func fileTreeContradictsPack(fileTree map[string]int64) bool {
+	if len(fileTree) == 0 {
+		return false // 文件树缺席（解析失败/无树）——证据缺席保守采信
+	}
+	videoCount := 0
+	eps := []int{}
+	for f := range fileTree {
+		base := path.Base(f)
+		if !arbVideoExt[strings.ToLower(path.Ext(base))] {
+			continue
+		}
+		videoCount++
+		if m := arbFileSE.FindStringSubmatch(base); m != nil {
+			ep, _ := strconv.Atoi(m[2])
+			eps = append(eps, ep)
+		} else if m := arbFileE.FindStringSubmatch(base); m != nil {
+			ep, _ := strconv.Atoi(m[1])
+			eps = append(eps, ep)
+		}
+	}
+	if videoCount == 1 {
+		return true // 单视频文件 vs 合集声明——硬事实矛盾
+	}
+	if len(eps) == 0 {
+		return false // 多视频但集号 token 缺席——token miss 不覆盖
+	}
+	sort.Ints(eps)
+	return eps[0] != 1 // 非 E01 起=分集起点（E20/E16/E33）
 }
 
 // arbitrateFileTree 文件树证据（事实层）。季集合构造（Time 跨季发现）/

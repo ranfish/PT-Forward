@@ -1,6 +1,7 @@
 package publish
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -98,14 +99,14 @@ func TestArbitrateFrom(t *testing.T) {
 	meta := arbTestMeta("From S04 2026 1080p WEB-DL DDP5.1 x265 10bit-Yumi@FRDS", "第四季")
 	tp := titleparser.BuildTechProfile(meta.Title, "", "", "", "", "")
 	tp.MIEncoded = true // MI 压制痕迹在场——§59.536 撤销后不再触发改写
-	notes := e.arbitrateNameTokens(meta, &tp, "From.S04.2026.1080p.WEB-DL.DDP5.1.x265.10bit-Yumi@FRDS")
+	notes := e.arbitrateNameTokens(meta, &tp, "From.S04.2026.1080p.WEB-DL.DDP5.1.x265.10bit-Yumi@FRDS", nil)
 	if !strings.EqualFold(tp.Specification, "WEB-DL") {
 		t.Errorf("From Spec=%q want WEB-DL（跟随源站标注·MI 不改写·notes=%v）", tp.Specification, notes)
 	}
 	// 源站原生 WEBRip 同样保真（name 的 WEB-DL 不得覆盖标题 WEBRip——
 	// §59.514 附二 name 不参与 WEB 族维持）
 	tpB := titleparser.BuildTechProfile("Some Show S01 1080p WEBRip x264-GRP", "", "", "", "", "")
-	e.arbitrateNameTokens(meta, &tpB, "Some.Show.S01.1080p.WEB-DL.x264-GRP")
+	e.arbitrateNameTokens(meta, &tpB, "Some.Show.S01.1080p.WEB-DL.x264-GRP", nil)
 	if !strings.EqualFold(tpB.Specification, "WEBRip") {
 		t.Errorf("源站 WEBRip 保真: Spec=%q want WEBRip（name 不覆盖）", tpB.Specification)
 	}
@@ -117,7 +118,7 @@ func TestArbitrateRailroadCC(t *testing.T) {
 	e := &PublishExecutor{}
 	meta := arbTestMeta("The Underground Railroad E01 2021 1080p BluRay HEVC DTS 5.1 2Audios-cXcY@FRDS", "全10集")
 	tp := titleparser.BuildTechProfile(meta.Title, "", "", "", "", "")
-	notes := e.arbitrateNameTokens(meta, &tp, "地下铁道S01.The.Underground.Railroad.2021.1080p.CC..Blu-ray.x265.DTS￡cXcY@FRDS")
+	notes := e.arbitrateNameTokens(meta, &tp, "地下铁道S01.The.Underground.Railroad.2021.1080p.CC..Blu-ray.x265.DTS￡cXcY@FRDS", nil)
 	if tp.EditionInfo != "CC" {
 		t.Errorf("品牌补全=%q want CC（notes=%v）", tp.EditionInfo, notes)
 	}
@@ -164,5 +165,134 @@ func TestBareE01GateAndNormalize(t *testing.T) {
 	titleparser.MergePTGenInto(&tp3, titleparser.PTGenMergeInput{Year: "2019"}, func(string, ...any) {})
 	if got := titleparser.NormalizeSeasonPack(tp3.SeasonEpisode, true, 1); got != "E01" {
 		t.Errorf("BBC 单剧归一=%q want E01（不归一）", got)
+	}
+}
+
+// §59.613 案⑤ 优堡分集种沿用全集 name：name S01.Complete 合集声明 ×
+// 文件树单视频文件（68MB 单集铁证形态）→ 事实门拦季集仲裁——tp 保持
+// 标题分集形态 S01E20 交 §59.424 拦截（243 瓷器 6 颗漏拦案的根修锚）。
+func TestArbitrateUBSplitEpisodeGate(t *testing.T) {
+	e := &PublishExecutor{}
+	meta := arbTestMeta("Visage and Soul 2026 S01E20 1080p WEB-DL H264 AAC-UBWEB",
+		"借颜/不一样的她之借颜 | 第20集 | 导演: X")
+	meta.Tags = `["chinese_subtitle","episode_split","ongoing","chinese_audio"]`
+	tp := titleparser.BuildTechProfile(meta.Title, "", "", "", "", "")
+	if tp.SeasonEpisode != "S01E20" {
+		t.Fatalf("前置: SE=%q（S01E20 提取失败）", tp.SeasonEpisode)
+	}
+	// name=优堡全集命名（分集种沿用）+ 文件树单视频文件
+	notes := e.arbitrateNameTokens(meta, &tp,
+		"[借颜].Visage.and.Soul.2026.S01.Complete.1080p.WEB-DL.H264.AAC-UBWEB",
+		map[string]int64{
+			"[借颜].Visage.and.Soul.2026.S01.Complete.1080p.WEB-DL.H264.AAC-UBWEB/Visage.and.Soul.2026.S01E20.1080p.WEB-DL.H264.AAC-UBWEB.mkv": 68 * 1024 * 1024,
+		})
+	if tp.SeasonEpisode != "S01E20" {
+		t.Errorf("借颜单集: SE=%q want S01E20（事实门应拦 name 洗白·notes=%v）", tp.SeasonEpisode, notes)
+	}
+	for _, n := range notes {
+		if strings.Contains(n, "季集仲裁(name)") {
+			t.Errorf("借颜单集不应出现季集仲裁 note: %q", n)
+		}
+	}
+	// 端到端：门生效后 §59.424 拦截（episode_split 形态无完结信号）
+	if blocked, _ := episodeReleaseBlocked(meta, &tp); !blocked {
+		t.Error("借颜 S01E20 分集形态应被 §59.424 拦截（门后保持分集形态）")
+	}
+}
+
+// §59.613 案⑥ 双集包（Rise Again S01E16-S01E17·0.147GB）：两视频文件
+// E16/E17 起点≠1 → 事实门拦 → 保持区间形态 → §59.424 拦。
+func TestArbitrateUBDoubleEpisodeGate(t *testing.T) {
+	e := &PublishExecutor{}
+	meta := arbTestMeta("Rise Again 2026 S01E16-S01E17 2160p WEB-DL H265 AAC-UBWEB",
+		"白日飞升 | 第16-17集")
+	meta.Tags = `["chinese_subtitle","episode_split","ongoing","resolution_4k","chinese_audio"]`
+	tp := titleparser.BuildTechProfile(meta.Title, "", "", "", "", "")
+	if tp.SeasonEpisode != "S01E16-S01E17" {
+		t.Fatalf("前置: SE=%q", tp.SeasonEpisode)
+	}
+	notes := e.arbitrateNameTokens(meta, &tp,
+		"[白日飞升].Rise.Again.2026.S01.Complete.2160p.WEB-DL.H265.AAC-UBWEB",
+		map[string]int64{
+			"Rise.Again.2026.S01E16.1080p.mkv": 75 * 1024 * 1024,
+			"Rise.Again.2026.S01E17.1080p.mkv": 75 * 1024 * 1024,
+		})
+	if tp.SeasonEpisode != "S01E16-S01E17" {
+		t.Errorf("双集包: SE=%q want S01E16-S01E17（起点 E16 矛盾·notes=%v）", tp.SeasonEpisode, notes)
+	}
+	if blocked, _ := episodeReleaseBlocked(meta, &tp); !blocked {
+		t.Error("双集包应被 §59.424 拦截")
+	}
+}
+
+// §59.613 反例保护① Quacks name 路径（既有案走文件树分支·此处锁 name
+// 仲裁分支正例）：标题裸 E01 + name S01 + 文件树 E01-E06 完整区间 →
+// 事实门不矛盾 → 采信 name → S01（合集修正正例不回归）。
+func TestArbitrateQuacksNamePath(t *testing.T) {
+	e := &PublishExecutor{}
+	meta := arbTestMeta("Quacks E01 2017 1080p AMZN WEBRip HEVC DDP 2.0-cXcY@FRDS",
+		"江湖郎中 | 全6集")
+	tp := titleparser.BuildTechProfile(meta.Title, "", "", "", "", "")
+	if tp.SeasonEpisode != "E01" {
+		t.Fatalf("前置: SE=%q", tp.SeasonEpisode)
+	}
+	tree := map[string]int64{}
+	for i := 1; i <= 6; i++ {
+		tree[fmt.Sprintf("Quacks.E%02d.2017.1080p.AMZN.WEBrip.x265.10bit.AC3￡cXcY@FRDS.mkv", i)] = 1600
+	}
+	notes := e.arbitrateNameTokens(meta, &tp, "Quacks.S01.2017.1080p.AMZN.WEBrip.x265.10bit.AC3￡cXcY@FRDS", tree)
+	if tp.SeasonEpisode != "S01" {
+		t.Errorf("Quacks name 路径: SE=%q want S01（E01 起完整区间应采信 name·notes=%v）", tp.SeasonEpisode, notes)
+	}
+	found := false
+	for _, n := range notes {
+		if strings.Contains(n, "季集仲裁(name): E01 → S01") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("Quacks 应有季集仲裁 note（notes=%v）", notes)
+	}
+}
+
+// §59.613 反例保护② Time 跨季（S01E01 起两季六文件 min=1）：采信 name
+// S01-S02 跨季构造——季集仲裁（name）+跨季（文件树）双正例不回归。
+func TestArbitrateTimeNameGate(t *testing.T) {
+	e := &PublishExecutor{}
+	meta := arbTestMeta("Time S01 2021 1080p AMZN WEBRip HEVC DDP 5.1-cXcY@FRDS", "警与囚 第一季 | 全3集")
+	tp := titleparser.BuildTechProfile(meta.Title, "", "", "", "", "")
+	tree := map[string]int64{}
+	for _, c := range []struct{ s, e int }{{1, 1}, {1, 2}, {1, 3}, {2, 1}, {2, 2}, {2, 3}} {
+		tree[fmt.Sprintf("Time.S%02dE%02d.2021.1080p.AMZN.WEBrip.x265.10bit.AC3￡cXcY@FRDS.mkv", c.s, c.e)] = 2700
+	}
+	notes := e.arbitrateNameTokens(meta, &tp,
+		"日日夜夜_警与囚.S01-S02.Time.2021-2023.1080p.AMZN.WEBrip.x265.AC3￡cXcY@FRDS", tree)
+	if tp.SeasonEpisode != "S01-S02" {
+		t.Errorf("Time 跨季: SE=%q want S01-S02（E01 起应采信·notes=%v）", tp.SeasonEpisode, notes)
+	}
+}
+
+// §59.613 反例保护③ 证据缺席两形态：文件树 nil（解析失败/无树）与
+// 多视频集号 token 缺席（中文名文件）→ token miss 不覆盖 → 采信 name
+// （§59.514 证据分层哲学保持——缺席非矛盾）。
+func TestArbitrateGateEvidenceAbsent(t *testing.T) {
+	e := &PublishExecutor{}
+	// 形态 A：fileTree nil
+	meta := arbTestMeta("Some Show E01 2020 1080p WEBRip x264-GRP", "全10集")
+	tp := titleparser.BuildTechProfile(meta.Title, "", "", "", "", "")
+	notes := e.arbitrateNameTokens(meta, &tp, "Some.Show.S01.2020.1080p.WEBRip.x264-GRP", nil)
+	if tp.SeasonEpisode != "S01" {
+		t.Errorf("fileTree nil: SE=%q want S01（缺席采信·notes=%v）", tp.SeasonEpisode, notes)
+	}
+	// 形态 B：多视频但文件名无集号 token（中文形态）
+	tp2 := titleparser.BuildTechProfile("Other Show E01 2021 1080p WEB-DL x264-GRP", "", "", "", "", "")
+	notes2 := e.arbitrateNameTokens(meta, &tp2, "Other.Show.S01.2021.1080p.WEB-DL.x264-GRP",
+		map[string]int64{
+			"第一季/第一集.mkv": 1500,
+			"第一季/第二集.mkv": 1500,
+			"第一季/第三集.mkv": 1500,
+		})
+	if tp2.SeasonEpisode != "S01" {
+		t.Errorf("token 缺席: SE=%q want S01（token miss 不覆盖·notes=%v）", tp2.SeasonEpisode, notes2)
 	}
 }
