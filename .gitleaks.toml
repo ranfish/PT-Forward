@@ -60,6 +60,8 @@ regexes = [
   "0e1e43a8396d446991a245164515eb29",
   "30c7ae2f31d4455885d13c8160a396ef",
   "72de07ff2b8143bfa2fc2394d048dbcb",
+  # ── 审计证据 SHA256 完整性指纹（auth.go 复原校验值·generic-api-key 误报）──
+  "9626fe4ddef5249cc7f160e0492efbcff0f07feaf7b31beb910cc1d5764b9f80",
 ]
 paths = [
   # 构建标志误报（CGO_ENABLED 等）
