@@ -130,6 +130,11 @@ func raceDial(ctx context.Context, host, port string, addrs []net.IPAddr,
 		}
 		return nil, &net.OpError{Op: "dial", Net: "tcp", Err: errAllFailed{host: host}}
 	case <-raceCtx.Done():
+		// §59.334③ 竞速败者连接回收（审计 30 刀1）：超时分支胜出时迟到
+		// 成功 conn 仍在写入 resultCh——异步 drain（与成功分支同构·同步形态
+		// 会卡住超时快速返回语义——drainLosers 的 for range 须等 wg.Wait()
+		// +close(resultCh) 才退出）。
+		go drainLosers(resultCh)
 		return nil, &net.OpError{Op: "dial", Net: "tcp", Err: errRaceTimeout{host: host}}
 	}
 }
