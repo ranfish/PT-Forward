@@ -1,0 +1,124 @@
+代码质量审计 28 · 审计方独立复审验证证据（不采信业主自报）
+================================================================
+复审时间：2026-11-30
+复审对象：业主整改提交 1be337b9（v0.0.1716·审计 28 案A 刀1-3）
+复审基线：HEAD=0846889a（第 33 篇定案），1be337b9 为其直接祖先
+工具版本：vitest 4.1.6 / vue 3.5.33 / @vue/test-utils 2.4.10 / happy-dom 20.9.0
+          node v22.23.5 / npm 10.9.9 / go1.25（详见 evidence/tool-versions.txt）
+执行主体：审计方（仅临时注入阴性对照并逐轮复原，生产代码净改动零）
+
+【0】基线与工作区
+----------------------------------------------------------------
+$ git status --porcelain
+（无输出——工作区干净）
+$ git rev-parse HEAD
+0846889a84840371549540b2ccbc732eac6e2282
+$ git merge-base --is-ancestor 1be337b9 HEAD && echo ANCESTOR=YES
+ANCESTOR=YES
+
+三生产文件 + 锚测试 SHA256（复审前后逐字一致）：
+0b9b29d0f45841c5eaed81505f3cde03e0e251663188b28cb58df491d52c2666  web/src/views/publish/PublishData.vue
+d4e419d5d6cc095aaba7c25e3142bd9831572bc03707b11cee5b383f6cd3f445  web/src/views/publish/PublishTorrents.vue
+881bdfc198b8e97fe415f785c19579deeb53b1820f6381589cdac02fb032f1ff  web/src/views/publish/SeedConfig.vue
+3d2d37ca4524251f5291ac3749acd4104888273e149d0fcfd98bf9f856fde903  web/src/views/publish/unmount-timer.test.ts
+
+【1】逐处 diff 核对（灵魂四问）
+----------------------------------------------------------------
+$ git diff 3678de9e..1be337b9 -- web/src/views/publish/PublishData.vue web/src/views/publish/PublishTorrents.vue web/src/views/publish/SeedConfig.vue
+
+PublishTorrents.vue：import 补 onUnmounted；watch(searchText) 后新增 onUnmounted
+  钩子清 searchTimer  ← 原全文零卸载钩子，补齐。
+PublishData.vue：现有 onUnmounted 内补清 injectSearchTimer（原只清 pollTimer）。
+SeedConfig.vue：①新增 recomputeStopped / declBackfillStopped 两个停机门闩；
+  ②新增 stopRecomputePoll() / stopDeclBackfillPoll() 两个 stop helper（置位门闩+
+  清句柄置空，照 PublishList.vue:654-668 正例形态）；
+  ③两个递归轮询入口及在途 async 回调 await 后均先判门闩 return；
+  ④start 系列 await 后同判门闩；
+  ⑤onBeforeUnmount 补清 recomputeTimer/declBackfillTimer（经 stop helper）、
+  searchTimer（直清），原只清 ntrTimer——四 timer 全集覆盖。
+灵魂四问：nil 安全（timer 判真后 clear）通过；边界安全（await 后门闩判据阻断
+  续期竞态、句柄清后置空）通过；回归见【2】；前端构建验证见【2】。
+
+【2】正向锚（全绿）
+----------------------------------------------------------------
+$ export PATH=/home/incast/.local/node22/bin:$PATH
+$ cd web && npm test -- --run src/views/publish/unmount-timer.test.ts
+ RUN  v4.1.6
+ Test Files  1 passed (1)
+      Tests  10 passed (10)
+EXIT=0
+
+$ /home/incast/.local/go/bin/go test ./internal/api/ -run Test28_DesignAnchor_TimerUnmountCleanup -count=1 -v
+=== RUN   Test28_DesignAnchor_TimerUnmountCleanup
+--- PASS: Test28_DesignAnchor_TimerUnmountCleanup (0.00s)
+PASS
+ok  github.com/ranfish/pt-forward/internal/api
+EXIT=0
+
+$ cd web && npm test
+ Test Files  8 passed (8)
+      Tests  113 passed (113)
+EXIT=0
+
+$ cd web && npx vue-tsc -b
+EXIT=0
+
+$ cd web && npm run lint
+✖ 221 problems (0 errors, 221 warnings)
+  0 errors and 179 warnings potentially fixable with the `--fix` option.
+EXIT=0
+（221 warning 均为存量 @typescript-eslint/no-explicit-any / vue/attribute-hyphenation 等，
+ 本次改动未引入 error；业主自报数字相符但仅作比对，以上为审计方独立实跑。）
+
+【3】审计方自注入三阴性（逐条翻红·每轮复原 SHA256 一致）
+----------------------------------------------------------------
+编排脚本：/tmp/opencode/audit28_neg.py（审计方自写，注入后即从 orig 文本复原并校验）
+
+===== 阴性 A：删 PublishTorrents.vue 新增 onUnmounted 钩子（清 searchTimer） =====
+[注入后] PublishData.vue=0b9b29d0f45841c5 | PublishTorrents.vue=e9fa71007b219404 | SeedConfig.vue=881bdfc198b8e97f
+[anchor exit] 1（非 0·翻红）
+[摘要] Test Files  1 failed (1)
+[摘要] Tests  1 failed | 9 passed (10)
+[翻红用例] × A1：PublishTorrents 声明全集在卸载钩子清理
+[翻红用例] FAIL  ... > 卸载 timer 静态形态锚（审计 28 刀2·§59.612） > A1：PublishTorrents 声明全集在卸载钩子清理
+[复原后] SHA256 复原与基线逐字一致 = YES
+
+===== 阴性 B：SeedConfig 只补 searchTimer、漏两个递归轮询与停机门闩 =====
+（用 git show 3678de9e 基线版 SeedConfig.vue 写入，仅在原 onBeforeUnmount 补
+  if (searchTimer) clearTimeout(searchTimer)，精确模拟「只补防抖漏递归」的中间态）
+[注入后] PublishData.vue=0b9b29d0f45841c5 | PublishTorrents.vue=d4e419d5d6cc095a | SeedConfig.vue=1c7fbc08d13a5ff9
+[anchor exit] 1（非 0·翻红）
+[摘要] Test Files  1 failed (1)
+[摘要] Tests  2 failed | 8 passed (10)
+[翻红用例] × A3：SeedConfig 四 timer 全集清理（recompute/ntr/declBackfill/search）
+[翻红用例] × 续期竞态静态锚：SeedConfig 两个递归轮询的停机门闩守卫形态在场
+[翻红用例] FAIL  ... > A3：SeedConfig 四 timer 全集清理
+[翻红用例] FAIL  ... > 续期竞态静态锚：SeedConfig 两个递归轮询的停机门闩守卫形态在场
+[复原后] SHA256 复原与基线逐字一致 = YES
+
+===== 阴性 C：回退 PublishData.vue 的 injectSearchTimer 清理 =====
+[注入后] PublishData.vue=b227f9f36f6b0956 | PublishTorrents.vue=d4e419d5d6cc095a | SeedConfig.vue=881bdfc198b8e97f
+[anchor exit] 1（非 0·翻红）
+[摘要] Test Files  1 failed (1)
+[摘要] Tests  1 failed | 9 passed (10)
+[翻红用例] × A2：PublishData 声明全集在卸载钩子清理（pollTimer+injectSearchTimer）
+[翻红用例] FAIL  ... > 卸载 timer 静态形态锚（审计 28 刀2·§59.612） > A2：PublishData 声明全集在卸载钩子清理
+[复原后] SHA256 复原与基线逐字一致 = YES
+
+【4】终态回绿与清理
+----------------------------------------------------------------
+[终态 anchor] Test Files 1 passed (1) / Tests 10 passed (10)，exit 0
+[终态] 三生产文件 + 锚测试 SHA256 与【0】逐字一致 = YES
+$ git status --porcelain
+（无输出——工作区干净；审计方临时注入全部回滚，生产代码净改动零）
+
+【5】复审结论
+----------------------------------------------------------------
+通过（无附条件）：刀1-3 逐处 diff 与定案一致；正向锚 10/10、全量 113/113、
+vue-tsc -b exit 0、eslint 0 error、Go 设计锚 PASS；三阴性 A/B/C 逐条按
+点名锚翻红（B 精确双红 A3+续期竞态锚），每轮复原 SHA256 一致、终态回绿。
+
+诚实边界（不宣称）：B 层行为锚为机制层同构小组件，对生产注入不敏感，生产
+确凿结论以 A 层静态锚为准；整页刷新可绕过卸载钩子；真实用户事故/切页频率/
+服务端 active 时长分布未取证；pollTimer 同型续期竞态由业主诚实登记为
+后续审计观察项，非本次引入、不阻断通过。
