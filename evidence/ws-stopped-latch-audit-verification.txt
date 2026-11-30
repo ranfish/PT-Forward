@@ -1,0 +1,34 @@
+== 审计 27 整改独立复审结论（审计方·不采信业主自报）==
+复审对象: f6affb46（v0.0.1715·父 e6df0fc0）·工作区干净·HEAD=f6affb46
+复审时间: Mon Nov 30 2026 20:24-20:26 CST
+工具版本: node v22.23.5 / npm 10.9.9 / vitest 4.1.6 / vue 3.5.33 · go1.25.0 linux/amd64（CGO_ENABLED=1）
+授权范围: 白盒只读复审（L0/I0-I1）·审计方不改生产源码·证据与文档除外
+
+== 一、逐处 diff 核对（git diff e6df0fc0..f6affb46·7 files +280 -15）==
+刀1 websocket.ts（+18 -15）: 原 `if (stopped) return` 入口门闩删除；token 校验通过后·new WebSocket 之前复位 `stopped = false`（无 token 不复位·保留主动断开窗口）；`disconnect():108` 置位 `stopped = true` 保留；handler 绑定 `const sock = new WebSocket(url)`·onopen/onmessage/onclose/onerror 全部改从 sock 调用；onclose/onerror 各加 `if (ws !== sock) return` 迟到关闭守卫。与 27 篇 §4 刀1 + docs/31 §59.611 口径逐字一致。
+刀2 测试锚 websocket.test.ts（+164）: MockWebSocket 计数/instances/sent 基建；原假绿用例「disconnect after connect attempt does not reconnect」（只断言 connected=false）翻转为正向锚「主动断开后推进 60s 含迟到 close 不自动重连」+构造计数断言；七锚族（阴锚 N 重建计数=2+auth 帧 / Y1 首连 / Y2 无 token 不建连不复位 / Y3 新 Pinia 实例重建=诚实边界 / 复位语义锚 count=3 / 迟到关闭守卫锚 / 静态四锚）；静态锚用 `?raw` 读真实源码·测试文件重建断言用 join 动态拼针防自命中。设计落盘 docs/31 §59.611（+16 行·五口径齐全）·Go 侧锚 internal/api/ws_lifecycle_design_anchor_test.go（+42 行·五 marker）实跑 PASS。
+刀3 三阴性: 业主自跑证据 evidence/ws-stopped-latch-negative-control.txt 仅作比对，审计方独立自注入重跑（见下）。
+其余 diff: AGENTS.md 版本/主线/下一步同步；evidence/tool-versions.txt 追加 27 整改段；无其它生产源码改动。
+
+== 二、灵魂四问与正向验证 ==
+nil 安全: 前端 store 无指针解引用面（sock.onopen/onclose 绑定实例·可选链保留于 subscribe 既有路径）·无新增问题。
+边界安全: 无 token 不复位（未登录期迟到 close 不误触发重连）·旧 socket 迟到 onclose/onerror 被 `ws !== sock` 拦截·非破坏性改动（退避算法/4001 token 语义/auth.logout 顺序零改动）。
+回归通过: npm test 7 files/103 tests passed（exit 0）·npx vue-tsc -b exit 0（带 -b）·npm run lint 0 error / 221 warning（均存量）·go test ./internal/api -run Test27_DesignAnchor_StoppedLifecycle -count=1 -v PASS·go vet ./internal/api exit 0（仅 sqlite3 C 存量告警）。原始输出见 evidence/ws-stopped-latch-audit-positive.txt。
+
+== 三、审计方独立三阴性自注入（每轮备份→注入→跑锚→cp 复原→SHA256 核对）==
+阴性 A（删 connect 复位）: vitest exit 1·2 failed / 16 passed。翻红=复位语义锚（expected 2 to be 3：重建连接被动断线后 stopped 残留 true·onclose 取反恒假→不重连·僵尸连接）+静态 stopped 四类各一锚（expected 0 to be 1：复位形态缺失）。阴锚 N 仍绿（门闩已删·重建本身仍成立）——与定案「复位作用在建连后重连能力非重建本身」一致，证明审计方注入预期正确。
+阴性 B（门闩前移到 token 校验后·复位前）: vitest exit 1·4 failed / 14 passed。翻红=阴锚 N（expected 1 to be 2·重建被拦）+复位语义锚（expected 1 to be 2）+迟到关闭守卫锚（sock2 缺失·expected 1 to be 2）+静态门闩禁止回归锚（source not to contain 'if (stopped)'）。证明复位点位置有效：门闩置于复位之前则永久拦截复活。
+阴性 C（重建断言回退为只断言 connected=false 假绿）: vitest exit 1·1 failed / 17 passed。翻红=静态测试文件重建断言锚（动态拼针 '§59.611 阴锚断言 重建计数=2' 消失）。阴锚 N 用例本身假绿通过（connected=false 断言两种实现都成立·F-01 原形态）——静态锚是唯一检出层，证明假绿被锁死。
+SHA256 逐轮一致: websocket.ts=8712c9cd… 每轮注入前=复原后（A/B 两轮）·websocket.test.ts=8b7ae9f8… 注入前=复原后（C 轮）·与 git HEAD 对象一致（A/B/C 三轮复原后均复核）。
+原始输出见 evidence/ws-stopped-latch-audit-negative.txt（含注入脚本输出与 vitest verbose 全文）。
+
+== 四、终态 ==
+三阴性复原后 npm test 7 files/103 tests passed（20:25:56）·两份生产文件 SHA256 与基线一致·git status --short 空·HEAD 仍为 f6affb46（审计方未改生产源码、未提交、未打 tag）。
+
+== 五、诚实登记 ==
+1. 业主自报证据第 5 行写 websocket.test.ts SHA256 0ff32045…，与审计方实测 git HEAD 对象 8b7ae9f8… 不符；业主证据仅作比对不采信，复审一律以 f6affb46 的最终 HEAD 为准（不影响结论）。
+2. §6 未验证边界不变：真实用户「登出后再登录」频率/投诉、`websocketEnabled` 开关、4001 到达频率、其它 store 同型门闩全仓穷举——均未取证，不宣称生产事故。整页刷新可绕过（Y3 实证）如实登记。
+3. 设计权威 docs/31 §59.611 与实现同型；Go 侧设计锚 PASS 证明五口径在场（一次性标志/入口复位/迟到关闭守卫/永久门闩/复位语义锚）。
+
+== 六、结论 ==
+**通过，无附条件**。刀1-3 与 27 篇 §4/§5 逐处一致；灵魂四问全过；正向全绿；三阴性 A/B/C 审计方独立实跑逐条翻红（A 双锚·B 四锚·C 单锚）；每轮复原 SHA256 一致；终态回绿；工作区干净。27 案 A 收官，01-27 二十七篇全毕。

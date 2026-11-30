@@ -1,6 +1,6 @@
 # 27 前端 WebSocket `stopped` 门闩一旦置位永不复位，断开后无法重建实时通道
 
-- **状态**：**已精读定案（三刀待用户实施后复审·纯文档零代码）**。2026-11-30 用户从三路盘点短名单定题「WS `stopped` latch 阻断重连」。代码基线 `0cf105fd`（v0.0.1714·01-26 全毕·26 观察项复审收官）。
+- **状态**：**已收官（v0.0.1715 审计方独立复审通过·无附条件）**。2026-11-30 用户从三路盘点短名单定题「WS `stopped` latch 阻断重连」；整改 `f6affb46`（v0.0.1715）刀1-3 落地后审计方按 §5 独立复审通过（逐处 diff + 灵魂四问 + 正向全绿 + 三阴性 A/B/C 逐条翻红 + 每轮复原 SHA256 一致 + 终态回绿 + 工作区干净；不采信业主自报）。原定案基线 `0cf105fd`（v0.0.1714·01-26 全毕·26 观察项复审收官）。01-27 二十七篇全毕。
 - **日期**：2026-11-30
 - **定案过程**：三路只读盘点（前端源码 / 后端未覆盖包 / 已登记候选复核）交叉印证出头号候选后，用户定题本篇。照 01-25 单案模式：先讨论方案、技术文档直接给定案、不另起方案/规格篇。设计权威核查先行（开发流程铁律第一步）：`docs/31 §34.13.8`（前端 WebSocket 管理）、`§34.12.9`（WS 认证·4001 关闭码）、`§34.4`（实时通信决策）——三处伪代码/决策表均无「断开后禁止重建连接」的门闩语义，`stopped` 是实现引入的设计外状态。
 - **审计范围**：`web/src/stores/websocket.ts`（`:13` `stopped`、`:31-32` `connect()` 门闩、`:75-82` `onclose`、`:96-106` `disconnect()`）、`web/src/stores/auth.ts:20-28`（`logout()`→`disconnect()`）、`web/src/layouts/MainLayout.vue:365-366`（全仓唯一生产 `connect()` 调用点）、`web/src/stores/websocket.test.ts:65-70`（缺陷行为被固化为测试）。设计权威 `docs/31 §34.13.8/§34.12.9/§34.4`。本篇是前端第二篇系统性审计，与 25（axios 刷新队列）正交。
@@ -17,6 +17,7 @@
 - **离线实证**（`evidence/ws-stopped-latch-repro.txt`）：阳案 Y1 首次建连 / Y2 无 token 不建连 / Y3 新 Pinia 实例可重建 全绿；阴案 N `connect→disconnect→connect` 期望第二次建连 **翻红**（`expected 1 to be 2`）——可归因为 `stopped` 门闩，非环境噪声。
 - **诚实边界（Y3 实证）**：`stopped` 是 `defineStore` setup 闭包变量，新 Pinia 实例会重跑 setup 使 latch 复位 → **整页刷新（F5）可绕过缺陷**。真实 SPA 中 `main.ts:11` `app.use(createPinia())` 为单例、`logout()` 用 `router.push`（非整页跳转）不重建 store，故「同会话内登出再登录」路径确凿失效；不宣称「重启浏览器后仍失效」。
 - **定案一句话**：把 `stopped` 从「永久门闩」改为「显式生命周期状态」——`connect()` 在成功建连时复位、`disconnect()` 保持置位语义但提供可重入路径；同步修订 `websocket.test.ts` 把固化缺陷的断言翻转为应有行为；配阴阳双锚 + 静态形态锚 + 设计锚与三阴性逐条实跑。
+- **复审结论（v0.0.1715·审计方独立实跑）**：逐处 diff 与 §4 一致（门闩删除 + 入口复位 + 迟到关闭守卫 + 假绿翻转 + 七锚族 + 设计锚五口径）；正向 `npm test` 103/103、`vue-tsc -b` exit 0、lint 0 error（221 warning 均存量）、Go 设计锚 PASS、`go vet` exit 0；三阴性 A（复位语义锚 `2→3` + 静态复位形态锚双红）/ B（阴锚 N + 复位语义 + 迟到守卫 + 静态门闩四锚红）/ C（静态测试文件锚红·阴锚本身假绿通过）逐条翻红；每轮复原 SHA256 一致（`8712c9cd…` / `8b7ae9f8…`）、终态回绿、工作区干净（`evidence/ws-stopped-latch-audit-verification.txt` + `-positive.txt` / `-negative.txt`）。业主自报 test.ts 指纹 `0ff32045…` 与 HEAD `8b7ae9f8…` 不符，仅作比对、以 HEAD 为准（诚实登记）。
 
 ## 1. 静态盘点明细
 
@@ -74,7 +75,7 @@
 
 经核验健康、本篇不主张的点：被动断线的指数退避重连（`:89-94` 与 §34.4 一致）；`connect()` 内 readyState 去重（`:37-39`）；`disconnect()` 的 timer/心跳/ws 收尾（`:98-105`）；整页刷新后的重建能力（Y3 实证）。
 
-## 4. 整改三刀（待用户实施，审计方不碰生产源码）
+## 4. 整改三刀（已实施·v0.0.1715；审计方不碰生产源码）
 
 > 角色分工（承 23 篇更正铁律）：审计方只出本文档；代码由业主实施并提交推送；审计方再按 §5 口径独立复审，不采信业主自报证据。代码基线冻结在 `0cf105fd`。
 
@@ -99,7 +100,7 @@
 - C（测试回退）：把 `websocket.test.ts` 的重建断言改回「只断言 connected=false」 → 静态形态锚翻红（证明假绿被锚锁死）。
 - 每轮备份→注入→跑锚→cp 复原→SHA256 逐轮一致→终态全绿；不采信业主自报证据。
 
-## 5. 复审口径（用户实施后执行）
+## 5. 复审口径（已执行·v0.0.1715 审计方独立复审通过）
 
 - 逐处 diff 核对刀1-3 与 §4 一致；灵魂四问（nil 安全/边界安全/前端构建）。
 - 前端验证：`npm test`（全量，当前基线 93 tests）、`npx vue-tsc -b`（必须带 `-b`）、`npm run lint`（0 error）；如有 Go 侧设计锚则 `go test` 对应包。
@@ -116,5 +117,6 @@
 ## 证据索引
 
 - 原始输出：`evidence/ws-stopped-latch-repro.txt`（命令 + 时间 + 工具版本 + 三阳一阴 verbose 结果 + 退出码）。
+- 独立复审证据：`evidence/ws-stopped-latch-audit-verification.txt`（结论）+ `evidence/ws-stopped-latch-audit-positive.txt`（正向四路 + 终态原始输出）+ `evidence/ws-stopped-latch-audit-negative.txt`（三阴性 A/B/C 注入与 vitest 全文·审计方独立实跑）。
 - 工具版本：`evidence/tool-versions.txt`（本轮追加 27 篇精读段）。
 - 设计权威：`docs/31-模块设计决策记录.md` §34.13.8（`/ 前端 WebSocket 管理`）、§34.12.9（`/ WebSocket 认证`）、§34.4（`/ 实时通信决策（WebSocket）`）。
