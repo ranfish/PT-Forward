@@ -44,3 +44,6 @@ go version go1.25.0 linux/amd64
 原始输出: evidence/log-handle-leak-repro.txt
 标准库确证: GOROOT=/home/incast/.local/go/src/compress/gzip/gunzip.go:287-290（Close 不关底层 reader）
 CGO_ENABLED=1；ulimit -n = 524288；/proc/self/fd 基线 = 4~6
+
+Mon Nov 30 10:21:34 CST 2026（24 案A 整改·日志端点句柄泄漏刀1-3）
+基线: 9d386e24→工作区刀1 闭包收口+gz 双关+四锚（e2e 两场景+go/ast 静态双形态）+三阴性 A/B/C 归档 evidence/log-handle-leak-negative-control.txt

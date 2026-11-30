@@ -1,0 +1,38 @@
+# 审计 24 刀3 三阴性对照实录（2026-11-30·业主实施方·代码基线 9d386e24 后工作区=刀1 已实施）
+# 方法：注入旧形态 → 跑锚 → 锚红实锤 → 复原 → 全绿（逐条实跑·会话终端原始输出誊录）
+
+== 阴性A: 删 gz 分支 defer gf.Close()（回只关 gz）→ 探针1 双断言红 ==
+注入: defer func() { _ = gf.Close() }() → // INJ-A（注释掉）
+--- FAIL: Test24_GzipFDNotRetained (0.08s)
+    log_handle_leak_test.go:143: [fd] base=7 peak=39 after=13
+    log_handle_leak_test.go:145: gz after-base=6 应≤5（V-01 底层 gf 修复·原基线滞留 60）
+    log_handle_leak_test.go:148: gz peak-base=32 应≤5（V-02 循环内即关·原基线峰值 60）
+注: 请求期间 GC finalizer 部分回收（os.File 失引用即回收）使数值低于取证基线 60
+    ——红线判定不受影响（6/32 均超容差 5）·诚实记录
+[复原后] ok
+
+== 阴性B: 三处 defer 挂回函数级（closers 列表+循环前统一 defer）→ 两场景 peak 锚红 ==
+注入: 闭包内三处 defer 改 deferredCloses24 append·循环前 defer 统一执行（函数级语义等价原形态）
+--- FAIL: Test24_GzipFDNotRetained (0.09s)
+    log_handle_leak_test.go:143: [fd] base=7 peak=67 after=7
+    log_handle_leak_test.go:148: gz peak-base=60 应≤5（V-02 循环内即关·原基线峰值 60）
+--- FAIL: Test24_PlainFDProfileZero (0.03s)
+    log_handle_leak_test.go:156: [fd] base=7 peak=67 after=7
+    log_handle_leak_test.go:161: plain peak-base=60 应≤5（V-02 循环内即关）
+注: peak=67 精确复现取证基线形态（base=6/7+60）·after 归零=closers 在返回时执行（函数级 defer 语义）
+[复原后] ok
+
+== 阴性C: for 直接语句体注入裸 defer → 静态锚1 点名红 ==
+注入: for 行后插入 defer func() { _ = os.Stdout.Close() }() // INJ-C
+--- FAIL: Test24_StaticNoDeferInForDirectBody (0.00s)
+    log_handle_leak_test.go:208: for 直接语句体内出现 defer（system_handler.go:233:3）——defer 必须落在闭包内
+注: go/ast 锚精确点名注入行号
+[复原后] ok github.com/ranfish/pt-forward/internal/api 0.152s
+
+# 实施中发现（锚参数修正·§59.608 落盘）：
+# 1. 初版锚用 100 行/文件×limit=1000 → count<limit 在第 10 份截断·累积裕度萎缩至 10
+#    ——对齐取证形态改 10 行/文件（60 份 600 行全开·阴性 B 裕度 60 vs 容差 5）
+# 2. 锚工程三修（首版测试文件自审发现）：DeferStmt 下降判定漏闭包子树（bare gf 检查
+#    会把 defer 内合法关闭误判）/sampler 退出不同步污染 after 测量（exited channel 同步）
+#    /handler 构造须在 base 测量前（防其 fd 混入请求窗口）
+# 3. chdir 常驻锚必须 t.Cleanup 复位 cwd（取证测试即删没踩·常驻会污染同包相对路径测试）

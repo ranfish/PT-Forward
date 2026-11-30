@@ -226,51 +226,58 @@ func (h *SystemHandler) handleListLogs(w http.ResponseWriter, r *http.Request) {
 	sort.Sort(sort.Reverse(sort.StringSlice(matches)))
 
 	count := int64(0)
+	// §59.608 刀1（审计 24）：循环体收进立即执行的局部闭包，使 defer 在每轮
+	// 迭代结束即触发（原函数级 defer 令 N 份日志 fd 挂到请求返回——limit 可
+	// 到 1000·并发放大）；闭包内 return 等价原 continue（跳过当前文件）。
 	for i := 0; i < len(matches) && count < limit; i++ {
-		path := matches[i]
-		var scanner *bufio.Scanner
-		if strings.HasSuffix(path, ".gz") {
-			gf, err := os.Open(path) //nolint:gosec // 日志目录内部文件
-			if err != nil {
-				continue
-			}
-			gz, err := gzip.NewReader(gf)
-			if err != nil {
-				_ = gf.Close()
-				continue
-			}
-			defer func() { _ = gz.Close() }()
-			scanner = bufio.NewScanner(gz)
-		} else {
-			f, err := os.Open(path) //nolint:gosec // 日志目录内部文件
-			if err != nil {
-				continue
-			}
-			defer func() { _ = f.Close() }()
-			scanner = bufio.NewScanner(f)
-		}
-		scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-		var allLines []string
-		for scanner.Scan() {
-			allLines = append(allLines, scanner.Text())
-		}
-
-		for j := len(allLines) - 1; j >= 0 && count < limit; j-- {
-			line := strings.TrimSpace(allLines[j])
-			if line == "" {
-				continue
-			}
-			if level != "" && !strings.Contains(line, `"level":"`+level+`"`) {
-				continue
-			}
-			var logEntry map[string]interface{}
-			if json.Unmarshal([]byte(line), &logEntry) == nil {
-				entries = append(entries, logEntry)
+		func(path string) {
+			var scanner *bufio.Scanner
+			if strings.HasSuffix(path, ".gz") {
+				gf, err := os.Open(path) //nolint:gosec // 日志目录内部文件
+				if err != nil {
+					return
+				}
+				// §59.608 刀1：gz 底层句柄显式关闭（gzip.Reader.Close 不关底层
+				// reader——标准库 gunzip.go:287 明示·原成功路径永不显式关闭）。
+				// defer 后进先出：先注册 gf 后注册 gz → 先关 gz 再关 gf。
+				defer func() { _ = gf.Close() }()
+				gz, err := gzip.NewReader(gf)
+				if err != nil {
+					return // gf 已由 defer 关闭（原 :239 手动 Close 随之删除）
+				}
+				defer func() { _ = gz.Close() }()
+				scanner = bufio.NewScanner(gz)
 			} else {
-				entries = append(entries, map[string]interface{}{"message": line})
+				f, err := os.Open(path) //nolint:gosec // 日志目录内部文件
+				if err != nil {
+					return
+				}
+				defer func() { _ = f.Close() }()
+				scanner = bufio.NewScanner(f)
 			}
-			count++
-		}
+			scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+			var allLines []string
+			for scanner.Scan() {
+				allLines = append(allLines, scanner.Text())
+			}
+
+			for j := len(allLines) - 1; j >= 0 && count < limit; j-- {
+				line := strings.TrimSpace(allLines[j])
+				if line == "" {
+					continue
+				}
+				if level != "" && !strings.Contains(line, `"level":"`+level+`"`) {
+					continue
+				}
+				var logEntry map[string]interface{}
+				if json.Unmarshal([]byte(line), &logEntry) == nil {
+					entries = append(entries, logEntry)
+				} else {
+					entries = append(entries, map[string]interface{}{"message": line})
+				}
+				count++
+			}
+		}(matches[i])
 	}
 
 	Success(w, map[string]interface{}{

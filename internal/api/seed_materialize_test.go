@@ -372,7 +372,7 @@ func TestReclassifyHookPropagatesSurvivor(t *testing.T) {
 		InfoHash: "clus006-a", SiteName: "站点A", Title: "Hook Test 2020",
 		Reviewed: false, Description: "d", MediaInfo: "mi", Poster: "p",
 		Screenshots: `["https://a/1.jpg","https://a/2.jpg","https://a/3.jpg"]`,
-		Resolution: "2160p", VideoCodec: "x265", AudioCodec: "dts",
+		Resolution:  "2160p", VideoCodec: "x265", AudioCodec: "dts",
 		FetchSource: "batch_fetch", CreatedAt: now, UpdatedAt: now,
 	})
 	// 预物化：pending（两行同值）

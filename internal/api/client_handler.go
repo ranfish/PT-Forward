@@ -696,7 +696,7 @@ func (h *ClientHandler) testConnection(ctx context.Context, cfg *model.ClientCon
 		}
 		return true, "连接成功", ""
 	default:
-		return false, "不支持的下载器类型: "+cfg.Type, ""
+		return false, "不支持的下载器类型: " + cfg.Type, ""
 	}
 }
 

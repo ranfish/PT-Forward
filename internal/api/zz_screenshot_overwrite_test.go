@@ -8,8 +8,8 @@ package api
 
 import (
 	"context"
-	"strings"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"go.uber.org/zap"
@@ -18,8 +18,10 @@ import (
 )
 
 // 本案形态造簇：3 hash×5 行——
-//   selfHash:   2 行（不可说 rss_detail 主行 + 青蛙 rss_detail 同 hash 异站行）
-//   sib1/sib2:  3 行（rss_detail 老图行 + cluster×2）
+//
+//	selfHash:   2 行（不可说 rss_detail 主行 + 青蛙 rss_detail 同 hash 异站行）
+//	sib1/sib2:  3 行（rss_detail 老图行 + cluster×2）
+//
 // 全部预置 OLD 图（模拟 9-22 老批残留）。
 func insideOutFixture(t *testing.T) *PublishTorrentsHandler {
 	t.Helper()
@@ -211,4 +213,3 @@ func containsShot(col, needle string) bool {
 	}
 	return false
 }
-
