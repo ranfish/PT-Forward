@@ -1,0 +1,53 @@
+# 审计 23 案A 整改复验记录（审计方独立实跑）
+
+时间: Mon Nov 30 08:42:03 CST 2026
+工具: go version go1.25.0 linux/amd64（CGO_ENABLED=1·/home/incast/.local/go/bin/go）
+      node v22.23.5 / npm 10.9.9（/home/incast/.local/node22/bin）
+复验对象: HEAD = acc3bd19（tag v0.0.1702「审计 23 案A 收敛」）
+基线: 0ba75fae（整改前）→ 7279510f（定案）→ acc3bd19（整改实施）
+方法: 审计方独立复跑，不引用业主提交的 evidence/api-error-negative-control.txt 文本；阴性脚本 /tmp/opencode/ptf-verify23/negative.sh（带 trap 确保主仓还原）
+
+## 1. 逐处 diff 核对（对照案 A 规格）
+- V-01 16 处：form_config 9 + debug 1 + client testConnection 4 + buildClient 2 —— 全部稳定文案+服务端 zap 日志，status/code 保号（targets 保留 code 500、buildClient 保留 11002）。
+- V-02：client URL 校验 2 处收敛（URL 原值不写日志）；delete_rule 生产 4 处收敛（14003/14004）；dryrun 2 处保留详情且补日志；client :983 strings.Contains 内部判别保留。
+- F-01：form_config 10 处裸信封全改标准 Error()；前端 FormConfigPanel.vue:197/213 读序改 e?.message 主路径、error 键留作兜底。
+- 交叉验证入实施：拦截器死分支实证（裸 error 键被吞成 axios 通用文案）+ 前端锚用可选链形态（非点号 grep，修掉虚锚）。
+
+## 2. 静态锚（全绿）
+- gofmt -l 四 handler + api_error_message_test.go：空
+- git diff --check：OK
+- 非注释 err.Error() 计数：form_config 0 / debug 0 / client 1（:983 判别）/ delete_rule 2（dryrun）——恰为允许清单
+- form_config 裸 {"error":...} 信封：0
+- 稳定文案计数：form_config 9 / debug 1 / client 6 / delete_rule 4（合计 20）
+- 前端读序 e?.message 主路径：2 处（:197/:213）
+
+## 3. 正向编译/测试（全绿）
+- go build ./internal/...：OK
+- go vet ./internal/...：OK
+- go test ./internal/api ./internal/seeding -count=1：api 147.534s ok / seeding 2.460s ok
+- 锚测试 9 枚（api_error_message_test.go）：四探针端到端 + 正例 + 静态四枚 + 前端读序，随 api 包全绿
+- 前端 vue-tsc -b：OK；eslint src：exit 0（221 warning / 0 error，存量基线非本次引入）
+
+## 4. 三阴性独立实跑（审计方自注入旧形态 → 锚红 → 复原 → 全绿）
+- 阴性A（form_config/get 退回裸信封 err.Error() 透传）：TestAPIError23_FormConfigGet404 红（含 record not found + 裸 error 键）+ TestAPIError23_StaticErrErrorAllowance 红（非注释行=1）。原始终端输出见 /tmp/opencode/ptf-verify23/negative-output.txt。
+- 阴性B（form_config/apply 403 退回裸信封固定文案）：TestAPIError23_StaticNoBareEnvelope 红。
+- 阴性C（前端读序回退 error 键第一优先·可选链）：TestAPIError23_FrontendReadOrder 双断言红（主路径 2→0 + 旧读序在场）。
+- 复原后 TestAPIError23_ 全套：ok（0.320s）；git status 干净。
+
+## 5. 已知三处基线失败比对（不判为回归）
+go test ./... -count=1 全量：三处失败与基线一致——
+- cmd/pt-forward [setup failed]（frontend/spa.go:11:12 pattern all:dist: no matching files found）
+- frontend [setup failed]（同上）
+- cmd/verify-pieces-hash [build failed]（main.go:46:6 main redeclared）
+其余包（含 internal/api 145.186s、integration 58.862s）全绿。
+
+## 6. 文档同步核对
+- 23 篇状态行：已整改（案 A·v0.0.1702）✓
+- 00-总索引 23 行：已完成（案A 收敛 v0.0.1702）✓
+- docs/31 §59.607：新增决策记录 ✓
+- evidence/tool-versions.txt：补整改段时间戳与基线 ✓
+- evidence/api-error-negative-control.txt：业主三阴性归档 ✓
+- 非阻断观察：AGENTS.md 主线状态一句话已改「01-23 二十三篇全毕」，但「下一步」第 0 条仍写「已精读·v0.0.1701·三案待用户裁决」——口径未同步，留待下批文档卫生即修。
+
+## 结论
+案 A 整改复验通过：20 处收敛 + 10 处信封统一 + 前端读序修正全部落地，三层锚（静态/端到端/前端）正向绿、三阴性独立实跑红、复原全绿，编译/vet/测试/前端校验全通过，已知三处基线失败未变化。无业务影响信号。
