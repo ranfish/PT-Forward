@@ -147,3 +147,17 @@ Go go1.25.0 linux/amd64（/home/incast/.local/go/bin/go·CGO_ENABLED=1）
 生产三文件 SHA256（取证前后一致·工作区零生产改动）: smart_dial.go=018d1767fc007156dc46dd022ff78259bfadfbc2294323df889ab19b64243dee · client.go=012a77352dbc473be714104d3389701c33945cd435a463c583d7ed72839e65d4 · smart_dial_test.go=9ce76bc5569ba520aff84304e7028de7dda994da1257368f3668a3e5c5792e2b
 设计权威核查: docs/31 §59.334(:76137) 实施清单第③项 :76161「竞速败者连接回收（goroutine drain）」无分支例外——既有设计锚·实现违反设计（F-01）·刀2 引用既有条目不改正文
 证据边界: 未验证生产 fd 耗尽事故/真实网络触发频率/标准库 ctx cancel 后迟到成功窗口宽度——不宣称事故
+
+Mon Nov 30 18:41-18:42 CST 2026（31 篇 下载器 Reload 覆盖旧实例不 Close·精读取证）
+Go go1.25.0 linux/amd64（/home/incast/.local/go/bin/go·CGO_ENABLED=1）
+基线: 6229cc0c（30 篇定案已推送·纯文档零生产代码改动·生产源码自 1ed0ecde 未变；本轮纯文档零代码·授权范围 L0/I0-I1 白盒）
+命令: cd internal/client && CGO_ENABLED=1 /home/incast/.local/go/bin/go test -run '^TestRepro31_' -v -count=1 .（包内临时测试 zz_repro31_test.go·取证后即删）
+原始输出: evidence/client-reload-close-leak-repro.txt（两轮原始输出一致：首轮 18:41:55 / 次轮 18:42:08）
+阴案（httptest 模拟 qBittorrent 登录 + countingClient 可观测 Close·直驱生产 LoadClients）: A 覆盖前旧实例已关闭=0/1 翻红
+正例（同文件 ReloadClient :163-165 先 old.Close()）: P closed=1/1 绿
+阳案（测试内同构修复版 repro31LoadClientsFixed·覆盖前 old.Close()）: B closed=1/1 绿
+同型登记（F-02·不并入刀1）: HealthCheck :251-258 closed=0 红（healthCheckConnected/tryReconnect/连接失败分支同型）
+静态形态锚（go/ast 按 Close 相对 m.clients[...] 覆盖赋值先后判定）: S1 ReloadClient 覆盖前有 Close 绿 · S2 LoadClients 覆盖前有 Close 红 · S3 注入修复后自证绿
+生产两文件 SHA256（取证前后一致·工作区零生产改动）: manager.go=9c370832ecfdb023ac94c9408e5ca99f74fbe038e2b086ccb1bbbc0758d8c270 · manager_test.go=c6e8aa37d1a204eab36f37a695e36495fa0a051d31d2a856a4096224e26bae54
+设计权威核查: docs/31 §50.8(:57143-57151)「reload 时旧 HTTP 连接池须显式 Close」+ §59.22(:67087-67104) 全量 Reload/单客户端 ReloadClient 两路径并存——既有设计锚·实现违反设计（F-01）·刀2 引用既有条目不改正文
+证据边界: 未验证生产 fd 累积事故/Reload 频率/真实连接释放数量——不宣称事故；§50.8 字面写「被移除的旧 client」而本篇聚焦同 ID 覆盖替换（意图内但未逐字点名）诚实登记

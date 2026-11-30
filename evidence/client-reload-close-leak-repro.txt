@@ -1,0 +1,401 @@
+第 31 篇 代码质量审计 A2「下载器 Reload 覆盖旧实例不 Close」离线取证记录
+================================================================================
+日期：2026-11-30（CST）
+基线：HEAD = origin/main = 6229cc0c（30 篇定案已推送·纯文档零生产代码改动）
+授权：白盒 L0 / I0-I1；审计方只读源码 + 本地离线取证，不碰靶机/生产/真实用户数据
+Go：go version go1.25.0 linux/amd64（/home/incast/.local/go/bin/go · CGO_ENABLED=1）
+临时测试包内文件：internal/client/zz_repro31_test.go（取证后即删，不提交）
+取证命令：cd internal/client && CGO_ENABLED=1 /home/incast/.local/go/bin/go test -run '^TestRepro31_' -v -count=1 .
+
+取证构造（真实组件离线驱动测试法·§59.338）
+--------------------------------------------------------------------------------
+- httptest.Server 模拟 qBittorrent /api/v2/auth/login 返回 200 "Ok." + SID cookie，
+  使生产 LoadClients 的 createClient + connectClient 成功走通覆盖路径（其余路径 200 "{}"）。
+- 内存 SQLite（gorm.io/driver/sqlite）仅建 ClientConfig / ClientPathMapping 两表，插入
+  enabled=true 的 qbittorrent 配置，URL 指向上述本地 server。
+- 复用同包 manager_test.go 既有 stubClient，嵌入为 countingClient 并只覆盖 Close() 做
+  atomic 计数；第一次 LoadClients 成功后，把该可观测旧实例注入 m.clients[id]，
+  再触发第二条路径，观测旧实例 Close 次数。
+- 阴案 A：生产 LoadClients（:69 直接覆盖）→ 期望修复后 closed=1，当前应翻红。
+- 正例 P：同文件 ReloadClient（:163-165 先 old.Close()）→ 期望 closed=1，常绿。
+- 阳案 B：测试内同构修复版 repro31LoadClientsFixed（覆盖前 old.Close()）→ 期望 closed=1，绿。
+- 同型 A2（F-02 登记·不并入刀1）：HealthCheck 移除不活跃实例（:251-258）→ closed=0，红。
+- 静态锚（go/ast 按函数体内 Close 调用相对 m.clients[...] 覆盖赋值的先后位置判定）：
+  S1 ReloadClient 覆盖前有 Close（当前绿）、S2 LoadClients 覆盖前有 Close（当前红）、
+  S3 对源码文本注入修复后重解析（自证绿，证明 S2 非恒红虚锚）。
+
+第一轮原始输出（2026-11-30 18:41:55 CST）
+--------------------------------------------------------------------------------
+=== 时间 ===
+2026-11-30 18:41:55 CST
+=== Go 版本 ===
+go version go1.25.0 linux/amd64
+=== 生产基线 SHA256（取证前）===
+9c370832ecfdb023ac94c9408e5ca99f74fbe038e2b086ccb1bbbc0758d8c270  internal/client/manager.go
+c6e8aa37d1a204eab36f37a695e36495fa0a051d31d2a856a4096224e26bae54  internal/client/manager_test.go
+=== 第一轮取证 ===
+# github.com/mattn/go-sqlite3
+sqlite3-binding.c: In function 'sqlite3ShadowTableName':
+sqlite3-binding.c:123133:9: warning: assignment discards 'const' qualifier from pointer target type [-Wdiscarded-qualifiers]
+123133 |   zTail = strrchr(zName, '_');
+       |         ^
+=== RUN   TestRepro31_A_LoadClientsOverwriteDoesNotClose
+    zz_repro31_test.go:82: [阴案A] LoadClients 覆盖 id=1 旧实例总数=1 已关闭=0
+    zz_repro31_test.go:84: [阴案A] 翻红：覆盖路径未 Close 旧实例（期望修复后 closed=1）
+--- FAIL: TestRepro31_A_LoadClientsOverwriteDoesNotClose (0.01s)
+=== RUN   TestRepro31_P_ReloadClientDoesClose
+    zz_repro31_test.go:102: [正例P] ReloadClient 覆盖 id=1 旧实例总数=1 已关闭=1
+--- PASS: TestRepro31_P_ReloadClientDoesClose (0.01s)
+=== RUN   TestRepro31_B_FixedOverwriteCloses
+    zz_repro31_test.go:160: [阳案B] 修复版覆盖 id=1 旧实例总数=1 已关闭=1
+--- PASS: TestRepro31_B_FixedOverwriteCloses (0.01s)
+=== RUN   TestRepro31_A2_HealthCheckRemovalDoesNotClose
+    zz_repro31_test.go:181: [同型A2] HealthCheck 移除 id=1 旧实例总数=1 已关闭=0（登记·不并入刀1）
+    zz_repro31_test.go:183: [同型A2] 翻红：HealthCheck 移除路径未 Close 旧实例（F-02 登记）
+--- PASS: TestRepro31_A2_HealthCheckRemovalDoesNotClose (0.01s)
+=== RUN   TestRepro31_S_StaticAnchors
+    zz_repro31_test.go:242: [静态S1] ReloadClient 覆盖前 Close 旧实例=true（绿）
+    zz_repro31_test.go:243: [静态S2] LoadClients 覆盖前 Close 旧实例=false（当前应红）
+    zz_repro31_test.go:253: [静态S3] 注入修复后 LoadClients 覆盖前 Close 旧实例=true（自证绿）
+--- PASS: TestRepro31_S_StaticAnchors (0.00s)
+=== RUN   TestRepro31_ZZ_Env
+    zz_repro31_test.go:260: [环境] Go=CGO_ENABLED=1 / go1.25.0 linux/amd64（全路径 /home/incast/.local/go/bin/go）
+--- PASS: TestRepro31_ZZ_Env (0.00s)
+FAIL
+FAIL	github.com/ranfish/pt-forward/internal/client	0.043s
+FAIL
+go test exit=1
+
+第二轮原始输出（2026-11-30 18:42:08 CST·与上轮一致）
+--------------------------------------------------------------------------------
+=== 第二轮取证 ===
+2026-11-30 18:42:08 CST
+# github.com/mattn/go-sqlite3
+sqlite3-binding.c: In function 'sqlite3ShadowTableName':
+sqlite3-binding.c:123133:9: warning: assignment discards 'const' qualifier from pointer target type [-Wdiscarded-qualifiers]
+123133 |   zTail = strrchr(zName, '_');
+       |         ^
+=== RUN   TestRepro31_A_LoadClientsOverwriteDoesNotClose
+    zz_repro31_test.go:82: [阴案A] LoadClients 覆盖 id=1 旧实例总数=1 已关闭=0
+    zz_repro31_test.go:84: [阴案A] 翻红：覆盖路径未 Close 旧实例（期望修复后 closed=1）
+--- FAIL: TestRepro31_A_LoadClientsOverwriteDoesNotClose (0.01s)
+=== RUN   TestRepro31_P_ReloadClientDoesClose
+    zz_repro31_test.go:102: [正例P] ReloadClient 覆盖 id=1 旧实例总数=1 已关闭=1
+--- PASS: TestRepro31_P_ReloadClientDoesClose (0.01s)
+=== RUN   TestRepro31_B_FixedOverwriteCloses
+    zz_repro31_test.go:160: [阳案B] 修复版覆盖 id=1 旧实例总数=1 已关闭=1
+--- PASS: TestRepro31_B_FixedOverwriteCloses (0.00s)
+=== RUN   TestRepro31_A2_HealthCheckRemovalDoesNotClose
+    zz_repro31_test.go:181: [同型A2] HealthCheck 移除 id=1 旧实例总数=1 已关闭=0（登记·不并入刀1）
+    zz_repro31_test.go:183: [同型A2] 翻红：HealthCheck 移除路径未 Close 旧实例（F-02 登记）
+--- PASS: TestRepro31_A2_HealthCheckRemovalDoesNotClose (0.00s)
+=== RUN   TestRepro31_S_StaticAnchors
+    zz_repro31_test.go:242: [静态S1] ReloadClient 覆盖前 Close 旧实例=true（绿）
+    zz_repro31_test.go:243: [静态S2] LoadClients 覆盖前 Close 旧实例=false（当前应红）
+    zz_repro31_test.go:253: [静态S3] 注入修复后 LoadClients 覆盖前 Close 旧实例=true（自证绿）
+--- PASS: TestRepro31_S_StaticAnchors (0.01s)
+=== RUN   TestRepro31_ZZ_Env
+    zz_repro31_test.go:260: [环境] Go=CGO_ENABLED=1 / go1.25.0 linux/amd64（全路径 /home/incast/.local/go/bin/go）
+--- PASS: TestRepro31_ZZ_Env (0.00s)
+FAIL
+FAIL	github.com/ranfish/pt-forward/internal/client	0.041s
+FAIL
+go test exit=1
+
+取证后清理与 SHA256 核对
+--------------------------------------------------------------------------------
+=== 临时测试残留检查 ===
+ls: cannot access 'internal/client/zz_repro31_test.go': No such file or directory
+已删除（无此文件）
+=== 生产两文件 SHA256（取证后）===
+9c370832ecfdb023ac94c9408e5ca99f74fbe038e2b086ccb1bbbc0758d8c270  internal/client/manager.go
+c6e8aa37d1a204eab36f37a695e36495fa0a051d31d2a856a4096224e26bae54  internal/client/manager_test.go
+=== 工作区状态 ===
+（空·无生产改动）
+
+临时测试源码全文（zz_repro31_test.go·取证后已删）
+--------------------------------------------------------------------------------
+package client
+
+import (
+	"context"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/ranfish/pt-forward/internal/model"
+	"go.uber.org/zap"
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
+)
+
+// countingClient 复用同包 manager_test.go 的 stubClient，只覆盖 Close 做计数观测。
+type countingClient struct {
+	stubClient
+	closed *int32
+}
+
+func (c *countingClient) Close() { atomic.AddInt32(c.closed, 1) }
+
+func repro31Server() *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/api/v2/auth/login") {
+			http.SetCookie(w, &http.Cookie{Name: "SID", Value: "repro31"})
+			_, _ = w.Write([]byte("Ok."))
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("{}"))
+	}))
+}
+
+func repro31Setup(t *testing.T, srvURL string) (*gorm.DB, *Manager, uint) {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	if err := db.AutoMigrate(&model.ClientConfig{}, &model.ClientPathMapping{}); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	cfg := &model.ClientConfig{Name: "repro31-qb", Type: "qbittorrent", URL: srvURL, Role: "download", Enabled: true}
+	if err := db.Create(cfg).Error; err != nil {
+		t.Fatalf("create cfg: %v", err)
+	}
+	return db, NewManager(db, zap.NewNop()), cfg.ID
+}
+
+func repro31InjectOld(m *Manager, id uint, closed *int32) {
+	m.mu.Lock()
+	m.clients[id] = &countingClient{stubClient: stubClient{id: id, name: "old-instance"}, closed: closed}
+	m.mu.Unlock()
+}
+
+// TestRepro31_A：当前生产 LoadClients 覆盖旧实例不 Close（阴案，应翻红）。
+func TestRepro31_A_LoadClientsOverwriteDoesNotClose(t *testing.T) {
+	srv := repro31Server()
+	defer srv.Close()
+	db, m, id := repro31Setup(t, srv.URL)
+	_ = db
+	if err := m.LoadClients(context.Background()); err != nil {
+		t.Fatalf("LoadClients 1: %v", err)
+	}
+	if !m.IsConnected(id) {
+		t.Fatal("first LoadClients should connect via local mock")
+	}
+	var closed int32
+	repro31InjectOld(m, id, &closed)
+	if err := m.LoadClients(context.Background()); err != nil {
+		t.Fatalf("LoadClients 2: %v", err)
+	}
+	got := atomic.LoadInt32(&closed)
+	t.Logf("[阴案A] LoadClients 覆盖 id=%d 旧实例总数=1 已关闭=%d", id, got)
+	if got == 0 {
+		t.Errorf("[阴案A] 翻红：覆盖路径未 Close 旧实例（期望修复后 closed=1）")
+	}
+}
+
+// TestRepro31_P：同文件 ReloadClient 已有 Close（正例，常绿）。
+func TestRepro31_P_ReloadClientDoesClose(t *testing.T) {
+	srv := repro31Server()
+	defer srv.Close()
+	_, m, id := repro31Setup(t, srv.URL)
+	if err := m.LoadClients(context.Background()); err != nil {
+		t.Fatalf("LoadClients: %v", err)
+	}
+	var closed int32
+	repro31InjectOld(m, id, &closed)
+	if err := m.ReloadClient(context.Background(), id); err != nil {
+		t.Fatalf("ReloadClient: %v", err)
+	}
+	got := atomic.LoadInt32(&closed)
+	t.Logf("[正例P] ReloadClient 覆盖 id=%d 旧实例总数=1 已关闭=%d", id, got)
+	if got != 1 {
+		t.Errorf("[正例P] 期望 closed=1，实得 %d", got)
+	}
+}
+
+// repro31LoadClientsFixed：测试内同构修复版（覆盖前 Close 旧实例），整改形态标杆。
+func repro31LoadClientsFixed(m *Manager, ctx context.Context) error {
+	var configs []model.ClientConfig
+	if err := m.db.WithContext(ctx).Where("enabled = ?", true).Find(&configs).Error; err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	activeIDs := make(map[uint]bool, len(configs))
+	for _, cfg := range configs {
+		activeIDs[cfg.ID] = true
+		client, err := m.createClient(&cfg, m.loadPaths(cfg.ID))
+		if err != nil {
+			continue
+		}
+		connectCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		connected, cerr := m.connectClient(connectCtx, client)
+		cancel()
+		if !connected {
+			_ = cerr
+			continue
+		}
+		if old, ok := m.clients[cfg.ID]; ok {
+			old.Close()
+		}
+		m.clients[cfg.ID] = client
+	}
+	for id := range m.clients {
+		if !activeIDs[id] {
+			if old, ok := m.clients[id]; ok {
+				old.Close()
+			}
+			delete(m.clients, id)
+		}
+	}
+	return nil
+}
+
+// TestRepro31_B：同构修复版覆盖路径 Close 旧实例（阳案，常绿）。
+func TestRepro31_B_FixedOverwriteCloses(t *testing.T) {
+	srv := repro31Server()
+	defer srv.Close()
+	_, m, id := repro31Setup(t, srv.URL)
+	if err := m.LoadClients(context.Background()); err != nil {
+		t.Fatalf("LoadClients: %v", err)
+	}
+	var closed int32
+	repro31InjectOld(m, id, &closed)
+	if err := repro31LoadClientsFixed(m, context.Background()); err != nil {
+		t.Fatalf("fixed LoadClients: %v", err)
+	}
+	got := atomic.LoadInt32(&closed)
+	t.Logf("[阳案B] 修复版覆盖 id=%d 旧实例总数=1 已关闭=%d", id, got)
+	if got != 1 {
+		t.Errorf("[阳案B] 期望 closed=1，实得 %d", got)
+	}
+}
+
+// TestRepro31_A2：同型延伸登记——HealthCheck 移除不活跃实例不 Close（非定题范围）。
+func TestRepro31_A2_HealthCheckRemovalDoesNotClose(t *testing.T) {
+	srv := repro31Server()
+	defer srv.Close()
+	db, m, id := repro31Setup(t, srv.URL)
+	if err := m.LoadClients(context.Background()); err != nil {
+		t.Fatalf("LoadClients: %v", err)
+	}
+	var closed int32
+	repro31InjectOld(m, id, &closed)
+	if err := db.Delete(&model.ClientConfig{}, id).Error; err != nil {
+		t.Fatalf("delete cfg: %v", err)
+	}
+	m.HealthCheck(context.Background())
+	got := atomic.LoadInt32(&closed)
+	t.Logf("[同型A2] HealthCheck 移除 id=%d 旧实例总数=1 已关闭=%d（登记·不并入刀1）", id, got)
+	if got == 0 {
+		t.Logf("[同型A2] 翻红：HealthCheck 移除路径未 Close 旧实例（F-02 登记）")
+	}
+}
+
+// ---- 静态形态锚（go/ast 按函数体 Close 调用相对覆盖赋值的先后位置判定）----
+
+func repro31CloseBeforeAssign(src, funcName string) bool {
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "manager.go", src, 0)
+	if err != nil {
+		return false
+	}
+	var closes []token.Pos
+	var assign token.Pos
+	ast.Inspect(f, func(n ast.Node) bool {
+		fd, ok := n.(*ast.FuncDecl)
+		if !ok || fd.Name.Name != funcName {
+			return true
+		}
+		ast.Inspect(fd.Body, func(m ast.Node) bool {
+			switch x := m.(type) {
+			case *ast.CallExpr:
+				if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Close" {
+					closes = append(closes, x.Pos())
+				}
+			case *ast.AssignStmt:
+				if len(x.Lhs) > 0 {
+					if idx, ok := x.Lhs[0].(*ast.IndexExpr); ok {
+						if sel, ok := idx.X.(*ast.SelectorExpr); ok {
+							if id, ok := sel.X.(*ast.Ident); ok && id.Name == "m" && sel.Sel.Name == "clients" {
+								assign = x.Pos()
+							}
+						}
+					}
+				}
+			}
+			return true
+		})
+		return false
+	})
+	if !assign.IsValid() {
+		return false
+	}
+	for _, p := range closes {
+		if p < assign {
+			return true
+		}
+	}
+	return false
+}
+
+// TestRepro31_S：S1 正例常绿 / S2 当前红 / S3 注入自证绿。
+func TestRepro31_S_StaticAnchors(t *testing.T) {
+	src, err := os.ReadFile("manager.go")
+	if err != nil {
+		t.Fatalf("read manager.go: %v", err)
+	}
+	s1 := repro31CloseBeforeAssign(string(src), "ReloadClient")
+	s2 := repro31CloseBeforeAssign(string(src), "LoadClients")
+	t.Logf("[静态S1] ReloadClient 覆盖前 Close 旧实例=%v（绿）", s1)
+	t.Logf("[静态S2] LoadClients 覆盖前 Close 旧实例=%v（当前应红）", s2)
+	if !s1 {
+		t.Errorf("[静态S1] 正例锚异常翻红")
+	}
+	if s2 {
+		t.Errorf("[静态S2] 当前应红（覆盖路径无 Close）")
+	}
+	injected := strings.Replace(string(src), "\t\tm.clients[cfg.ID] = client\n",
+		"\t\tif old, ok := m.clients[cfg.ID]; ok { old.Close() }\n\t\tm.clients[cfg.ID] = client\n", 1)
+	s3 := repro31CloseBeforeAssign(injected, "LoadClients")
+	t.Logf("[静态S3] 注入修复后 LoadClients 覆盖前 Close 旧实例=%v（自证绿）", s3)
+	if !s3 {
+		t.Errorf("[静态S3] 注入自证失败——S2 疑为虚锚")
+	}
+}
+
+func TestRepro31_ZZ_Env(t *testing.T) {
+	t.Logf("[环境] Go=%s", "CGO_ENABLED=1 / go1.25.0 linux/amd64（全路径 /home/incast/.local/go/bin/go）")
+}
+--------------------------------------------------------------------------------
+
+设计权威核查
+--------------------------------------------------------------------------------
+- docs/31-模块设计决策记录.md §50.8（:57143-57151）「DownloaderClient Close 方法（审计 2.3，v0.0.136）」：
+  :57145 问题「Manager reload 时旧 HTTP 连接池无显式 Close，靠 GC 回收，频繁 reload 可能堆积 FD」；
+  :57148-57151 修复清单含「DownloaderClient 接口新增 Close() 方法」「TRClient.Close()/QBClient.Close()
+  调用 transport.CloseIdleConnections()」「LoadClients 重载时对被移除的旧 client 调用 Close()」。
+- docs/31 §59.22（:67087-67104）：update handler 改用 ReloadClient 只重连被编辑的客户端，create/delete
+  保持全量 Reload；印证 LoadClients（全量重载）与 ReloadClient（单客户端重载）两条路径并存。
+- 诚实边界：§50.8 修复清单字面写「被移除的旧 client」，生产 :73-80 对不再在配置中的实例确已 Close；
+  本篇 V-01 聚焦「仍在配置中、被同名同 ID 覆盖替换的旧实例」（:69）未 Close——落在该条目「reload 时
+  旧连接池须显式释放」的问题陈述与意图之内，但字面未逐字点名「覆盖替换」。因此定性为**实现违反既有
+  设计**（与 27/28/30 同型），刀2 引用 §50.8 既有条目 + 同文件正例（:141/:164），**定案阶段不改
+  docs/31 正文**；同型 HealthCheck/tryReconnect 路径作 F-02 登记，是否并入整改由用户裁决。
+
+诚实边界（不宣称）
+--------------------------------------------------------------------------------
+- 未跑生产 fd 监控/告警/连接数观测，不宣称生产事故或 fd 耗尽。
+- 未取证真实用户编辑下载器频率/全量 Reload 触发频率，不宣称发生频率。
+- Close() 对真实 QBClient/TRClient 的 transport.CloseIdleConnections() 效果由设计 §50.8 记载；
+  离线取证用可观测计数 stub 证明「覆盖路径是否调用 Close」这一确定性形态，未实测真实连接释放数量。
+- 临时测试取证后即删，生产 manager.go / manager_test.go SHA256 前后一致，工作区零生产改动。
