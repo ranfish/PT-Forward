@@ -206,3 +206,51 @@ func Test26_DesignAnchor_D44(t *testing.T) {
 		}
 	}
 }
+
+// contractViolatingRepo §59.610 追记（复审观察项1）: 违反「err==nil ⟹
+// user 非 nil」契约的 stub——复现审计方复审探针形态，断言 adminUser 契约
+// 归一后消费点不崩（哨兵错误落地）。
+type contractViolatingRepo struct{}
+
+func (r *contractViolatingRepo) GetByUsername(_ context.Context, _ string) (*model.User, error) {
+	return nil, nil // 契约违约：err==nil 且 user==nil
+}
+func (r *contractViolatingRepo) GetFirst(_ context.Context) (*model.User, error) {
+	return nil, nil
+}
+func (r *contractViolatingRepo) Create(_ context.Context, _ *model.User) error { return nil }
+func (r *contractViolatingRepo) Update(_ context.Context, _ *model.User) error { return nil }
+func (r *contractViolatingRepo) UpdatePassword(_ context.Context, _ uint, _ string) error {
+	return nil
+}
+
+// 契约违约锚 N：违约 repo（nil,nil）下 6 消费点不 panic、错误落地。
+// 原形态（归一前）：Login 在 admin.Username 解引用 panic·四写在
+// user.PasswordHash/user.ID panic·GetUserInfo 把 (nil,nil) 透传 handler。
+func Test26_AnchorN_NilContractRepoNoPanic(t *testing.T) {
+	mgr, err := NewAuthManager(&contractViolatingRepo{}, zap.NewNop())
+	if err != nil {
+		t.Fatalf("NewAuthManager: %v", err)
+	}
+	ctx := context.Background()
+
+	if _, err := mgr.GetUserInfo(ctx); err == nil {
+		t.Error("契约违约 repo 下 GetUserInfo 应返回哨兵错误而非 (nil,nil)")
+	}
+	if _, err := mgr.Login(ctx, "admin", "whatever", "127.0.0.1"); err == nil {
+		t.Error("契约违约 repo 下 Login 应返回错误（不 panic）")
+	}
+	for _, tc := range []struct {
+		name string
+		fn   func() error
+	}{
+		{"VerifyPassword", func() error { return mgr.VerifyPassword(ctx, "x") }},
+		{"SetPassword", func() error { return mgr.SetPassword(ctx, "ValidP@ss1!") }},
+		{"ResetPassword", func() error { return mgr.ResetPassword(ctx, "ValidP@ss1!") }},
+		{"UpdateProfile", func() error { return mgr.UpdateProfile(ctx, "x") }},
+	} {
+		if err := tc.fn(); err == nil {
+			t.Errorf("契约违约 repo 下 %s 应返回错误（不 panic）", tc.name)
+		}
+	}
+}

@@ -36,3 +36,10 @@
 #    密码切向导）
 # 4. 静态锚 S1 模式取 setupOnce.Do（功能形态）——注释中「替代原 setupOnce」
 #    历史说明文本不误伤（首版锚误伤自证·即修）
+
+== 追记（v0.0.1713·复审观察项1 补刀）：阴性N 删 adminUser 尾部契约判 ==
+× Test26_AnchorN_NilContractRepoNoPanic（双形态红）
+  1. GetUserInfo 应返回哨兵错误而非 (nil,nil)（断言红）
+  2. panic: runtime error: invalid memory address or nil pointer dereference
+     ——Login 在 admin.Username 解引用 panic·精确复现原形态（复审探针同形态）
+[复原后] 八锚全绿（A/B/C/P/R/静态 S1-S5/设计/N）·SHA256 e104121c31523eaf 复核一致

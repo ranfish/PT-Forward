@@ -88,3 +88,6 @@ nil 探针: 违反 repo 契约 stub 返 (nil,nil) 致 5 消费点 panic——既
 
 Mon Nov 30 14:54:44 CST 2026（26 案A 整改·SetupAdmin 状态机刀1-3）
 基线: a9f3e084→工作区刀1 可重试门闩+删二次复检+用户名单一权威（GetFirst+adminUser helper）+repo GetFirst+D44 伪代码同步+七锚（阴阳 A/B/C+P+重启 R+静态 S1-S5+设计）+三阴性 A/B/C 归档 evidence/setup-admin-negative-control.txt
+
+Mon Nov 30 15:52:27 CST 2026（26 案A 复审观察项两案处理·v0.0.1713）
+项1 补刀: adminUser 尾判+哨兵 errNoAdminUser+契约违约锚 N+阴性 N 双形态红（panic 复现）·项2: EnsureAdminUser 裁决保留（监听前运行关抢占窗口·安全正资产）·挂账关闭为已裁决倾向

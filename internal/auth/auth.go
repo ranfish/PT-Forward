@@ -6,6 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -349,22 +350,38 @@ func (m *AuthManager) persistRefreshTokens() {
 // ValidateAccessToken 仅解析不比对）。
 const jwtSubAdmin = "admin"
 
+// errNoAdminUser §59.610 追记（复审观察项1）: repo 契约防御哨兵。
+// AuthRepository 契约为「err==nil ⟹ user 非 nil」；违约（返回 nil,nil）时
+// adminUser 按未找到归一——生产 gorm 不触发（GetByUsername/GetFirst 均
+// return &user），防御 stub/未来实现破坏契约时 6 消费点不崩（审计 26
+// 复审口径明文「repo 返回 nil user 时 helper 不崩」·违约 stub 实证原形态
+// 5 消费点 panic——整改前 GetByUsername(ctx,"admin") 同构直接解引用）。
+var errNoAdminUser = errors.New("auth: admin user not found")
+
 // adminUser 用户名单一权威（§59.610 刀1）: 取管理员用户。
 // 优先用 SetupAdmin 成功置位的进程内用户名缓存；缓存缺失/失效（重启、
 // 用户被外部删除）时回退 DB 首个用户（GetFirst——重启后以 DB 为权威，
 // 不把既有安装回归成未初始化）。返回错误形态与原 GetByUsername 一致
-// （未初始化=record not found）。
+// （未初始化=record not found）；违约 repo 归一为 errNoAdminUser。
 func (m *AuthManager) adminUser(ctx context.Context) (*model.User, error) {
 	m.setupMu.Lock()
 	name := m.setupAdminName
 	m.setupMu.Unlock()
 	if name != "" {
-		if user, err := m.repo.GetByUsername(ctx, name); err == nil {
+		if user, err := m.repo.GetByUsername(ctx, name); err == nil && user != nil {
 			return user, nil
 		}
-		// 进程内缓存失效 → 落回 DB 权威
+		// 进程内缓存缺失/失效（或 repo 契约违约）→ 落回 DB 权威
 	}
-	return m.repo.GetFirst(ctx)
+	user, err := m.repo.GetFirst(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if user == nil {
+		// §59.610 追记: 契约防御——repo 违约（nil,nil）按未找到归一
+		return nil, errNoAdminUser
+	}
+	return user, nil
 }
 
 func (m *AuthManager) Login(ctx context.Context, username, password, clientIP string) (*TokenPair, error) {
