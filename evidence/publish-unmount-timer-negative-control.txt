@@ -1,0 +1,23 @@
+== 审计 28 整改三阴性实录（v0.0.1716·业主自跑·复审方将独立重跑）==
+命令: cd web && PATH=node22 npm test -- --run src/views/publish/unmount-timer.test.ts
+基线: 3678de9e 工作区（刀1+刀2 落地后·10 tests 全绿）
+PublishTorrents.vue SHA256 d4e419d5…（注入前=复原后一致）
+PublishData.vue     SHA256 0b9b29d0…（注入前=复原后一致）
+SeedConfig.vue      SHA256 881bdfc1…（注入前=复原后一致）
+
+== 阴性A（删 PublishTorrents 新增 onUnmounted 钩子）==
+× A1：PublishTorrents 声明全集在卸载钩子清理（钩子缺失→解析返回 null）
+[说明] B 层行为锚为机制层同构小组件（28 篇 §6 诚实边界·不挂载真实重型组件），
+对生产注入不敏感——生产注入检出由 A 层静态锚承担（与定案 §4 刀3 的 A1 检出一致）。
+
+== 阴性B（SeedConfig 只补 searchTimer·漏两个递归轮询）==
+× A3：SeedConfig 四 timer 全集清理（全集⊆已清集断言抓漏）
+× 续期竞态静态锚：停机门闩守卫形态在场（钩子 stop helper 调用消失）
+双锚红=整集覆盖断言有效（非只查一处）+ 续期链切断形态被锁。
+
+== 阴性C（PublishData injectSearchTimer 清理注掉）==
+× A2：PublishData 声明全集在卸载钩子清理（已修处被锚锁死·防回退）
+
+== 复原终态 ==
+10/10 全绿·三文件 SHA256 与注入前逐轮一致
+Go 设计锚 Test28_DesignAnchor_TimerUnmountCleanup PASS（§59.612 四 marker）

@@ -259,7 +259,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch, reactive } from 'vue'
+import { ref, computed, onMounted, onUnmounted, watch, reactive } from 'vue'
 import { useRouter } from 'vue-router'
 import CrossSeedPanel from './CrossSeedPanel.vue'
 import MusicDetailPanel from './MusicDetailPanel.vue'
@@ -488,6 +488,11 @@ let searchTimer: ReturnType<typeof setTimeout> | undefined
 watch(searchText, () => {
   if (searchTimer) clearTimeout(searchTimer)
   searchTimer = setTimeout(() => onFilterChange(), 400)
+})
+
+// §59.612（审计 28 刀1）: 搜索防抖卸载清理——防切页后 400ms 窗口内悬挂触发
+onUnmounted(() => {
+  if (searchTimer) clearTimeout(searchTimer)
 })
 
 onMounted(() => {

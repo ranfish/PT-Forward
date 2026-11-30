@@ -516,6 +516,8 @@ async function resumeActiveBatch() {
 
 onUnmounted(() => {
   if (pollTimer) clearTimeout(pollTimer)
+  // §59.612（审计 28 刀1）: 注入搜索防抖补清（原漏清——审计 28 V-02）
+  if (injectSearchTimer) clearTimeout(injectSearchTimer)
 })
 
 const injectColumns = [

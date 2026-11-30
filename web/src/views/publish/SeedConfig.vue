@@ -790,10 +790,14 @@ async function clearSingle(item: SeedListItem) {
 const recomputeActive = ref(false)
 const recomputeProgressText = ref('')
 let recomputeTimer: ReturnType<typeof setTimeout> | undefined
+// §59.612（审计 28 刀1）: 轮询停机门闩——卸载钩子置位后，在途 async 回调
+// 丢弃结果不续期（防「钩子清了旧句柄、await 返回后又续上新句柄」的续期竞态）
+let recomputeStopped = false
 
 async function startRecompute() {
   try {
     const resp = await seedConfigApi.recomputeStart()
+    if (recomputeStopped) return
     const total = resp.data?.data?.total ?? 0
     message.success(`重建任务已开始（${total} 行）`)
     recomputeActive.value = true
@@ -803,11 +807,23 @@ async function startRecompute() {
   }
 }
 
+// §59.612（审计 28 刀1）: 停轮询 helper（照 PublishList startCandidatePoll/
+// stopCandidatePoll 正例形态）——置停机门闩 + 清当前句柄并置空
+function stopRecomputePoll() {
+  recomputeStopped = true
+  if (recomputeTimer) {
+    clearTimeout(recomputeTimer)
+    recomputeTimer = undefined
+  }
+}
+
 function pollRecompute() {
+  if (recomputeStopped) return
   if (recomputeTimer) clearTimeout(recomputeTimer)
   recomputeTimer = setTimeout(async () => {
     try {
       const resp = await seedConfigApi.recomputeProgress()
+      if (recomputeStopped) return
       const d = resp.data?.data
       if (!d || !d.active) {
         recomputeActive.value = false
@@ -909,10 +925,13 @@ async function saveNtrConfig() {
 const declBackfillActive = ref(false)
 const declBackfillProgressText = ref('')
 let declBackfillTimer: ReturnType<typeof setTimeout> | undefined
+// §59.612（审计 28 刀1）: 轮询停机门闩——同 recomputeStopped 语义
+let declBackfillStopped = false
 
 async function startDeclBackfill() {
   try {
     const resp = await seedConfigApi.declBackfillStart()
+    if (declBackfillStopped) return
     const total = resp.data?.data?.total ?? 0
     message.success(`清洗任务已开始（预筛 ${total} 行）`)
     declBackfillActive.value = true
@@ -922,11 +941,22 @@ async function startDeclBackfill() {
   }
 }
 
+// §59.612（审计 28 刀1）: 停轮询 helper——置停机门闩 + 清当前句柄并置空
+function stopDeclBackfillPoll() {
+  declBackfillStopped = true
+  if (declBackfillTimer) {
+    clearTimeout(declBackfillTimer)
+    declBackfillTimer = undefined
+  }
+}
+
 function pollDeclBackfill() {
+  if (declBackfillStopped) return
   if (declBackfillTimer) clearTimeout(declBackfillTimer)
   declBackfillTimer = setTimeout(async () => {
     try {
       const resp = await seedConfigApi.declBackfillProgress()
+      if (declBackfillStopped) return
       const d = resp.data?.data
       if (!d || !d.active) {
         declBackfillActive.value = false
@@ -1014,6 +1044,11 @@ watch(searchText, () => {
 
 onBeforeUnmount(() => {
   if (ntrTimer) clearInterval(ntrTimer)
+  // §59.612（审计 28 刀1）: 四 timer 全集清理——两个递归轮询经 stop helper
+  // 切断续期链（停机门闩+清句柄置空），searchTimer 防抖直接清
+  stopRecomputePoll()
+  stopDeclBackfillPoll()
+  if (searchTimer) clearTimeout(searchTimer)
 })
 </script>
 
