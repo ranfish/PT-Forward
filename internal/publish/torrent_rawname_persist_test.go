@@ -6,9 +6,6 @@ package publish
 import (
 	"context"
 	"fmt"
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"os"
 	"strings"
 	"testing"
@@ -112,38 +109,6 @@ func TestRawnamePersist_P_EnglishTitlePositive(t *testing.T) {
 
 // ===== S 层静态形态锚 =====
 
-func parseRawnameBlock(src string) (errSwallowed, unconditionalAssign, successBranchAssign bool) {
-	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, "torrent_arbitration.go", src, 0)
-	if err != nil {
-		return false, false, false
-	}
-	ast.Inspect(f, func(n ast.Node) bool {
-		fd, ok := n.(*ast.FuncDecl)
-		if !ok || fd.Name.Name != "arbitrateWithTorrent" {
-			return true
-		}
-		ast.Inspect(fd.Body, func(n ast.Node) bool {
-			// S1: _ = ...Update("torrent_raw_name", ...).Error 丢弃形态
-			if as, ok := n.(*ast.AssignStmt); ok && len(as.Lhs) == 1 {
-				if id, ok := as.Lhs[0].(*ast.Ident); ok && id.Name == "_" {
-					if sel, ok := as.Rhs[0].(*ast.SelectorExpr); ok && sel.Sel.Name == "Error" {
-						errSwallowed = true
-					}
-				}
-			}
-			// S2/S4: meta.TorrentRawName 赋值
-			if as, ok := n.(*ast.AssignStmt); ok && len(as.Lhs) == 1 {
-				if se, ok := as.Lhs[0].(*ast.SelectorExpr); ok && se.Sel.Name == "TorrentRawName" {
-					unconditionalAssign = true
-				}
-			}
-			return true
-		})
-		return false
-	})
-	return errSwallowed, unconditionalAssign, false
-}
 
 // S1+S2：丢弃形态消失+赋值在成功分支（无条件形态消失）。
 func TestRawnamePersist_StaticAnchor(t *testing.T) {
