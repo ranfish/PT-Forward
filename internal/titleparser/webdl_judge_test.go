@@ -249,8 +249,10 @@ func TestWEBdlIsEncodeExemption(t *testing.T) {
 	if tp.Specification != "WEB-DL" {
 		t.Fatalf("前置: Specification=%q（应 WEB-DL）", tp.Specification)
 	}
-	if !tp.MIEncoded {
-		t.Fatalf("前置: MIEncoded 应 true（x264 WL 在场——原始信号）")
+	// §59.626 域分离：Video 段 x264 WL→VideoWLPresent 原始信号（MIEncoded
+	// 收敛 General 词表——本样本 General 无压制前端词故 false）
+	if !tp.VideoWLPresent {
+		t.Fatalf("前置: VideoWLPresent 应 true（x264 WL 在场——原始信号）")
 	}
 	if tp.MIWebVerdict != WEBVerdictOfficial || tp.MIWebRule != "交叉:x264+stitchable" {
 		t.Fatalf("引擎裁决=%q/%q（期望 official/交叉:x264+stitchable）", tp.MIWebVerdict, tp.MIWebRule)

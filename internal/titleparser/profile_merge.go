@@ -93,6 +93,7 @@ func MergeMediaInfoInto(p *TechProfile, mi *MediaInfoTech) {
 	}
 	// §59.151: MI 编码铁证传递（IsEncode MI 驱动）
 	p.MIEncoded = mi.Encoded
+	p.VideoWLPresent = mi.VideoWLPresent // §59.626: 原始信号传播（IsEncode spec 复合消费）
 	p.MIHasVideo = mi.Encoded || mi.Resolution != "" || mi.VideoCodec != ""
 	// §59.541 附十 修3: 规格×编码铁证互斥仲裁——MIEncoded（Writing
 	// library 压制痕迹）与 Remux/Untouched 物理互斥（§59.496 tags 层

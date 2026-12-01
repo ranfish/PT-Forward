@@ -298,6 +298,7 @@ func (h *PublishTorrentsHandler) handleGetSeed(w http.ResponseWriter, r *http.Re
 	// §59.151: MI 铁证传递（displayProfile 原列值构造丢 MIEncoded——
 	// WEB-DL 剧集 Encode 误判根因：IsEncode 走不进 MI 分支回落旧 spec 判定）
 	displayProfile.MIEncoded = profile.MIEncoded
+	displayProfile.VideoWLPresent = profile.VideoWLPresent // §59.626: IsEncode spec 复合传播
 	displayProfile.MIHasVideo = profile.MIHasVideo
 	// §59.319 附十六补: BDInfo 铁证传递（displayProfile 同样丢 FromBDInfo——
 	// detail 端点 medium_canonical 仍走压制写法启发式→Encode 误标，243

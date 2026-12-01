@@ -48,7 +48,9 @@ Bit depth                               : 10 bits`
 }
 
 func TestExtractMediaInfo_VideoLayerStillWorks(t *testing.T) {
-	// Video 段 writing library 铁证（§59.151 原路径）叠加语义
+	// §59.626 域分离：Video 段 WL=原始信号（VideoWLPresent）·Encoded 收敛
+	// General 词表。纯 CLI 压制（无 General 前端标记）的压制判定走 IsEncode
+	// spec 复合（非 WEB 语境 VideoWL 保留 §59.151 语义）。
 	mi := `General
 Format                                   : Matroska
 
@@ -56,7 +58,15 @@ Video
 Format                                  : AVC
 Writing library                          : x264 core 148`
 	tech := ExtractMediaInfo(mi)
-	if !tech.Encoded {
-		t.Fatal("Video 段 x264 writing library 铁证应保留")
+	if tech.Encoded {
+		t.Fatal("§59.626: Video 段 WL 不再直接置 Encoded（域分离）")
+	}
+	if !tech.VideoWLPresent {
+		t.Fatal("Video 段 WL 应置 VideoWLPresent 原始信号")
+	}
+	// IsEncode spec 复合：无 WEB spec 标题（MKV 压制语料语境）→ 保留压制判定
+	tp := BuildTechProfile("Show 2024 1080p BluRay x264-GRP", mi, "", "", "", "")
+	if !IsEncode(tp) {
+		t.Fatal("非 WEB 语境 VideoWL+x264 应保留 §59.151 压制判定（IsEncode spec 复合）")
 	}
 }

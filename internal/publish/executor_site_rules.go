@@ -198,16 +198,13 @@ func (e *PublishExecutor) mediumMappingOf(cfg *model.PublishFormConfig, siteName
 	}
 	// §59.380: stdKey 推导抽单源（codec 压制形态联动复用——防双实现漂移）
 	stdKey = mediumStdKeyOf(tp, stdKey)
-	// §59.513 5.7 刀C（2026-12-01 第二轮修正）：瓷器 web 压制媒介分流——
-	// **MI 值语义分层**（12 颗站方纠错案实证：WL 存在性判据四类形态证伪
-	// ——Lavf/Tencent-V265/x264 流侧/libebml 封装库全是 WEB-DL 原流正常
-	// 标记·仅「WL 值含压制工具名」是真压制证据·hdwing.md §5.7 附）：
-	// WEB-DL spec ∧ WL 值含压制工具标记（白名单按需生长）→ 5 Encode；
-	// 其余（含无 WL）→ WEB-DL 原链。tp.MIEncoded（存在性）媒介域退役
-	// （codec 域 §59.576 语义不动）。WEBRip spec 原链已走 medium.encode
-	// → 5（§59.536 翻译面·零改动）。
-	if siteName == "瓷器" && strings.EqualFold(tp.Specification, "web-dl") &&
-		hdwingMIReEncode(meta.MediaInfo) {
+	// §59.626（用户定案·媒介单点生产分域架构）：默认 MI 真相域——WEB-DL
+	// spec + MI 压制铁证（MIEncoded=General 段压制工具值语义词表·§59.626
+	// 判据修订后域分离）→ Encode 槽（From 案纠错——Tab1 canonical 同源
+	// 同判）。**标注保真域白名单**（财神 §59.536 站方改回案/优堡「标题≠
+	// 文件名」拒——按需生长）：跟随 spec 标注（WEB-DL 标注投 WEB-DL）。
+	// WEBRip spec 原链 medium.encode（§59.536 翻译面）两域同走。
+	if !mediumFidelitySites[siteName] && stdKey == "medium.webdl" && tp.MIEncoded {
 		if m := e.lookupByStdKey(cfg, model.FieldDomainMedium, "medium.encode"); m != nil {
 			return m
 		}

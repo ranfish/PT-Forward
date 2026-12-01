@@ -217,32 +217,12 @@ func hdwingMedStdKeysOf(med *model.FormValueMapping) []string {
 	return med.StandardKeys
 }
 
-// hdwingEncodeToolMarkers §59.513 5.7 附：压制工具白名单（MI Writing
-// library 值语义分层——仅压制工具名是真压制证据·封装库/流编码器/
-// 流平台 x26x 全是 WEB-DL 原流正常标记·12 颗站方纠错案实证）。按需
-// 生长：新压制工具形态实证再扩。
-var hdwingEncodeToolMarkers = []string{"ShanaEncoder"}
 
-// hdwingMIReEncode §59.513 5.7 附：瓷器媒介 MI 精确判定——WEB-DL spec
-// 下仅「WL 值含压制工具标记」判 Encode（From 案纠错价值面）。MI 空/
-// 无 WL 行/值不含标记 → false（WEB-DL 原链）。
-func hdwingMIReEncode(mediaInfo string) bool {
-	if mediaInfo == "" {
-		return false
-	}
-	// 提取 Writing library 行值（MI 文本「Writing library…: <值>」至换行）
-	idx := strings.Index(mediaInfo, "Writing library")
-	if idx < 0 {
-		return false
-	}
-	rest := mediaInfo[idx:]
-	if nl := strings.IndexByte(rest, '\n'); nl > 0 {
-		rest = rest[:nl]
-	}
-	for _, m := range hdwingEncodeToolMarkers {
-		if strings.Contains(rest, m) {
-			return true
-		}
-	}
-	return false
+// mediumFidelitySites §59.626: 标注保真域白名单（按需生长——站方实证
+// 改回/拒「标题≠文件名」再进）。财神（§59.536 站方主动改回 WEB-DL）/
+// 优堡（「来源与实际文件名不符」拒——一致性域保守归保真）。默认（不在
+// 名单）= MI 真相域（瓷器/幸运/馒头三站实证——投 MI 真相）。
+var mediumFidelitySites = map[string]bool{
+	"财神": true,
+	"优堡": true,
 }

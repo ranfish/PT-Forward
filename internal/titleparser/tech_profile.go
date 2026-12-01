@@ -36,7 +36,8 @@ type TechProfile struct {
 	HDR           string `json:"hdr"`
 	FrameRate     string `json:"frame_rate"`     // §59.226 附二十一: 帧率（MI 原值优先/标题 60fps 兜底）              // 10. HDR 类型（HDR10/HDR10+/DoVi/DoVi HDR/HDR Vivid/HLG）
 	BitDepth      string `json:"bit_depth"`      // 11. bit 信息（8bit/10bit）
-	MIEncoded     bool   `json:"-"`              // §59.151: MI Writing library 重编码铁证
+	MIEncoded     bool   `json:"-"`              // §59.626: General 段压制工具值语义词表（域分离后纯净铁证）
+	VideoWLPresent bool  `json:"-"`              // §59.626: Video 段 WL 在场（流编码器域原始信号——IsEncode spec 复合消费）
 	MIHasVideo    bool   `json:"-"`              // §59.151: MI 存在 Video 层（判据可信前提）
 	MIWebVerdict  string `json:"-"`              // §59.517: WEB 族引擎裁决（official/civilian/空=不判定）
 	MIWebRule     string `json:"-"`              // §59.517: 引擎命中规则名（仲裁 note 透出）
@@ -117,6 +118,13 @@ func MediumCanonicalOf(p TechProfile) string {
 		}
 		return "Remux"
 	case "WEB-DL":
+		// §59.626 单点生产：WEB-DL 标注 + MI 压制铁证（General 值语义词
+		// 表·MIEncoded）→ canonical Encode（From 案纠错——Tab1 展示=
+		// 发布投递=MI 真相同源单点）。MIEncoded=false（流侧四类形态/
+		// 无 MI）→ WEB-DL（12 颗案）。
+		if p.MIEncoded {
+			return "Encode"
+		}
 		return "WEB-DL"
 	case "WEBRip":
 		// §59.166 From S04 案定案: WEBRip 媒介跟 Encode
@@ -167,6 +175,14 @@ func IsEncode(p TechProfile) bool {
 		if p.MIWebVerdict == WEBVerdictOfficial && isWebSpecToken(p.Specification) {
 			return false
 		}
+		return true
+	}
+	// §59.626 spec 复合：Video 段 WL（流编码器域歧义信号）在非「WEB-DL
+	// 原流标注」语境保留 §59.151 压制判定（BDAV m2ts/MKV 纯 CLI 压制无
+	// General 前端标记——Video x264 是唯一信号；WEBRip=压制标注亦维持）；
+	// WEB-DL 标注语境让位（12 颗案——WEB-DL+Video Tencent-V265/x264 流
+	// 侧不判压制·信任原流声明）。
+	if p.VideoWLPresent && !strings.EqualFold(p.Specification, "WEB-DL") {
 		return true
 	}
 	if p.MIHasVideo && !p.MIEncoded {

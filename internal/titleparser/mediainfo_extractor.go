@@ -31,7 +31,12 @@ type MediaInfoTech struct {
 	HasVideo bool
 	HDR      string // HDR10/HDR10+/DoVi/DoVi HDR/DoVi HDR10+/HDR Vivid/HLG/PQ10
 	BitDepth string // 8bit/10bit
-	Encoded  bool   // §59.151: Writing library 存在=重编码（IsEncode MI 驱动唯一判据）
+	Encoded  bool   // §59.626: General 段压制工具值语义词表（制作工具域铁证——Video 段 WL 存在性已域分离退役）
+	// VideoWLPresent §59.626: Video 段 Writing library 在场（原始信号——
+	// 流编码器域·Tencent-V265/LiTV x264 与压制组 CLI 同形歧义。合法消费
+	// =IsEncode spec 复合（非 WEB 语境保留 §59.151 压制判定·WEB 语境让
+	// 位标注）+codecFromMI 编码器写法）。
+	VideoWLPresent bool
 	// §59.453: General 层容器 Format 透出（Matroska/MPEG-4/BDAV...）——
 	// 此前局部变量 BDAV 门用完即弃；好学格式槽（文件格式语义）消费，
 	// 通用投资（未来容器维度判定站自动受益）。
@@ -105,16 +110,15 @@ func ExtractMediaInfo(text string) MediaInfoTech {
 			result.FrameRate = frameRateFromMI(s.fields["frame rate"])
 			result.BitDepth = bitDepthFromMI(s.fields["bit depth"])
 			result.HDR = hdrFromMI(s.fields["hdr format"])
-			// §59.151: Writing library 存在 = 重编码铁证（x265 等编码器写入痕迹）——
-			// IsEncode MI 驱动的唯一判据（165/166 语料实证；spec/标题循环依赖废除）
-			// §59.235 P3 BDAV 容器门 §59.352 附下线：豁免保护场景已被
-			// FromBDInfo 优先级（本地 BDInfo 扫描=结构级铁证）+本地互斥
-			// （原盘 isDisc→MI 恒空，BDAV MI 不进本判定）接管归零——
-			// 单文件 m2ts 压制种（BDAV+x264）判压制本就正确。
-			// 附三十二: 叠加不覆盖——General 段词表铁证（ShanaEncoder 等）
-			// 与 Video 段 writing library 铁证任一命中即 Encoded
-			result.Encoded = result.Encoded ||
-				(strings.TrimSpace(s.fields["writing library"]) != "")
+			// §59.626（12 颗案判据修订·域分离）：Video 段 WL 存在性退役
+			// 为 VideoWLPresent 原始信号（流编码器域——Tencent-V265/LiTV
+			// x264 与压制组 CLI 同形歧义·不单独定罪）。Encoded 收敛 General
+			// 段压制工具值语义词表（§59.319 附三十二）。VideoWL 的合法消费
+			// =IsEncode spec 复合（非 WEB 语境保留 §59.151 压制判定）+
+			// codecFromMI 编码器写法（:101 写法域）。
+			if strings.TrimSpace(s.fields["writing library"]) != "" {
+				result.VideoWLPresent = true
+			}
 			break
 		}
 	}

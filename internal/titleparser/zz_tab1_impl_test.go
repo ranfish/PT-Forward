@@ -144,16 +144,20 @@ func TestIsEncodeBDAVContainerGate(t *testing.T) {
 	// isDisc 互斥 MI 恒空不进此层；原盘保护由 FromBDInfo 结构级铁证接管）
 	// ——x264 writing library=压制痕迹，判 Encode 正确。
 	bdavMI := "General\nFormat           : BDAV\nMenu ID          : 1 (0x1)\n\nVideo\nFormat           : AVC\nWriting library  : x264 core 148\nWidth            : 1920 pixels\n"
-	if mi := ExtractMediaInfo(bdavMI); !mi.Encoded {
-		t.Errorf("§59.352 附：BDAV+x264 writing library 应判 Encode（容器门已下线）")
+	if mi := ExtractMediaInfo(bdavMI); !mi.VideoWLPresent {
+		t.Errorf("§59.626: BDAV+x264 WL 应置 VideoWLPresent（域分离原始信号）")
+	}
+	// §59.626 spec 复合：BDAV（非 WEB spec 语境）VideoWL 保留压制判定
+	if tp := BuildTechProfile("Movie 2012 1080p BDAV AVC-GROUP", bdavMI, "", "", "", ""); !IsEncode(tp) {
+		t.Errorf("§59.352 附：BDAV+x264 应判 Encode（IsEncode spec 复合·非 WEB 语境保留）")
 	}
 	if mi := ExtractMediaInfo(bdavMI); mi.VideoCodec != "AVC" {
 		t.Errorf("BDAV 样本 VideoCodec 应解析出 AVC，got %q（样本构造校验）", mi.VideoCodec)
 	}
-	// MKV 压制（§59.151 语料语义不变）
+	// MKV 压制（§59.151 语料语义经 §59.626 spec 复合保留——非 WEB 语境）
 	mkvMI := "General\nFormat           : Matroska\n\nVideo\nFormat           : HEVC\nWriting library  : x265\nWidth            : 1920 pixels\n"
-	if mi := ExtractMediaInfo(mkvMI); !mi.Encoded {
-		t.Errorf("MKV x265 铁证应判 Encode")
+	if tp := BuildTechProfile("Show 2020 1080p BluRay x265-GRP", mkvMI, "", "", "", ""); !IsEncode(tp) {
+		t.Errorf("MKV x265 铁证应判 Encode（IsEncode spec 复合·非 WEB 语境保留）")
 	}
 	// 原盘真保护锚（§59.352 附证据等级）：BDInfo 扫描在场 → FromBDInfo
 	// 优先升格——BDAV 痕迹不翻转原盘词形

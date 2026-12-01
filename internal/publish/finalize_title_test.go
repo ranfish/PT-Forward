@@ -64,8 +64,10 @@ func TestFinalizeTitleFollowSourceSpec(t *testing.T) {
 		Category: "category.movie",
 	}
 	tp := titleparser.BuildTechProfile(meta.Title, "General\nVideo\nFormat : AVC\nWriting library : x264 core 148\nEncoding settings : scenecut=40 / crf=20.5 / keyint=250 / keyint-min=25\nWidth : 1 920 pixels\nHeight : 816 pixels\nAudio #1\nFormat : AAC LC\nChannel(s) : 2 channels\n", "", "", "", "")
-	if !tp.MIEncoded {
-		t.Fatalf("前置失败：MIEncoded 应为 true")
+	// §59.626 域分离：Video 段 x264 WL→VideoWLPresent（MIEncoded 收敛
+	// General 词表·本样本无 General 工具词故 false）
+	if !tp.VideoWLPresent {
+		t.Fatalf("前置失败：VideoWLPresent 应为 true")
 	}
 	if tp.Specification != "WEB-DL" {
 		t.Fatalf("前置失败：Specification=%q want WEB-DL", tp.Specification)

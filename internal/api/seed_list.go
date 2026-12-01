@@ -559,6 +559,7 @@ func (h *PublishTorrentsHandler) buildSeedListItems(r *http.Request, sc *seedLis
 			if miText != "" {
 				miTech := titleparser.ExtractMediaInfo(miText)
 				encProfile.MIEncoded = miTech.Encoded
+				encProfile.VideoWLPresent = miTech.VideoWLPresent // §59.626: IsEncode spec 复合传播
 				encProfile.MIHasVideo = miTech.Encoded || miTech.Resolution != "" || miTech.VideoCodec != ""
 				encProfile.MIWebVerdict = miTech.WEBVerdict
 				encProfile.MIWebRule = miTech.WEBRule

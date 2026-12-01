@@ -70,7 +70,10 @@ func (i *MediaTagInferer) InferFull(in TagInput) []string {
 	// MIEncoded=true 时 original_disc/remux 一律不产出（文案只是素材，
 	// 推理融合判定后落库的才是产物——副标题"原盘压制"类来源描述天然免疫）。
 	tech := titleparser.ExtractMediaInfo(in.MediaInfo)
-	if tech.Encoded {
+	// §59.626: 推理域编码痕迹广义（Encoded∨VideoWLPresent）——文案 vs
+	// 技术对抗域不分流编码器/工具（Video x265 同为痕迹·Black Snow 案语
+	// 义保持）；投递域才做值语义域分离。
+	if tech.Encoded || tech.VideoWLPresent {
 		filtered := tags[:0]
 		for _, t := range tags {
 			if t == "original_disc" || t == "remux" {
@@ -91,7 +94,7 @@ func (i *MediaTagInferer) InferFull(in TagInput) []string {
 	// 且 MI 明确编码 → 结构通道同样不产出·③锚锁定）。MiniBD 排除同款（§59.319 附二十三：
 	// title 重编码词→不产出——MiniBD 有 BDMV+BDInfo 但非原盘·PT 站
 	// 归 Encode）。HasReencodeCodecInTitle 导出单源复用。
-	if strings.Contains(in.NFO, "QUICK SUMMARY:") && !tech.Encoded && !titleparser.HasReencodeCodecInTitle(in.Title) {
+	if strings.Contains(in.NFO, "QUICK SUMMARY:") && !tech.Encoded && !tech.VideoWLPresent && !titleparser.HasReencodeCodecInTitle(in.Title) {
 		found := false
 		for _, t := range tags {
 			if t == "original_disc" {
@@ -926,7 +929,10 @@ var audioLanguageTags = map[string]bool{
 //	  当"源站显式"豁免保留——推断产物自我强化·与音频族同构；MI 铁证下
 //	  与推断产出同门剔除零豁免。MI 空/无铁证时保留=文案兜底语义不收紧）
 func CleanExistingForMerge(existing []string, mi string) []string {
-	miEncoded := titleparser.ExtractMediaInfo(mi).Encoded
+	// §59.626: 推理域编码痕迹广义（Encoded∨VideoWLPresent——与 InferFull
+	// veto 同款·文案 vs 技术对抗域不分流）
+	miTech := titleparser.ExtractMediaInfo(mi)
+	miEncoded := miTech.Encoded || miTech.VideoWLPresent
 	out := make([]string, 0, len(existing))
 	for _, t := range existing {
 		if IsAudioLanguageTag(t) {
