@@ -11,6 +11,7 @@ import (
 	"github.com/ranfish/pt-forward/internal/fingerprint"
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/ranfish/pt-forward/internal/titleparser"
+	"go.uber.org/zap"
 )
 
 // §59.514 刀2: .torrent 证据层——发布时 ExportTorrent 在手的 torrentData
@@ -61,12 +62,21 @@ func (e *PublishExecutor) arbitrateWithTorrent(ctx context.Context, meta *model.
 	// ② 文件树证据（事实层——季集合构造/裸单集错标/年份区间）
 	notes = append(notes, e.arbitrateFileTree(tp, tm.FileTree)...)
 	// ③ raw_name 落库（§59.252 数学锚点——顺路补全·发布链写 meta 列
-	// 有 english_title 先例（mergePTGenSource）非网络动作）
+	// 有 english_title 先例（mergePTGenSource）非网络动作）。
+	// §59.623（审计 35 刀1·附录A 副作用错误不静默）：接收 err+Warn（照
+	// executor_helpers.go:285-289 english_title 正例形态）·内存赋值收进
+	// 成功分支（写失败不认账——防「内存=值/DB=空/零日志」三分裂）。
 	if meta.TorrentRawName == "" && tm.Name != "" && meta.InfoHash != "" && e.db != nil {
-		_ = e.db.WithContext(ctx).Model(&model.TorrentMetadata{}).
+		if err := e.db.WithContext(ctx).Model(&model.TorrentMetadata{}).
 			Where("info_hash = ?", meta.InfoHash).
-			Update("torrent_raw_name", tm.Name).Error
-		meta.TorrentRawName = tm.Name
+			Update("torrent_raw_name", tm.Name).Error; err != nil {
+			if e.logger != nil {
+				e.logger.Warn("torrent_raw_name persist failed",
+					zap.String("info_hash", meta.InfoHash), zap.Error(err))
+			}
+		} else {
+			meta.TorrentRawName = tm.Name // 仅落库成功认账
+		}
 	}
 	return notes
 }
