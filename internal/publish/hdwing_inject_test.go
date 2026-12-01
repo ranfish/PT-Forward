@@ -212,37 +212,50 @@ func TestHdwingCrossSeasonBlocked(t *testing.T) {
 	}
 }
 
-// §59.513 5.7 刀C 锚：瓷器 web 压制媒介分流（MI 压制铁证∧WEB-DL spec
-// → 5 Encode；webrip 原链→Encode；无压制 WEB-DL→21 WEB-DL 保持）。
+// §59.513 5.7 附 刀C 锚（第二轮修正·MI 值语义五类形态）：压制工具白名单
+// 判定——仅 ShanaEncoder 类真压制判 Encode·封装库/流编码器/流侧 x26x/
+// 无 WL 全 WEB-DL（12 颗站方纠错案形态实证·hdwing.md §5.7 附）。
 func TestHdwingWebEncodeMedium(t *testing.T) {
 	e := &PublishExecutor{}
 	cfg := hdwingTestCfg()
+	meta := &model.TorrentMetadata{Category: "category.tv_series", Title: "Show S01 2026 1080p WEB-DL H264 AAC-UBWEB"}
 
-	// WEB-DL + MI 压制铁证 → Encode（841592 Spider-Noir 形态）
-	meta := &model.TorrentMetadata{Category: "category.tv_series", Title: "Spider-Noir S01 2026 1080p WEBRip DDP5.1 x265 10bit-Yumi@FRDS"}
-	tp := titleparser.TechProfile{Specification: "WEB-DL", MIEncoded: true}
-	got := e.mediumMappingOf(cfg, "瓷器", meta, tp)
-	if got == nil || got.Value != "5" {
-		t.Errorf("WEB-DL+MIEncoded: want Encode(5) got %+v", got)
+	// 五类形态矩阵（12 颗+841592 实测 MI 原文形态）
+	cases := []struct {
+		name string
+		mi   string
+		want string // 媒介 value：5=Encode / 21=WEB-DL
+	}{
+		{"Lavf 封装库→WEB-DL", "Writing library                          : Lavf61.7.100\nVideo\nID : 1", "21"},
+		{"Tencent-V265 流编码器→WEB-DL", "Writing library                          : Tencent-V265-1.6.9.5-p1k184g16lh", "21"},
+		{"x264 流侧编码（LiTV 形态）→WEB-DL", "Writing library                          : x264 core 164\nEncoding settings : cabac=1", "21"},
+		{"libebml 纯封装（mkvmerge）→WEB-DL", "Writing library                          : libebml v1.4.5 + libmatroska v1.7.0", "21"},
+		{"libebml+ShanaEncoder 压制工具→Encode（841592 形态）", "Writing library                          : libebml v1.3.4 + libmatroska v1.4.5 / ShanaEncoder", "5"},
+		{"无 WL 行→WEB-DL", "Video\nID : 1\nFormat : AVC", "21"},
+		{"MI 空→WEB-DL", "", "21"},
+	}
+	for _, c := range cases {
+		meta.MediaInfo = c.mi
+		tp := titleparser.TechProfile{Specification: "WEB-DL"}
+		got := e.mediumMappingOf(cfg, "瓷器", meta, tp)
+		if got == nil || got.Value != c.want {
+			t.Errorf("%s: want %s got %+v", c.name, c.want, got)
+		}
 	}
 
-	// WEB-DL 无压制 → 21 WEB-DL（正常源站直传保持）
-	tp2 := titleparser.TechProfile{Specification: "WEB-DL"}
-	got2 := e.mediumMappingOf(cfg, "瓷器", meta, tp2)
-	if got2 == nil || got2.Value != "21" {
-		t.Errorf("WEB-DL 无压制: want WEB-DL(21) got %+v", got2)
+	// WEBRip spec → 原链 medium.encode → 5（841592·§59.536 翻译面零改动）
+	meta.MediaInfo = "Writing library : x265 [info]"
+	tpRip := titleparser.TechProfile{Specification: "WEBRip"}
+	gotRip := e.mediumMappingOf(cfg, "瓷器", meta, tpRip)
+	if gotRip == nil || gotRip.Value != "5" {
+		t.Errorf("WEBRip 原链: want Encode(5) got %+v", gotRip)
 	}
 
-	// WEBRip spec → 原链 medium.encode → 5（零改动路径回归）
-	tp3 := titleparser.TechProfile{Specification: "WEBRip"}
-	got3 := e.mediumMappingOf(cfg, "瓷器", meta, tp3)
-	if got3 == nil || got3.Value != "5" {
-		t.Errorf("WEBRip 原链: want Encode(5) got %+v", got3)
-	}
-
-	// 非瓷器站不受分支影响（web-dl+MIEncoded→原链 webdl→21）
-	got4 := e.mediumMappingOf(cfg, "天空", meta, tp)
-	if got4 == nil || got4.Value != "21" {
-		t.Errorf("非瓷器站: want WEB-DL(21) got %+v", got4)
+	// 非瓷器站范围门：WEB-DL+ShanaEncoder → 21（原链·不受瓷器分支影响）
+	meta.MediaInfo = "Writing library : libebml / ShanaEncoder"
+	tpWl := titleparser.TechProfile{Specification: "WEB-DL"}
+	gotOther := e.mediumMappingOf(cfg, "天空", meta, tpWl)
+	if gotOther == nil || gotOther.Value != "21" {
+		t.Errorf("非瓷器站: want WEB-DL(21) got %+v", gotOther)
 	}
 }

@@ -367,3 +367,40 @@ hdwingPiecesHash 专函数（独立域+Bearer passkey+ret=0 信封+DATA 单
 批量场景）。return_download_url 按规范恒 true（未来辅种下载通道
 可消费·当前主消费 tid 与引擎一致）。provider/factory/framework
 零牵动。
+
+### 5.7 附：刀C MI 判据精确化修正（2026-12-01 第二轮·12 颗站方媒介纠错案）
+
+**案**：843225/843226/843228/843230/843286-293 共 12 颗（12:00/12:20
+两轮发布·刀C 生效后）被瓷器站方评论「媒介选择错误」——全部 WEB-DL
+原流被刀C 误判 Encode。
+
+**MI 五类形态实证**（12 颗+841592 对照）：
+
+| WL 值 | 语义 | 媒介正判 |
+|---|---|---|
+| `Lavf61.7.100` | FFmpeg 封装库（muxer） | WEB-DL |
+| `Tencent-V265-1.6.9.5` | 腾讯流平台编码器 | WEB-DL |
+| `x264 core 164`+settings | 流平台编码（LiTV） | WEB-DL |
+| `libebml+libmatroska`（纯） | mkvmerge 封装库 | WEB-DL |
+| `libebml+…/ ShanaEncoder` | 封装库+**压制工具** | **Encode**（841592） |
+
+**学理**：原刀C 用「WL 在场=编码」（§59.151 IsEncode 存在性判·
+§59.576 mi.Encoded）——**四类形态证伪**（封装库/流编码器/流平台 x26x
+全是 WEB-DL 原流正常标记）。MI 存在性判的语义域=codec 写法权限
+（§59.207 x264/x265 写法）·**媒介域须按「值语义分层」**：仅「WL 值
+含压制工具名」才是真压制证据。WEB-DL/Encode 的区分本质=来源域
+（流提取 vs 重编码）——MI 单凭 WL 存在性不可判来源·**值语义可判**。
+
+**修正**（瓷器按 MI 精确判定——用户定案·非源站标注保真路线）：
+`WEB-DL spec ∧ WL 值含压制工具标记（白名单）→ Encode`；其余
+（封装库/流编码器/x26x 流侧/无 WL）→ WEB-DL。白名单按需生长
+（ShanaEncoder 首项·新压制工具形态实证再扩）。tp.MIEncoded（存在
+性）在媒介域退役（codec 域保留——§59.576 语义不动）。
+
+**行为矩阵**：12 颗四类→WEB-DL ✓；841592（WEBRip spec）→原链
+Encode ✓；**From 案形态**（WEB-DL 错标+ShanaEncoder 类真压制）→
+MI 纠正→Encode ✓（瓷器的 MI 真相域价值保留——站方审媒介·错标站
+方打回·MI 提前纠正）。
+
+**12 颗回归路径**：243 OTA 后新发布走修正判定；已发 12 颗站方编辑
+页手动改回 WEB-DL（用户侧处置·站方评论在）。

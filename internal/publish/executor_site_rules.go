@@ -198,13 +198,16 @@ func (e *PublishExecutor) mediumMappingOf(cfg *model.PublishFormConfig, siteName
 	}
 	// §59.380: stdKey 推导抽单源（codec 压制形态联动复用——防双实现漂移）
 	stdKey = mediumStdKeyOf(tp, stdKey)
-	// §59.513 5.7 刀C（用户定案 2026-12-01）：瓷器 web 压制媒介分流——
-	// MI 压制铁证在场（tp.MIEncoded·§59.576 mi.Encoded=Writing library
-	// 存在）∧ WEB-DL spec → 5 Encode（瓷器正确区分 web-dl/webrip 的
-	// 站规：web 资源压制作品媒介勾 Encode·841592 Spider-Noir WEBRip
-	// FRDS 样例）。webrip spec 已走 medium.encode 原链→Encode（零改动）；
-	// 非 web 族压制不受此分支影响（原链保持）。
-	if siteName == "瓷器" && tp.MIEncoded && strings.EqualFold(tp.Specification, "web-dl") {
+	// §59.513 5.7 刀C（2026-12-01 第二轮修正）：瓷器 web 压制媒介分流——
+	// **MI 值语义分层**（12 颗站方纠错案实证：WL 存在性判据四类形态证伪
+	// ——Lavf/Tencent-V265/x264 流侧/libebml 封装库全是 WEB-DL 原流正常
+	// 标记·仅「WL 值含压制工具名」是真压制证据·hdwing.md §5.7 附）：
+	// WEB-DL spec ∧ WL 值含压制工具标记（白名单按需生长）→ 5 Encode；
+	// 其余（含无 WL）→ WEB-DL 原链。tp.MIEncoded（存在性）媒介域退役
+	// （codec 域 §59.576 语义不动）。WEBRip spec 原链已走 medium.encode
+	// → 5（§59.536 翻译面·零改动）。
+	if siteName == "瓷器" && strings.EqualFold(tp.Specification, "web-dl") &&
+		hdwingMIReEncode(meta.MediaInfo) {
 		if m := e.lookupByStdKey(cfg, model.FieldDomainMedium, "medium.encode"); m != nil {
 			return m
 		}
