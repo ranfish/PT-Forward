@@ -372,11 +372,21 @@ func episodeReleaseBlocked(meta *model.TorrentMetadata, tp *titleparser.TechProf
 	// §59.613 v2 双新信号前置（不可污染信号源——本案 tp 被仲裁洗白铁证的
 	// 结构性根除）：①meta 直查（源站标题原文）∥②文件树事实（刀1 事实门
 	// 函数升格独立信号·优堡反向形态真实增量：标题纯季+文件树单视频文件）。
+	// §59.619 热修（v0.0.1726）：②加双前提——范围门（剧集类·同①）+合集
+	// 形态声明在场（tp.SeasonEpisode 非空——纯季/跨季形态才谈「文件树与
+	// 合集矛盾」）。v0.0.1718 实施时丢失前提致电影单文件（常态）全误拦
+	// （Last Mile 2024 movie 单文件实证——fileTreeContradictsPack 的
+	// videoCount==1 判定本义是「与合集声明矛盾」非「单文件即分集」）。
 	// ②放行保护：完结四源在场 → 宁放勿拦（§59.424 保持）。
 	if blocked, reason := MetaEpisodeBlocked(meta); blocked {
 		return true, reason
 	}
-	if fileTreeContradictsPack(fileTree) && !metaCompleteSignal(meta) {
+	switch meta.Category {
+	case "category.tv_series", "category.animation", "category.tv_shows":
+	default:
+		return false, "" // 范围外（电影/短剧/音乐/MV/体育等）——豁免（含基线原判）
+	}
+	if tp.SeasonEpisode != "" && fileTreeContradictsPack(fileTree) && !metaCompleteSignal(meta) {
 		return true, "禁转分集"
 	}
 	switch meta.Category {
