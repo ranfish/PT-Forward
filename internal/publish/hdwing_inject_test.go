@@ -60,13 +60,19 @@ func TestHdwingCategoryValue(t *testing.T) {
 		{"720p电影", &model.TorrentMetadata{Category: "category.movie"}, titleparser.TechProfile{Resolution: "720p"}, "9"},
 		// ②b 电影原盘分桶（medium 判定链→bluray 族→20）
 		{"1080p原盘电影", &model.TorrentMetadata{Category: "category.movie", Title: "Oldboy 2003 1080p JPN Blu-ray AVC DTS-HD MA-FRDS"}, titleparser.TechProfile{Resolution: "1080p", SourceType: "Blu-ray"}, "20"},
-		// ③ 剧集产区轴（PTGen Region）
-		{"美剧", &model.TorrentMetadata{Category: "category.tv_series", Title: "Lost S02 1080p", PTGenSourceJSON: `{"region":["美国"]}`}, titleparser.TechProfile{Resolution: "1080p"}, "13"},
-		{"日剧", &model.TorrentMetadata{Category: "category.tv_series", Title: "X S01", PTGenSourceJSON: `{"region":["日本"]}`}, titleparser.TechProfile{}, "24"},
-		{"韩剧", &model.TorrentMetadata{Category: "category.tv_series", Title: "X S01", PTGenSourceJSON: `{"region":["韩国"]}`}, titleparser.TechProfile{}, "26"},
-		{"国产剧", &model.TorrentMetadata{Category: "category.tv_series", Title: "X S01", PTGenSourceJSON: `{"region":["中国大陆"]}`}, titleparser.TechProfile{}, "25"},
+		// ③ 剧集产区轴（PTGen Region）——§59.513 5.7 刀B：tv_series 恒产
+		// 区「剧集包」三桶（单集类型 13/25/26/24 退役——§59.424 分集拦截
+		// 后到达映射层恒为合集·843032 案根修）
+		{"美剧", &model.TorrentMetadata{Category: "category.tv_series", Title: "Lost S02 1080p", PTGenSourceJSON: `{"region":["美国"]}`}, titleparser.TechProfile{Resolution: "1080p"}, "21"},
+		{"日剧", &model.TorrentMetadata{Category: "category.tv_series", Title: "X S01", PTGenSourceJSON: `{"region":["日本"]}`}, titleparser.TechProfile{}, "23"},
+		{"韩剧", &model.TorrentMetadata{Category: "category.tv_series", Title: "X S01", PTGenSourceJSON: `{"region":["韩国"]}`}, titleparser.TechProfile{}, "23"},
+		{"国产剧", &model.TorrentMetadata{Category: "category.tv_series", Title: "X S01", PTGenSourceJSON: `{"region":["中国大陆"]}`}, titleparser.TechProfile{}, "22"},
+		{"台剧(843035形态)", &model.TorrentMetadata{Category: "category.tv_series", Title: "Everlasting Love 2025 S01 Complete 1080p friDay", PTGenSourceJSON: `{"region":["台湾"]}`}, titleparser.TechProfile{Resolution: "1080p"}, "22"},
 		{"多季包", &model.TorrentMetadata{Category: "category.tv_series", Title: "Westworld S01-S04 COMPLETE", PTGenSourceJSON: `{"region":["美国"]}`}, titleparser.TechProfile{}, "21"},
-		{"产区缺失兜底欧美", &model.TorrentMetadata{Category: "category.tv_series", Title: "X S01"}, titleparser.TechProfile{}, "13"},
+		{"产区缺失兜底欧美剧集包", &model.TorrentMetadata{Category: "category.tv_series", Title: "X S01"}, titleparser.TechProfile{}, "21"},
+		// §59.513 5.7 刀B 核心：4K 剧集也走产区剧集包（格式/类型两维独立
+		// ——分辨率归 standard 格式域·4K 大桶仅非 tv_series）
+		{"4K美剧走剧集包", &model.TorrentMetadata{Category: "category.tv_series", Title: "Lost S01 2160p", PTGenSourceJSON: `{"region":["美国"]}`}, titleparser.TechProfile{Resolution: "2160p"}, "21"},
 	}
 	for _, c := range cases {
 		got := e.hdwingCategoryValue(cfg, "瓷器", c.meta, c.tp)
@@ -176,5 +182,67 @@ func TestLookupOtherOptionCompoundLabel(t *testing.T) {
 	}
 	if got := e.lookupOtherOption(cfg2, model.FieldDomainTeam); got == nil || got.Value != "11" {
 		t.Error("前缀形态回归失败")
+	}
+}
+
+// §59.513 5.7 刀A 锚：瓷器跨季拦截（整季最小单位——tp 跨季形态/标题
+// 跨季词形双信号·tv_series 范围·动画不拦观察项）。
+func TestHdwingCrossSeasonBlocked(t *testing.T) {
+	cases := []struct {
+		name    string
+		meta    *model.TorrentMetadata
+		tp      titleparser.TechProfile
+		blocked bool
+	}{
+		{"tp跨季S01-S02拦", &model.TorrentMetadata{Category: "category.tv_series", Title: "Show 2020 S01-S02"}, titleparser.TechProfile{SeasonEpisode: "S01-S02"}, true},
+		{"标题跨季词形拦(tp miss)", &model.TorrentMetadata{Category: "category.tv_series", Title: "Show 第一季至第四季 全集"}, titleparser.TechProfile{}, true},
+		{"单季S01放", &model.TorrentMetadata{Category: "category.tv_series", Title: "Show S01 Complete"}, titleparser.TechProfile{SeasonEpisode: "S01"}, false},
+		{"无信号放", &model.TorrentMetadata{Category: "category.tv_series", Title: "Show 2020"}, titleparser.TechProfile{}, false},
+		{"电影跨季不拦(范围外)", &model.TorrentMetadata{Category: "category.movie", Title: "Show S01-S02"}, titleparser.TechProfile{SeasonEpisode: "S01-S02"}, false},
+		{"动画跨季不拦(观察项)", &model.TorrentMetadata{Category: "category.animation", Title: "Show S01-S02"}, titleparser.TechProfile{SeasonEpisode: "S01-S02"}, false},
+	}
+	for _, c := range cases {
+		blocked, reason := hdwingCrossSeasonBlocked(c.meta, c.tp)
+		if blocked != c.blocked {
+			t.Errorf("%s: want %v got %v（reason=%q）", c.name, c.blocked, blocked, reason)
+		}
+	}
+	if b, _ := hdwingCrossSeasonBlocked(nil, titleparser.TechProfile{}); b {
+		t.Error("nil meta 应不拦")
+	}
+}
+
+// §59.513 5.7 刀C 锚：瓷器 web 压制媒介分流（MI 压制铁证∧WEB-DL spec
+// → 5 Encode；webrip 原链→Encode；无压制 WEB-DL→21 WEB-DL 保持）。
+func TestHdwingWebEncodeMedium(t *testing.T) {
+	e := &PublishExecutor{}
+	cfg := hdwingTestCfg()
+
+	// WEB-DL + MI 压制铁证 → Encode（841592 Spider-Noir 形态）
+	meta := &model.TorrentMetadata{Category: "category.tv_series", Title: "Spider-Noir S01 2026 1080p WEBRip DDP5.1 x265 10bit-Yumi@FRDS"}
+	tp := titleparser.TechProfile{Specification: "WEB-DL", MIEncoded: true}
+	got := e.mediumMappingOf(cfg, "瓷器", meta, tp)
+	if got == nil || got.Value != "5" {
+		t.Errorf("WEB-DL+MIEncoded: want Encode(5) got %+v", got)
+	}
+
+	// WEB-DL 无压制 → 21 WEB-DL（正常源站直传保持）
+	tp2 := titleparser.TechProfile{Specification: "WEB-DL"}
+	got2 := e.mediumMappingOf(cfg, "瓷器", meta, tp2)
+	if got2 == nil || got2.Value != "21" {
+		t.Errorf("WEB-DL 无压制: want WEB-DL(21) got %+v", got2)
+	}
+
+	// WEBRip spec → 原链 medium.encode → 5（零改动路径回归）
+	tp3 := titleparser.TechProfile{Specification: "WEBRip"}
+	got3 := e.mediumMappingOf(cfg, "瓷器", meta, tp3)
+	if got3 == nil || got3.Value != "5" {
+		t.Errorf("WEBRip 原链: want Encode(5) got %+v", got3)
+	}
+
+	// 非瓷器站不受分支影响（web-dl+MIEncoded→原链 webdl→21）
+	got4 := e.mediumMappingOf(cfg, "天空", meta, tp)
+	if got4 == nil || got4.Value != "21" {
+		t.Errorf("非瓷器站: want WEB-DL(21) got %+v", got4)
 	}
 }

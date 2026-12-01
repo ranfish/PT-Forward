@@ -198,6 +198,17 @@ func (e *PublishExecutor) mediumMappingOf(cfg *model.PublishFormConfig, siteName
 	}
 	// §59.380: stdKey 推导抽单源（codec 压制形态联动复用——防双实现漂移）
 	stdKey = mediumStdKeyOf(tp, stdKey)
+	// §59.513 5.7 刀C（用户定案 2026-12-01）：瓷器 web 压制媒介分流——
+	// MI 压制铁证在场（tp.MIEncoded·§59.576 mi.Encoded=Writing library
+	// 存在）∧ WEB-DL spec → 5 Encode（瓷器正确区分 web-dl/webrip 的
+	// 站规：web 资源压制作品媒介勾 Encode·841592 Spider-Noir WEBRip
+	// FRDS 样例）。webrip spec 已走 medium.encode 原链→Encode（零改动）；
+	// 非 web 族压制不受此分支影响（原链保持）。
+	if siteName == "瓷器" && tp.MIEncoded && strings.EqualFold(tp.Specification, "web-dl") {
+		if m := e.lookupByStdKey(cfg, model.FieldDomainMedium, "medium.encode"); m != nil {
+			return m
+		}
+	}
 	// §59.549 媒介源保真：源分立站（值集按源分立项——劳改所 BDRip/WEBRiP/
 	// TVRip/DVDRiP 四源分立·与通用「Encode 大类」体系不同）优先精确源键·
 	// 值集无该槽回退 §59.166 通用翻译（Encode→BDRip·适配期定案「蓝光压制

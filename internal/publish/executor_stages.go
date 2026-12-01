@@ -156,6 +156,14 @@ func (e *PublishExecutor) buildExecuteForm(ctx context.Context, in ExecuteInput,
 			return nil, "ineligible", reason, true
 		}
 	}
+	// §59.513 5.7 刀A: 瓷器站点级跨季拦截（用户定案 2026-12-01——剧集
+	// 以整季为最小单位·跨季/全系列打包禁发）。碟粉门控同型·DryRun 同拦
+	// 可见；动画跨季站规未明不拦（观察项）。
+	if in.TargetSite == "瓷器" {
+		if blocked, reason := hdwingCrossSeasonBlocked(meta, tp); blocked {
+			return nil, "ineligible", reason, true
+		}
+	}
 	// §59.166 B2：发布标题重组同源——ReassembleFromTechProfile(tp) 为权威（MI 纭错
 	// 终态，Arco 案 DTS-HD MA→DDP 发布时自动纠对存量错标题）。
 	// §59.254 项4 D 终案：重组空=四层全灭（三源+PTGen 兜底后仍缺损）——拒发+精准引导

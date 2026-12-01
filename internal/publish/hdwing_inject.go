@@ -28,8 +28,33 @@ func hdwingTypeByLabel(cfg *model.PublishFormConfig, label string) *model.FormVa
 }
 
 // reHdwingMultiSeason 多季合集信号（S01-S04/第一季至第四季形态）——
-// 剧集"剧"桶(13/25/26/24) vs "剧集包"桶(21/22/23) 分流。
+// §59.513 5.7 刀A 跨季拦截信号②（标题词形兜底）；刀B 后产区轴不再消费
+// （单集/剧集包分流已废——tv_series 恒投产区剧集包）。
 var reHdwingMultiSeason = regexp.MustCompile(`(?i)S\d{1,2}\s*-\s*S\d{1,2}|第[一二三四五六七八九十\d]+季.{0,6}第[一二三四五六七八九十\d]+季`)
+
+// hdwingCrossSeasonBlocked §59.513 5.7 刀A: 瓷器站规——剧集以整季为最小
+// 单位发布，跨季/全系列打包禁发（用户定案 2026-12-01）。跨季在系统层
+// §59.424 是合法合集形态（S01-S02 放行）——瓷器站点级更严。动画跨季
+// 形态站规未明（§5.3 只提「动漫整季」）——观察项不拦。
+// 判定双信号：①tp 归一终态跨季形态 ②标题跨季词形（reHdwingMultiSeason
+// 同源——tp miss 兜底）。
+func hdwingCrossSeasonBlocked(meta *model.TorrentMetadata, tp titleparser.TechProfile) (bool, string) {
+	if meta == nil {
+		return false, ""
+	}
+	if meta.Category != "category.tv_series" {
+		return false, "" // 范围=剧集（用户定案「剧集合集整季最小单位」）
+	}
+	if tp.SeasonEpisode != "" {
+		if form := titleparser.ClassifySEForm(tp.SeasonEpisode); form.Form == titleparser.FormCrossSeason {
+			return true, "瓷器站规：剧集以整季为最小单位发布，跨季/全系列打包禁发（" + tp.SeasonEpisode + "）"
+		}
+	}
+	if reHdwingMultiSeason.MatchString(meta.Title) {
+		return true, "瓷器站规：剧集以整季为最小单位发布，跨季/全系列打包禁发（标题跨季词形）"
+	}
+	return false, ""
+}
 
 // hdwingCategoryValue §59.511: 瓷器 type 混维路由（typeMappingOf 第十一站）。
 // 站内惯例实证（docs/32/hdwing.md §5.2 抽样）：
@@ -57,7 +82,30 @@ func (e *PublishExecutor) hdwingCategoryValue(cfg *model.PublishFormConfig, site
 	}
 	rk := extract.LookupStandardKey("resolution", res)
 
-	// ① 4K 大桶（分辨率优先于类型/媒介）
+	// §59.513 5.7 刀B（用户定案 2026-12-01）：tv_series 提前到 4K 大桶
+	// 之前——格式/类型两维独立（格式=standard 域跟随 Tab1 分辨率投递·
+	// 类型=产区/形态轴）。§59.424 分集拦截后到达映射层的 tv_series 恒为
+	// 合集——**一律投产区「剧集包」三桶**（单集类型 13/25/26/24 退役；
+	// 4K 剧集也走剧集包·分辨率归格式域）。843032 案根修。
+	switch meta.Category {
+	case "category.tv_series":
+		for _, raw := range ptgenRegionGenreWords(meta, model.FieldDomainRegion) {
+			switch {
+			case strings.Contains(raw, "日本"), strings.Contains(raw, "韩国"):
+				return hdwingTypeByLabel(cfg, "日韩剧集包")
+			case strings.Contains(raw, "中国"), strings.Contains(raw, "香港"), strings.Contains(raw, "台湾"):
+				return hdwingTypeByLabel(cfg, "中港台剧集包")
+			case strings.Contains(raw, "美国"), strings.Contains(raw, "英国"), strings.Contains(raw, "欧美"):
+				return hdwingTypeByLabel(cfg, "欧美剧集包")
+			}
+		}
+		// 产区缺失兜底：欧美剧集包（原兜底 13 欧美剧的包形态修正——
+		// regionMappingOf miss 兜底同款产区）
+		return hdwingTypeByLabel(cfg, "欧美剧集包")
+	}
+
+	// ① 4K 大桶（分辨率优先——**仅非 tv_series**：电影/动画/纪录片等
+	// 4K 形态；剧集 4K 已在上行产区轴分流·格式域承载分辨率）
 	if rk == "resolution.r2160p" || rk == "resolution.r4320p" {
 		return hdwingTypeByLabel(cfg, "4K UltraHD")
 	}
@@ -79,38 +127,6 @@ func (e *PublishExecutor) hdwingCategoryValue(cfg *model.PublishFormConfig, site
 		}
 		return hdwingTypeByLabel(cfg, "电影Movie(1080p)")
 
-	case "category.tv_series":
-		// ③ 产区轴（多季合集→包桶）
-		pack := reHdwingMultiSeason.MatchString(meta.Title)
-		for _, raw := range ptgenRegionGenreWords(meta, model.FieldDomainRegion) {
-			switch {
-			case strings.Contains(raw, "日本"):
-				if pack {
-					return hdwingTypeByLabel(cfg, "日韩剧集包")
-				}
-				return hdwingTypeByLabel(cfg, "日剧")
-			case strings.Contains(raw, "韩国"):
-				if pack {
-					return hdwingTypeByLabel(cfg, "日韩剧集包")
-				}
-				return hdwingTypeByLabel(cfg, "韩剧")
-			case strings.Contains(raw, "中国") || strings.Contains(raw, "香港") || strings.Contains(raw, "台湾"):
-				if pack {
-					return hdwingTypeByLabel(cfg, "中港台剧集包")
-				}
-				return hdwingTypeByLabel(cfg, "中港台剧集")
-			case strings.Contains(raw, "美国") || strings.Contains(raw, "英国") || strings.Contains(raw, "欧美"):
-				if pack {
-					return hdwingTypeByLabel(cfg, "欧美剧集包")
-				}
-				return hdwingTypeByLabel(cfg, "欧美剧")
-			}
-		}
-		// 产区缺失兜底：欧美最大桶（用户定案·regionMappingOf miss 兜底同款）
-		if pack {
-			return hdwingTypeByLabel(cfg, "欧美剧集包")
-		}
-		return hdwingTypeByLabel(cfg, "欧美剧")
 	}
 	// ④ 类型直映射走通用链（animation/documentary/sports/tv_shows/
 	// concert/mv/music 的 standard_keys 已配 value_mappings）

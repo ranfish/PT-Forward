@@ -312,3 +312,37 @@ migration157（form_config 七域+官组修正+is_target 开闸）+executor
 - 当前实态（2026-11-27 页面）：分享率 14.851·上传 62.6TB·
   下载 4.2TB——远超最高档 ✓
 - 账号保留：影业帝国永留；未封存 6 周不登禁用+4 周删
+
+### 5.7 发布三规则修正（2026-12-01 用户定案·支线「瓷器发布调整」）
+
+**案例**：843032 DTF St Louis S01 Complete（region=美国·单季）错投
+type=「欧美剧」（13·单集类型）——§59.511 产区轴按 pack 多季信号分流
+「单集/剧集包」的设计时序错位：§59.424（11-02）系统级分集拦截先建，
+**到达瓷器映射层的 tv_series 恒为合集**→单集四类型（13 欧美剧/25 中
+港台剧集/24 日剧/26 韩剧）**永远不该被投出**——映射层未跟上（用户在
+站上手动改 843032→欧美剧集包实证）。843035 Everlasting（台湾）同型
+错投「中港台剧集」。
+
+**格式/类型两维独立（用户定案）**：type=产区/形态轴（剧集包三桶·不
+含分辨率语义）；格式（standard 域）跟随 Tab1 分辨率投递（现有链 ✓
+零改动）。**4K 剧集 type=产区剧集包+格式=2160p**——① 4K 大桶 410
+仅对非 tv_series（电影/动画等——电影 17/16/9 分辨率桶为站方体系
+保持）。
+
+**三刀定案**：
+
+1. **跨季拦截（站点级）**：`hdwingCrossSeasonBlocked`——tv_series ∧
+   （tp.SeasonEpisode 跨季形态 ∨ 标题跨季词形 reHdwingMultiSeason）
+   → ineligible「整季最小单位·跨季/全系列打包禁发」。跨季在系统层
+   §59.424 是合法合集（S01-S02 放行）——瓷器站点级更严（碟粉门控
+   同型挂载·episodeReleaseBlocked 之后）。动画跨季形态站规未明
+   （§5.3 只提「动漫整季」）——观察项不拦。
+2. **类型修正**：hdwingCategoryValue tv_series 分支**提前到 4K 大桶
+   之前**+产区轴**一律「剧集包」三桶**（日韩剧集包/中港台剧集包/
+   欧美剧集包·去 pack 分流·兜底欧美剧集包）——单集四类型从映射层
+   退役。
+3. **Encode 媒介**：mediumMappingOf 瓷器分支——web-dl spec ∧
+   `tp.MIEncoded` 铁证（§59.576 mi.Encoded·Writing library 在场）
+   → 5 Encode（瓷器正确区分 web-dl/webrip：web 资源压制作品媒介勾
+   Encode·841592 Spider-Noir WEBRip FRDS 样例）。webrip spec 已走
+   medium.encode 原链→5（零改动）；非 web 族压制不受此分支影响。
