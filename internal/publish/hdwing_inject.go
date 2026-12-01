@@ -219,10 +219,14 @@ func hdwingMedStdKeysOf(med *model.FormValueMapping) []string {
 
 
 // mediumFidelitySites §59.626: 标注保真域白名单（按需生长——站方实证
-// 改回/拒「标题≠文件名」再进）。财神（§59.536 站方主动改回 WEB-DL）/
-// 优堡（「来源与实际文件名不符」拒——一致性域保守归保真）。默认（不在
-// 名单）= MI 真相域（瓷器/幸运/馒头三站实证——投 MI 真相）。
+// 改回/拒/「尊重原站」声明再进）。财神（§59.536 站方主动改回 WEB-DL）/
+// 优堡（「来源与实际文件名不符」拒——一致性域保守归保真）/瓷器（2026-12-01
+// 站方管理员定案「mediainfo 不是唯一判断 webrip 和 webdl 的标准。尊重
+// 原站不做修改」——12 颗案重定性：站方审一致性非 MI 真相·我方 MI 改写
+// 被纠正·与财神改回案同型）。默认（不在名单）= MI 真相域（幸运/馒头
+// 实证——投 MI 真相）。
 var mediumFidelitySites = map[string]bool{
 	"财神": true,
 	"优堡": true,
+	"瓷器": true,
 }

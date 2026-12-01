@@ -238,19 +238,20 @@ func TestHdwingWebEncodeMedium(t *testing.T) {
 	for _, c := range miCases {
 		meta.MediaInfo = c.mi
 		tp := titleparser.BuildTechProfile(meta.Title, meta.MediaInfo, "", "", "", "")
-		got := e.mediumMappingOf(cfg, "瓷器", meta, tp)
+		got := e.mediumMappingOf(cfg, "幸运", meta, tp)
 		want := "21"
 		if strings.Contains(c.mi, "ShanaEncoder") {
 			want = "5"
 		}
 		if got == nil || got.Value != want {
-			t.Errorf("真相域 %s: want %s got %+v（MIEncoded=%v）", c.name, want, got, tp.MIEncoded)
+			t.Errorf("真相域 %s: want %s got %+v（MIEncoded=%v spec=%q）", c.name, want, got, tp.MIEncoded, tp.Specification)
 		}
 	}
-	// 保真白名单（财神/优堡）：WEB-DL 标注+ShanaEncoder → WEB-DL（跟随标注·§59.536）
+	// 保真白名单（财神/优堡/瓷器——站方「尊重原站」定案）：WEB-DL 标注+
+	// ShanaEncoder → WEB-DL（跟随标注·§59.536/§59.626 追记二）
 	meta.MediaInfo = "General\nWriting library : libebml v1.3.4 + libmatroska v1.4.5 / ShanaEncoder\nVideo\nFormat : HEVC"
 	tpF := titleparser.BuildTechProfile(meta.Title, meta.MediaInfo, "", "", "", "")
-	for _, site := range []string{"财神", "优堡"} {
+	for _, site := range []string{"财神", "优堡", "瓷器"} {
 		got := e.mediumMappingOf(cfg, site, meta, tpF)
 		if got == nil || got.Value != "21" {
 			t.Errorf("保真域 %s: want WEB-DL(21) got %+v（跟随标注）", site, got)
@@ -259,7 +260,7 @@ func TestHdwingWebEncodeMedium(t *testing.T) {
 	// WEBRip spec → 原链 Encode(5)（两域同走·841592 形态）
 	meta.MediaInfo = ""
 	tpRip := titleparser.BuildTechProfile("Show S01 2026 1080p WEBRip x265-GRP", "", "", "", "", "")
-	gotRip := e.mediumMappingOf(cfg, "瓷器", meta, tpRip)
+	gotRip := e.mediumMappingOf(cfg, "幸运", meta, tpRip)
 	if gotRip == nil || gotRip.Value != "5" {
 		t.Errorf("WEBRip 原链: want Encode(5) got %+v", gotRip)
 	}
