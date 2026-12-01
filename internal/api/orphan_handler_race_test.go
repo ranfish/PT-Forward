@@ -227,9 +227,6 @@ func (h *OrphanHandler) handleScan(w http.ResponseWriter, r *http.Request) {
 		`Success(w, map[string]interface{}{"scanned_at": h.scannedAt})`,
 		`scannedAt := h.scannedAt
 	Success(w, map[string]interface{}{"scanned_at": scannedAt})`, 1)
-	injected = strings.Replace(injected,
-		`h.mu.Unlock()`,
-		`h.mu.Unlock()`, 1)
 	expr, bare2, _ := parseScannedAtExpr(injected, "handleScan")
 	if bare2 || expr == "" {
 		t.Fatalf("注入自证失败: bare=%v expr=%q（应局部快照绿）", bare2, expr)
