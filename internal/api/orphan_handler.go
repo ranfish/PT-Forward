@@ -102,16 +102,20 @@ func (h *OrphanHandler) handleScan(w http.ResponseWriter, r *http.Request) {
 	}
 	orphans := res.Orphans
 
+	// §59.618（审计 32 刀1）：锁内快照 scannedAt——锁外构造响应只读局部值
+	//（与 handleList/handleRecover 持锁读同语义·快照必须在 Unlock 之前取值——
+	// 后取仍与 :108 写无 happens-before·不算修复）。
 	h.mu.Lock()
 	h.lastResults = orphans
 	h.lastSkipped = res.SkippedPaths
-	h.scannedAt = time.Now()
+	scannedAt := time.Now()
+	h.scannedAt = scannedAt
 	h.mu.Unlock()
 
 	Success(w, map[string]interface{}{
 		"orphans":       orphans,
 		"count":         len(orphans),
-		"scanned_at":    h.scannedAt,
+		"scanned_at":    scannedAt, // 锁外只读局部快照（§59.618）
 		"skipped_paths": res.SkippedPaths, // §59.314 客户端不可达跳过的路径（UI 警示）
 	})
 }

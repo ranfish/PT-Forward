@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ranfish/pt-forward/internal/model"
@@ -16,6 +17,7 @@ type Scanner struct {
 	provider     model.DownloaderProvider
 	db           *gorm.DB
 	logger       *zap.Logger
+	ignoredMu    sync.RWMutex // §59.618（审计 32 F-02·用户裁决并入）：ignoredPaths 专用锁（不与 OrphanHandler.mu 混用·无嵌套）
 	ignoredPaths map[string]bool
 	scanConfigs  []model.OrphanScanConfig
 }
@@ -24,11 +26,17 @@ func NewScanner(provider model.DownloaderProvider, db *gorm.DB, logger *zap.Logg
 	return &Scanner{provider: provider, db: db, logger: logger.With(zap.String("component", "orphan"))}
 }
 
+// SetIgnoredPaths §59.618: 写侧持 ignoredMu.Lock 构造局部 map 整体替换——
+// 不得原地改已发布 map（并发 scan 读快照引用时原地写=写/读竞态；并发
+// SetIgnoredPaths 逐 key 原地写=写/写竞态可致 runtime fatal）。
 func (s *Scanner) SetIgnoredPaths(paths []string) {
-	s.ignoredPaths = make(map[string]bool, len(paths))
+	m := make(map[string]bool, len(paths))
 	for _, p := range paths {
-		s.ignoredPaths[filepath.Clean(p)] = true
+		m[filepath.Clean(p)] = true
 	}
+	s.ignoredMu.Lock()
+	s.ignoredPaths = m // 整体替换发布
+	s.ignoredMu.Unlock()
 }
 
 func (s *Scanner) loadScanConfigs() {
@@ -273,6 +281,11 @@ func stripChineseBracketPrefix(s string) string {
 }
 
 func (s *Scanner) scanDirectory(savePath string, claimed map[string]bool, clientUIDs []uint, allSavePaths map[string]bool) []Entry {
+	// §59.618（审计 32 F-02）：锁内快照 ignoredPaths 引用后解锁——循环内只
+	// 读不可变局部 map（写侧整体替换发布·快照引用永不被原地改写）。
+	s.ignoredMu.RLock()
+	ignored := s.ignoredPaths
+	s.ignoredMu.RUnlock()
 	entries, err := os.ReadDir(savePath)
 	if err != nil {
 		s.logger.Debug("orphan scan: cannot read directory",
@@ -298,7 +311,7 @@ func (s *Scanner) scanDirectory(savePath string, claimed map[string]bool, client
 		if entry.IsDir() && allSavePaths[fullPath] {
 			continue
 		}
-		if s.ignoredPaths != nil && s.ignoredPaths[fullPath] {
+		if ignored != nil && ignored[fullPath] {
 			continue
 		}
 		size := int64(0)
