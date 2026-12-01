@@ -389,3 +389,47 @@ func TestEpisodeGateFileTreeSignal(t *testing.T) {
 		t.Error("v2 meta 直查兜底：tp 被洗白 S01 时仍应拦（借颜案根修的第二深度）")
 	}
 }
+
+// §59.619 热修锚：电影单视频文件放行（Last Mile 2024 案——v0.0.1718
+// fileTree 独立信号丢失双前提致电影误拦回归锚）。
+func TestEpisodeGateMovieSingleFilePass(t *testing.T) {
+	// 电影单文件（Last Mile 2024 形态：movie·无 S/E·单视频文件·无完结信号）
+	meta := &model.TorrentMetadata{
+		Category: "category.movie",
+		Title:    "Last Mile 2024 2160p WEB-DL 60Fps MAXPLUS H265 AAC-UBWEB",
+		Subtitle: "最后的里程/LAST MILE：全面引爆(台)",
+		Tags:     `["chinese_subtitle","high_frame_rate"]`,
+	}
+	tp := titleparser.BuildTechProfile(meta.Title, "", "", "", "", "")
+	if blocked, reason := MetaEpisodeBlocked(meta); blocked {
+		t.Fatalf("电影 meta 直查应不拦（reason=%q）", reason)
+	}
+	if blocked, reason := episodeReleaseBlocked(meta, &tp, map[string]int64{
+		"Last.Mile.2024.2160p.mkv": 8 * 1024 * 1024 * 1024,
+	}); blocked {
+		t.Fatalf("电影单文件应放行（§59.619 热修·reason=%q）", reason)
+	}
+	// 动画电影（无 S/E）单文件同放
+	anim := &model.TorrentMetadata{Category: "category.animation", Title: "Suzume 2022 1080p WEB-DL x264-GRP"}
+	tpAnim := titleparser.BuildTechProfile(anim.Title, "", "", "", "", "")
+	if blocked, reason := episodeReleaseBlocked(anim, &tpAnim, map[string]int64{
+		"Suzume.2022.1080p.mkv": 5 * 1024 * 1024 * 1024,
+	}); blocked {
+		t.Fatalf("动画电影单文件应放行（reason=%q）", reason)
+	}
+	// 保持：剧集合集声明（tp 纯季）+文件树单文件 → 拦（优堡反向·原场景不回归）
+	metaTV := &model.TorrentMetadata{
+		Category: "category.tv_series",
+		Title:    "Some Show S01 2026 1080p WEB-DL H264 AAC-UBWEB",
+		Subtitle: "某剧 | 第一季",
+	}
+	tpTV := titleparser.BuildTechProfile(metaTV.Title, "", "", "", "", "")
+	if tpTV.SeasonEpisode != "S01" {
+		t.Fatalf("前置: SE=%q", tpTV.SeasonEpisode)
+	}
+	if blocked, _ := episodeReleaseBlocked(metaTV, &tpTV, map[string]int64{
+		"Some.Show.S01E20.1080p.mkv": 68 * 1024 * 1024,
+	}); !blocked {
+		t.Fatal("剧集合集声明+文件树单文件应拦（优堡反向形态保持）")
+	}
+}
