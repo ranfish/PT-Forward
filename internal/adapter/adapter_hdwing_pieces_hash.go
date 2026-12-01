@@ -97,14 +97,15 @@ func (a *NexusPHPAdapter) hdwingPiecesHashOne(ctx context.Context, config *model
 	if readErr != nil {
 		return 0, parseError("读取瓷器 pieces_hash 响应失败", readErr)
 	}
+	// §59.620 热修：实测响应形态为 data.<pieces_hash> 映射（键=查询 hash 本
+	// 身·2026-12-01 843248 端到端实测）——用户规范示例的 data.DATA 单对象
+	// 形态未出现·双形态兼容解析（DATA 键次查·防站方形态演进）。
 	var apiResp struct {
 		Ret  int    `json:"ret"`
 		Msg  string `json:"msg"`
-		Data struct {
-			DATA struct {
-				TorrentID   int64  `json:"torrent_id"`
-				DownloadURL string `json:"download_url"`
-			} `json:"DATA"`
+		Data map[string]struct {
+			TorrentID   int64  `json:"torrent_id"`
+			DownloadURL string `json:"download_url"`
 		} `json:"data"`
 	}
 	if jErr := json.Unmarshal(respBody, &apiResp); jErr != nil {
@@ -113,5 +114,11 @@ func (a *NexusPHPAdapter) hdwingPiecesHashOne(ctx context.Context, config *model
 	if apiResp.Ret != 0 {
 		return 0, authError(fmt.Sprintf("瓷器 pieces_hash API 返回错误: %s", apiResp.Msg), nil)
 	}
-	return int(apiResp.Data.DATA.TorrentID), nil
+	if it, ok := apiResp.Data[piecesHash]; ok { // 实测主形态：键=查询 hash
+		return int(it.TorrentID), nil
+	}
+	if it, ok := apiResp.Data["DATA"]; ok { // 规范示例形态兼容（未实测出现）
+		return int(it.TorrentID), nil
+	}
+	return 0, nil
 }

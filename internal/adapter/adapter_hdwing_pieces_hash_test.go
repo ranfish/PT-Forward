@@ -29,7 +29,8 @@ func newHdwingNexus(t *testing.T) *NexusPHPAdapter {
 	return NewNexusPHPAdapter(NewHTTPDoer(), zap.NewNop())
 }
 
-// 命中：ret=0+DATA 单对象 torrent_id → map[ph]tid。
+// 命中：ret=0+data.<pieces_hash> 映射（实测形态·2026-12-01 843248 端到端
+// 验证）+ DATA 键兼容（用户规范示例形态）。
 func TestHdwingPiecesHash_Hit(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/comp/pieces-hash" {
@@ -41,7 +42,8 @@ func TestHdwingPiecesHash_Hit(t *testing.T) {
 		if !strings.Contains(r.Header.Get("User-Agent"), "Mozilla") {
 			t.Errorf("浏览器 UA 缺失（§59.543 追记四 UA 判罚教训）")
 		}
-		_, _ = w.Write([]byte(`{"ret":0,"msg":"torrent.querybypieceshash","data":{"DATA":{"torrent_id":843032,"download_url":"https://hdwing.org/download.php?hash=abc.123&uid=1"}},"time":1,"rid":"r"}`))
+		// 实测主形态：data 键=查询 hash 本身
+		_, _ = w.Write([]byte(`{"ret":0,"msg":"torrent.querybypieceshash","data":{"aabbccdd":{"torrent_id":843248,"download_url":"https://hdwing.org/download.php?hash=abc.123&uid=1"}},"time":1,"rid":"r"}`))
 	}))
 	defer srv.Close()
 
@@ -51,8 +53,27 @@ func TestHdwingPiecesHash_Hit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Hit: %v", err)
 	}
-	if out["aabbccdd"] != 843032 {
-		t.Fatalf("tid=%d want 843032", out["aabbccdd"])
+	if out["aabbccdd"] != 843248 {
+		t.Fatalf("tid=%d want 843248", out["aabbccdd"])
+	}
+}
+
+// DATA 键兼容（规范示例形态——主形态实测为 hash 键·此为防站方形态演进
+// 的保守双形态解析锚）。
+func TestHdwingPiecesHash_DataKeyCompat(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"ret":0,"msg":"torrent.querybypieceshash","data":{"DATA":{"torrent_id":999,"download_url":""}}}`))
+	}))
+	defer srv.Close()
+
+	a := newHdwingNexus(t)
+	cfg := hdwingAPITestConfig(srv.URL)
+	out, err := a.SearchByPiecesHash(context.Background(), cfg, []string{"phx"})
+	if err != nil {
+		t.Fatalf("DATA 兼容: %v", err)
+	}
+	if out["phx"] != 999 {
+		t.Fatalf("tid=%d want 999（DATA 键兼容）", out["phx"])
 	}
 }
 
