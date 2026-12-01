@@ -1,0 +1,249 @@
+代码质量审计 34 离线取证 — BatchFetchPanel.vue 递归轮询续期竞态 + 关闭时清理缺口
+===============================================================================
+基线 HEAD = d75ca26c（工作区干净；生产源码自 1ed0ecde 未变）
+取证日期 2026-11-30 · 工具 vitest 4.1.6 / vue 3.5.33 / @vue/test-utils 2.4.10 /
+happy-dom 20.9.0 / node v22.23.5
+审计方零生产代码改动：临时测试 zz_repro34.test.ts 取证后即删。
+
+缺陷形态（精读生产源码）：
+  :300-333 pollProgress() 在 await batchFetchProgress()（:303）后 :316 / :330 无条件
+    自续期 setTimeout —— 无停机门闩；await 期间关闭 / 卸载后，在途回调返回仍续新句柄。
+  :335-341 handleClose() 清 pollTimer —— 用户点关路径是正例（非缺陷）。
+  :206 watch(() => props.open, async (val) => {...}) 的 false 分支无 clearTimeout ——
+    程序化关闭 / 父组件移除挂载不清轮询。
+  :7 <a-modal destroy-on-close> + :10 @cancel="handleClose"；父组件 SeedConfig.vue
+    :307-314 用 v-if="filterClient && filterPath" 控制本组件挂载 → 条件变化即卸载路径确凿。
+  全文无 onUnmounted / onBeforeUnmount（grep 实证仅 :173/:206 watch 与 :336 clearTimeout）。
+  设计权威 docs/31 §59.32 v0.0.627（运行态保护与恢复）+ v0.0.628 #6、§59.495 graceful 停止。
+
+取证分层：
+  A 静态形态锚（?raw 读真实生产源码，非同构替身）：
+    A1 全文无卸载钩子 → 当前 false（红·缺陷存在）
+    A2 watch 关闭分支无 clearTimeout → 当前 false（红·缺陷存在）
+    A3 handleClose 有 clearTimeout → 常绿（正例）
+    A4 注入卸载钩子+watch 关闭清理+门闩 → A1/A2 转绿（证明非恒红虚锚）
+    S1 pollProgress 无停机门闩守卫 → 当前 false（红·续期竞态存在）
+    S2 注入 if(标志) return 守卫 → 转绿（自证）
+    注：门闩正则初版误把 :321 局部 stopped（消息文案选择用）当成门闩造成 S1 假绿，
+    已收紧为 if(标志) return 形态；注入器缩进初版用 4 空格而源码是 2 空格导致 S2 假红，均已修正。
+  B 行为阴阳（同构最小组件 + fake timers + 真实 Vue 生命周期）：
+    B1 阴案：卸载只清当前句柄、无门闩 → 在途 await 返回后仍续期，请求计数 = 2（观测到 bug 机制）
+    B2 阳案：补停机门闩 → 卸载后请求计数 = 0
+    注：B 层证因果机制；针对真实源码的确凿结论以 A 层静态锚为准。
+
+预期终态：3 红（A1/A2/S1）+ 5 绿（A3/A4/S2/B1/B2）——B1 为成功观测到阴案的绿。
+下方两轮原始输出：结论逐字一致，差异仅在耗时（ms）。
+===============================================================================
+
+=== RUN 1 ===
+
+ RUN  v4.1.6 /home/incast/work/engagements/10.0.0.49/PT-Forward/web
+
+stdout | src/views/publish/zz_repro34.test.ts > A 静态形态锚（真实生产 BatchFetchPanel.vue 源码） > A1 应有组件卸载清理钩子（当前翻红——全文零 onUnmounted/onBeforeUnmount）
+[A1] {"hasUnmount":false,"handleCloseClears":true,"watchClearsOnClose":false,"hasStopLatch":false}
+
+stdout | src/views/publish/zz_repro34.test.ts > A 静态形态锚（真实生产 BatchFetchPanel.vue 源码） > A2 watch(props.open) 关闭分支应清理轮询（当前翻红——仅 handleClose 用户点关清）
+[A2] {"hasUnmount":false,"handleCloseClears":true,"watchClearsOnClose":false,"hasStopLatch":false}
+
+stdout | src/views/publish/zz_repro34.test.ts > A 静态形态锚（真实生产 BatchFetchPanel.vue 源码） > A3 正例：handleClose 用户点关路径已 clearTimeout（常绿）
+[A3] {"hasUnmount":false,"handleCloseClears":true,"watchClearsOnClose":false,"hasStopLatch":false}
+
+stdout | src/views/publish/zz_repro34.test.ts > A 静态形态锚（真实生产 BatchFetchPanel.vue 源码） > A4 锚自证：注入卸载钩子+关闭分支清理+门闩后 A1/A2 转绿（证明非恒红虚锚）
+[A4] {"hasUnmount":true,"handleCloseClears":true,"watchClearsOnClose":true,"hasStopLatch":true}
+
+stdout | src/views/publish/zz_repro34.test.ts > A 静态形态锚（真实生产 BatchFetchPanel.vue 源码） > S1 续期竞态锚：pollProgress 应有停机门闩（当前翻红——await 后裸续期）
+[S1] {"hasUnmount":false,"handleCloseClears":true,"watchClearsOnClose":false,"hasStopLatch":false}
+
+stdout | src/views/publish/zz_repro34.test.ts > A 静态形态锚（真实生产 BatchFetchPanel.vue 源码） > S2 锚自证：注入门闩后 S1 转绿
+[S2] {"hasUnmount":true,"handleCloseClears":true,"watchClearsOnClose":true,"hasStopLatch":true}
+
+stdout | src/views/publish/zz_repro34.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B1 阴案：卸载只清当前句柄无门闩——在途请求返回后仍续期（翻红证明 bug 机制）
+[B1] 卸载后 progress 轮询次数= 2
+
+stdout | src/views/publish/zz_repro34.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B2 阳案：补停机门闩——卸载后在途请求返回立即 return，请求计数恒 0
+[B2] 卸载后 progress 轮询次数= 0
+
+ × src/views/publish/zz_repro34.test.ts > A 静态形态锚（真实生产 BatchFetchPanel.vue 源码） > A1 应有组件卸载清理钩子（当前翻红——全文零 onUnmounted/onBeforeUnmount） 13ms
+   → BatchFetchPanel.vue 应有 onUnmounted/onBeforeUnmount 清理 pollTimer: expected false to be true // Object.is equality
+ × src/views/publish/zz_repro34.test.ts > A 静态形态锚（真实生产 BatchFetchPanel.vue 源码） > A2 watch(props.open) 关闭分支应清理轮询（当前翻红——仅 handleClose 用户点关清） 2ms
+   → props.open 变 false 时 watch 分支应 clearTimeout(pollTimer): expected false to be true // Object.is equality
+ ✓ src/views/publish/zz_repro34.test.ts > A 静态形态锚（真实生产 BatchFetchPanel.vue 源码） > A3 正例：handleClose 用户点关路径已 clearTimeout（常绿） 1ms
+ ✓ src/views/publish/zz_repro34.test.ts > A 静态形态锚（真实生产 BatchFetchPanel.vue 源码） > A4 锚自证：注入卸载钩子+关闭分支清理+门闩后 A1/A2 转绿（证明非恒红虚锚） 1ms
+ × src/views/publish/zz_repro34.test.ts > A 静态形态锚（真实生产 BatchFetchPanel.vue 源码） > S1 续期竞态锚：pollProgress 应有停机门闩（当前翻红——await 后裸续期） 1ms
+   → pollProgress 应在 await 后判门闩，防卸载后回调续新句柄: expected false to be true // Object.is equality
+ ✓ src/views/publish/zz_repro34.test.ts > A 静态形态锚（真实生产 BatchFetchPanel.vue 源码） > S2 锚自证：注入门闩后 S1 转绿 1ms
+ ✓ src/views/publish/zz_repro34.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B1 阴案：卸载只清当前句柄无门闩——在途请求返回后仍续期（翻红证明 bug 机制） 23ms
+ ✓ src/views/publish/zz_repro34.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B2 阳案：补停机门闩——卸载后在途请求返回立即 return，请求计数恒 0 3ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/views/publish/zz_repro34.test.ts > A 静态形态锚（真实生产 BatchFetchPanel.vue 源码） > A1 应有组件卸载清理钩子（当前翻红——全文零 onUnmounted/onBeforeUnmount）
+AssertionError: BatchFetchPanel.vue 应有 onUnmounted/onBeforeUnmount 清理 pollTimer: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ src/views/publish/zz_repro34.test.ts:47:95
+     45|   it('A1 应有组件卸载清理钩子（当前翻红——全文零 onUnmounted/onBeforeUnmount）', () => {
+     46|     console.log('[A1]', JSON.stringify(cur))
+     47|     expect(cur.hasUnmount, 'BatchFetchPanel.vue 应有 onUnmounted/onBefor…
+       |                                                                                               ^
+     48|   })
+     49|   it('A2 watch(props.open) 关闭分支应清理轮询（当前翻红——仅 handleClose 用户点关清）', () =…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  src/views/publish/zz_repro34.test.ts > A 静态形态锚（真实生产 BatchFetchPanel.vue 源码） > A2 watch(props.open) 关闭分支应清理轮询（当前翻红——仅 handleClose 用户点关清）
+AssertionError: props.open 变 false 时 watch 分支应 clearTimeout(pollTimer): expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ src/views/publish/zz_repro34.test.ts:51:94
+     49|   it('A2 watch(props.open) 关闭分支应清理轮询（当前翻红——仅 handleClose 用户点关清）', () =…
+     50|     console.log('[A2]', JSON.stringify(cur))
+     51|     expect(cur.watchClearsOnClose, 'props.open 变 false 时 watch 分支应 cle…
+       |                                                                                              ^
+     52|   })
+     53|   it('A3 正例：handleClose 用户点关路径已 clearTimeout（常绿）', () => {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  src/views/publish/zz_repro34.test.ts > A 静态形态锚（真实生产 BatchFetchPanel.vue 源码） > S1 续期竞态锚：pollProgress 应有停机门闩（当前翻红——await 后裸续期）
+AssertionError: pollProgress 应在 await 后判门闩，防卸载后回调续新句柄: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ src/views/publish/zz_repro34.test.ts:65:71
+     63|   it('S1 续期竞态锚：pollProgress 应有停机门闩（当前翻红——await 后裸续期）', () => {
+     64|     console.log('[S1]', JSON.stringify(cur))
+     65|     expect(cur.hasStopLatch, 'pollProgress 应在 await 后判门闩，防卸载后回调续新句柄').…
+       |                                                                       ^
+     66|   })
+     67|   it('S2 锚自证：注入门闩后 S1 转绿', () => {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed | 5 passed (8)
+   Start at  22:12:22
+   Duration  942ms (transform 71ms, setup 0ms, import 233ms, tests 48ms, environment 405ms)
+
+
+===============================================================================
+
+=== RUN 2 ===
+
+ RUN  v4.1.6 /home/incast/work/engagements/10.0.0.49/PT-Forward/web
+
+stdout | src/views/publish/zz_repro34.test.ts > A 静态形态锚（真实生产 BatchFetchPanel.vue 源码） > A1 应有组件卸载清理钩子（当前翻红——全文零 onUnmounted/onBeforeUnmount）
+[A1] {"hasUnmount":false,"handleCloseClears":true,"watchClearsOnClose":false,"hasStopLatch":false}
+
+stdout | src/views/publish/zz_repro34.test.ts > A 静态形态锚（真实生产 BatchFetchPanel.vue 源码） > A2 watch(props.open) 关闭分支应清理轮询（当前翻红——仅 handleClose 用户点关清）
+[A2] {"hasUnmount":false,"handleCloseClears":true,"watchClearsOnClose":false,"hasStopLatch":false}
+
+stdout | src/views/publish/zz_repro34.test.ts > A 静态形态锚（真实生产 BatchFetchPanel.vue 源码） > A3 正例：handleClose 用户点关路径已 clearTimeout（常绿）
+[A3] {"hasUnmount":false,"handleCloseClears":true,"watchClearsOnClose":false,"hasStopLatch":false}
+
+stdout | src/views/publish/zz_repro34.test.ts > A 静态形态锚（真实生产 BatchFetchPanel.vue 源码） > A4 锚自证：注入卸载钩子+关闭分支清理+门闩后 A1/A2 转绿（证明非恒红虚锚）
+[A4] {"hasUnmount":true,"handleCloseClears":true,"watchClearsOnClose":true,"hasStopLatch":true}
+
+stdout | src/views/publish/zz_repro34.test.ts > A 静态形态锚（真实生产 BatchFetchPanel.vue 源码） > S1 续期竞态锚：pollProgress 应有停机门闩（当前翻红——await 后裸续期）
+[S1] {"hasUnmount":false,"handleCloseClears":true,"watchClearsOnClose":false,"hasStopLatch":false}
+
+stdout | src/views/publish/zz_repro34.test.ts > A 静态形态锚（真实生产 BatchFetchPanel.vue 源码） > S2 锚自证：注入门闩后 S1 转绿
+[S2] {"hasUnmount":true,"handleCloseClears":true,"watchClearsOnClose":true,"hasStopLatch":true}
+
+stdout | src/views/publish/zz_repro34.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B1 阴案：卸载只清当前句柄无门闩——在途请求返回后仍续期（翻红证明 bug 机制）
+[B1] 卸载后 progress 轮询次数= 2
+
+stdout | src/views/publish/zz_repro34.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B2 阳案：补停机门闩——卸载后在途请求返回立即 return，请求计数恒 0
+[B2] 卸载后 progress 轮询次数= 0
+
+ × src/views/publish/zz_repro34.test.ts > A 静态形态锚（真实生产 BatchFetchPanel.vue 源码） > A1 应有组件卸载清理钩子（当前翻红——全文零 onUnmounted/onBeforeUnmount） 13ms
+   → BatchFetchPanel.vue 应有 onUnmounted/onBeforeUnmount 清理 pollTimer: expected false to be true // Object.is equality
+ × src/views/publish/zz_repro34.test.ts > A 静态形态锚（真实生产 BatchFetchPanel.vue 源码） > A2 watch(props.open) 关闭分支应清理轮询（当前翻红——仅 handleClose 用户点关清） 2ms
+   → props.open 变 false 时 watch 分支应 clearTimeout(pollTimer): expected false to be true // Object.is equality
+ ✓ src/views/publish/zz_repro34.test.ts > A 静态形态锚（真实生产 BatchFetchPanel.vue 源码） > A3 正例：handleClose 用户点关路径已 clearTimeout（常绿） 1ms
+ ✓ src/views/publish/zz_repro34.test.ts > A 静态形态锚（真实生产 BatchFetchPanel.vue 源码） > A4 锚自证：注入卸载钩子+关闭分支清理+门闩后 A1/A2 转绿（证明非恒红虚锚） 1ms
+ × src/views/publish/zz_repro34.test.ts > A 静态形态锚（真实生产 BatchFetchPanel.vue 源码） > S1 续期竞态锚：pollProgress 应有停机门闩（当前翻红——await 后裸续期） 1ms
+   → pollProgress 应在 await 后判门闩，防卸载后回调续新句柄: expected false to be true // Object.is equality
+ ✓ src/views/publish/zz_repro34.test.ts > A 静态形态锚（真实生产 BatchFetchPanel.vue 源码） > S2 锚自证：注入门闩后 S1 转绿 1ms
+ ✓ src/views/publish/zz_repro34.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B1 阴案：卸载只清当前句柄无门闩——在途请求返回后仍续期（翻红证明 bug 机制） 22ms
+ ✓ src/views/publish/zz_repro34.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B2 阳案：补停机门闩——卸载后在途请求返回立即 return，请求计数恒 0 3ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/views/publish/zz_repro34.test.ts > A 静态形态锚（真实生产 BatchFetchPanel.vue 源码） > A1 应有组件卸载清理钩子（当前翻红——全文零 onUnmounted/onBeforeUnmount）
+AssertionError: BatchFetchPanel.vue 应有 onUnmounted/onBeforeUnmount 清理 pollTimer: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ src/views/publish/zz_repro34.test.ts:47:95
+     45|   it('A1 应有组件卸载清理钩子（当前翻红——全文零 onUnmounted/onBeforeUnmount）', () => {
+     46|     console.log('[A1]', JSON.stringify(cur))
+     47|     expect(cur.hasUnmount, 'BatchFetchPanel.vue 应有 onUnmounted/onBefor…
+       |                                                                                               ^
+     48|   })
+     49|   it('A2 watch(props.open) 关闭分支应清理轮询（当前翻红——仅 handleClose 用户点关清）', () =…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯
+
+ FAIL  src/views/publish/zz_repro34.test.ts > A 静态形态锚（真实生产 BatchFetchPanel.vue 源码） > A2 watch(props.open) 关闭分支应清理轮询（当前翻红——仅 handleClose 用户点关清）
+AssertionError: props.open 变 false 时 watch 分支应 clearTimeout(pollTimer): expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ src/views/publish/zz_repro34.test.ts:51:94
+     49|   it('A2 watch(props.open) 关闭分支应清理轮询（当前翻红——仅 handleClose 用户点关清）', () =…
+     50|     console.log('[A2]', JSON.stringify(cur))
+     51|     expect(cur.watchClearsOnClose, 'props.open 变 false 时 watch 分支应 cle…
+       |                                                                                              ^
+     52|   })
+     53|   it('A3 正例：handleClose 用户点关路径已 clearTimeout（常绿）', () => {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯
+
+ FAIL  src/views/publish/zz_repro34.test.ts > A 静态形态锚（真实生产 BatchFetchPanel.vue 源码） > S1 续期竞态锚：pollProgress 应有停机门闩（当前翻红——await 后裸续期）
+AssertionError: pollProgress 应在 await 后判门闩，防卸载后回调续新句柄: expected false to be true // Object.is equality
+
+- Expected
++ Received
+
+- true
++ false
+
+ ❯ src/views/publish/zz_repro34.test.ts:65:71
+     63|   it('S1 续期竞态锚：pollProgress 应有停机门闩（当前翻红——await 后裸续期）', () => {
+     64|     console.log('[S1]', JSON.stringify(cur))
+     65|     expect(cur.hasStopLatch, 'pollProgress 应在 await 后判门闩，防卸载后回调续新句柄').…
+       |                                                                       ^
+     66|   })
+     67|   it('S2 锚自证：注入门闩后 S1 转绿', () => {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed | 5 passed (8)
+   Start at  22:12:26
+   Duration  955ms (transform 72ms, setup 0ms, import 240ms, tests 46ms, environment 424ms)

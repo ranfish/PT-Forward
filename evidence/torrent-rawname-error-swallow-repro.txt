@@ -1,0 +1,86 @@
+代码质量审计 35 离线取证 — 发布链元数据修复性落库 .Error 静默吞 + 内存先赋值
+===============================================================================
+基线 HEAD = d75ca26c · 取证日期 2026-11-30 · 工具 go1.25 / gorm sqlite / zaptest observer
+审计方零生产代码改动：临时测试 zz_repro35_test.go 取证后即删。
+
+缺陷形态（精读生产源码）：
+  internal/publish/torrent_arbitration.go:63-68：
+    if meta.TorrentRawName == "" && tm.Name != "" && meta.InfoHash != "" && e.db != nil {
+        _ = e.db.WithContext(ctx).Model(&model.TorrentMetadata{}).
+            Where("info_hash = ?", meta.InfoHash).
+            Update("torrent_raw_name", tm.Name).Error     // :64-66 丢弃 error，无日志
+        meta.TorrentRawName = tm.Name                      // :67 无条件内存认账
+    }
+  → DB 写失败时内存已认账、DB 未写、零日志：三分裂形态且不可观测。
+  internal/publish/executor_helpers.go:285-289 english_title 二连触发路径接收 .Error 并
+    logger.Warn 是正例；同函数 :293-297 常规英文标题路径 `_ = ...Update(...).Error`
+    是同型（登记观察项，不并入本篇刀1）。
+
+取证设计（非 mock 猜测，写失败可注入、可验证）：
+  独立文件 sqlite + AutoMigrate(torrent_metadata) + 插入 HASH-A 行 +
+  BEFORE UPDATE OF torrent_raw_name, english_title TRIGGER ... RAISE(ABORT) ——
+  注入自证先行：直接 UPDATE 该列必须返回 error（否则测试直接 FAIL，杜绝空测）。
+  直调生产 (*PublishExecutor).arbitrateWithTorrent(ctx, meta, tp, torrentData)，
+  torrentData 为合法单文件 bencode（name=test.txt）经生产 fingerprint.ComputeFromTorrent 解析。
+
+  A 阴案：meta.TorrentRawName="test.txt" / DB 值="" / Warn 数=0 —— 三分裂形态实证
+  B 正例对照：同样 DB 写失败按 english_title :285-289 形态处理 → Warn 数=1
+  C 阳案：同构修复形态（先判 err，失败不认账）→ meta.TorrentRawName=""
+  S1 raw_name .Error 丢弃形态检出（缺陷锚）·S2 无条件内存赋值检出（缺陷锚）
+  S3 english_title Warn 正例检出（常绿）·S4 单行注入改为接收 err 后 S1 转绿（自证）
+
+诚实边界：DB 写失败的实际发生频率、该分裂在生产引发的具体后果均未验证，不宣称事故。
+当初次实现时两处工程缺陷已自审修正：正例对照触发器未覆盖 english_title 列（B 恒绿假阳性）、
+静态注入多行跨缩进替换未生效（S4 假红）；修正后 A/B/C/S1-S4 全绿。
+下方两轮原始输出：结论逐字一致，差异仅在耗时（s）。
+===============================================================================
+
+=== RUN 1 ===
+# github.com/mattn/go-sqlite3
+sqlite3-binding.c: In function 'sqlite3ShadowTableName':
+sqlite3-binding.c:123133:9: warning: assignment discards 'const' qualifier from pointer target type [-Wdiscarded-qualifiers]
+123133 |   zTail = strrchr(zName, '_');
+       |         ^
+=== RUN   TestRepro35_A_Divergence
+    zz_repro35_test.go:73: [A] meta.TorrentRawName="test.txt"  DB.torrent_raw_name=""  Warn数=0
+--- PASS: TestRepro35_A_Divergence (0.01s)
+=== RUN   TestRepro35_B_PositiveContrast
+    zz_repro35_test.go:99: [B] 同样 DB write 失败下 Warn数=1（对照 A 的 0）
+--- PASS: TestRepro35_B_PositiveContrast (0.01s)
+=== RUN   TestRepro35_C_YangCase
+    zz_repro35_test.go:114: [C] 修复形态下 meta.TorrentRawName=""（期望空，DB 未写则不认账）
+--- PASS: TestRepro35_C_YangCase (0.00s)
+=== RUN   TestRepro35_S_StaticAnchors
+    zz_repro35_test.go:147: [S1] raw_name .Error 被丢弃=true（缺陷锚·应红）
+    zz_repro35_test.go:148: [S2] 无条件内存赋值=true（缺陷锚·应红）
+    zz_repro35_test.go:149: [S3] english_title Warn 正例=true（应绿）
+    zz_repro35_test.go:168: [S4] 注入后丢弃形态消失=true 且接收形态出现=true（自证·应绿）
+--- PASS: TestRepro35_S_StaticAnchors (0.00s)
+PASS
+ok  	github.com/ranfish/pt-forward/internal/publish	0.063s
+
+===============================================================================
+
+=== RUN 2 ===
+# github.com/mattn/go-sqlite3
+sqlite3-binding.c: In function 'sqlite3ShadowTableName':
+sqlite3-binding.c:123133:9: warning: assignment discards 'const' qualifier from pointer target type [-Wdiscarded-qualifiers]
+123133 |   zTail = strrchr(zName, '_');
+       |         ^
+=== RUN   TestRepro35_A_Divergence
+    zz_repro35_test.go:73: [A] meta.TorrentRawName="test.txt"  DB.torrent_raw_name=""  Warn数=0
+--- PASS: TestRepro35_A_Divergence (0.01s)
+=== RUN   TestRepro35_B_PositiveContrast
+    zz_repro35_test.go:99: [B] 同样 DB write 失败下 Warn数=1（对照 A 的 0）
+--- PASS: TestRepro35_B_PositiveContrast (0.00s)
+=== RUN   TestRepro35_C_YangCase
+    zz_repro35_test.go:114: [C] 修复形态下 meta.TorrentRawName=""（期望空，DB 未写则不认账）
+--- PASS: TestRepro35_C_YangCase (0.00s)
+=== RUN   TestRepro35_S_StaticAnchors
+    zz_repro35_test.go:147: [S1] raw_name .Error 被丢弃=true（缺陷锚·应红）
+    zz_repro35_test.go:148: [S2] 无条件内存赋值=true（缺陷锚·应红）
+    zz_repro35_test.go:149: [S3] english_title Warn 正例=true（应绿）
+    zz_repro35_test.go:168: [S4] 注入后丢弃形态消失=true 且接收形态出现=true（自证·应绿）
+--- PASS: TestRepro35_S_StaticAnchors (0.00s)
+PASS
+ok  	github.com/ranfish/pt-forward/internal/publish	0.043s

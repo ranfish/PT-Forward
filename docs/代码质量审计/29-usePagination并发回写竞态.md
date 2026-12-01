@@ -1,8 +1,9 @@
 # 29 `usePagination` 并发回写竞态，旧请求晚返回覆盖新页数据
 
-- **状态**：**已精读定案（三刀待用户实施后复审·纯文档零代码）**。2026-11-30 用户从只读盘点短名单（C1-C5）定题 C1「`usePagination` 并发回写竞态」。代码基线 `c3b40c76`（28 篇定案文档已推送·纯文档零生产代码改动；生产源码自 `1ed0ecde` 起未变）。盘点同期销案两项：`screenshot.go` 临时目录清理经复核证伪（真正的临时目录在 `internal/publish/screenshot.go`、清理链完整）；A1 通知子系统此前已由用户销案——本篇均不审核。
+- **状态**：**已整改收官（审计方独立复审通过无附条件·纯前端修复）**。2026-11-30 用户从只读盘点短名单（C1-C5）定题 C1「`usePagination` 并发回写竞态」。代码基线 `c3b40c76`（28 篇定案文档已推送·纯文档零生产代码改动；生产源码自 `1ed0ecde` 起未变）。盘点同期销案两项：`screenshot.go` 临时目录清理经复核证伪（真正的临时目录在 `internal/publish/screenshot.go`、清理链完整）；A1 通知子系统此前已由用户销案——本篇均不审核。
 - **日期**：2026-11-30
 - **定案过程**：用户定题后按开发流程铁律先查设计文档（`docs/31` 分页/列表加载/竞态口径），再精读 `usePagination.ts` 本体与 6 个消费页面，最后以离线 vitest 取证（直接 import 生产 composable 驱动行为阴阳 + `?raw` 读真实源码静态形态锚）。照 01-28 单案模式：先讨论方案、技术文档直接给定案、不另起方案/规格篇。
+- **复审记录**：开发者于 2026-12-01 推送整改提交 `5a94e938`（v0.0.1720），审计方独立复审通过：专用 11/11、全量 Vitest 124/124、`vue-tsc -b` 与 lint 0 error、三阴性 A/B/C 翻红、复原 SHA256一致；证据见 `evidence/pagination-race-audit-verification.txt`。
 - **审计范围**：`web/src/composables/usePagination.ts`（`:16-29` `fetch()` 回写链、`:27-29` `finally`、`:32-36` `onPageChange`）；消费页面 6 处——`web/src/views/reseed/ReseedTaskList.vue:23/497/509/519/529/536`、`web/src/views/fingerprints/FingerprintList.vue:35/118/125/131`、`web/src/views/downloaders/DownloaderList.vue:22/238/250/272/276`、`web/src/views/subscriptions/SubscriptionList.vue:26/360/372/396/412`、`web/src/views/settings/FilterRuleList.vue:26/299`、`web/src/views/seeding/SeedingTorrentList.vue:79/91/123`；设计权威核查 `docs/31-模块设计决策记录.md`（`:42058-42067` §34.11.19 分页参数统一规范、`:86245` P2-09 挂账）。本篇是前端第四篇系统性审计，与 25（HTTP 刷新队列）、27（WS 门闩）、28（卸载 timer）正交。
 - **审计方法**：只读源码精读 + 设计文档对照 + 离线 vitest 取证。取证直接 `import` **真实生产 `usePagination`**（仅 mock i18n 文案分支），用可控 `deferred()` Promise 精确编排两个请求的 settle 顺序——A1/A2/A3 阴案翻红即生产形态确凿，无需同构替身；阳案在测试内写同构「请求序号门闩」修复版（B1-B3 全绿）证明整改形态有效；静态形态锚 S1/S2/S3 用 `?raw` 读真实源码文本、注入自证非虚锚。临时测试取证后即删，生产七文件 SHA256 前后一致（工作区零生产改动）。工具版本与原始输出见 `evidence/tool-versions.txt`、`evidence/pagination-race-repro.txt`。
 - **Impact / Intensity**：Impact L0（只读·审计方不改生产源码）、Intensity I0/I1（白盒源码精读 + 本地离线复现，不碰靶机/生产/真实用户数据）。

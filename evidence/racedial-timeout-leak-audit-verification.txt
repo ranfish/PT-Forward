@@ -1,0 +1,41 @@
+# 审计 30 复审原始记录（审计方独立复审）
+# 审计时间：2026-12-01 CST
+# 复审提交：69542910bb75ef40d8e8f02d60ce9c21bd00686e（审计 30 案A 整改，远端 origin/main）
+# 复审 HEAD：94c482c0（拉取后）
+# 结论：通过（无附条件）
+
+[提交核对]
+- 远端提交已推送：69542910bb75ef40d8e8f02d60ce9c21bd00686e
+- 修复文件：internal/httpclient/smart_dial.go
+- 新增锚：internal/httpclient/smart_dial_test.go（超时/成功/阳案/AST 自证）
+- 超时分支 return 前新增 go drainLosers(resultCh)
+- 成功分支、resultCh、wg.Wait()+close(resultCh)、错误类型均未改
+
+[生产形式核对]
+- 超时分支含 go drainLosers(resultCh)：存在
+- 成功分支仍含 go drainLosers(resultCh)：存在
+- drainLosers 实现保持异步通道消费：存在
+
+[Go 正向验证]
+- command: go test -run 'TestRaceDial|TestSmartDial' -count=1 -v ./internal/httpclient
+- 结果：7 个相关用例 PASS，包 PASS，约 0.699s
+- TestRaceDial_TimeoutBranchDrainsLateConns：PASS（2/2 迟到 conn 被回收）
+- TestRaceDial_SuccessBranchDrainsLosers：PASS（正例 2/2）
+- TestRaceDialFixed_TimeoutBranchDrain：PASS（阳案）
+- S1/S2/S3 静态锚：PASS
+- go test ./internal/httpclient：PASS，约 5.954s
+- go vet ./internal/httpclient/...：PASS（仅 sqlite3 C 编译 warning，无 vet error）
+
+[三阴性复审]
+A（删除超时 drain）：TestRaceDial_TimeoutBranchDrainsLateConns closed=0/2 红；S2 红；A_EXIT=1；复原后回绿。
+B（改同步 drain）：超时返回约 180.992ms（异步正向约 65-75ms）；S2 红；B_EXIT=1；复原后回绿。
+C（替换为空 goroutine）：closed=0/2 红；S2 红；C_EXIT=1；复原后回绿。
+
+[SHA256]
+- smart_dial.go 正向终态：f639974bef594c7263ffd7e9e0127341550e6de3751ad9a8d1e7499edab519cf
+- smart_dial_test.go：8fdef5db6f058cf7df4014d767c90360633a2d8f8f9315f5e1bd476be40ddafb
+- 三轮阴性注入复原后 smart_dial.go 均回到正向 SHA256。
+
+[工作区边界]
+- 阴性注入未保留在生产源码中
+- 正向复审测试已回绿

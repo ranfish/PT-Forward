@@ -1,0 +1,56 @@
+# 审计 29 复审原始记录（审计方独立复审）
+# 审计时间：2026-12-01 CST
+# 复审提交：5a94e9385c728222a441d4b4dd8f95eacbac8179（审计 29 案A 整改，远端 origin/main）
+# 复审 HEAD：94c482c0（拉取后）
+# 结论：通过（无附条件）
+
+[提交核对]
+- 远端提交已推送：5a94e9385c728222a441d4b4dd8f95eacbac8179
+- 修复文件：web/src/composables/usePagination.ts
+- 新增测试：web/src/composables/usePagination.test.ts
+- 使用 requestSeq 闭包序号门闩：data/total/catch/error/finally 均受保护
+- onPageChange 转调 fetch，自动继承门闩
+
+[逐处形式核对]
+- let requestSeq = 0：存在
+- const seq = ++requestSeq：存在
+- if (seq !== requestSeq) return（成功回写）：存在
+- if (seq !== requestSeq) return（catch）：存在
+- if (seq === requestSeq) loading.value = false：存在
+
+[前端专用用例]
+- command: cd web && PATH=/home/incast/.local/node22/bin:$PATH ./node_modules/.bin/vitest run src/composables/usePagination.test.ts --reporter=verbose
+- Test Files: 1 passed
+- Tests: 11 passed
+- A1-A5 生产 composable 行为锚全绿
+- B1-B3 同构门闩标杆全绿
+- S1-S3 静态形态锚全绿
+
+[全量 Vitest]
+- 9 files / 124 tests passed
+- usePagination.test.ts 纳入全量回归，11/11
+
+[类型与 lint]
+- vue-tsc -b：exit 0
+- npm run lint：0 errors；221 existing warnings；无新增 error
+
+[前端构建]
+- npm run build：vue-tsc -b + vite build exit 0
+- vite：3997 modules transformed，built in 2.94s
+- 复制 web/dist 到 frontend/dist
+- CGO_ENABLED=1 go build：成功，产物 /tmp/pt-forward-audit29；仅 sqlite3 C 编译 warning，无 Go build error
+
+[三阴性复审]
+A（删序号自增，const seq=1）：A1/A4/A5/S1 翻红；A_EXIT=1；复原后回绿。
+B（删成功回写门闩）：A1 旧页覆盖复现；S1 guardCount 从 2 降至 1；B_EXIT=1；复原后回绿。
+C（finally 回退为无条件 loading=false）：A2 loading 提前归位；S1 条件 finally 锚翻红；C_EXIT=1；复原后回绿。
+
+[SHA256]
+- usePagination.ts 正向终态：8492c4923cc294f4aa68dbd6c1ddec4bdf0cc122876629ef77e0bbfc406b2bd3
+- 三轮注入复原后逐轮一致回到上述 SHA256
+- usePagination.test.ts：c815a88f8bb147edd7e6bc78b4531387480b1ec5de7291d6bd47602811b8648b
+
+[工作区边界]
+- 审计方未在生产文件中保留任何阴性注入
+- 当前仅保留本轮未提交审计文档/证据；34/35/36 原工作区文件未丢失
+- 29 定案状态可改为已通过/无附条件

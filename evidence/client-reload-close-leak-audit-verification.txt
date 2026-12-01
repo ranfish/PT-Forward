@@ -1,0 +1,43 @@
+# 审计 31 复审原始记录（审计方独立复审）
+# 审计时间：2026-12-01 CST
+# 复审提交：bad60e23459d76392dc7f31481544d88e1891fec（审计 31 案A 整改，远端 origin/main）
+# 复审 HEAD：94c482c0（拉取后）
+# 结论：通过（无附条件）
+
+[提交核对]
+- 远端提交已推送：bad60e23459d76392dc7f31481544d88e1891fec
+- 修复文件：internal/client/manager.go
+- 新增锚：internal/client/manager_test.go（覆盖、正例、阳案、AST位置、连接失败边界）
+- LoadClients 仅在 connectClient 成功后、覆盖赋值前插入 old.Close()
+- createClient/连接逻辑/清理段/Reload/ReloadClient/调用点未改
+
+[生产形式核对]
+- if old, ok := m.clients[cfg.ID]; ok：存在
+- old.Close() 位于 m.clients[cfg.ID] = client 之前：存在
+- Close 位于 connect 成功分支之后：存在
+- ReloadClient 正例保持：存在
+
+[Go 正向验证]
+- command: go test -run 'TestLoadClients|TestReloadClient|TestRepro31|TestManager_Static|TestManager' -count=1 -v ./internal/client
+- 结果：PASS，包通过，约 0.078s
+- TestLoadClients_OverwritesOldInstanceWithClose：PASS（closed=1/1）
+- TestReloadClient_ClosesOldInstance：PASS（正例 1/1）
+- TestRepro31LoadClientsFixed：PASS（阳案）
+- S1/S2/S3 静态锚：PASS
+- TestLoadClients_ConnectFailureKeepsOldInstance：PASS（失败不误关）
+- go test ./internal/client：PASS，约 0.080s
+- go vet ./internal/client/...：PASS（仅 sqlite3 C 编译 warning，无 vet error）
+
+[三阴性复审]
+A（删除覆盖前 Close）：closed=0/1 红；S2 红；A_EXIT=1；复原后回绿。
+B（Close 前置到连接建立前）：连接失败误关 closed=1 红；覆盖场景还出现 closed=2/1重复关闭；静态锚因位置形态仍绿但行为锚红；B_EXIT=1；复原后回绿。
+C（替换为空形态 _=old）：closed=0/1 红；S2 红；C_EXIT=1；复原后回绿。
+
+[SHA256]
+- manager.go 正向终态：187e14f6fb0ff5ec93180a4a71fc0090d1cc35f55ef46970e4231a334f60c5c9
+- manager_test.go：c33d33757c5804eaf8625ae6809fcddd10e1956bdd29541f233da8be41c8a849
+- 三轮阴性注入复原后 manager.go 均回到正向 SHA256。
+
+[工作区边界]
+- 阴性注入未保留在生产源码中
+- 正向复审测试已回绿

@@ -1,0 +1,147 @@
+代码质量审计 36 离线取证 — DownloadTaskList.vue 卸载钩子注册时机
+===============================================================================
+基线 HEAD = d75ca26c · 取证日期 2026-11-30
+工具 vitest 4.1.6 / vue 3.5.33 / @vue/test-utils 2.4.10 / happy-dom 20.9.0
+审计方零生产代码改动：临时测试 zz_repro36.test.ts 取证后即删。
+
+缺陷形态（精读生产源码）：
+  web/src/views/downloads/DownloadTaskList.vue:609-630
+    onMounted(async () => {
+      :611 await ...
+      :617 await ...
+      :625 const refreshTimer = setInterval(() => {...}, ...)
+      :629 onUnmounted(() => clearInterval(refreshTimer))   // 注册在 async 回调内、两次 await 之后
+    })
+  :258 import 确有 onUnmounted —— 不是忘了 import，而是注册时机在 await 之后：
+  Vue 生命周期注入仅在 setup() 同步执行期有效，async onMounted 回调在 await 之后
+  已脱离 active component instance → onUnmounted 注册失败（Vue 显式 warn），
+  refreshTimer 成为无清理悬挂句柄，卸载后仍按周期触发。
+
+取证分层：
+  A 静态形态锚（?raw 读真实生产源码）：
+    A1 await 之后注册 onUnmounted → 当前 true（红·缺陷存在）
+    A2 onMounted 内确有 setInterval + onUnmounted 配对骨架 → 常绿（正例：非完全缺失）
+    A3 注入 setup 顶层注册后 A1 转绿（证明非恒红虚锚）
+  B 行为阴阳（同构最小组件 + fake timers + 真实 Vue 生命周期）：
+    B1 阴案：await 后注册 → Vue warn 明确提示 register lifecycle hooks before the first await，
+      卸载后 interval 仍触发 ticks=5（观测到 bug 机制 + 框架层确认）
+    B2 阳案：setup 顶层注册 → 零 warn、卸载后 ticks=0
+  注：B 层同构组件证因果机制；针对真实源码的结论以 A 层静态锚为准。
+  Vue warn 原文已保留在下方输出，是框架对卸载钩子注册时机无效的直接确认，非推断。
+
+诚实边界：真实用户切页频率、定时器触发后是否有可观测业务后果未验证，不宣称事故。
+下方两轮原始输出：结论逐字一致，差异仅在耗时（ms）。
+===============================================================================
+
+=== RUN 1 ===
+
+ RUN  v4.1.6 /home/incast/work/engagements/10.0.0.49/PT-Forward/web
+
+stdout | src/views/downloads/zz_repro36.test.ts > A 静态形态锚（真实生产 DownloadTaskList.vue 源码） > A1 卸载钩子不应注册在 async onMounted 的 await 之后（当前翻红）
+[A1] {"unmountInsideMounted":true,"unmountAtTopLevel":false,"awaitBeforeRegister":true}
+
+stdout | src/views/downloads/zz_repro36.test.ts > A 静态形态锚（真实生产 DownloadTaskList.vue 源码） > A2 正例骨架：onMounted 内确有 setInterval + onUnmounted 配对（常绿）
+[A2] {"unmountInsideMounted":true,"unmountAtTopLevel":false,"awaitBeforeRegister":true}
+
+stdout | src/views/downloads/zz_repro36.test.ts > A 静态形态锚（真实生产 DownloadTaskList.vue 源码） > A3 锚自证：注入 setup 顶层注册后 A1 转绿（证明锚非恒红）
+[A3] {"unmountInsideMounted":false,"unmountAtTopLevel":true,"awaitBeforeRegister":false}
+
+stdout | src/views/downloads/zz_repro36.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B1 阴案：onUnmounted 在 async onMounted 的 await 之后注册——卸载后 interval 仍触发（翻红证明 bug 机制）
+[B1] Vue warn= ["[Vue warn]: onUnmounted is called when there is no active component instance to be associated with. Lifecycle injection APIs can only be used during execution of setup(). If you are using async setup(), make sure to register lifecycle hooks before the first await statement."]
+[B1] 卸载后 interval ticks= 5
+
+stdout | src/views/downloads/zz_repro36.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B2 阳案：onUnmounted 注册在 setup 顶层——卸载后 interval 归零
+[B2] Vue warn= []
+[B2] 卸载后 interval ticks= 0
+
+ × src/views/downloads/zz_repro36.test.ts > A 静态形态锚（真实生产 DownloadTaskList.vue 源码） > A1 卸载钩子不应注册在 async onMounted 的 await 之后（当前翻红） 13ms
+   → onUnmounted 在 onMounted 内 await 之后注册=时机失效形态: expected true to be false // Object.is equality
+ ✓ src/views/downloads/zz_repro36.test.ts > A 静态形态锚（真实生产 DownloadTaskList.vue 源码） > A2 正例骨架：onMounted 内确有 setInterval + onUnmounted 配对（常绿） 1ms
+ ✓ src/views/downloads/zz_repro36.test.ts > A 静态形态锚（真实生产 DownloadTaskList.vue 源码） > A3 锚自证：注入 setup 顶层注册后 A1 转绿（证明锚非恒红） 1ms
+ ✓ src/views/downloads/zz_repro36.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B1 阴案：onUnmounted 在 async onMounted 的 await 之后注册——卸载后 interval 仍触发（翻红证明 bug 机制） 25ms
+ ✓ src/views/downloads/zz_repro36.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B2 阳案：onUnmounted 注册在 setup 顶层——卸载后 interval 归零 4ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/views/downloads/zz_repro36.test.ts > A 静态形态锚（真实生产 DownloadTaskList.vue 源码） > A1 卸载钩子不应注册在 async onMounted 的 await 之后（当前翻红）
+AssertionError: onUnmounted 在 onMounted 内 await 之后注册=时机失效形态: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ src/views/downloads/zz_repro36.test.ts:23:112
+     21|   it('A1 卸载钩子不应注册在 async onMounted 的 await 之后（当前翻红）', () => {
+     22|     console.log('[A1]', JSON.stringify(cur))
+     23|     expect(cur.awaitBeforeRegister && cur.unmountInsideMounted, 'onUnm…
+       |                                                                                                                ^
+     24|   })
+     25|   it('A2 正例骨架：onMounted 内确有 setInterval + onUnmounted 配对（常绿）', () => {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 4 passed (5)
+   Start at  22:12:24
+   Duration  971ms (transform 69ms, setup 0ms, import 250ms, tests 46ms, environment 406ms)
+
+
+===============================================================================
+
+=== RUN 2 ===
+
+ RUN  v4.1.6 /home/incast/work/engagements/10.0.0.49/PT-Forward/web
+
+stdout | src/views/downloads/zz_repro36.test.ts > A 静态形态锚（真实生产 DownloadTaskList.vue 源码） > A1 卸载钩子不应注册在 async onMounted 的 await 之后（当前翻红）
+[A1] {"unmountInsideMounted":true,"unmountAtTopLevel":false,"awaitBeforeRegister":true}
+
+stdout | src/views/downloads/zz_repro36.test.ts > A 静态形态锚（真实生产 DownloadTaskList.vue 源码） > A2 正例骨架：onMounted 内确有 setInterval + onUnmounted 配对（常绿）
+[A2] {"unmountInsideMounted":true,"unmountAtTopLevel":false,"awaitBeforeRegister":true}
+
+stdout | src/views/downloads/zz_repro36.test.ts > A 静态形态锚（真实生产 DownloadTaskList.vue 源码） > A3 锚自证：注入 setup 顶层注册后 A1 转绿（证明锚非恒红）
+[A3] {"unmountInsideMounted":false,"unmountAtTopLevel":true,"awaitBeforeRegister":false}
+
+stdout | src/views/downloads/zz_repro36.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B1 阴案：onUnmounted 在 async onMounted 的 await 之后注册——卸载后 interval 仍触发（翻红证明 bug 机制）
+[B1] Vue warn= ["[Vue warn]: onUnmounted is called when there is no active component instance to be associated with. Lifecycle injection APIs can only be used during execution of setup(). If you are using async setup(), make sure to register lifecycle hooks before the first await statement."]
+[B1] 卸载后 interval ticks= 5
+
+stdout | src/views/downloads/zz_repro36.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B2 阳案：onUnmounted 注册在 setup 顶层——卸载后 interval 归零
+[B2] Vue warn= []
+[B2] 卸载后 interval ticks= 0
+
+ × src/views/downloads/zz_repro36.test.ts > A 静态形态锚（真实生产 DownloadTaskList.vue 源码） > A1 卸载钩子不应注册在 async onMounted 的 await 之后（当前翻红） 16ms
+   → onUnmounted 在 onMounted 内 await 之后注册=时机失效形态: expected true to be false // Object.is equality
+ ✓ src/views/downloads/zz_repro36.test.ts > A 静态形态锚（真实生产 DownloadTaskList.vue 源码） > A2 正例骨架：onMounted 内确有 setInterval + onUnmounted 配对（常绿） 1ms
+ ✓ src/views/downloads/zz_repro36.test.ts > A 静态形态锚（真实生产 DownloadTaskList.vue 源码） > A3 锚自证：注入 setup 顶层注册后 A1 转绿（证明锚非恒红） 1ms
+ ✓ src/views/downloads/zz_repro36.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B1 阴案：onUnmounted 在 async onMounted 的 await 之后注册——卸载后 interval 仍触发（翻红证明 bug 机制） 29ms
+ ✓ src/views/downloads/zz_repro36.test.ts > B 行为阴阳复现（fake timers + 真实 Vue 生命周期） > B2 阳案：onUnmounted 注册在 setup 顶层——卸载后 interval 归零 4ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/views/downloads/zz_repro36.test.ts > A 静态形态锚（真实生产 DownloadTaskList.vue 源码） > A1 卸载钩子不应注册在 async onMounted 的 await 之后（当前翻红）
+AssertionError: onUnmounted 在 onMounted 内 await 之后注册=时机失效形态: expected true to be false // Object.is equality
+
+- Expected
++ Received
+
+- false
++ true
+
+ ❯ src/views/downloads/zz_repro36.test.ts:23:112
+     21|   it('A1 卸载钩子不应注册在 async onMounted 的 await 之后（当前翻红）', () => {
+     22|     console.log('[A1]', JSON.stringify(cur))
+     23|     expect(cur.awaitBeforeRegister && cur.unmountInsideMounted, 'onUnm…
+       |                                                                                                                ^
+     24|   })
+     25|   it('A2 正例骨架：onMounted 内确有 setInterval + onUnmounted 配对（常绿）', () => {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 4 passed (5)
+   Start at  22:12:28
+   Duration  1.00s (transform 71ms, setup 0ms, import 253ms, tests 54ms, environment 428ms)

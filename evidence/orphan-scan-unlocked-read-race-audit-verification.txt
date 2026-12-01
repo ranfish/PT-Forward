@@ -1,0 +1,36 @@
+# 审计 32 复审原始记录（审计方独立复审）
+# 审计时间：2026-12-01 CST
+# 复审提交：54a35cd7637b1e4eb2e1e5cf93130f9004b78534（审计 32 案A 整改，远端 origin/main）
+# 复审 HEAD：c9038a8e（拉取后）
+# 结论：通过（无附条件）
+
+[提交核对]
+- 远端提交已推送：54a35cd7637b1e4eb2e1e5cf93130f9004b78534
+- 修复文件：internal/api/orphan_handler.go、internal/orphan/scanner.go
+- 新增锚：internal/api/orphan_handler_race_test.go、internal/orphan/scanner_sync_test.go
+- handleScan 锁内快照 scannedAt 并于 Unlock 前赋值，锁外响应使用局部值
+- Scanner 新增 ignoredMu，SetIgnoredPaths 整体替换 map，scanDirectory 锁内快照后只读
+
+[Go -race 正向验证]
+- internal/api: go test -race -run 'TestOrphanScan|TestOrphanList|TestOrphan' -count=1 -v
+- 结果：6 个相关用例 PASS，包 PASS，约 1.763s，无 DATA RACE
+- internal/orphan: go test -race -run TestScannerIgnoredSync -count=1 -v
+- 结果：2 个相关用例 PASS，包 PASS，约 1.181s，无 DATA RACE
+- 正向复审组合：go test -race -run '...' ./internal/api ./internal/orphan：PASS
+- api/orphan 非 race 包测试约 159.026s PASS；orphan 包约 10.056s PASS
+- go vet ./internal/api/... ./internal/orphan/...：PASS（仅 sqlite3 C 编译 warning）
+
+[三阴性复审]
+A（恢复 handleScan 原形态）：-race DATA RACE 精确复现，静态 A 红；A_EXIT=1；复原后回绿。
+B（快照挪到 Unlock 后）：-race DATA RACE 精确复现（解锁后读共享字段无 happens-before）；B_EXIT=1；复原后回绿。
+C（删除 handleList RLock 正例）：-race DATA RACE；静态 P 红；C_EXIT=1；复原后回绿。
+D（删除 ignoredMu 与恢复原地写）：测试编译失败（Scanner 无 ignoredMu 字段），静态/行为锚双红；D_EXIT=1；复原后回绿。
+
+[SHA256]
+- orphan_handler.go 正向终态：500a4bb508781f853df5bcc09ac0795a82aea7f99db964375d30f0d434cb1d2e
+- scanner.go 正向终态：13902b4d01bb395085ff31c5df18b008b59cd4d8f0a56b5fc8847d4a0559a673
+- 阴性注入复原后两文件均回到正向 SHA256。
+
+[工作区边界]
+- 阴性注入未保留在生产源码中
+- 正向复审测试已回绿
