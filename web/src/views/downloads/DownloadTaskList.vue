@@ -622,10 +622,20 @@ onMounted(async () => {
   fetchConfigs()
   fetchSpaceStats()
   fetchData()
-  const refreshTimer = setInterval(() => {
+  refreshTimer = setInterval(() => {
     fetchData()
     fetchSpaceStats()
   }, 30000)
-  onUnmounted(() => clearInterval(refreshTimer))
+})
+// §59.624（审计 36 刀1·Vue 生命周期注入规则）：onUnmounted 注册必须在
+// setup() 同步执行期（async onMounted 的 await 之后已脱离 active instance·
+// 注册失败=清理钩子悬挂）。refreshTimer 提升到 setup 顶层（清理闭包引用
+// 同一句柄——防局部 const 遮蔽假绿）。
+let refreshTimer: ReturnType<typeof setInterval> | undefined
+onUnmounted(() => {
+  if (refreshTimer !== undefined) {
+    clearInterval(refreshTimer)
+    refreshTimer = undefined
+  }
 })
 </script>
