@@ -136,7 +136,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onUnmounted } from 'vue'
 import { message } from 'ant-design-vue'
 import { seedConfigApi } from '@/api/publish'
 import { formatBytes } from '@/utils/format'
@@ -234,6 +234,10 @@ watch(() => props.open, async (val) => {
       return
     }
     await loadUnconfigured()
+  } else {
+    // §59.622（审计 34 刀1）：程序化关闭（props.open→false）——统一走
+    // stop（门闩+清句柄·原此分支无清理为 A2 红根因）
+    stopPolling()
   }
 })
 
@@ -282,8 +286,20 @@ async function startBatchFetch() {
 }
 
 let pollTimer: ReturnType<typeof setTimeout> | null = null
+// §59.622（审计 34 刀1·§59.32 v0.0.627/628+§59.495）：停机门闩——关闭/卸载
+// 后在途 await 返回不续新句柄（递归轮询续期竞态根修·clearTimeout 只能清
+// 已注册句柄·在途回调返回后仍会续期）。start 复位（重开恢复轮询·一次性
+// 标志防永久拦截）；stop 全路径统一（watch false/卸载/handleClose 正例）。
+let pollStopped = false
+
+function stopPolling() {
+  pollStopped = true
+  if (pollTimer) clearTimeout(pollTimer)
+  pollTimer = null
+}
 
 function startPolling() {
+  pollStopped = false
   pollProgress()
 }
 
@@ -299,9 +315,11 @@ async function stopBatchFetch() {
 
 function pollProgress() {
   pollTimer = setTimeout(async () => {
+    if (pollStopped) return // §59.622: 关闭/卸载后不执行新回调
     try {
       const resp = await seedConfigApi.batchFetchProgress()
       const data = resp.data?.data
+      if (pollStopped) return // §59.622: await 在途期间关闭——不写状态不续期
       if (data) {
         progress.value = {
           active: data.active,
@@ -327,18 +345,23 @@ function pollProgress() {
         if (!refetchMode.value) await loadUnconfigured()
       }
     } catch {
+      if (pollStopped) return // §59.622: catch 路径同门闩（不续期）
       if (fetching.value) pollProgress()
     }
   }, 1500)
 }
 
 function handleClose() {
-  if (pollTimer) clearTimeout(pollTimer)
+  stopPolling() // §59.622: 正例路径并入统一 stop（门闩+清句柄）
   if (fetching.value) {
     message.info('批量获取将在后台继续，重新打开此弹窗可查看进度')
   }
   emit('update:open', false)
 }
+
+// §59.622（审计 34 刀1）：卸载清理——父组件 v-if 卸载（程序化关闭）与
+// 组件销毁统一走 stop（门闩防在途续期·graceful 语义保持：后端任务继续）。
+onUnmounted(stopPolling)
 
 async function openPriorityDialog() {
   try {
