@@ -194,7 +194,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { message } from 'ant-design-vue'
 import { formatTime, formatBytes } from '@/utils/format'
@@ -275,6 +275,18 @@ const columns = [
 
 function onSelectChange(keys: string[]) {
   selectedRowKeys.value = keys
+}
+
+// §59.621（审计 33 刀1·§59.32 #6 设计条目原始点名）：恢复成功后 2s 延迟
+// 刷新单一句柄——每次先清旧句柄（重复触发安全）·卸载钩子清理防悬挂
+// 请求与死组件写入（原 :478/:566 两处裸 setTimeout 无句柄无清理）。
+let refreshTimer: ReturnType<typeof setTimeout> | undefined
+function scheduleRefresh() {
+  if (refreshTimer) clearTimeout(refreshTimer)
+  refreshTimer = setTimeout(() => {
+    refreshTimer = undefined
+    fetchOrphans()
+  }, 2000)
 }
 
 async function fetchOrphans() {
@@ -475,7 +487,7 @@ async function recover(orphan: OrphanEntry) {
     if (result.found) {
       orphan._status = 'found'
       message.success(t('orphan.recoverSuccess') + ': ' + result.site)
-      setTimeout(() => fetchOrphans(), 2000)
+      scheduleRefresh() // §59.621（审计 33 刀1）：单一句柄延迟刷新（原裸 setTimeout）
     } else if (result.crossSeeded) {
       // §59.359: 已在其它目录做种（infohash 仲裁）——冗余副本，删否用户定
       orphan._status = 'elsewhere'
@@ -563,7 +575,7 @@ async function batchRecover() {
   const found = batchStats.value.found
   if (found > 0) {
     message.success(`${found} ${t('orphan.recoverSuccess')}`)
-    setTimeout(() => fetchOrphans(), 2000)
+    scheduleRefresh() // §59.621（审计 33 刀1）：单一句柄延迟刷新（原裸 setTimeout）
   }
 }
 
@@ -645,5 +657,12 @@ onMounted(() => {
   loadSettings()
   loadScanConfigs()
   loadAvailableClients()
+})
+
+// §59.621（审计 33 刀1）：卸载清理——延迟刷新句柄到点前切页即取消
+// （§59.32 #6「防离开页面定时器泄漏与死组件写入」条目原始点名对象）。
+onUnmounted(() => {
+  if (refreshTimer) clearTimeout(refreshTimer)
+  refreshTimer = undefined
 })
 </script>
