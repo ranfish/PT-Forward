@@ -602,6 +602,12 @@ func (a *NexusPHPAdapter) SearchByPiecesHash(ctx context.Context, config *model.
 		return nil, nil
 	}
 
+	// §59.620: 瓷器站特化——独立 API 域+Bearer 认证+DATA 单对象响应
+	// （docs/32/hdwing.md §5.8）——通用 NP 通道对瓷器打错端点 404。
+	if isHdwingSite(config) {
+		return a.hdwingPiecesHash(ctx, config, piecesHashes)
+	}
+
 	hasPasskey := config.Passkey != "" && len(config.Passkey) == 32
 	hasCookie := config.Cookie != ""
 	if !hasPasskey && !hasCookie {

@@ -346,3 +346,24 @@ type=「欧美剧」（13·单集类型）——§59.511 产区轴按 pack 多�
    → 5 Encode（瓷器正确区分 web-dl/webrip：web 资源压制作品媒介勾
    Encode·841592 Spider-Noir WEBRip FRDS 样例）。webrip spec 已走
    medium.encode 原链→5（零改动）；非 web 族压制不受此分支影响。
+
+### 5.8 pieces-hash 辅种 API 跟随（2026-12-01 用户指令·站方已开放）
+
+**站方 API 规范**：`POST https://api.hdwing.org/v1/comp/pieces-hash`·
+`Authorization: Bearer $PASSKEY`·body `{"pieces_hash":[PH],"return_download_url":true}`·
+响应 `{"ret":0,"msg":"torrent.querybypieceshash","data":{"DATA":{"torrent_id":N,"download_url":"..."}}}`。
+
+**与 NP 通用通道（§33.32/33.34·52 站标准）差异**：URL 独立 API 域
+api.hdwing.org+/v1/comp/pieces-hash（非站域 /api/pieces-hash）；认证
+Bearer header（非 body passkey）；响应 data.DATA 单对象 torrent_id
+（非 data.{hash:tid} map）。瓷器此前走通用通道打错端点 404→特征
+辅种零命中。
+
+**实施（NP adapter 内站特化分支——hdwing 特判先例：§59.510 t_size/
+优惠状态）**：SearchByPiecesHash 入口按 config 域判 hdwing→
+hdwingPiecesHash 专函数（独立域+Bearer passkey+ret=0 信封+DATA 单
+对象解析·**逐 hash 单查**与引擎 QuerySingleCoverage 消费形态完全
+对齐〔引擎传单元素〕；批量响应形态站方未给——留观察·引擎当前无
+批量场景）。return_download_url 按规范恒 true（未来辅种下载通道
+可消费·当前主消费 tid 与引擎一致）。provider/factory/framework
+零牵动。
