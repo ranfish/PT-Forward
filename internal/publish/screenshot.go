@@ -232,6 +232,18 @@ func (e *ScreenshotEngine) probeVideo(ctx context.Context, videoPath string) (*v
 			}
 		}
 	}
+	// §59.628 根因 B：容器级信令缺失时的帧级 DOVI 兜底——mkv 常无
+	// DOVI configuration record（追恶HQ 实测 7.1/9.1 均无）但帧级 RPU
+	// 元数据健在。hevc 主流且无容器信令时解码首帧查 Dolby Vision
+	// Metadata（只认 Metadata——解析失败的 RPU 仅挂 RPU Data，非
+	// reshape 可用信号，与 mpv 侧转换前提一致）。命中即按 P5 挂链：
+	// P8 帧 sys=BT2020 被 dovi_reshape 自动 passthrough（等价 isHDR
+	// 链·安全）；P7 双流 BL 无帧级元数据不触发（附十四直通语义不变）。
+	if doviProfile == 0 && len(result.Streams) > 0 && result.Streams[0].CodecName == "hevc" {
+		if e.probeFrameDOVI(ctx, probePath, videoPath) {
+			doviProfile = 5
+		}
+	}
 
 	// §59.300 附十八：容器感知——mpv 对带索引容器（mkv/mp4/webm）默认 hr-seek
 	return &videoInfo{
@@ -242,6 +254,50 @@ func (e *ScreenshotEngine) probeVideo(ctx context.Context, videoPath string) (*v
 		doviProfile: doviProfile,
 		isMpegTS:    strings.Contains(strings.ToLower(result.Format.FormatName), "mpegts"),
 	}, nil
+}
+
+// probeFrameDOVI §59.628 根因 B 兜底：帧级 DOVI 元数据探测。
+// 解码首个关键帧查 "Dolby Vision Metadata" frame side data。成本：一次
+// hevc 首帧解码（~1-3s·仅无容器信令的 hevc 触发）。独立 15s 超时——
+// 探测失败不致命（回落容器级判定=不挂 P5 链）。全量 -show_frames 规避
+// entries 过滤下 side_data_list 输出空对象的行为（§59.300 附十六同款坑）。
+func (e *ScreenshotEngine) probeFrameDOVI(ctx context.Context, probePath, videoPath string) bool {
+	pctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+
+	cmd := exec.CommandContext(pctx, probePath, //nolint:gosec // intentional subprocess
+		"-v", "error",
+		"-select_streams", "v:0",
+		"-read_intervals", "0%+#2",
+		"-show_frames",
+		"-of", "json",
+		videoPath,
+	)
+	output, err := cmd.Output()
+	if err != nil {
+		e.logger.Debug("frame dovi probe failed", zap.Error(err))
+		return false
+	}
+
+	var result struct {
+		Frames []struct {
+			SideDataList []struct {
+				SideDataType string `json:"side_data_type"`
+			} `json:"side_data_list,omitempty"`
+		} `json:"frames"`
+	}
+	if err := json.Unmarshal(output, &result); err != nil {
+		e.logger.Debug("frame dovi probe parse failed", zap.Error(err))
+		return false
+	}
+	for _, f := range result.Frames {
+		for _, sd := range f.SideDataList {
+			if strings.Contains(sd.SideDataType, "Dolby Vision Metadata") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func parseFraction(s string) float64 {

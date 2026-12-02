@@ -5,20 +5,21 @@ description: 'PT-Forward 基础设施备忘：mpv 编译（源码/编译脚本/D
 
 # PT-Forward 基础设施备忘
 
-## mpv 编译
+## mpv 编译（§59.628 三步确定性重建——自编全家桶）
 
-- **源码**：`examples/mpv/`（git tag v0.40.0）
-- **编译脚本**：`scripts/build-mpv-compile.sh`
-- **Docker 编译环境**：`docker/Dockerfile.mpv-build`（Debian trixie）
-- **产出**：`bin/amd64/mpv-new`（1.5MB，启用 zimg，禁用 GL/X11/音频/GPU）
-- **重新编译**：`sg docker -c "docker run --rm -v /home/<user>/PT-Forward:/work mpv-build bash /work/scripts/build-mpv-compile.sh"`
+- **源码**：`examples/mpv/`（master `6a981983`）+ `examples/FFmpeg/`（9.1 `f45a79f629`）+ `examples/libplacebo/`（`01097db3`）
+- **编译脚本**：`scripts/build-tools-compile.sh`（三步：FFmpeg 9.1 静态 → libplacebo 精简静态 → mpv 静态链；内置 checkout 锚定+补丁应用·确定性重建）
+- **Docker 编译环境**：`docker/Dockerfile.mpv-build`（Debian trixie·**无 libav*-dev/libplacebo-dev**——否则 meson 抢占动态版断静态链）
+- **产出**：`bin/amd64/{mpv,ffmpeg,ffprobe}`（mpv 静态链 FFmpeg 9.1——根治 P5 偏色根因 A：trixie 7.1 dovi_rpu 解析器静默丢 RPU）
+- **重新编译**：`sg docker -c "docker run --rm -v $PWD:/work -v /tmp/opencode/tools-out:/out mpv-build bash /work/scripts/build-tools-compile.sh"`
 - **ARM 编译**：在任意 ARM Linux + Docker 上用相同脚本（meson 自动检测架构）
+- 旧 `build-mpv-compile.sh`/`mpv-new` 已退役（§59.628）
 
 ## 截图工具
 
 - **引擎**：mpv `--vo=image` + zimg 色彩转换（`internal/publish/screenshot.go`）
 - **HDR 视频**：自动加 `--vf=lavfi=[tonemap=mobius]`（高光控制）
-- **DoVi**：偏绿偏紫（已知限制，zimg 不做 MMR reshaping，详见 §40.35）
+- **DoVi**：P5 偏色已根治（§59.628：mpv 静态链 FFmpeg 9.1 修复 dovi_rpu 解析器 bug + probeVideo 帧级 DOVI 兜底治 mkv 无容器信令；mpv 内建 dovi_reshape filter 处理重塑）
 - **字幕**：`--blend-subtitles=yes` + `fonts-noto-cjk`
 - **独立脚本**：`scripts/screenshot.sh`（CLI 截图，匹配 `examples/screenshot/screenshot_v2.py` 策略）
 

@@ -1,0 +1,221 @@
+#!/bin/bash
+# build-tools-compile.sh — §59.628 三步确定性重建（构建容器内运行）
+#
+# ① FFmpeg 9.1 静态（libav*.a + ffmpeg/ffprobe 二进制，含 patches/ffmpeg dovi_reshape）
+# ② libplacebo 精简静态（-Ddovi=enabled·色彩数学+dovi 映射）
+# ③ mpv master 静态链（含 patches/mpv vf_dovi_reshape）
+# 产物 → /out/{ffmpeg,ffprobe,mpv}；mpv 全量构建日志 → /out/mpv-build.log
+#
+# 确定性重建：examples 树=构建输入非工作产物——checkout 锚定 commit →
+# reset-clean → 干净应用 patches → 编译。
+# 产物缓存：FFmpeg/libplacebo 层按「脚本指纹」缓存在 /cache（宿主挂载）——
+# 脚本内容变化（pin/flags）自动失效全量重建；mpv 链接调试迭代分钟级。
+set -euo pipefail
+
+# 容器 root 挂载宿主用户仓库：git「dubious ownership」检查豁免
+# （构建容器一次性环境·三个 examples 树的 checkout 锚定操作前提）
+git config --global --add safe.directory '*'
+git config --global advice.detachedHead false
+
+REPO=/work
+OUT=/out
+CACHE=/cache
+FF_PREFIX=$CACHE/ff
+LP_PREFIX=$CACHE/lp
+STAMP=$(md5sum "$0" | cut -d' ' -f1)
+mkdir -p "$OUT" "$CACHE"
+
+# 源码树锚定（版本权威记录见 docs/31 §59.628 + patches/*/README.md）
+FFMPEG_PIN=f45a79f629
+LIBPLACEBO_PIN=01097db3
+MPV_PIN=6a981983
+
+echo "=========================================================="
+echo "① FFmpeg 9.1 静态（pin $FFMPEG_PIN + patches/ffmpeg）"
+echo "=========================================================="
+if [ -f "$FF_PREFIX/lib/libavcodec.a" ] && [ "$(cat "$FF_PREFIX/.stamp" 2>/dev/null)" = "$STAMP" ]; then
+  echo "cache hit（脚本指纹 $STAMP）——跳过 FFmpeg 全量重建"
+else
+  cd "$REPO/examples/FFmpeg"
+  git checkout -f "$FFMPEG_PIN"
+  git checkout -- . 2>/dev/null || true
+  rm -f libavfilter/vf_dovi_reshape.c
+  git apply "$REPO/patches/ffmpeg/ffmpeg-registration.patch"
+  cp "$REPO/patches/ffmpeg/vf_dovi_reshape.c" libavfilter/
+
+  rm -rf /tmp/ffsrc && mkdir -p /tmp/ffsrc && cd /tmp/ffsrc
+  # 组件矩阵（§59.628 权威规格）：解码 hevc/h264+音频最小集+字幕族；
+  # 编码 png/mjpeg（mpv image_writer 走 lavc）；filter dovi/zscale/tonemap/
+  # scale/format（buffer/buffersink 9.1 强制内置无需 enable）
+  "$REPO/examples/FFmpeg/configure" \
+    --prefix="$FF_PREFIX" \
+    --disable-shared --enable-static --enable-pic \
+    --disable-everything \
+    --enable-libzimg \
+    --enable-protocol=file --enable-protocol=pipe \
+    --enable-demuxer=matroska --enable-demuxer=mov --enable-demuxer=mpegts \
+    --enable-demuxer=image2 \
+    --enable-muxer=image2 --enable-muxer=mjpeg --enable-muxer=null \
+    --enable-decoder=hevc --enable-decoder=h264 \
+    --enable-decoder=aac --enable-decoder=ac3 --enable-decoder=eac3 \
+    --enable-decoder=dca --enable-decoder=flac --enable-decoder=truehd \
+    --enable-decoder=mp3 \
+    --enable-decoder=pgssub --enable-decoder=ass \
+    --enable-decoder=ssa --enable-decoder=subrip --enable-decoder=movtext \
+    --enable-decoder=dvbsub --enable-decoder=webvtt \
+    --enable-decoder=mjpeg --enable-decoder=png \
+    --enable-encoder=png --enable-encoder=mjpeg --enable-encoder=wrapped_avframe \
+    --enable-filter=dovi_reshape --enable-filter=zscale \
+    --enable-filter=tonemap --enable-filter=scale --enable-filter=format \
+    --enable-filter=null --enable-filter=psnr \
+    --disable-doc --disable-avdevice \
+    --cc=gcc --extra-cflags='-O2' \
+    2>&1 | tail -2
+  make -j"$(nproc)" ffmpeg ffprobe 2>&1 | tail -2
+  make install 2>&1 | tail -1
+  strip "$FF_PREFIX/bin/ffmpeg" "$FF_PREFIX/bin/ffprobe"
+  echo "$STAMP" > "$FF_PREFIX/.stamp"
+fi
+ls -la "$FF_PREFIX/bin/"
+
+echo ""
+echo "=========================================================="
+echo "② libplacebo 精简静态（pin $LIBPLACEBO_PIN·无补丁）"
+echo "=========================================================="
+if [ -f "$LP_PREFIX/lib/libplacebo.a" ] && [ "$(cat "$LP_PREFIX/.stamp" 2>/dev/null)" = "$STAMP" ]; then
+  echo "cache hit——跳过 libplacebo 全量重建"
+else
+  cd "$REPO/examples/libplacebo"
+  git checkout -f "$LIBPLACEBO_PIN"
+  git checkout -- . 2>/dev/null || true
+  rm -rf build
+  # -Ddovi=enabled 关键：pl_dovi_metadata 映射是 mpv 编译前提；
+  # -Dlibdovi=disabled：外部 libdovi 库不需要（走 FFmpeg side data 路径）
+  meson setup build --buildtype=minsize \
+    --prefix="$LP_PREFIX" --libdir=lib --default-library=static \
+    -Ddovi=enabled -Dlibdovi=disabled \
+    -Dvulkan=disabled -Dopengl=disabled -Dd3d11=disabled \
+    -Dglslang=disabled -Dshaderc=disabled \
+    -Dlcms=disabled -Dunwind=disabled -Dxxhash=disabled \
+    -Ddemos=false -Dtests=false -Dbench=false -Dfuzz=false \
+    2>&1 | tail -8
+  ninja -C build install 2>&1 | tail -1
+  echo "$STAMP" > "$LP_PREFIX/.stamp"
+fi
+ls -la "$LP_PREFIX/lib/"
+
+echo ""
+echo "=== .pc 规整（§59.628：FFmpeg 9.1 已全量并入 Libs——本步骤为防御性规整+libplacebo vulkan 清理）==="
+python3 - <<'PYEOF'
+import glob
+for p in glob.glob('/cache/ff/lib/pkgconfig/*.pc') + glob.glob('/cache/lp/lib/pkgconfig/*.pc'):
+    # 严格按行解析（历史教训：正则 \s* 跨行捕获把 Cflags 行拼进 Libs——
+    # ld 收到字面量 "Cflags:" 参数即断链）
+    lines = open(p).read().splitlines()
+    libs_idx = None
+    priv_val = ''
+    for i, ln in enumerate(lines):
+        if ln.startswith('Libs:'):
+            libs_idx = i
+        elif ln.startswith('Libs.private:'):
+            priv_val = ln[len('Libs.private:'):].strip()
+    changed = False
+    if priv_val and libs_idx is not None and priv_val not in lines[libs_idx]:
+        lines[libs_idx] = lines[libs_idx] + ' ' + priv_val
+        changed = True
+    # libplacebo.pc：vulkan disabled 构建仍声明 Requires: vulkan——stubs 内部
+    # 符号已覆盖，链上 libvulkan.so 会成为生产镜像不存在的运行时依赖
+    for i, ln in enumerate(lines):
+        if ln.strip() == 'Requires: vulkan':
+            lines[i] = 'Requires:'
+            changed = True
+    # libplacebo 静态库含 C++ 对象（src/convert.cc 的 std::from_chars）——
+    # C 消费者（mpv）需显式链 C++ 运行时（共享库形态由 .so DT_NEEDED 自带，
+    # 静态化后暴露；生产镜像运行时依赖 libstdc++6）
+    if p.endswith('libplacebo.pc'):
+        for i, ln in enumerate(lines):
+            if ln.startswith('Libs:') and '-lstdc++' not in ln:
+                lines[i] = ln + ' -lstdc++'
+                changed = True
+                break
+    if changed:
+        open(p, 'w').write('\n'.join(lines) + '\n')
+        print('normalized:', p)
+PYEOF
+
+echo ""
+echo "=========================================================="
+echo "③ mpv master 静态链（pin $MPV_PIN + patches/mpv）"
+echo "=========================================================="
+cd "$REPO/examples/mpv"
+git checkout -f "$MPV_PIN"
+git checkout -- . 2>/dev/null || true
+rm -f video/filter/vf_dovi_reshape.c
+git apply "$REPO/patches/mpv/mpv-v0.41.0-registration.patch"
+cp "$REPO/patches/mpv/vf_dovi_reshape.c" video/filter/
+rm -rf build
+export PKG_CONFIG_PATH="$FF_PREFIX/lib/pkgconfig:$LP_PREFIX/lib/pkgconfig"
+meson setup build --buildtype=minsize \
+  -Dcplayer=true -Dlibmpv=false -Dtests=false -Dbuild-date=false \
+  -Dmanpage-build=disabled -Dhtml-build=disabled \
+  -Dalsa=disabled -Dpulse=disabled -Djack=disabled -Dpipewire=disabled \
+  -Doss-audio=disabled -Dsndio=disabled -Dsdl2-audio=disabled \
+  -Dgl=disabled -Dvulkan=disabled -Degl=disabled \
+  -Dx11=disabled -Dwayland=disabled -Ddrm=disabled -Dgbm=disabled \
+  -Dcaca=disabled -Dsdl2-video=disabled -Dsixel=disabled -Dxv=disabled \
+  -Dplain-gl=disabled -Dvdpau=disabled -Dvaapi=disabled \
+  -Dshaderc=disabled -Dspirv-cross=disabled \
+  -Dcuda-hwaccel=disabled -Dcuda-interop=disabled \
+  -Dcdda=disabled -Ddvbin=disabled -Ddvdnav=disabled \
+  -Dlibbluray=enabled -Dlibavdevice=disabled \
+  -Dlibarchive=disabled \
+  -Dlua=disabled -Djavascript=disabled \
+  -Drubberband=disabled -Dvapoursynth=disabled \
+  -Dcplugins=disabled -Dsdl2-gamepad=disabled \
+  -Dlcms2=disabled -Dzimg=enabled \
+  -Duchardet=disabled \
+  2>&1 | tee "$OUT/mpv-meson.log" | tail -3
+ninja -C build 2>&1 | tee "$OUT/mpv-build.log" | tail -3
+strip build/mpv
+cp build/mpv "$OUT/mpv"
+cp "$FF_PREFIX/bin/ffmpeg" "$FF_PREFIX/bin/ffprobe" "$OUT/"
+
+echo ""
+echo "=========================================================="
+echo "编译后自检（组件矩阵逐项核对·缺项即失败）"
+echo "=========================================================="
+chk() { local l; l="$("$OUT/ffmpeg" -hide_banner "-$1" 2>/dev/null)" || true; echo "$l" | grep -qw "$2" || { echo "SELF-CHECK FAIL: $1 缺 $2"; exit 1; }; }
+chk decoders hevc
+chk decoders h264
+chk decoders pgssub
+chk decoders mov_text
+chk decoders subrip
+chk decoders ass
+chk decoders dvbsub
+chk decoders dca
+chk decoders aac
+chk decoders mjpeg
+chk decoders png
+chk encoders png
+chk encoders mjpeg
+chk filters dovi_reshape
+chk filters zscale
+chk filters tonemap
+chk filters scale
+chk filters format
+chk filters buffer
+chk filters buffersink
+chk demuxers matroska
+chk demuxers mov
+chk demuxers mpegts
+chk demuxers image2
+chk muxers null
+"$OUT/mpv" --no-config --vf=help 2>&1 | grep -q dovi_reshape || { echo "SELF-CHECK FAIL: mpv 缺 dovi_reshape"; exit 1; }
+echo "组件自检全过 ✓"
+
+echo ""
+echo "=== mpv 动态依赖（预期：libass/libzimg/libbluray/libjpeg + 系统）==="
+ldd "$OUT/mpv" | sort
+echo ""
+ls -la "$OUT/"
+echo "ALL_DONE"

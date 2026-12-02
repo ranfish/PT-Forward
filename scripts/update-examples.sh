@@ -41,6 +41,17 @@ for dir in "$EXAMPLES_DIR"/*/; do
         continue
     fi
 
+    # §59.628: mpv/FFmpeg 树由 scripts/build-tools-compile.sh 确定性管理
+    # （checkout 锚定+补丁重放）——不参与通用 pull（人工 pull 会制造
+    # detached HEAD/补丁冲突态，这正是 mpv 树曾 git pull 报错的根源）
+    case "$name" in
+        mpv|FFmpeg)
+            printf "${YELLOW}[跳过]${RESET} %-30s §59.628 构建脚本确定性管理\n" "$name"
+            skipped=$((skipped + 1))
+            continue
+            ;;
+    esac
+
     output="$(cd "$dir" && git pull --ff-only 2>&1)"
     rc=$?
 

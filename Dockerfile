@@ -33,27 +33,30 @@ FROM debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates wget && \
     rm -rf /var/lib/apt/lists/*
 # trixie 无 mediainfo 包，从 bookworm 源安装（glibc 向后兼容）
+# §59.628: apt 出清——−ffmpeg（93MB 闭包·mpv 已静态链自编 FFmpeg 9.1）
+# −libplacebo349（自编静态）−chromium/chromium-sandbox（777MB·§59.338 拆线
+# 后零成功零启用）；+libbluray2（原靠 ffmpeg 传递·mpv bd:// 刚需）
 RUN echo "deb http://deb.debian.org/debian bookworm main" > /etc/apt/bookworm.list && \
     apt-get update && \
     apt-get install -y --no-install-recommends --no-install-suggests \
         tzdata \
-        ffmpeg \
         mediainfo \
         fonts-noto-cjk \
         libass9 libfontconfig1 libharfbuzz0b libfribidi0 \
-        libplacebo349 libzimg2 libjpeg62-turbo \
-        chromium \
-        chromium-sandbox \
+        libzimg2 libjpeg62-turbo \
+        libbluray2 libstdc++6 \
         tini \
     && rm /etc/apt/bookworm.list \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd -r pt-forward && useradd -r -g pt-forward pt-forward
 
 COPY --from=builder /pt-forward /usr/local/bin/pt-forward
-COPY bin/amd64/mpv-new /usr/local/bin/mpv
-RUN chmod 755 /usr/local/bin/pt-forward /usr/local/bin/mpv
-# §59.336 附四: tini 作 PID 1——reap chromedp/Chromium 僵尸进程
-# （243 实测 384 进程中 288 zombie：chromedp kill 后无人 wait）
+# §59.628: 三自编译静态二进制（FFmpeg 9.1 全家桶·确定性重建见
+# scripts/build-tools-compile.sh + patches/{ffmpeg,mpv}）
+COPY bin/amd64/mpv bin/amd64/ffmpeg bin/amd64/ffprobe /usr/local/bin/
+RUN chmod 755 /usr/local/bin/pt-forward /usr/local/bin/mpv /usr/local/bin/ffmpeg /usr/local/bin/ffprobe
+# §59.336 附四: tini 作 PID 1——reap 子进程僵尸（chromium 已随 §59.628 出清，
+# tini 保留作通用 PID1 兜底 reaper）
 ENTRYPOINT ["/usr/bin/tini", "--"]
 
 # §59.167 容器日志默认 error 级（仅错误+首次密码直打印——info 级刷屏用户定案治理；

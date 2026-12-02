@@ -1,51 +1,62 @@
 # mpv DoVi CPU reshaping 补丁（PT-Forward 定制）
 
-## 背景（§59.300）
+## 背景（§59.300/§59.628）
 
-DoVi Profile 7 双流原盘（BL 4K + EL 1080p 同 m2ts，RPU 挂 EL 流）在无 GPU 环境下
-截图灰屏/花屏的两个根因：
+DoVi Profile 5 截图偏色（IPT 原生 BL 直通必紫）——无头环境（vo=image
+zimg 路径）下 libplacebo 的 dovi reshape 只在 GPU VO 存在，故内嵌纯 CPU
+vf 实现 libplacebo reshape 数学链：
 
-1. **mpv vo=image（zimg）无 DoVi 支持**：libplacebo 的 dovi reshape 只在 gpu/gpu-next
-   VO（需 GPU）；软件路径把 BL 当普通 bt2020/pq 直转出现白化（实测 JPEG mean 252）
-2. **open-GOP seek concealment**：mpv 对 m2ts 的 seek 落点首 1-8 帧常为参考缺失的
-   RASL 帧，解码器输出均匀灰（mean 512 std≈0）
+- `vf_dovi_reshape`：curves poly/MMR → nonlinear 矩阵+offset 折叠 →
+  PQ EOTF → LMS→RGB → PQ OETF，输出重标记为标准 HDR10（bt2020nc/pq/limited）
+- `el-source` 选项：P7 双流 RPU 泵取（保留·引擎不挂载——§59.300 附十四）
+- 引擎接线：screenshot.go doviProfile==5 → `--vf=dovi_reshape,lavfi=[tonemap=mobius]`
 
-## 方案
+## 版本矩阵（§59.628 换血终态）
 
-- `vf_dovi_reshape`：mpv 内建 vf，纯 CPU 实现 libplacebo 的 dovi reshape 数学链
-  （curves poly/MMR → nonlinear 矩阵+offset 折叠 → PQ EOTF → LMS→RGB → PQ OETF），
-  输出重标记为标准 HDR10（bt2020nc/pq/limited），下游 zimg 正常转换
-- `el-source` 选项：vf 内部用 lavc 打开同文件 EL 流解码泵取 RPU side data
-  （像素数据不使用，1080p 解码开销可忽略；libplacebo<364 的 FEL 拒绝守卫被
-  自写 AVDOVIMetadata→pl_dovi_metadata 映射绕过）
-- 截图引擎侧（internal/publish/screenshot.go）：双 HEVC 流检测 → ffprobe 定位目标点
-  前最近 IDR → mpv --start=<IDR> --frames=<offset+2> 取末帧（跳过 concealment 区）
+| 组件 | 版本 | 说明 |
+|---|---|---|
+| mpv | master `6a981983`（2026-11-29） | 注册补丁干净命中；距 v0.42.0 仅 2 个无关 filter commit |
+| libplacebo | `01097db3`（v7.387.0-191） | 自编精简静态（-Ddovi=enabled）；trixie apt 7.349 退役 |
+| FFmpeg | `f45a79f629`（9.1 master） | 自编静态（含 patches/ffmpeg）；trixie apt 7.1 退役——**7.1 dovi_rpu 解析器静默丢 RPU = P5 偏色根因 A，9.1 修复** |
 
-## 构建（29 开发机）
+历史锁注记（旧版）：v0.41.0 时代因「trixie apt libplacebo 7.349 < master
+要求 7.360」锁版本——libplacebo 自编后约束解除（§59.628 定案）。
+
+## 构建（确定性重建——零手工步骤）
 
 ```bash
-# 1. 准备 mpv v0.41.0 源码（examples/mpv，checkout v0.41.0 tag）
-# 2. 应用注册补丁 + 拷贝 vf 源码
-cd examples/mpv
-git apply ../../patches/mpv/mpv-v0.41.0-registration.patch
-cp ../../patches/mpv/vf_dovi_reshape.c video/filter/
-# 3. docker 构建环境 + 编译（产出 bin/amd64/mpv-new 随主镜像分发）
 sg docker -c "docker build -f docker/Dockerfile.mpv-build -t mpv-build docker/"
-sg docker -c "docker run --rm -v $PWD:/work mpv-build bash /work/scripts/build-mpv-compile.sh"
+sg docker -c "docker run --rm -v $PWD:/work -v /tmp/opencode/tools-out:/out \
+  mpv-build bash /work/scripts/build-tools-compile.sh"
+# 产物 → /out/{mpv,ffmpeg,ffprobe} → 拷贝 bin/amd64/
 ```
 
-## 版本约束
+脚本内接管：checkout 锚定 → reset-clean → 干净应用本目录补丁 → 编译
+（人工 git pull/手工补丁维护模式退役——examples 树=构建输入非工作产物）。
 
-- mpv: v0.41.0（master 要求 libplacebo>=7.360 而 Debian trixie=7.349）
-- libplacebo: 7.349（PL_API_VER 349；pl_dovi_metadata 无 nlq 字段——FEL 残差不合成，
-  实测新片 EL 残差≈0 无损；真 P5/P8 内嵌 RPU 单流也走本 vf）
-- FFmpeg: trixie libavcodec 7.1（hevcdec NAL62→DOVI_METADATA side data 导出）
+## 手工应用（等价于脚本内置流程）
+
+```bash
+cd examples/mpv
+git checkout -f 6a981983 && git checkout -- .
+rm -f video/filter/vf_dovi_reshape.c
+git apply ../../patches/mpv/mpv-v0.41.0-registration.patch
+cp ../../patches/mpv/vf_dovi_reshape.c video/filter/
+```
+
+（注册补丁名保留 v0.41.0 前缀=历史命名，内容对 master 兼容）
 
 ## 用法
 
 ```
-mpv --vf=dovi_reshape=el-source='/path/disc.m2ts' ...   # 双流 P7
+mpv --vf=dovi_reshape=el-source='/path/disc.m2ts' ...   # 双流 P7（保留）
 mpv --vf=dovi_reshape ...                              # 单流 P5/P8（帧自带元数据）
 ```
 
 非 DoVi 帧自动 passthrough，可无条件启用。
+
+## libplacebo 结构兼容注记（2026-12-02 核验）
+
+vf_dovi_reshape.c 对 v7.387 的 pl_dovi_metadata 字段级兼容：comp[3]/
+nonlinear/linear 全部字段名与类型未变；v7.387 追加的 nlq 字段（FEL 残差）
+不使用且无害——struct pl_dovi_nlq_data 为未来能力储备。

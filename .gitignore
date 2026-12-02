@@ -84,9 +84,9 @@ pt-forward.b*
 !.env.example
 
 # §仓库安全-9 第五刀：编译产物/死资产出库（~93MB·历史 blob 归第八刀 filter-repo）
-# 三留自编译资产（无外部下载源）：bin/amd64/{mpv-new,ffmpeg,ffprobe}
+# 三留自编译资产（无外部下载源·§59.628 三二进制收敛）：bin/amd64/{mpv,ffmpeg,ffprobe}
+# （旧 mpv-new 已退役——mpv 即新静态链二进制；旧 31MB 死资产名位被其占用）
 /bin/pt-forward
-/bin/amd64/mpv
 /tools/cookiecloud/cookiecloud
 /tools/decrypt-cookie/decrypt-cookie
 /filter.test

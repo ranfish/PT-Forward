@@ -1,18 +1,17 @@
 FROM debian:trixie-slim
 
+# §59.628: 三步编译链构建容器（FFmpeg 9.1 静态 → libplacebo 静态 → mpv 静态链）
+# 对比旧版去掉：libav*-dev（trixie 7.1——meson 会优先解析动态版断静态链）、
+# libplacebo-dev（7.349 同理）、ffmpeg、fonts-noto-cjk（构建期不需要）
+# 新增：git（确定性重建 checkout 锚定）、nasm（FFmpeg x86asm）、
+# python3-jinja2（libplacebo 构建期模板）
 RUN sed -i 's/deb.debian.org/mirrors.ustc.edu.cn/g' /etc/apt/sources.list.d/debian.sources
 
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    meson ninja-build gcc pkg-config python3 \
+    git make meson ninja-build gcc g++ pkg-config python3 python3-jinja2 nasm \
     libass-dev libfontconfig1-dev libharfbuzz-dev libfribidi-dev \
-    libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev \
-    libavfilter-dev libplacebo-dev \
-    libjpeg-dev zlib1g-dev \
-    libzimg-dev \
-    libbluray-dev \
-    ffmpeg \
-    fonts-noto-cjk && \
-    rm -rf /var/lib/apt/lists/*
+    libzimg-dev libjpeg-dev zlib1g-dev libbluray-dev libvulkan-dev \
+    && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /work

@@ -1,0 +1,24 @@
+diff --git a/libavfilter/Makefile b/libavfilter/Makefile
+index 8f3c64459c..c9ef2ce673 100644
+--- a/libavfilter/Makefile
++++ b/libavfilter/Makefile
+@@ -286,6 +286,7 @@ OBJS-$(CONFIG_DENOISE_VAAPI_FILTER)          += vf_misc_vaapi.o vaapi_vpp.o
+ OBJS-$(CONFIG_DESHAKE_OPENCL_FILTER)        += vf_deshake_opencl.o opencl.o \
+                                                 opencl/deshake.o transform.o
+ OBJS-$(CONFIG_DESHAKE_FILTER)                += vf_deshake.o transform.o
++OBJS-$(CONFIG_DOVI_RESHAPE_FILTER)            += vf_dovi_reshape.o
+ OBJS-$(CONFIG_DESPILL_FILTER)                += vf_despill.o
+ OBJS-$(CONFIG_DETELECINE_FILTER)             += vf_detelecine.o
+ OBJS-$(CONFIG_DILATION_FILTER)               += vf_neighbor.o
+diff --git a/libavfilter/allfilters.c b/libavfilter/allfilters.c
+index 9f07bf83dc..9ac2098935 100644
+--- a/libavfilter/allfilters.c
++++ b/libavfilter/allfilters.c
+@@ -265,6 +265,7 @@ extern const FFFilter ff_vf_detelecine;
+ extern const FFFilter ff_vf_dilation;
+ extern const FFFilter ff_vf_dilation_opencl;
+ extern const FFFilter ff_vf_displace;
++extern const FFFilter ff_vf_dovi_reshape;
+ extern const FFFilter ff_vf_dnn_classify;
+ extern const FFFilter ff_vf_dnn_detect;
+ extern const FFFilter ff_vf_dnn_processing;
