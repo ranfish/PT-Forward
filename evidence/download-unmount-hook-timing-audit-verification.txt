@@ -1,0 +1,62 @@
+# 审计 36 复审原始记录（审计方独立复审）
+# 审计时间：2026-12-02 CST
+# 复审提交：a413a9df1846e38ea1ae2527c745b089ad1907be（审计 36 案A 整改：DownloadTaskList 卸载钩子注册时机前移刀1-3，v0.0.1732）
+# 复审 HEAD（复审时）：28288a07（origin/main）
+# 结论：通过（无阻断问题；文档收官项由审计方补齐）
+
+[范围]
+- 生产代码：web/src/views/downloads/DownloadTaskList.vue
+- 专项测试：web/src/views/downloads/download-task-list-unmount-timing.test.ts
+- 设计落盘：docs/31-模块设计决策记录.md §59.624
+- 定案文档：docs/代码质量审计/36-卸载钩子注册时机失效.md
+- 索引：docs/代码质量审计/00-总索引.md
+
+[刀1 逐处核对]
+- onUnmounted 注册前移到 setup 顶层（onMounted 外、await 前）：通过
+- refreshTimer 提升 setup 顶层 let，清理闭包引用同一句柄：通过（A4 句柄同一性）
+- onUnmounted 内 undefined 守卫并清空句柄：通过
+- onMounted 内两次 await 顺序、30s 间隔、回调体 fetchData/fetchSpaceStats 保持：通过
+- onUnmounted import 保持：通过（:258）
+
+[正向验证]
+- 专项测试：cd web && PATH=/home/incast/.local/node22/bin:$PATH npx vitest run src/views/downloads/download-task-list-unmount-timing.test.ts --reporter=verbose
+  - Test Files 1 passed / Tests 7 passed
+  - A1/A2/A4/A3、B1/B2/B3 全绿
+- 全量前端单测：cd web && PATH=/home/incast/.local/node22/bin:$PATH npx vitest run
+  - Test Files 12 passed / Tests 145 passed
+- 类型检查：cd web && PATH=/home/incast/.local/node22/bin:$PATH npx vue-tsc -b
+  - exit 0
+- lint：cd web && PATH=/home/incast/.local/node22/bin:$PATH npm run lint
+  - 0 errors, 224 warnings（存量）
+
+[三阴性审计方独立实跑]
+基线 SHA256：
+- DownloadTaskList.vue = 10e552f267369734a2efa6df99f9c8be843b7f4f4986c5aaa5ff9400078cfaeb
+- download-task-list-unmount-timing.test.ts = 7eb6ad51f64899d4f59f58a9e6d2d3e9099cffe494f142f196a17e3b8011f783
+
+A（时机回退）：把 onUnmounted 注册挪回 async onMounted 的 await 之后
+- 结果：1 failed | 6 passed (7)
+- 翻红：A1（onUnmounted 仍在 async onMounted 体内）
+- A2/A4/A3/B1/B2/B3 绿
+- 复原后 SHA256 与基线一致，专项 7/7 回绿
+
+B（句柄遮蔽/错位假绿）：顶层注册保留，但 setInterval 赋值给 shadowedTimer，清理闭包仍 clearInterval(refreshTimer)
+- 结果：1 failed | 6 passed (7)
+- 翻红：A4（句柄不同一 interval→shadowedTimer vs cleanup→refreshTimer）
+- A1/A2/A3/B1/B2/B3 绿（按注入器纪律：两侧不同标识符）
+- 复原后 SHA256 与基线一致，专项 7/7 回绿
+
+C（删钩子）：删除顶层 onUnmounted 注册与 clearInterval 骨架
+- 结果：3 failed | 4 passed (7)
+- 翻红：A1（顶层无 onUnmounted）、A2（clearInterval 被误删）、A4（句柄不同一 cleanup 为空）
+- A3/B1/B2/B3 绿
+- 复原后 SHA256 与基线一致，专项 7/7 回绿
+
+[边界/未验证]
+- 未做真实浏览器 SPA 切页/卸载 DownloadTaskList 的生产交互取证；结论基于源码核对、专项/全量前端回归、类型/lint、三阴性注入。
+- 整页刷新可绕过为诚实边界（与 28/33/34 同口径）。
+- B1 行为锚仍可观察到 Vue warn 原文“register lifecycle hooks before the first await statement”，机制对照成立。
+
+[工作区纪律]
+- 审计方未保留生产源码阴性注入；临时注入已复原。
+- 本次补齐 36 文档收官、索引、复审证据；未触碰 37/38 未跟踪草案与证据。
