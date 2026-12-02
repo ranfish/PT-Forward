@@ -1,0 +1,35 @@
+# 审计 47 静态取证记录（审计方独立）
+# 审计时间：2026-12-02 CST
+# 环境：本地只读静态盘点
+# 结论：Rows 错误处理缺口确凿；未做 DB 故障注入/生产事故取证
+
+[范围]
+- 主目标：internal/api/publish_torrents_handler_seeddata.go handleStats 趋势查询
+- 同类核查：internal/crypto/callbacks.go 明文凭据迁移
+- 对照：internal/seeding/minremain_anchor_test.go（测试代码，不纳入整改）
+
+[基线 SHA256]
+- internal/api/publish_torrents_handler_seeddata.go = 7ab3c1e5df564372f98b1241c183087f1f76e1ddc41c3708c106bc361601c092
+- internal/crypto/callbacks.go = 92d829a85f5197cf43949f3aaee6fd9a49c28d409612fd5e4757095875d85a7a
+
+[静态证据]
+
+V-01 handleStats:
+- L442: rows, _ := h.db.WithContext(ctx)...Rows()  // error discarded
+- L449: defer func() { _ = rows.Close() }()         // rows may be nil -> panic risk
+- L456-470: for rows.Next() { ... }                 // no rows.Err() after iteration
+
+F-01 callbacks.go:
+- L258-268: Rows() error checked, continue on error (good)
+- L270-284: for rows.Next() { scan pending } ; _ = rows.Close() ; no rows.Err() check
+
+[命令]
+- git rev-parse --short HEAD
+- sha256sum internal/api/publish_torrents_handler_seeddata.go internal/crypto/callbacks.go
+- grep -rn "rows.Next()" internal --include='*.go'
+- sed -n '430,480p' internal/api/publish_torrents_handler_seeddata.go
+- sed -n '250,300p' internal/crypto/callbacks.go
+
+[边界]
+- 未做 DB 故障注入、未验证 nil rows panic 现场、未取证生产事故。
+- 不宣称可利用或数据破坏；影响限于健壮性/可用性/统计完整性。
