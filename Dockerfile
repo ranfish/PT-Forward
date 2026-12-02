@@ -44,7 +44,7 @@ RUN echo "deb http://deb.debian.org/debian bookworm main" > /etc/apt/bookworm.li
         fonts-noto-cjk \
         libass9 libfontconfig1 libharfbuzz0b libfribidi0 \
         libzimg2 libjpeg62-turbo \
-        libbluray2 libstdc++6 \
+        libbluray2 libstdc++6 libdav1d7 \
         tini \
     && rm /etc/apt/bookworm.list \
     && rm -rf /var/lib/apt/lists/* \

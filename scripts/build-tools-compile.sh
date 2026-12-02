@@ -59,6 +59,7 @@ else
     --enable-muxer=image2 --enable-muxer=mjpeg --enable-muxer=null \
     --enable-decoder=hevc --enable-decoder=h264 \
     --enable-decoder=mpeg2video --enable-decoder=vc1 \
+    --enable-libdav1d --enable-decoder=libdav1d \
     --enable-decoder=mpeg4 --enable-decoder=av1 \
     --enable-decoder=vp9 --enable-decoder=vp8 \
     --enable-parser=hevc --enable-parser=h264 \
@@ -197,6 +198,7 @@ chk decoders mpeg2video
 chk decoders vc1
 chk decoders mpeg4
 chk decoders av1
+chk decoders libdav1d
 chk decoders vp9
 chk decoders vp8
 chk demuxers avi
