@@ -57,19 +57,23 @@ const columns = [
   { title: '时间', key: 'created_at', width: 150 },
 ]
 
+let scoringLogsRequestSeq = 0 // §59.614: 请求序号门闩（审计 48 刀1）
+
 async function fetchData() {
+  const seq = ++scoringLogsRequestSeq // §59.614: 入口自增捕获
   loading.value = true
   try {
     const { data } = await seedingApi.listScoringLogs({
       page: page.value,
       pageSize: pageSize.value,
     })
+    if (seq !== scoringLogsRequestSeq) return // §59.614: 旧请求晚返回——回写丢弃
     logs.value = data.data?.items || []
     total.value = data.data?.total || 0
   } catch {
-    message.error('加载评分日志失败')
+    if (seq === scoringLogsRequestSeq) message.error('加载评分日志失败') // §59.614: 陈旧失败不污染最新请求提示
   } finally {
-    loading.value = false
+    if (seq === scoringLogsRequestSeq) loading.value = false // §59.614: 仅最新请求 settle 才归位
   }
 }
 
