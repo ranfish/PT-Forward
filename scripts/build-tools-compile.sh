@@ -54,10 +54,16 @@ else
     --enable-libzimg \
     --enable-protocol=file --enable-protocol=pipe \
     --enable-demuxer=matroska --enable-demuxer=mov --enable-demuxer=mpegts \
+    --enable-demuxer=avi \
     --enable-demuxer=image2 \
     --enable-muxer=image2 --enable-muxer=mjpeg --enable-muxer=null \
     --enable-decoder=hevc --enable-decoder=h264 \
+    --enable-decoder=mpeg2video --enable-decoder=vc1 \
+    --enable-decoder=mpeg4 --enable-decoder=av1 \
+    --enable-decoder=vp9 --enable-decoder=vp8 \
     --enable-parser=hevc --enable-parser=h264 \
+    --enable-parser=av1 --enable-parser=vc1 \
+    --enable-parser=mpeg4video --enable-parser=vp9 \
     --enable-decoder=aac --enable-decoder=ac3 --enable-decoder=eac3 \
     --enable-decoder=dca --enable-decoder=flac --enable-decoder=truehd \
     --enable-decoder=mp3 \
@@ -187,6 +193,13 @@ echo "编译后自检（组件矩阵逐项核对·缺项即失败）"
 echo "=========================================================="
 chk() { local l; l="$("$OUT/ffmpeg" -hide_banner "-$1" 2>/dev/null)" || true; echo "$l" | grep -qw "$2" || { echo "SELF-CHECK FAIL: $1 缺 $2"; exit 1; }; }
 chkp() { "$OUT/ffmpeg" -hide_banner -h "parser=$2" >/dev/null 2>&1 || { echo "SELF-CHECK FAIL: parser 缺 $2"; exit 1; }; }
+chk decoders mpeg2video
+chk decoders vc1
+chk decoders mpeg4
+chk decoders av1
+chk decoders vp9
+chk decoders vp8
+chk demuxers avi
 chk decoders hevc
 chk decoders h264
 chkp parser hevc
