@@ -62,7 +62,7 @@ else
     --enable-decoder=mpeg4 --enable-decoder=av1 \
     --enable-decoder=vp9 --enable-decoder=vp8 \
     --enable-parser=hevc --enable-parser=h264 \
-    --enable-parser=av1 --enable-parser=vc1 \
+    --enable-parser=mpegvideo --enable-parser=av1 --enable-parser=vc1 \
     --enable-parser=mpeg4video --enable-parser=vp9 \
     --enable-decoder=aac --enable-decoder=ac3 --enable-decoder=eac3 \
     --enable-decoder=dca --enable-decoder=flac --enable-decoder=truehd \
@@ -204,6 +204,7 @@ chk decoders hevc
 chk decoders h264
 chkp parser hevc
 chkp parser h264
+chkp parser mpegvideo
 chk decoders pgssub
 chk decoders mov_text
 chk decoders subrip
