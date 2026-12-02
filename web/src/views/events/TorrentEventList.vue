@@ -72,12 +72,16 @@ const columns = [
   { title: t('common.time'), dataIndex: 'created_at', key: 'created_at', width: 180, customRender: ({ text }: { text: string }) => formatTime(text) },
 ]
 
+let requestSeq = 0 // §59.614: 请求序号门闩（审计 41 刀1）
+
 async function fetchEvents() {
+  const seq = ++requestSeq // §59.614: 入口自增捕获
   loading.value = true
   try {
     const params: Record<string, unknown> = {}
     if (siteFilter.value) params.site = siteFilter.value
     const resp = await torrentEventsApi.list(params)
+    if (seq !== requestSeq) return // §59.614: 旧请求晚返回——回写丢弃（含 siteNames 首填）
     const body = resp.data.data
     events.value = (body?.items || []) as Record<string, unknown>[]
 
@@ -87,9 +91,9 @@ async function fetchEvents() {
       siteNames.value = Array.from(names).sort()
     }
   } catch (e: unknown) {
-    message.error((e as Error).message)
+    if (seq === requestSeq) message.error((e as Error).message) // §59.614: 陈旧失败不污染最新请求提示
   } finally {
-    loading.value = false
+    if (seq === requestSeq) loading.value = false // §59.614: 仅最新请求 settle 才归位
   }
 }
 
