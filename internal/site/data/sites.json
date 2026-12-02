@@ -29714,6 +29714,22 @@
       ],
       "groups": [],
       "form": {}
+    },
+    {
+      "domain": "pt.yinghuapt.top",
+      "name": "樱花",
+      "base_url": "https://pt.yinghuapt.top",
+      "framework": "nexusphp",
+      "auth_type": "",
+      "download_mode": "",
+      "is_source": true,
+      "is_target": false,
+      "cookiecloud_domain": "pt.yinghuapt.top",
+      "alternative_domains": "",
+      "tracker_domains": [
+        "pt.yinghuapt.top"
+      ],
+      "is_reseed_target": true
     }
   ],
   "exclusions": [
