@@ -1,0 +1,64 @@
+# 审计 33 复审原始记录（审计方独立复审）
+# 审计时间：2026-12-02 CST
+# 复审提交：6bf9fa58943de9dc81bb46b8ca0c113fa0f88297（审计 33 案A 整改：OrphanFiles 延迟刷新定时器卸载清理刀1-3，v0.0.1728）
+# 复审 HEAD：8eecd0c6（origin/main）
+# 结论：通过（无阻断问题；文档收官项由审计方补齐）
+
+[范围]
+- 生产代码：web/src/views/system/OrphanFiles.vue
+- 专项测试：web/src/views/system/orphan-files-unmount-timer.test.ts
+- 设计落盘：docs/31-模块设计决策记录.md §59.621
+- 定案文档：docs/代码质量审计/33-OrphanFiles卸载定时器未清理.md
+- 索引：docs/代码质量审计/00-总索引.md
+
+[刀1 逐处核对]
+- import 增加 onUnmounted：通过（OrphanFiles.vue:197）
+- 单一句柄 refreshTimer + scheduleRefresh() helper（先清旧、回调自清）：通过（:283-289）
+- recover() 成功分支裸 setTimeout 改为 scheduleRefresh()：通过（:490）
+- batchRecover() found>0 裸 setTimeout 改为 scheduleRefresh()：通过（:578）
+- onUnmounted 清理 refreshTimer：通过（:664-667）
+- 2s 延迟、message/_status 语义保持：通过（静态核对）
+- setInterval 正例（:430 声明 + :461 finally clearInterval）未改：通过
+
+[正向验证]
+- 专项测试：cd web && PATH=/home/incast/.local/node22/bin:$PATH npx vitest run src/views/system/orphan-files-unmount-timer.test.ts --reporter=verbose
+  - Test Files 1 passed / Tests 7 passed
+  - A1-A4、B1-B3 全绿
+- 全量前端单测：cd web && PATH=/home/incast/.local/node22/bin:$PATH npx vitest run
+  - Test Files 12 passed / Tests 145 passed
+- 类型检查：cd web && PATH=/home/incast/.local/node22/bin:$PATH npx vue-tsc -b
+  - exit 0
+- lint：cd web && PATH=/home/incast/.local/node22/bin:$PATH npm run lint
+  - 0 errors, 224 warnings
+  - 其中新增测试文件有 2 个未使用变量 warning（ref、calls），非阻断
+
+[三阴性审计方独立实跑]
+基线 SHA256：
+- OrphanFiles.vue = b0e9cce0f52a33d4dbf3e36c0a8b59f43a3bbeba935235a5dfe383260c6af50b
+- orphan-files-unmount-timer.test.ts = acfd7c4b1d4c11b909268238df75e0a6941aa3ee88b49cf2a0b90d9dc7084185
+
+A（删钩子）：删除 onUnmounted 清理块
+- 结果：2 failed | 5 passed (7)
+- 翻红：A1（缺卸载钩子）、A2（单一句柄形态不完整/卸载清理缺失）
+- A3/A4/B1-B3 绿
+- 复原后 SHA256 与基线一致，专项 7/7 回绿
+
+B（清错变量/形似实非）：onUnmounted 清 wrongTimer，保留钩子
+- 结果：1 failed | 6 passed (7)
+- 翻红：A2（单一句柄形态不完整，清理未覆盖 refreshTimer）
+- A1 绿（两锚独立）
+- 复原后 SHA256 与基线一致，专项 7/7 回绿
+
+C（回退裸调用）：两处 scheduleRefresh() 回退为裸 setTimeout(() => fetchOrphans(), 2000)
+- 结果：1 failed | 6 passed (7)
+- 翻红：A2（裸延迟刷新 timer 计数=2）
+- A3 绿（setInterval 正例不误伤）
+- 复原后 SHA256 与基线一致，专项 7/7 回绿
+
+[边界/未验证]
+- 未做真实浏览器 SPA 切页与生产部署交互取证；结论基于源码核对、专项/全量前端回归、类型/lint、三阴性注入。
+- F-02（recoverOrphan 100×3s 轮询 promise 链无取消）仍为观察项，未并入刀1，待用户裁决。
+
+[工作区纪律]
+- 审计方未保留生产源码阴性注入；临时注入已复原。
+- 本次补齐 33 文档收官、索引、复审证据；未触碰 37/38 未跟踪草案与证据。
