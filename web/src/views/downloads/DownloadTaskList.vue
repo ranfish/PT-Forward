@@ -391,7 +391,10 @@ function formatSpeed(bytesPerSec: number): string {
   return formatBytes(bytesPerSec) + '/s'
 }
 
+let requestSeq = 0 // §59.614: 请求序号门闩（审计 43 刀1·轮询与手动刷新并发场景）
+
 async function fetchData() {
+  const seq = ++requestSeq // §59.614: 入口自增捕获
   loading.value = true
   try {
     const resp = await downloadsApi.list({
@@ -400,13 +403,14 @@ async function fetchData() {
       client_id: filterClient.value ?? undefined,
       status: filterStatus.value || undefined,
     })
+    if (seq !== requestSeq) return // §59.614: 旧请求晚返回——回写丢弃（轮询旧响应不覆盖手动刷新新结果）
     const data = resp.data.data
     tasks.value = data.items || []
     total.value = data.total || 0
   } catch {
-    // ignore
+    // 保持现有吞错语义（审计 43 刀1 第 4 条）
   } finally {
-    loading.value = false
+    if (seq === requestSeq) loading.value = false // §59.614: 仅最新请求 settle 才归位
   }
 }
 
