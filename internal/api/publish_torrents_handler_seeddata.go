@@ -439,32 +439,40 @@ func (h *PublishTorrentsHandler) handleStats(w http.ResponseWriter, r *http.Requ
 		Failed  int64  `json:"failed"`
 	}
 	var trend []dayStat
-	rows, _ := h.db.WithContext(ctx).
+	dayMap := make(map[string]*dayStat)
+	for i := 0; i < days; i++ {
+		d := weekAgo.AddDate(0, 0, i).Format("2006-01-02")
+		dayMap[d] = &dayStat{Day: d}
+	}
+	// 审计 47 刀1：Rows 错误不再丢弃——失败时日志告警+安全降级（dayMap 零值趋势）
+	rows, err := h.db.WithContext(ctx).
 		Model(&model.PublishResultRecord{}).
 		Select("DATE(created_at) as day, status, COUNT(*) as count").
 		Where("created_at >= ?", weekAgo).
 		Group("DATE(created_at), status").
 		Order("day").
 		Rows()
-	defer func() { _ = rows.Close() }()
-
-	dayMap := make(map[string]*dayStat)
-	for i := 0; i < days; i++ {
-		d := weekAgo.AddDate(0, 0, i).Format("2006-01-02")
-		dayMap[d] = &dayStat{Day: d}
-	}
-	for rows.Next() {
-		var day, status string
-		var count int64
-		if err := rows.Scan(&day, &status, &count); err != nil {
-			continue
-		}
-		if ds, ok := dayMap[day]; ok {
-			if status == "completed" || status == "edited" {
-				ds.Success += count
-			} else if status == "failed" {
-				ds.Failed += count
+	if err != nil {
+		h.logger.Warn("publish stats trend query failed", zap.Error(err))
+	} else {
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var day, status string
+			var count int64
+			if err := rows.Scan(&day, &status, &count); err != nil {
+				continue
 			}
+			if ds, ok := dayMap[day]; ok {
+				if status == "completed" || status == "edited" {
+					ds.Success += count
+				} else if status == "failed" {
+					ds.Failed += count
+				}
+			}
+		}
+		// 审计 47 刀1：迭代中断不静默——已聚合部分保留+日志告警（不得吞没）
+		if err := rows.Err(); err != nil {
+			h.logger.Warn("publish stats trend rows iteration failed", zap.Error(err))
 		}
 	}
 	for i := 0; i < days; i++ {

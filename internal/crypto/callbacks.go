@@ -275,6 +275,14 @@ func MigratePlaintext(db *gorm.DB, enc *CredentialEncryptor, logger *zap.Logger)
 				}
 				pending = append(pending, row{ID: id, Value: plain})
 			}
+			// 审计 47 刀1（F-01 同类）：迭代中断不静默——避免「静默漏迁移」误导 completed 语义
+			if err := rows.Err(); err != nil {
+				logger.Warn("migration rows iteration incomplete",
+					zap.String("table", model.TableName),
+					zap.String("column", col),
+					zap.Error(err),
+				)
+			}
 			_ = rows.Close()
 			migrated := int64(0)
 			for _, r := range pending {
