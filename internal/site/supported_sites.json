@@ -1096,5 +1096,15 @@
     "show_cookie": true,
     "verification_status": "verified",
     "special_notes": "reelcore 自研引擎+M-Team 兼容面；x-api-key 头（禁同带 Cookie/Authorization/Origin）；接口在 api.colapt.com 上传面在 www 主机 /api/v1/automation/*；tracker.colapt.com 专用 passkey 嵌 announce"
+  },
+  "pt.yinghuapt.top": {
+    "domain": "pt.yinghuapt.top",
+    "name_cn": "樱花",
+    "framework": "nexusphp",
+    "auth_type": "cookie",
+    "cookiecloud_domain": "pt.yinghuapt.top",
+    "download_url_template": "download.php?id={id}&passkey={passkey}",
+    "verification_status": "unverified",
+    "publish_supported": false
   }
 }
