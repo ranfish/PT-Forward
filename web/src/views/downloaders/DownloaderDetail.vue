@@ -262,16 +262,20 @@ async function fetchDownloader() {
   }
 }
 
+let torrentsRequestSeq = 0 // §59.614: 请求序号门闩（审计 44 刀1·与同文件 fetchPublishTargets 门闩独立命名）
+
 async function fetchTorrents() {
+  const seq = ++torrentsRequestSeq // §59.614: 入口自增捕获
   torrentsLoading.value = true
   try {
     const resp = await downloadersApi.getTorrents(id)
+    if (seq !== torrentsRequestSeq) return // §59.614: 旧请求晚返回——回写丢弃
     const body = resp.data.data
     torrents.value = body?.items ?? []
   } catch (e: unknown) {
-    message.error((e as Error).message)
+    if (seq === torrentsRequestSeq) message.error((e as Error).message) // §59.614: 陈旧失败不污染最新请求提示
   } finally {
-    torrentsLoading.value = false
+    if (seq === torrentsRequestSeq) torrentsLoading.value = false // §59.614: 仅最新请求 settle 才归位
   }
 }
 
