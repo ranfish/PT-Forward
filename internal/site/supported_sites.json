@@ -1104,7 +1104,7 @@
     "auth_type": "cookie",
     "cookiecloud_domain": "pt.yinghuapt.top",
     "download_url_template": "download.php?id={id}&passkey={passkey}",
-    "verification_status": "unverified",
-    "publish_supported": false
+    "verification_status": "verified",
+    "publish_supported": true
   }
 }

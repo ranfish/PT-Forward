@@ -29723,13 +29723,157 @@
       "auth_type": "",
       "download_mode": "",
       "is_source": true,
-      "is_target": false,
+      "is_target": true,
       "cookiecloud_domain": "pt.yinghuapt.top",
       "alternative_domains": "",
       "tracker_domains": [
         "pt.yinghuapt.top"
       ],
-      "is_reseed_target": true
+      "is_reseed_target": true,
+      "form": {
+        "category": [
+          {
+            "value": "401",
+            "label": "Movies"
+          },
+          {
+            "value": "402",
+            "label": "TV Series"
+          },
+          {
+            "value": "403",
+            "label": "TV Shows"
+          },
+          {
+            "value": "404",
+            "label": "Documentaries"
+          },
+          {
+            "value": "410",
+            "label": "短剧"
+          },
+          {
+            "value": "405",
+            "label": "Animations"
+          },
+          {
+            "value": "406",
+            "label": "Music Videos"
+          },
+          {
+            "value": "407",
+            "label": "Sports"
+          },
+          {
+            "value": "408",
+            "label": "HQ Audio"
+          },
+          {
+            "value": "409",
+            "label": "Misc"
+          }
+        ],
+        "medium_sel": [
+          {
+            "value": "1",
+            "label": "Blu-ray"
+          },
+          {
+            "value": "2",
+            "label": "HD DVD"
+          },
+          {
+            "value": "3",
+            "label": "Remux"
+          },
+          {
+            "value": "4",
+            "label": "MiniBD"
+          },
+          {
+            "value": "5",
+            "label": "HDTV"
+          },
+          {
+            "value": "6",
+            "label": "DVDR"
+          },
+          {
+            "value": "7",
+            "label": "Encode"
+          },
+          {
+            "value": "8",
+            "label": "CD"
+          },
+          {
+            "value": "9",
+            "label": "Track"
+          }
+        ],
+        "codec_sel": [
+          {
+            "value": "1",
+            "label": "H.264"
+          },
+          {
+            "value": "2",
+            "label": "VC-1"
+          },
+          {
+            "value": "3",
+            "label": "Xvid"
+          },
+          {
+            "value": "4",
+            "label": "MPEG-2"
+          },
+          {
+            "value": "5",
+            "label": "Other"
+          }
+        ],
+        "standard_sel": [
+          {
+            "value": "1",
+            "label": "1080p"
+          },
+          {
+            "value": "2",
+            "label": "1080i"
+          },
+          {
+            "value": "3",
+            "label": "720p"
+          },
+          {
+            "value": "4",
+            "label": "SD"
+          }
+        ],
+        "team_sel": [
+          {
+            "value": "1",
+            "label": "HDS"
+          },
+          {
+            "value": "2",
+            "label": "CHD"
+          },
+          {
+            "value": "3",
+            "label": "MySiLU"
+          },
+          {
+            "value": "4",
+            "label": "WiKi"
+          },
+          {
+            "value": "5",
+            "label": "Other"
+          }
+        ]
+      }
     }
   ],
   "exclusions": [
