@@ -150,15 +150,19 @@ const columns = [
   { title: t('common.actions'), key: 'actions', width: 240, fixed: 'right' },
 ]
 
+let requestSeq = 0 // §59.614: 请求序号门闩（审计 42 刀1）
+
 async function fetchTasks() {
+  const seq = ++requestSeq // §59.614: 入口自增捕获
   loading.value = true
   try {
     const resp = await schedulerApi.list()
+    if (seq !== requestSeq) return // §59.614: 旧请求晚返回——回写丢弃
     tasks.value = resp.data?.data?.items || []
   } catch {
-    message.error(t('scheduler.fetchTaskListFailed'))
+    if (seq === requestSeq) message.error(t('scheduler.fetchTaskListFailed')) // §59.614: 陈旧失败不污染最新请求提示
   } finally {
-    loading.value = false
+    if (seq === requestSeq) loading.value = false // §59.614: 仅最新请求 settle 才归位
   }
 }
 
