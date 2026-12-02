@@ -57,6 +57,7 @@ else
     --enable-demuxer=image2 \
     --enable-muxer=image2 --enable-muxer=mjpeg --enable-muxer=null \
     --enable-decoder=hevc --enable-decoder=h264 \
+    --enable-parser=hevc --enable-parser=h264 \
     --enable-decoder=aac --enable-decoder=ac3 --enable-decoder=eac3 \
     --enable-decoder=dca --enable-decoder=flac --enable-decoder=truehd \
     --enable-decoder=mp3 \
@@ -185,8 +186,11 @@ echo "=========================================================="
 echo "编译后自检（组件矩阵逐项核对·缺项即失败）"
 echo "=========================================================="
 chk() { local l; l="$("$OUT/ffmpeg" -hide_banner "-$1" 2>/dev/null)" || true; echo "$l" | grep -qw "$2" || { echo "SELF-CHECK FAIL: $1 缺 $2"; exit 1; }; }
+chkp() { "$OUT/ffmpeg" -hide_banner -h "parser=$2" >/dev/null 2>&1 || { echo "SELF-CHECK FAIL: parser 缺 $2"; exit 1; }; }
 chk decoders hevc
 chk decoders h264
+chkp parser hevc
+chkp parser h264
 chk decoders pgssub
 chk decoders mov_text
 chk decoders subrip
