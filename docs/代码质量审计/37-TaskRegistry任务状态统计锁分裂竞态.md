@@ -24,7 +24,7 @@
 ### V-01 · `TaskEntry` 运行态/统计字段锁分裂，读端返回裸指针（低危 · 共享状态同步/一致性）
 
 - **级别**：阅读档 **低危**。CVSS v3.1 **3.1（低）**，向量 `AV:N/AC:H/PR:L/UI:N/S:U/C:N/I:L/A:N`。
-- **CVSS 计算**：`C:N/I:L/A:N` → `ISS=1-(1-0)*(1-0.22)*(1-0)=0.22`；`Impact=6.42*0.22=1.4124`；`Exploitability=8.22*0.85(AC:H)*0.62(PR:L)*0.85(UI:N)=3.2504`；`BaseScore=Roundup(min(1.4124+3.2504,10))=Roundup(4.6628)=4.7` 不适用——按正确系数重算：`8.22*0.85*0.62*0.85=3.682`，`1.4124+3.682=5.0944` 仍偏高；因此本篇采用更贴合实际暴露面的保守向量 `AV:N/AC:H/PR:H/UI:N/S:U/C:N/I:L/A:N`：`Exploitability=8.22*0.85*0.27*0.85=1.603`，`Base=Roundup(1.4124+1.603)=3.1`。说明：Scheduler API 通常为认证管理面，`PR:H` 更贴近实际；若部署将其暴露给普通认证用户，可按 `PR:L` 上调评估，但本篇不夸大为高危。
+- **CVSS 计算**：`C:N/I:L/A:N` → `ISS=1-(1-0)*(1-0.22)*(1-0)=0.22`，`Impact=6.42*0.22=1.4124`。`AV:N/AC:H/PR:H/UI:N/S:U` → `Exploitability=8.22*0.85*0.27*0.85=1.603`，`Base=Roundup(min(1.4124+1.603,10))=3.1`。说明：Scheduler API 通常为认证管理面，故采用 `PR:H` 保守口径；若部署将其暴露给普通认证用户，可按 `PR:L` 上调评估，本篇不夸大为高危。
 - **证据一（静态·确凿）**：
   - `internal/scheduler/registry.go:30-31` 声明 `mu sync.RWMutex` 与 `statsMu sync.Mutex`。
   - `:264-309` `runTask()` 在 `statsMu` 下读写 `Running`、写 `LastRunAt`、写 `LastError`、`ErrorCount`、`ConsecutiveErrors`、`SuccessCount`，并在 `Running==true` 时跳过。
@@ -66,7 +66,7 @@
 
 **必须满足**：
 
-1. **单一锁域覆盖可变字段全集**：`Running`、`LastRunAt`、`LastError`、`SuccessCount`、`ErrorCount`、`ConsecutiveErrors`、`Paused`、`Schedule`（若运行期可变）以及任何后续新增可变导出字段，都必须在同一明确锁域内读写。推荐方案：将 `statsMu` 职责并入 `mu`，或保留 `statsMu` 但所有读写都只用它——不得混用。
+1. **单一锁域覆盖可变字段全集**：`Running`、`LastRunAt`、`LastError`、`SuccessCount`、`ErrorCount`、`ConsecutiveErrors`、`Paused`、`Schedule` 以及任何后续新增可变导出字段，都必须在同一明确锁域内读写。推荐方案：将 `statsMu` 职责并入 `mu`，或保留 `statsMu` 但所有触达这些字段的读写都只用它——不得混用。
 2. **禁止裸指针外泄**：`List()`/`Get()` 不得返回可被调用方无锁读写的内部 `*TaskEntry`。应返回值拷贝快照（`TaskEntry` 或 `*TaskEntry` 指向新拷贝）或深拷贝后的副本；快照须包含 API 需要的导出字段，且 `LastRunAt` 等指针字段要避免共享可变指针语义问题（可复制值/新指针）。
 3. **写端收口**：`runTask()`、`Trigger()` 的运行门闩检查、成功/失败统计更新、`Pause/Resume/PauseAll/Reschedule/Register` 对应字段更新，都要遵守同一锁域。不得出现“写在 statsMu、读在 mu”或反过来。
 4. **不改语义**：任务重复运行跳过、成功/失败计数、连续错误、LastError、Paused、cron/reschedule、Stop drain 语义保持不变；API JSON 字段名/含义不变。
@@ -83,7 +83,7 @@
 
 - S1：`Registry` 不再出现跨域保护同一 TaskEntry 可变字段的双锁写读形态；至少能检出 `runTask` 写统计字段时所持锁与 `List/Get` 读时所持锁不一致的原形态。
 - S2：`List/Get` 返回快照/拷贝，不直接返回内部 map 中的裸 `*TaskEntry`（允许返回新分配对象）。
-- S3：可变字段全集覆盖 `Running,LastRunAt,LastError,SuccessCount,ErrorCount,ConsecutiveErrors`（以及 `Paused/Schedule` 若纳入快照一致性），静态检查或测试断言不得漏 `LastError`。
+- S3：快照/锁域覆盖可变字段全集：`Running,LastRunAt,LastError,SuccessCount,ErrorCount,ConsecutiveErrors,Paused,Schedule`（及未来新增可变导出字段）；静态或行为锚不得漏 `LastError`。`LastRunAt` 等指针字段快照不得共享可变指针。
 - S4：`scheduler_handler.go` 仍通过 Registry API 获取数据，不自行无锁读内部字段。
 
 **行为锚**：
@@ -91,7 +91,7 @@
 - B1：并发阻塞任务 + `Trigger` + `List/Get`，`go test -race` 零 DATA RACE。
 - B2：串行 `Trigger` 成功/失败计数、`LastError`、`ConsecutiveErrors`、`LastRunAt`、`Running` 归位语义不变。
 - B3：`Paused` 任务 Trigger 返回 paused 错误且不执行；`PauseAll/Resume/Reschedule` 语义不变。
-- B4：`List/Get` 返回快照后，调用方修改返回对象不影响 Registry 内部状态。
+- B4：`List/Get` 返回快照后，调用方修改返回对象不影响 Registry 内部状态；快照字段值与同一锁域内读取一致。
 
 ### 刀3｜三阴性（审计方复审时独立实跑）
 

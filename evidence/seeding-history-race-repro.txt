@@ -1,0 +1,38 @@
+# 审计 38 离线取证/重审记录（审计方独立）
+# 审计时间：2026-12-02 CST
+# 环境：Node v22.23.5（/home/incast/.local/node22/bin/node）
+# 结论：机制确凿；未取证生产事故/真实浏览器并发
+
+[范围]
+- 生产文件：web/src/views/seeding/SeedingHistory.vue
+- 设计权威：docs/31 §59.614 前端异步回写并发门闩通用铁律
+- 正交参考：审计 29 usePagination（已修复 composable，本页未复用）
+
+[基线 SHA256]
+- web/src/views/seeding/SeedingHistory.vue = 993cfd7dfeda0539a5ba05cf2ae5c5f32fd31fc5642131c6652e45f70d8e1f42
+
+[静态证据]
+- fetchData 无 requestSeq/generation/AbortController。
+- 模板入口直接调用 fetchData：筛选 @change、搜索 @search、分页 @change、onMounted。
+- await seedingApi.getHistory 后无条件回写 records/total。
+- records 回写后从本次响应重建 sites/clients 并无条件回写（派生筛选项可被旧响应污染）。
+- catch 无条件 message.error('加载历史失败')。
+- finally 无条件 loading.value = false。
+
+[机制复核（Node22 同构脚本，临时未落盘）]
+命令：
+  PATH=/home/incast/.local/node22/bin:$PATH node /tmp/repro38.mjs
+
+输出：
+  after new settled {"records":[{"site_name":"B","client_uid":2}],"total":1,"loading":false,"sites":["B"]}
+  after old settled {"records":[{"site_name":"A","client_uid":1}],"total":100,"loading":false,"sites":["A"]}
+
+解释：
+- 新请求先 settle 时页面状态正确。
+- 旧请求晚 settle 后覆盖 records/total/sites（派生列表），说明缺少“仅最新请求可回写”门闩。
+- 该复核是同构机制验证，不宣称真实浏览器/生产事故。
+
+[边界]
+- 未做真实浏览器、Playwright、或真实站点 API 并发取证。
+- 未取证用户投诉、事故频率、实际错页影响范围。
+- 本篇只覆盖 SeedingHistory.vue；不宣称其他自建 fetch 页面已清零。
