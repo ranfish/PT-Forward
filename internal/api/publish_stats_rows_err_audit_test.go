@@ -112,7 +112,8 @@ func TestAudit47_S4_NilRowsNotClosedOrNexted(t *testing.T) {
 
 func setupStatsDB(t *testing.T, migratePublishRecords bool) *gorm.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open("file::memory:"+time.Now().Format("150405.000000000")+"?cache=shared"), &gorm.Config{
+	// t.TempDir()：测试结束自动清理（:memory:?cache=shared 会泄漏磁盘文件——v0.0.1754 实证）
+	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/stats.db"), &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Silent),
 	})
 	if err != nil {
