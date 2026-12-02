@@ -175,17 +175,21 @@ async function fetchAll() {
   await Promise.all([fetchHealth(), fetchInfo()])
 }
 
+let logsRequestSeq = 0 // §59.614: 请求序号门闩（审计 45 刀1）
+
 async function fetchLogs() {
+  const seq = ++logsRequestSeq // §59.614: 入口自增捕获
   logsLoading.value = true
   try {
     const resp = await systemApi.listLogs({ level: logLevel.value || undefined, limit: logLimit.value })
+    if (seq !== logsRequestSeq) return // §59.614: 旧请求晚返回——回写丢弃
     const data = resp.data?.data
     const items = (data?.items || []) as unknown as Record<string, unknown>[]
     logEntries.value = items.map((item: Record<string, unknown>, idx: number) => ({ ...item, _index: idx }))
   } catch (e: unknown) {
-    message.error((e as Error).message)
+    if (seq === logsRequestSeq) message.error((e as Error).message) // §59.614: 陈旧失败不污染最新请求提示
   } finally {
-    logsLoading.value = false
+    if (seq === logsRequestSeq) logsLoading.value = false // §59.614: 仅最新请求 settle 才归位
   }
 }
 
