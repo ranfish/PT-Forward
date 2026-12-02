@@ -1,0 +1,38 @@
+# 审计 42 离线取证/重审记录（审计方独立）
+# 审计时间：2026-12-02 CST
+# 环境：Node v22.23.5（/home/incast/.local/node22/bin/node）
+# 结论：机制确凿；未取证生产事故/真实浏览器并发
+
+[范围]
+- 生产文件：web/src/views/scheduler/SchedulerTaskList.vue
+- 设计权威：docs/31 §59.614 前端异步回写并发门闩通用铁律
+- 正交参考：审计 29/38/40/41（同型不同页面）；审计 37（后端 TaskRegistry 锁分裂，正交）
+
+[基线 SHA256]
+- web/src/views/scheduler/SchedulerTaskList.vue = 44ea930540ded9fef95bb53db251b67cfe8f0257c34537656f6002b81582ea21
+
+[静态证据]
+- fetchTasks 无 requestSeq/generation/AbortController。
+- 入口：刷新按钮 @click="fetchTasks"；onMounted(fetchTasks)；triggerTask/pauseTask/resumeTask/doReschedule 成功后 await fetchTasks()。
+- await schedulerApi.list() 后无条件回写 tasks.value。
+- catch 无条件 message.error(t('scheduler.fetchTaskListFailed'))。
+- finally 无条件 loading.value = false。
+- viewDetail 使用独立 detailLoading/detailData，不写 tasks（正交，不纳入本门闩）。
+
+[机制复核（Node22 同构脚本，临时 /tmp/repro41b.mjs）]
+命令：
+  PATH=/home/incast/.local/node22/bin:$PATH node /tmp/repro41b.mjs
+
+输出：
+  after new {"loading":false,"tasks":[{"name":"new"}],"err":null}
+  after old {"loading":false,"tasks":[{"name":"old"}],"err":null}
+
+解释：
+- 新请求先 settle 时状态正确。
+- 旧请求晚 settle 后覆盖 tasks，说明缺少“仅最新请求可回写”门闩。
+- 同构机制验证，不宣称真实浏览器/生产事故。
+
+[边界]
+- 未做真实浏览器、Playwright、或真实 API 并发取证。
+- 未取证用户投诉、事故频率。
+- 本篇只覆盖 SchedulerTaskList.vue；其他自建 fetch 页面需逐页精读，不批量定性。
