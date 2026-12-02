@@ -1,0 +1,63 @@
+# 审计 35 复审原始记录（审计方独立复审）
+# 审计时间：2026-12-02 CST
+# 复审提交：79a972f1d407f8fae67dbeb5bf231b3fbffa1b38（审计 35 案A 整改：torrent_raw_name 落库错误处理刀1-3，v0.0.1730）
+# 后续 lint 修复：b6fb3978f724b6811af07bcbb6c407b73cbb220f（审计 35 附刀：golangci-lint unused 清理，v0.0.1731，仅测试文件死代码/import）
+# 复审 HEAD（复审时）：11430d0b（origin/main）
+# 结论：通过（无阻断问题；文档收官项由审计方补齐）
+
+[范围]
+- 生产代码：internal/publish/torrent_arbitration.go
+- 专项测试：internal/publish/torrent_rawname_persist_test.go
+- 设计落盘：docs/31-模块设计决策记录.md §59.623
+- 定案文档：docs/代码质量审计/35-发布链元数据修复性落库错误静默吞.md
+- 索引：docs/代码质量审计/00-总索引.md
+
+[刀1 逐处核对]
+- _ = .Error 丢弃改为接收 err：通过（torrent_arbitration.go）
+- err!=nil 时 Warn，含 info_hash+err 字段，nil logger 守卫：通过
+- err==nil 才赋值 meta.TorrentRawName = tm.Name（失败不认账）：通过
+- 触发条件 meta.TorrentRawName=="" && tm.Name!="" && meta.InfoHash!="" && e.db!=nil 保持：通过
+- executor_helpers.go:285-289 english_title 正例未改：通过
+- executor_helpers.go:293-297 观察项（F-01）未并入：通过
+- §59.252 语义/前端类型未改：静态核对通过
+
+[正向验证]
+- 专项测试：CGO_ENABLED=1 /home/incast/.local/go/bin/go test ./internal/publish -run TestRawnamePersist -count=1 -v
+  - 6/6 PASS（N/Y/P/S1-S2 StaticAnchor/S3/S4）
+- 包内测试：CGO_ENABLED=1 /home/incast/.local/go/bin/go test ./internal/publish/... -count=1
+  - ok github.com/ranfish/pt-forward/internal/publish 13.048s
+- go vet：/home/incast/.local/go/bin/go vet ./internal/publish/...
+  - 通过（仅 sqlite3 cgo warning）
+
+[三阴性审计方独立实跑]
+基线 SHA256：
+- torrent_arbitration.go = 0376381ce0850d05f85ba31fbac47822d4cf5db6a051ab6003b01a9277a48248
+- torrent_rawname_persist_test.go = 656140ab9700d7aaa88e0d8e2e13597b597fab4d65e8aca2c00f6f59048df6e1
+
+A（吞掉 Warn，保留成功分支赋值）：err 接收但 err!=nil 不 Warn；err==nil 赋值
+- 注入器说明：按 35 文档记录的“删 Warn 须同时删 zap import 防编译断链”，审计方注入时移除了未使用 zap import 后编译通过。
+- 结果：2 failed | 4 passed (6)
+- 翻红：N（Warn>=1 失败，Warn数=0）、StaticAnchor/S2（赋值未在 `} else {` 成功分支内，形态偏离正例）
+- Y/P/S3/S4 绿
+- 复原后 SHA256 与基线一致，专项 6/6 回绿
+
+B（恢复无条件赋值）：保留 err 接收+Warn，但赋值移到 if 外无条件执行
+- 结果：2 failed | 4 passed (6)
+- 翻红：N（写失败不得认账，got="test.txt"）、StaticAnchor/S2（赋值未在成功分支 else 内）
+- Y/P/S3/S4 绿
+- 复原后 SHA256 与基线一致，专项 6/6 回绿
+
+C（回退原形态）：恢复 _ = .Error 丢弃 + 无条件赋值，移除 zap import
+- 结果：2 failed | 4 passed (6)
+- 翻红：N（写失败不得认账 got="test.txt"）、StaticAnchor（S1 丢弃形态仍在 + S2 无条件赋值仍在 + S2 成功分支缺失）
+- S3 english_title 正例绿（特异性成立）；Y/P/S4 绿
+- 复原后 SHA256 与基线一致，专项 6/6 回绿
+
+[边界/未验证]
+- 未做生产发布链真实 DB 写失败取证；结论基于源码核对、专项/包内 Go 测试、go vet、三阴性注入。
+- F-01（executor_helpers.go:293-297 英文标题常规路径 _ = 丢弃）仍为观察项，未并入刀1。
+- sqlite3 cgo 编译 warning 为环境既有噪音，非本次改动引入。
+
+[工作区纪律]
+- 审计方未保留生产源码阴性注入；临时注入已复原。
+- 本次补齐 35 文档收官、索引、复审证据；未触碰 37/38 未跟踪草案与证据。
