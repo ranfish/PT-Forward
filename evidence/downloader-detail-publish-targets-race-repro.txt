@@ -1,0 +1,38 @@
+# 审计 46 离线取证/重审记录（审计方独立）
+# 审计时间：2026-12-02 CST
+# 环境：Node v22.23.5（/home/incast/.local/node22/bin/node）
+# 结论：机制确凿；未取证生产事故/真实浏览器并发
+
+[范围]
+- 生产文件：web/src/views/downloaders/DownloaderDetail.vue
+- 目标函数：fetchPublishTargets（发布目标列表）
+- 设计权威：docs/31 §59.614 前端异步回写并发门闩通用铁律
+- 正交参考：审计 44（同文件 fetchTorrents）、审计 29/38/40/41/42/43/45
+
+[基线 SHA256]
+- web/src/views/downloaders/DownloaderDetail.vue = fa847c1dcf221dab65629882545047a6e2fed1309d9c7fdb772b9873bc44c285
+
+[静态证据]
+- fetchPublishTargets 无 requestSeq/generation/AbortController。
+- 入口：Tab 切换 publish-targets、新增/编辑成功后、删除成功后、启停切换成功后。
+- await downloadersApi.listPublishTargets 后无条件过滤并回写 publishTargets.value。
+- catch 无条件 message.error；finally 无条件 targetsLoading.value=false。
+- 审计 44 已覆盖 fetchTorrents；本篇不重复覆盖。
+
+[机制复核（Node22 同构脚本，临时 /tmp/repro46.mjs）]
+命令：
+  PATH=/home/incast/.local/node22/bin:$PATH node /tmp/repro46.mjs
+
+输出：
+  after new {"loading":false,"targets":[{"id":2,"client_uid":1}],"err":null}
+  after old {"loading":false,"targets":[{"id":1,"client_uid":1}],"err":null}
+
+解释：
+- 新请求先 settle 时状态正确。
+- 旧请求晚 settle 后覆盖 targets，说明缺少“仅最新请求可回写”门闩。
+- 同构机制验证，不宣称真实浏览器/生产事故。
+
+[边界]
+- 未做真实浏览器、Playwright、或真实 API 并发取证。
+- 未取证用户投诉、事故频率。
+- 本篇只覆盖 DownloaderDetail.vue 的 fetchPublishTargets；页面其他 fetch 需单独精读。
