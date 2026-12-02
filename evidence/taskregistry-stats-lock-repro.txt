@@ -1,0 +1,95 @@
+# 审计 37 离线 race 取证原始记录（审计方独立重审）
+# 审计时间：2026-12-02 CST
+# 环境：go version go1.25.0 linux/amd64; GOOS=linux GOARCH=amd64 CGO_ENABLED=1
+# 命令：CGO_ENABLED=1 /home/incast/.local/go/bin/go test -race -run TestAudit37StatsLockSplit -count=2 -v ./internal/scheduler
+# 结论：两轮均检出 DATA RACE（锁分裂机制确凿）；未取证生产事故频率/统计失真/任务重复执行
+
+[生产文件 SHA256（取证前后一致）]
+- internal/scheduler/registry.go = f442701f7ac1e1804282f31bc3ec551f4ab8d8cbfc9c1144d3ad2e8078122432
+- internal/scheduler/registry_test.go = efefbccb467440c252ba8ab76f4ce8bd3e9cdad5ebe98cc997587741d1284469
+- internal/api/scheduler_handler.go = e08ce996b6847dae5737046225af1b8c9ff827417f5b6744c2e95265266ea75a
+
+[临时测试]
+- 文件：internal/scheduler/zz_audit37_race_test.go（包内临时测试，取证后已删除）
+- 行为：Register 一个阻塞 handler 任务；Trigger 启动后并发循环调用 r.List()/r.Get() 读取 Running/LastRunAt/LastError/SuccessCount/ErrorCount/ConsecutiveErrors；150ms 后放行并等待结束。
+- 工作区纪律：临时测试取证后已删除，git status 无生产代码改动。
+
+[原始输出摘要]
+- count=1 第一轮/第二轮均 FAIL，testing.go:1617: race detected during execution of test
+- 观察到的写栈：Registry.runTask() registry.go:291（Running=false）/registry.go:303（LastError 清空/统计写路径附近）
+- 观察到的读栈：TestAudit37StatsLockSplit.func3() zz_audit37_race_test.go:57/59（并发 List/Get 读取字段）
+- 说明：race detector 报告的是首次捕获的竞争对；受调度影响，不同轮次可能先报不同字段。源码静态核对表明 Running/LastRunAt/LastError/ErrorCount/ConsecutiveErrors/SuccessCount 均在 statsMu 下写、在 mu.RLock 仅读侧裸露，属于同一锁分裂面。
+
+[原始输出（sqlite3 cgo warning 已过滤）]
+```text
+# github.com/mattn/go-sqlite3
+=== RUN   TestAudit37StatsLockSplit
+==================
+WARNING: DATA RACE
+Write at 0x00c0002c36b9 by goroutine 10:
+  github.com/ranfish/pt-forward/internal/scheduler.(*Registry).runTask()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/scheduler/registry.go:291 +0x332
+  github.com/ranfish/pt-forward/internal/scheduler.(*Registry).Trigger()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/scheduler/registry.go:120 +0x27e
+  github.com/ranfish/pt-forward/internal/scheduler.TestAudit37StatsLockSplit.func2()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/scheduler/zz_audit37_race_test.go:31 +0x9c
+
+Previous read at 0x00c0002c36b9 by goroutine 11:
+  github.com/ranfish/pt-forward/internal/scheduler.TestAudit37StatsLockSplit.func3()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/scheduler/zz_audit37_race_test.go:57 +0x94
+
+Goroutine 10 (running) created at:
+  github.com/ranfish/pt-forward/internal/scheduler.TestAudit37StatsLockSplit()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/scheduler/zz_audit37_race_test.go:29 +0x4b2
+  testing.tRunner()
+      /home/incast/.local/go/src/testing/testing.go:1934 +0x21c
+  testing.(*T).Run.gowrap1()
+      /home/incast/.local/go/src/testing/testing.go:1997 +0x44
+
+Goroutine 11 (finished) created at:
+  github.com/ranfish/pt-forward/internal/scheduler.TestAudit37StatsLockSplit()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/scheduler/zz_audit37_race_test.go:41 +0x67c
+  testing.tRunner()
+      /home/incast/.local/go/src/testing/testing.go:1934 +0x21c
+  testing.(*T).Run.gowrap1()
+      /home/incast/.local/go/src/testing/testing.go:1997 +0x44
+==================
+    testing.go:1617: race detected during execution of test
+--- FAIL: TestAudit37StatsLockSplit (0.16s)
+=== RUN   TestAudit37StatsLockSplit
+==================
+WARNING: DATA RACE
+Write at 0x00c000428040 by goroutine 14:
+  github.com/ranfish/pt-forward/internal/scheduler.(*Registry).runTask()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/scheduler/registry.go:303 +0x794
+  github.com/ranfish/pt-forward/internal/scheduler.(*Registry).Trigger()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/scheduler/registry.go:120 +0x27e
+  github.com/ranfish/pt-forward/internal/scheduler.TestAudit37StatsLockSplit.func2()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/scheduler/zz_audit37_race_test.go:31 +0x9c
+
+Previous read at 0x00c000428040 by goroutine 15:
+  github.com/ranfish/pt-forward/internal/scheduler.TestAudit37StatsLockSplit.func3()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/scheduler/zz_audit37_race_test.go:59 +0xb2
+
+Goroutine 14 (running) created at:
+  github.com/ranfish/pt-forward/internal/scheduler.TestAudit37StatsLockSplit()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/scheduler/zz_audit37_race_test.go:29 +0x4b2
+  testing.tRunner()
+      /home/incast/.local/go/src/testing/testing.go:1934 +0x21c
+  testing.(*T).Run.gowrap1()
+      /home/incast/.local/go/src/testing/testing.go:1997 +0x44
+
+Goroutine 15 (finished) created at:
+  github.com/ranfish/pt-forward/internal/scheduler.TestAudit37StatsLockSplit()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/scheduler/zz_audit37_race_test.go:41 +0x67c
+  testing.tRunner()
+      /home/incast/.local/go/src/testing/testing.go:1934 +0x21c
+  testing.(*T).Run.gowrap1()
+      /home/incast/.local/go/src/testing/testing.go:1997 +0x44
+==================
+    testing.go:1617: race detected during execution of test
+--- FAIL: TestAudit37StatsLockSplit (0.15s)
+FAIL
+FAIL	github.com/ranfish/pt-forward/internal/scheduler	0.358s
+FAIL
+```
