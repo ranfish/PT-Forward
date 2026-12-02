@@ -102,7 +102,10 @@ function handleTableChange(pag: { current: number; pageSize: number }) {
   fetchLogs()
 }
 
+let requestSeq = 0 // §59.614: 请求序号门闩（审计 40 刀1）
+
 async function fetchLogs() {
+  const seq = ++requestSeq // §59.614: 入口自增捕获
   loading.value = true
   try {
     const params: Record<string, unknown> = {
@@ -114,13 +117,14 @@ async function fetchLogs() {
     if (startDate.value) params.start_date = startDate.value
     if (endDate.value) params.end_date = endDate.value
     const resp = await systemApi.listAuditLogs(params)
+    if (seq !== requestSeq) return // §59.614: 旧请求晚返回——回写丢弃
     const body = resp.data.data
     logs.value = (body?.items || []) as unknown as Record<string, unknown>[]
     pagination.total = body?.total || 0
   } catch (e: unknown) {
-    message.error((e as Error).message)
+    if (seq === requestSeq) message.error((e as Error).message) // §59.614: 陈旧失败不污染最新请求提示
   } finally {
-    loading.value = false
+    if (seq === requestSeq) loading.value = false // §59.614: 仅最新请求 settle 才归位
   }
 }
 
