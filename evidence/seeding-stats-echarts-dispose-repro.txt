@@ -1,0 +1,30 @@
+# 审计 39 静态取证记录（审计方独立）
+# 审计时间：2026-12-02 CST
+# 环境：本地只读静态盘点
+# 结论：ECharts 饼图实例卸载 dispose 漏项确凿；未实测浏览器内存/生产事故
+
+[范围]
+- 生产文件：web/src/views/seeding/SeedingStats.vue
+- 正交参考：审计 33（timer 清理）、审计 36（卸载钩子注册时机）
+
+[基线 SHA256]
+- web/src/views/seeding/SeedingStats.vue = c8790a5656e8a2a779a4a6281c5180f61cfb4297e7c024954c6809fc3175b3ce
+
+[静态证据]
+- L275-278: 声明 4 个 ECharts 实例变量 speedChart/siteChart/todayPieChart/historyPieChart。
+- L300: speedChart = echarts.init(speedChartRef.value)
+- L337: siteChart = echarts.init(siteChartRef.value)
+- L374: todayPieChart = echarts.init(todayPieRef.value)
+- L377: historyPieChart = echarts.init(historyPieRef.value)
+- L382-387: handleResize() 对 4 个实例全部 resize()。
+- L389-391: onMounted 注册 fetchAll + window resize 监听。
+- L393-397: onBeforeUnmount 移除 resize 监听，仅 dispose speedChart/siteChart；未 dispose todayPieChart/historyPieChart，未置空。
+
+[命令]
+- sha256sum web/src/views/seeding/SeedingStats.vue
+- grep -n "todayPieChart|historyPieChart|dispose|echarts.init|onBeforeUnmount|removeEventListener" web/src/views/seeding/SeedingStats.vue
+
+[边界]
+- 未做浏览器 heap snapshot / 重复 mount-unmount 内存曲线实测。
+- 未宣称生产事故或用户可感卡顿。
+- 本篇只覆盖 SeedingStats.vue；其他 echarts 页面在本轮快速盘点中未见同型 init/dispose 数量不对齐。
