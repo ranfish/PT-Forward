@@ -288,16 +288,20 @@ async function fetchMaindata() {
   }
 }
 
+let publishTargetsRequestSeq = 0 // §59.614: 请求序号门闩（审计 46 刀1·与同文件 torrentsRequestSeq 独立命名）
+
 async function fetchPublishTargets() {
+  const seq = ++publishTargetsRequestSeq // §59.614: 入口自增捕获
   targetsLoading.value = true
   try {
     const resp = await downloadersApi.listPublishTargets()
+    if (seq !== publishTargetsRequestSeq) return // §59.614: 旧请求晚返回——回写丢弃（含 filter 过滤链）
     const all = resp.data.data || []
     publishTargets.value = all.filter((item: ClientPublishTarget) => item.client_uid === id)
   } catch (e: unknown) {
-    message.error((e as Error).message)
+    if (seq === publishTargetsRequestSeq) message.error((e as Error).message) // §59.614: 陈旧失败不污染最新请求提示
   } finally {
-    targetsLoading.value = false
+    if (seq === publishTargetsRequestSeq) targetsLoading.value = false // §59.614: 仅最新请求 settle 才归位
   }
 }
 
