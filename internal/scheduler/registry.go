@@ -26,9 +26,31 @@ type TaskEntry struct {
 	Running           bool       `json:"running"`
 }
 
+// snapshot returns a deep copy of the TaskEntry for safe external consumption.
+// §37 刀1: Handler is set to nil (prevents external invocation); LastRunAt
+// is deep-copied to avoid shared mutable pointer. All mutable fields are
+// copied by value under the caller's lock.
+func (e *TaskEntry) snapshot() TaskEntry {
+	cp := TaskEntry{
+		Name:              e.Name,
+		Type:              e.Type,
+		Schedule:          e.Schedule,
+		LastError:         e.LastError,
+		SuccessCount:      e.SuccessCount,
+		ErrorCount:        e.ErrorCount,
+		ConsecutiveErrors: e.ConsecutiveErrors,
+		Paused:            e.Paused,
+		Running:           e.Running,
+	}
+	if e.LastRunAt != nil {
+		t := *e.LastRunAt
+		cp.LastRunAt = &t
+	}
+	return cp
+}
+
 type Registry struct {
 	mu      sync.RWMutex
-	statsMu sync.Mutex
 	tasks   map[string]*TaskEntry
 	logger  *zap.Logger
 	cron    *cron.Cron
@@ -107,13 +129,14 @@ func (r *Registry) Unregister(name string) error {
 func (r *Registry) Trigger(ctx context.Context, name string) error {
 	r.mu.RLock()
 	entry, exists := r.tasks[name]
-	r.mu.RUnlock()
-
 	if !exists {
+		r.mu.RUnlock()
 		return schedulerError(ErrSchedulerNotFound, fmt.Sprintf("task %q not found", name), nil)
 	}
+	paused := entry.Paused
+	r.mu.RUnlock()
 
-	if entry.Paused {
+	if paused {
 		return schedulerError(ErrSchedulerPaused, fmt.Sprintf("task %q is paused", name), nil)
 	}
 
@@ -196,26 +219,30 @@ func (r *Registry) PauseAll() error {
 	return nil
 }
 
-func (r *Registry) List() []*TaskEntry {
+// List returns snapshot copies of all tasks. §37 刀1: values (not pointers)
+// prevent callers from reading mutable fields without lock.
+func (r *Registry) List() []TaskEntry {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	result := make([]*TaskEntry, 0, len(r.tasks))
+	result := make([]TaskEntry, 0, len(r.tasks))
 	for _, entry := range r.tasks {
-		result = append(result, entry)
+		result = append(result, entry.snapshot())
 	}
 	return result
 }
 
-func (r *Registry) Get(name string) (*TaskEntry, error) {
+// Get returns a snapshot copy of the named task. §37 刀1: value (not pointer)
+// prevents callers from reading mutable fields without lock.
+func (r *Registry) Get(name string) (TaskEntry, error) {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
 	entry, exists := r.tasks[name]
 	if !exists {
-		return nil, schedulerError(ErrSchedulerNotFound, fmt.Sprintf("task %q not found", name), nil)
+		return TaskEntry{}, schedulerError(ErrSchedulerNotFound, fmt.Sprintf("task %q not found", name), nil)
 	}
-	return entry, nil
+	return entry.snapshot(), nil
 }
 
 func (r *Registry) Start(ctx context.Context) error {
@@ -262,14 +289,14 @@ func (r *Registry) Stop() error {
 }
 
 func (r *Registry) runTask(ctx context.Context, entry *TaskEntry) error {
-	r.statsMu.Lock()
+	r.mu.Lock()
 	if entry.Running {
-		r.statsMu.Unlock()
+		r.mu.Unlock()
 		r.logger.Warn("task already running, skipping", zap.String("task", entry.Name))
 		return nil
 	}
 	entry.Running = true
-	r.statsMu.Unlock()
+	r.mu.Unlock()
 
 	now := time.Now()
 	var err error
@@ -286,7 +313,7 @@ func (r *Registry) runTask(ctx context.Context, entry *TaskEntry) error {
 		err = entry.Handler(ctx)
 	}()
 
-	r.statsMu.Lock()
+	r.mu.Lock()
 	entry.LastRunAt = &now
 	entry.Running = false
 	if err != nil {
@@ -304,7 +331,7 @@ func (r *Registry) runTask(ctx context.Context, entry *TaskEntry) error {
 		entry.SuccessCount++
 		entry.ConsecutiveErrors = 0
 	}
-	r.statsMu.Unlock()
+	r.mu.Unlock()
 
 	return err
 }
