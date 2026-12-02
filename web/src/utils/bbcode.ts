@@ -7,10 +7,14 @@ export function parseBBCode(text: string): string {
   if (!text) return ''
 
   // 先转义 HTML 特殊字符（防止 XSS）
+  // 审计 49 刀1：补齐双引号/单引号转义——[url]/[url=]/[img] 捕获组可携带 `"` 逃逸属性注入事件处理器
+  // （实测：[img]...x.png"onerror="alert(1)[/img] → 独立 onerror 属性）。转义在全部标签替换之前。
   let html = text
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
 
   // [quote]...[/quote]
   html = html.replace(/\[quote\]/gi, '<blockquote style="margin:8px 0;padding:8px 12px;border-left:3px solid #d9d9d9;background:#fafafa;color:#666;font-size:13px">')

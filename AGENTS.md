@@ -44,7 +44,7 @@
 
 > **已销案索引**：仓库安全专项九刀（2026-11-18 收官——全案见 docs/31 grep「§仓库安全」）；代码质量审计 01-32 全毕+33-36 四篇整改毕待复审（2026-12-01·00-总索引见 docs/代码质量审计/·证据 evidence/）。
 
-**版本**：v0.0.1755（审计 48 整改：ScoringLogs 竞态门闩——§59.614 漏接族第十篇·九锚·三连翻页场景）。近期版本一句话索引：v0.0.1754 审计 47 PublishStats Rows 错误处理；v0.0.1753 审计 46 fetchPublishTargets 门闩（38-46 收官）；v0.0.1752 审计 45 SystemHealth fetchLogs 竞态门闩；v0.0.1751 审计 44 DownloaderDetail fetchTorrents 竞态门闩；v0.0.1750 审计 43 DownloadTaskList 竞态门闩；v0.0.1749 审计 42 SchedulerTaskList 竞态门闩；v0.0.1748 审计 41 TorrentEventList 竞态门闩；v0.0.1747 审计 40 AuditLogList 竞态门闩；v0.0.1746 审计 39 ECharts 泄漏；v0.0.1745 审计 38 SeedingHistory 竞态门闩；v0.0.1744 AV1 软解补全 libdav1d；v0.0.1743 樱花发布适配；v0.0.1742 樱花站点接入；v0.0.1741 审计 37 TaskRegistry 锁分裂竞态修复；v0.0.1740 mpegvideo parser 热修；v0.0.1739 编码矩阵一次补全；v0.0.1738 h264 parser 热修+1737 P5 根治+三二进制+容器瘦身 450MB；更早版本见 docs/31（grep §59.X）及 git log。
+**版本**：v0.0.1756（审计 49 整改：BBCode DOM-XSS 转义补齐——引号逃逸实证+属性不可逃逸·七锚·安全类收官 47-49 十三篇毕）。近期版本一句话索引：v0.0.1755 审计 48 ScoringLogs 竞态门闩；v0.0.1754 审计 47 PublishStats Rows 错误处理；v0.0.1753 审计 46 fetchPublishTargets 门闩（38-46 收官）；v0.0.1752 审计 45 SystemHealth fetchLogs 竞态门闩；v0.0.1751 审计 44 DownloaderDetail fetchTorrents 竞态门闩；v0.0.1750 审计 43 DownloadTaskList 竞态门闩；v0.0.1749 审计 42 SchedulerTaskList 竞态门闩；v0.0.1748 审计 41 TorrentEventList 竞态门闩；v0.0.1747 审计 40 AuditLogList 竞态门闩；v0.0.1746 审计 39 ECharts 泄漏；v0.0.1745 审计 38 SeedingHistory 竞态门闩；v0.0.1744 AV1 软解补全 libdav1d；v0.0.1743 樱花发布适配；v0.0.1742 樱花站点接入；v0.0.1741 审计 37 TaskRegistry 锁分裂竞态修复；v0.0.1740 mpegvideo parser 热修；v0.0.1739 编码矩阵一次补全；v0.0.1738 h264 parser 热修+1737 P5 根治+三二进制+容器瘦身 450MB；更早版本见 docs/31（grep §59.X）及 git log。
 
 **主线状态一句话**：代码质量审计 01-36 三十六篇全毕待复审段清零（01-32 复审通过+33-36 四篇整改毕待审计方复审——29-36 连续八篇单案交付）；NP 62 站适配收官（§59.450）；辅种覆盖六刀/发布链四维治理/音乐发布链均建成（docs/31 索引）。
 
