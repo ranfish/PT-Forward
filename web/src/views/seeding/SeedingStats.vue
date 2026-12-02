@@ -392,7 +392,14 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', handleResize)
+  // 审计 39 刀1：四图表统一 dispose+置空（原仅清 speed/site·漏 todayPie/historyPie 两饼图）
   speedChart?.dispose()
+  speedChart = null
   siteChart?.dispose()
+  siteChart = null
+  todayPieChart?.dispose()
+  todayPieChart = null
+  historyPieChart?.dispose()
+  historyPieChart = null
 })
 </script>
