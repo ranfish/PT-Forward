@@ -1,0 +1,63 @@
+# 审计 34 复审原始记录（审计方独立复审）
+# 审计时间：2026-12-02 CST
+# 复审提交：619dd814e0c749d52f0e8b4ab74d299a5563dd93（审计 34 案A 整改：BatchFetchPanel 递归轮询门闩与全路径清理刀1-3，v0.0.1729）
+# 复审 HEAD（复审时）：7815d337（origin/main，已含33收官）
+# 结论：通过（无阻断问题；文档收官项由审计方补齐）
+
+[范围]
+- 生产代码：web/src/views/publish/BatchFetchPanel.vue
+- 专项测试：web/src/views/publish/batch-fetch-panel-unmount.test.ts
+- 设计落盘：docs/31-模块设计决策记录.md §59.622
+- 定案文档：docs/代码质量审计/34-批量获取轮询续期竞态与关闭清理缺口.md
+- 索引：docs/代码质量审计/00-总索引.md
+
+[刀1 逐处核对]
+- pollStopped 单一停机标志 + stopPolling() 置位清句柄 + startPolling() 复位：通过（:293-317）
+- pollProgress 三处门闩（await 前/await 后/catch）：通过（:318,322,348）
+- watch(props.open) false 分支调用 stopPolling()：通过（:240）
+- handleClose() 并入 stopPolling() 正例：通过（:355）
+- onUnmounted(stopPolling)：通过（:364）
+- graceful/轮询间隔/文案/后端契约未改：静态核对通过（1.5s、graceful message、emit 契约保持）
+
+[正向验证]
+- 专项测试：cd web && PATH=/home/incast/.local/node22/bin:$PATH npx vitest run src/views/publish/batch-fetch-panel-unmount.test.ts --reporter=verbose
+  - Test Files 1 passed / Tests 7 passed
+  - A1-A3、S1、A4/S2、B1/B2 全绿
+- 全量前端单测：cd web && PATH=/home/incast/.local/node22/bin:$PATH npx vitest run
+  - Test Files 12 passed / Tests 145 passed
+- 类型检查：cd web && PATH=/home/incast/.local/node22/bin:$PATH npx vue-tsc -b
+  - exit 0
+- lint：cd web && PATH=/home/incast/.local/node22/bin:$PATH npm run lint
+  - 0 errors, 224 warnings（存量 warning；无新增 error）
+
+[三阴性审计方独立实跑]
+基线 SHA256：
+- BatchFetchPanel.vue = 5e71d1f66f5bc8cd21a759c204218aae06bfed1ce775492269981dd71a811dd3
+- batch-fetch-panel-unmount.test.ts = 4cf77a5b2f8d9c4b5f8c42b4adea132151966ae4bf189411f12efe78f40da316
+
+A（删门闩，保留清理）：删除 pollProgress await前/后/catch 三处 if(pollStopped) return
+- 结果：1 failed | 6 passed (7)
+- 翻红：S1（递归续期点缺门闩，控制流形态判定）
+- A1/A2/A3/A4/S2/B1/B2 绿
+- 复原后 SHA256 与基线一致，专项 7/7 回绿
+
+B（watch false 漏清）：删除 watch open=false 分支 stopPolling()
+- 结果：1 failed | 6 passed (7)
+- 翻红：A2（watch false 分支无 stop）
+- A1/A3/S1/A4/S2/B1/B2 绿
+- 复原后 SHA256 与基线一致，专项 7/7 回绿
+
+C（回退原形态/纯注入回退）：删除三处门闩 + watch false stop + onUnmounted stopPolling
+- 结果：3 failed | 4 passed (7)
+- 翻红：A1、A2、S1
+- A3（handleClose 正例）保持绿，A4/S2/B1/B2 绿（锚特异性成立）
+- 复原后 SHA256 与基线一致，专项 7/7 回绿
+
+[边界/未验证]
+- 未做真实浏览器打开/关闭批量获取弹窗、v-if 卸载、在途请求竞态的生产交互取证；结论基于源码核对、专项/全量前端回归、类型/lint、三阴性注入。
+- graceful 语义与后端任务生命周期未改，未验证真实后端 active 恢复场景。
+- F-02（门闩锚按控制流形态判定，不按变量名匹配）方法论继续适用。
+
+[工作区纪律]
+- 审计方未保留生产源码阴性注入；临时注入已复原。
+- 本次补齐 34 文档收官、索引、复审证据；未触碰 37/38 未跟踪草案与证据。
