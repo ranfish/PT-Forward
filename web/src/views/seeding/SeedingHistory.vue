@@ -93,7 +93,10 @@ function statusColor(status: string): string {
 
 // §59.43: 私有副本删除，改用全局 formatBytes（utils/format）
 
+let requestSeq = 0 // §59.614: 请求序号门闩（审计 38 刀1·页面自建 fetch 链）
+
 async function fetchData() {
+  const seq = ++requestSeq // §59.614: 入口自增捕获
   loading.value = true
   try {
     const { data } = await seedingApi.getHistory({
@@ -101,6 +104,7 @@ async function fetchData() {
       pageSize: pageSize.value,
       ...filters,
     } as any)
+    if (seq !== requestSeq) return // §59.614: 旧请求晚返回——回写丢弃（含派生筛选项 sites/clients）
     records.value = data.data?.items || []
     total.value = data.data?.total || 0
     const siteSet = new Set<string>()
@@ -112,9 +116,9 @@ async function fetchData() {
     sites.value = [...siteSet].sort()
     clients.value = [...clientSet].sort((a, b) => a - b).map((uid) => ({ client_uid: uid }))
   } catch {
-    message.error('加载历史失败')
+    if (seq === requestSeq) message.error('加载历史失败') // §59.614: 陈旧失败不污染最新请求提示
   } finally {
-    loading.value = false
+    if (seq === requestSeq) loading.value = false // §59.614: 仅最新请求 settle 才归位
   }
 }
 
