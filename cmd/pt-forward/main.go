@@ -867,6 +867,13 @@ func main() {
 	})
 	go downloadSyncer.Run(ctx)
 
+	// §59.630 刀2：自动发布 worker（全系统第一个自动发布执行器——双节拍
+	// 30s 主轮〔waiting 复查+新簇〕·5min 评估轮 §59.631 留位）。装配对齐
+	// Syncer/CompletionWatcher 先例（go Run+service ctx 停机总闸）。
+	autoPublishWorker := api.NewAutoPublishWorker(router.PublishTorrents(), log)
+	autoPublishWorker.SetBaseCtx(ctx)
+	go autoPublishWorker.Start(ctx)
+
 	if err := taskRegistry.Start(ctx); err != nil {
 		log.Error("failed to start task registry", zap.Error(err))
 	}

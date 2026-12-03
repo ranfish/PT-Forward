@@ -1,0 +1,176 @@
+package api
+
+// §59.630 刀2 锚测试：AutoPublishWorker——查询面三件套/分流/⑱a 异步族
+// 判定/盖章四件套/预判五态置灰（轻量行为锚——真实组件构造）。
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"go.uber.org/zap"
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+
+	"github.com/ranfish/pt-forward/internal/model"
+)
+
+func newAutoPublishTestHandler(t *testing.T) *PublishTorrentsHandler {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/worker.db"), &gorm.Config{
+		Logger: logger.Default.LogMode(logger.Silent),
+	})
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	if err := db.AutoMigrate(
+		&model.AutoPublishTask{}, &model.AutoPublishRecord{},
+		&model.TorrentSnapshot{}, &model.TorrentMetadata{}, &model.ClientConfig{},
+		&model.Site{}, &model.AutoPublishTask{},
+	); err != nil {
+		t.Fatalf("automigrate: %v", err)
+	}
+	return &PublishTorrentsHandler{db: db, logger: zap.NewNop(), baseCtx: context.Background()}
+}
+
+// B1：⑱a onlyAsyncMissing——异步产物族判定（screenshots/mediainfo→true；
+// 混入同步字段→false；空→false）
+func TestOnlyAsyncMissing(t *testing.T) {
+	cases := []struct {
+		missing []string
+		want    bool
+	}{
+		{[]string{"screenshots"}, true},
+		{[]string{"mediainfo"}, true},
+		{[]string{"screenshots", "mediainfo"}, true},
+		{[]string{"title"}, false},
+		{[]string{"screenshots", "title"}, false},
+		{nil, false},
+	}
+	for _, c := range cases {
+		if got := onlyAsyncMissing(c.missing); got != c.want {
+			t.Errorf("onlyAsyncMissing(%v)=%v·want %v", c.missing, got, c.want)
+		}
+	}
+}
+
+// B2：盖章四件套——②权威行+③簇同步+④物化（快照 Status pending→reviewed）
+func TestStampReviewed_FullChain(t *testing.T) {
+	h := newAutoPublishTestHandler(t)
+	ctx := context.Background()
+
+	// 构造：快照（簇）+两个 metadata 行（主行+兄弟行）
+	now := time.Now()
+	h.db.Create(&model.TorrentSnapshot{Hash: "hashA", ClientUID: 1, SavePath: "/p", Name: "簇X",
+		IsHidden: false, Progress: 1.0, Status: "pending", CreatedAt: now, UpdatedAt: now})
+	h.db.Create(&model.TorrentSnapshot{Hash: "hashB", ClientUID: 1, SavePath: "/p", Name: "簇X",
+		IsHidden: false, Progress: 1.0, Status: "pending", CreatedAt: now, UpdatedAt: now})
+	h.db.Create(&model.TorrentMetadata{InfoHash: "hashA", SiteName: "站A", Title: "T", Reviewed: false})
+	h.db.Create(&model.TorrentMetadata{InfoHash: "hashB", SiteName: "站B", Title: "T", Reviewed: false})
+
+	if err := h.stampReviewed(ctx, "hashA", h.logger); err != nil {
+		t.Fatalf("stampReviewed: %v", err)
+	}
+
+	// ② 权威行置位
+	var m1 model.TorrentMetadata
+	h.db.Where("info_hash = ? AND site_name = ?", "hashA", "站A").First(&m1)
+	if !m1.Reviewed {
+		t.Error("B2: 权威行未置 reviewed")
+	}
+	// ③ 簇同步（兄弟行也置——§59.93 全簇）
+	var m2 model.TorrentMetadata
+	h.db.Where("info_hash = ? AND site_name = ?", "hashB", "站B").First(&m2)
+	if !m2.Reviewed {
+		t.Error("B2: 簇同步未生效（兄弟行未置）——§59.93 缺失")
+	}
+	// ④ 物化重算（快照 Status pending→reviewed——§59.598 钩②）
+	var s1 model.TorrentSnapshot
+	h.db.Where("hash = ?", "hashA").First(&s1)
+	if s1.Status != "reviewed" {
+		t.Errorf("B2: 快照物化未更新（pending→应 reviewed·got %s）——四件套④缺失", s1.Status)
+	}
+}
+
+// B3：查询面三件套——水位线+progress 门+unfetched（构造快照矩阵验证命中集）
+func TestQueryNewClusters_ThreeGates(t *testing.T) {
+	w := &AutoPublishWorker{h: newAutoPublishTestHandler(t),
+		logger: zap.NewNop(), db: nil}
+	w.db = w.h.db
+	db := w.h.db
+	ctx := context.Background()
+
+	t0 := time.Now().Add(-1 * time.Hour)
+	task := &model.AutoPublishTask{ID: 1, ClientUID: 1, SavePath: "/p", Enabled: true}
+	task.EnabledAt = &t0
+
+	mkSnap := func(hash, name string, status string, progress float64, created time.Time) *model.TorrentSnapshot {
+		return &model.TorrentSnapshot{Hash: hash, ClientUID: 1, SavePath: "/p", Name: name,
+			Status: status, Progress: progress, IsHidden: false, CreatedAt: created, UpdatedAt: created}
+	}
+	older, newer := t0.Add(-time.Hour), t0.Add(10*time.Minute)
+
+	// 矩阵：
+	db.Create(mkSnap("h1", "簇1", "unfetched", 1.0, newer))       // 应命中（三关全过）
+	db.Create(mkSnap("h2", "簇2", "unfetched", 1.0, older))       // 不命中（水位线前存量）
+	db.Create(mkSnap("h3", "簇3", "unfetched", 0.5, newer))       // 不命中（progress 门）
+	db.Create(mkSnap("h4", "簇4", "pending", 1.0, newer))         // 不命中（非 unfetched）
+	db.Create(mkSnap("h5", "簇5", "", 1.0, newer))                // 命中（空值=自愈候选——IN 含）
+	db.Create(mkSnap("h5b", "簇5", "unfetched", 1.0, newer))      // 簇5 幸存行（MAX(id)=h5b 行·命中）
+
+	var rows []newClusterRow
+	db.WithContext(ctx).
+		Table("torrent_snapshots AS s").
+		Select("s.id, s.client_uid, s.save_path, s.name, s.hash").
+		Where("s.id IN (?)",
+			db.Table("torrent_snapshots").
+				Select("MAX(id) AS id").
+				Where("is_hidden = ? AND progress >= ?", false, 1.0).
+				Where("client_uid = ? AND save_path = ?", task.ClientUID, task.SavePath).
+				Group("client_uid, save_path, name")).
+		Where("s.status IN ?", []string{"unfetched", ""}).
+		Where("EXISTS (SELECT 1 FROM torrent_snapshots n WHERE n.client_uid = s.client_uid AND n.save_path = s.save_path AND n.name = s.name AND n.created_at > ?)",
+			task.EnabledAt).
+		Scan(&rows)
+
+	got := map[string]bool{}
+	for _, r := range rows {
+		got[r.Name] = true
+	}
+	if !got["簇1"] {
+		t.Error("B3: 簇1 应命中（三关全过）")
+	}
+	if got["簇2"] {
+		t.Error("B3: 簇2 不应命中（存量——水位线前）")
+	}
+	if got["簇3"] {
+		t.Error("B3: 簇3 不应命中（progress<1.0——下载中）")
+	}
+	if got["簇4"] {
+		t.Error("B3: 簇4 不应命中（非 unfetched）")
+	}
+	if !got["簇5"] {
+		t.Error("B3: 簇5 应命中（空值行+幸存行 unfetched）")
+	}
+}
+
+// B4：updateStatus 流转+detail 备注（waiting 原因可溯）
+func TestUpdateStatus_FlowAndDetail(t *testing.T) {
+	w := &AutoPublishWorker{h: newAutoPublishTestHandler(t),
+		logger: zap.NewNop(), db: nil}
+	w.db = w.h.db
+	db := w.h.db
+	rec := &model.AutoPublishRecord{TaskID: 1, ClientUID: 1, SavePath: "/p", Name: "簇A", Status: "discovered"}
+	db.Create(rec)
+
+	w.updateStatus(rec, "waiting_artifacts", "transient: timeout")
+	var got model.AutoPublishRecord
+	db.First(&got, rec.ID)
+	if got.Status != "waiting_artifacts" {
+		t.Errorf("B4: status 未更新（%s）", got.Status)
+	}
+	if got.Detail == "" {
+		t.Error("B4: waiting 原因未落 detail（瞬态原因不可溯）")
+	}
+}

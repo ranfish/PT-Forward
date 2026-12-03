@@ -1,0 +1,72 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+
+	"go.uber.org/zap"
+	"gorm.io/gorm"
+
+	"github.com/ranfish/pt-forward/internal/model"
+)
+
+// §59.630 刀2：自动盖章四件套公共函数（定案 11/16——人工/自动共用同一实现）。
+//
+// 四件（代码实证 handlePutSeed §59.247 人工审核的完整动作）：
+//  ① 9 字段门槛：调用方保证（自动链=classify pending 态隐含·人工链=显式校验）
+//  ② 权威行 reviewed=true
+//  ③ 簇同步（syncClusterReviewedByHashes §59.93——缺则簇内 metadata Reviewed
+//     分裂→selectSourceMeta 口径分裂·仙履奇缘 54 副本实锤先例）
+//  ④ 快照重算（reclassifySnapshots §59.598 钩②——缺则物化列 Status 停留
+//     pending·列表 stale）
+//
+// 自动链唯一入口=自动发布任务作用域（定案 11：域外簇永不走此函数——人工
+// 流程零变化）；来源判别=登记表存在性（零新列）。
+func (h *PublishTorrentsHandler) stampReviewed(ctx context.Context, infoHash string, logger *zap.Logger) error {
+	if h == nil || h.db == nil || infoHash == "" {
+		return nil
+	}
+	// ② 权威行置位（meta 存在性由调用方保证——pending 分流已实证 meta 在）
+	if err := h.db.WithContext(ctx).Model(&model.TorrentMetadata{}).
+		Where("info_hash = ?", infoHash).
+		Update("reviewed", true).Error; err != nil {
+		return err
+	}
+	// ③ 簇同步（§59.93：审核一份数据=审核全簇——含同 hash 异站行 §59.605）
+	h.syncClusterReviewedByHashes(ctx, []string{infoHash}, true)
+	// ④ 快照重算（§59.598 钩②：Reviewed 变化=判定输入变化→物化列收敛）
+	if err := h.reclassifySnapshots(ctx, "hash = ?", infoHash); err != nil {
+		if logger != nil {
+			logger.Warn("auto-publish stamp: reclassify failed",
+				zap.String("hash", infoHash[:min(10, len(infoHash))]), zap.Error(err))
+		}
+	}
+	return nil
+}
+
+// autoPublishDetail 站级明细（⑯a：skipped_covered 统一置灰·reason 记来源面）。
+type autoPublishSiteDetail struct {
+	Site   string `json:"site"`
+	Status string `json:"status"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// recordSiteDetail 登记表 detail 追加一站明细（detail=JSON 数组·幂等追加后落库）。
+func recordSiteDetail(db *gorm.DB, rec *model.AutoPublishRecord, d autoPublishSiteDetail, logger *zap.Logger) {
+	if db == nil || rec == nil {
+		return
+	}
+	details := []autoPublishSiteDetail{}
+	if rec.Detail != "" {
+		_ = json.Unmarshal([]byte(rec.Detail), &details)
+	}
+	details = append(details, d)
+	if b, err := json.Marshal(details); err == nil {
+		rec.Detail = string(b)
+		db.Model(&model.AutoPublishRecord{}).Where("id = ?", rec.ID).
+			Updates(map[string]interface{}{"detail": rec.Detail, "updated_at": time.Now()})
+	} else if logger != nil {
+		logger.Warn("auto-publish: detail marshal failed", zap.Error(err))
+	}
+}

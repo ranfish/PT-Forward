@@ -1,0 +1,496 @@
+package api
+
+// §59.630 刀2：AutoPublishWorker——全系统第一个自动发布执行器。
+//
+// 双节拍主循环（30s 主轮+5min 评估轮留位——§59.631 未实施先不上）：
+//   30s 主轮 = A. waiting 复查段（⑱a：异步产物族/瞬态失败——复查=重新
+//              classify·字段全→盖章发布）+ B. 新簇段（遍历 enabled 任务）
+//   30s = 节流非硬节拍（一轮处理完全部才 sleep——背压天然·定案 9/18）
+//
+// 新簇段 B = 查询面三件套（定案 18）：
+//   unfetched 簇聚合（幸存行 MAX(id) 口径·与列表页同源）× task.client ×
+//   task.path（精确等值·定案 13）× 簇内存在快照 created_at > enabled_at
+//   （水位线·定案 3）× progress>=1.0（§59.537 完成度边界）× 域内自愈前置
+//   （§59.598：syncer 落新快照不做 classify·Status 留空——worker 是新簇
+//   第一消费者·selfHeal 补算·闸门+上限双控对齐列表页）。
+//
+// 流程：登记→fetchSingleTorrent（全语义继承：五层选择/烙印/瞬态/双层超时）
+//   → classify 分流（pending 主链盖章→预判五态→Execute；incomplete 细分
+//   ⑱a：异步族→waiting_artifacts 复查/同步族→pending_human；瞬态失败→
+//   waiting；forbidden/unsupported→skipped）→ 站级 ResultRecord（零簇级
+//   成败汇总·站级分行定案）。
+//
+// ⑰ 进度分离：worker 触发获取标记 source="worker"——进度 API 只报 manual。
+// 17 重启恢复：非终态行重入队列整簇重走（预判层幂等只补没做完的）。
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"go.uber.org/zap"
+	"gorm.io/gorm"
+
+	"github.com/ranfish/pt-forward/internal/metadata"
+	"github.com/ranfish/pt-forward/internal/model"
+	"github.com/ranfish/pt-forward/internal/publish"
+	"github.com/ranfish/pt-forward/internal/site"
+)
+
+const (
+	// 主轮周期（节流非硬节拍——一轮处理完才 sleep）。
+	autoPublishPollInterval = 30 * time.Second
+	// 单簇发布批次超时（§59.568 先例：手动批量 10min/批次）。
+	autoPublishBatchTimeout = 10 * time.Minute
+)
+
+// AutoPublishWorker 自动发布工作器（住 api 包——同包复用 handler 全部能力
+// 含私有方法·CompletionWatcher 持 pipeline 先例对齐）。
+type AutoPublishWorker struct {
+	h        *PublishTorrentsHandler
+	db       *gorm.DB
+	logger   *zap.Logger
+	baseCtx  context.Context // §59.562 刀3：service ctx——停机总闸
+	source   string          // batchFetch 进度来源标记（⑰：worker 触发的获取标 worker）
+	stopOnce sync.Once
+}
+
+// NewAutoPublishWorker 构造（main 装配：router.PublishTorrents() 传入）。
+func NewAutoPublishWorker(h *PublishTorrentsHandler, logger *zap.Logger) *AutoPublishWorker {
+	return &AutoPublishWorker{
+		h:      h,
+		db:     h.db,
+		logger: logger,
+		source: "worker",
+	}
+}
+
+// SetBaseCtx 停机总闸注入（main 装配期——闭包桥先例同款）。
+func (w *AutoPublishWorker) SetBaseCtx(ctx context.Context) { w.baseCtx = ctx }
+
+// Start 启动（main：go w.Start(ctx)）。
+func (w *AutoPublishWorker) Start(ctx context.Context) {
+	if w.baseCtx == nil {
+		w.baseCtx = ctx
+	}
+	// 17：重启恢复——非终态行重入处理（整簇重走·预判幂等只补没做完的）。
+	w.recoverPending()
+	w.logger.Info("auto-publish worker started")
+
+	ticker := time.NewTicker(autoPublishPollInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			w.logger.Info("auto-publish worker stopped")
+			return
+		case <-ticker.C:
+			w.runOnce(ctx)
+		}
+	}
+}
+
+// runOnce 单轮主循环：A. waiting 复查段 + B. 新簇段。
+func (w *AutoPublishWorker) runOnce(ctx context.Context) {
+	defer func() {
+		if r := recover(); r != nil {
+			w.logger.Error("auto-publish worker panic", zap.Any("panic", r))
+		}
+	}()
+
+	// A. waiting 复查段（⑱a——复查成本轻·每轮顺带）。
+	w.reviewWaiting(ctx)
+
+	// B. 新簇段（遍历 enabled 任务消费查询面）。
+	var tasks []model.AutoPublishTask
+	w.db.WithContext(ctx).Where("enabled = ?", true).Find(&tasks)
+	for i := range tasks {
+		if ctx.Err() != nil {
+			return // 停机信号：不再开始新任务（§59.495 graceful）
+		}
+		w.processTask(ctx, &tasks[i])
+	}
+}
+
+// recoverPending 17：重启恢复——非终态行（discovered/fetching/waiting/
+// classified/publishing）重走链。终态（done/pending_human/skipped/failed/
+// pending_human）不动。
+func (w *AutoPublishWorker) recoverPending() {
+	if w.db == nil {
+		return
+	}
+	var recs []model.AutoPublishRecord
+	w.db.Where("status IN ?", []string{
+		"discovered", "fetching", "waiting_artifacts", "classified", "publishing",
+	}).Find(&recs)
+	if len(recs) == 0 {
+		return
+	}
+	// 回置 waiting_artifacts：复查轮重新分流（获取幂等/盖章幂等/预判幂等——
+	// 整簇重走链零副作用·recoverPendingWatches 先例形态）。
+	for i := range recs {
+		w.db.Model(&model.AutoPublishRecord{}).Where("id = ?", recs[i].ID).
+			Update("status", "waiting_artifacts")
+	}
+	w.logger.Info("auto-publish worker: recovered pending records", zap.Int("count", len(recs)))
+}
+
+// reviewWaiting ⑱a 复查段：waiting_artifacts 行重新 classify 分流。
+func (w *AutoPublishWorker) reviewWaiting(ctx context.Context) {
+	var recs []model.AutoPublishRecord
+	w.db.WithContext(ctx).Where("status = ?", "waiting_artifacts").
+		Limit(200).Find(&recs)
+	for i := range recs {
+		if ctx.Err() != nil {
+			return
+		}
+		w.routeCluster(ctx, &recs[i])
+	}
+}
+
+// newClusterRow 查询面结果行（幸存行=簇代表）。
+type newClusterRow struct {
+	ID        uint
+	ClientUID uint
+	SavePath  string
+	Name      string
+	Hash      string
+}
+
+// processTask B 段：单任务的查询面三件套+逐簇处理（簇间串行·定案 15）。
+func (w *AutoPublishWorker) processTask(ctx context.Context, task *model.AutoPublishTask) {
+	if task == nil || task.EnabledAt == nil || task.EnabledAt.IsZero() {
+		return // 未启用或无水位线（防御——Enabled 必有 enabled_at）
+	}
+
+	// ② 自愈前置（§59.598：worker 是新簇第一消费者·域内空值行补算）。
+	w.h.selfHealPending(ctx, listSeedsQuery{clientUID: task.ClientUID, savePath: task.SavePath})
+
+	// ①③ 查询面：幸存行簇集（MAX(id) 口径·progress 门内置）× status unfetched
+	// × 簇内存在 created_at > 水位线（EXISTS 子查询——簇内任何新行算新簇信号·
+	// 含非幸存新副本）。
+	var rows []newClusterRow
+	w.db.WithContext(ctx).
+		Table("torrent_snapshots AS s").
+		Select("s.id, s.client_uid, s.save_path, s.name, s.hash").
+		Where("s.id IN (?)",
+			w.db.Table("torrent_snapshots").
+				Select("MAX(id) AS id").
+				Where("is_hidden = ? AND progress >= ?", false, 1.0).
+				Where("client_uid = ? AND save_path = ?", task.ClientUID, task.SavePath).
+				Group("client_uid, save_path, name")).
+		Where("s.status IN ?", []string{"unfetched", ""}).
+		Where("EXISTS (SELECT 1 FROM torrent_snapshots n WHERE n.client_uid = s.client_uid AND n.save_path = s.save_path AND n.name = s.name AND n.created_at > ?)",
+			task.EnabledAt).
+		Scan(&rows)
+
+	for _, row := range rows {
+		if ctx.Err() != nil {
+			return
+		}
+		w.processNewCluster(ctx, task, row)
+	}
+}
+
+// processNewCluster 新簇处理：登记→获取→分流（waterline 首见处理）。
+func (w *AutoPublishWorker) processNewCluster(ctx context.Context, task *model.AutoPublishTask, row newClusterRow) {
+	// 登记表簇键去重（ UNIQUE 兜底——Create 失败=已处理·跳过）。
+	rec := &model.AutoPublishRecord{
+		TaskID:    task.ID,
+		ClientUID: row.ClientUID,
+		SavePath:  row.SavePath,
+		Name:      row.Name,
+		InfoHash:  row.Hash,
+		Status:    "discovered",
+	}
+	if err := w.db.WithContext(ctx).Create(rec).Error; err != nil {
+		return // 簇键 hit（已处理/在途）——唯一约束拒绝
+	}
+
+	// ⑫ 获取并发互斥：batchFetch.active 忙则回置 waiting（下轮复查重试——
+	// 用户手动批量优先）。
+	w.h.batchFetch.mu.Lock()
+	busy := w.h.batchFetch.active
+	w.h.batchFetch.mu.Unlock()
+	if busy {
+		w.updateStatus(rec, "waiting_artifacts", "batch-fetch busy·deferred to next cycle")
+		return
+	}
+
+	w.fetchAndRoute(ctx, rec)
+}
+
+// fetchAndRoute 获取+分流（waiting 复查与首次处理共用——瞬态/异步复查同入口）。
+func (w *AutoPublishWorker) fetchAndRoute(ctx context.Context, rec *model.AutoPublishRecord) {
+	w.updateStatus(rec, "fetching", "")
+
+	// 簇内已有完整数据（§59.61 幂等跳过——重跑场景）·获取全语义继承
+	// （fetchSingleTorrent：五层选择/烙印三不烙/瞬态分类/双层超时/音乐分流）。
+	if err := w.h.fetchSingleTorrent(ctx, rec.ClientUID, rec.InfoHash, rec.Name, 0, rec.SavePath, w.isClientLocal(rec.ClientUID)); err != nil {
+		if isTransientFetchErr(err) {
+			// 瞬态→waiting（⑱a 统一：复查轮重获=周期自愈·对齐 deferred 语义·
+			// 防登记表簇键 hit 拦死瞬态簇）。
+			w.updateStatus(rec, "waiting_artifacts", "transient: "+err.Error())
+		} else {
+			// 结构性失败：烙印已落（§59.578）→ classify 会给 unsupported → 走 route。
+			w.routeCluster(ctx, rec)
+		}
+		return
+	}
+	w.routeCluster(ctx, rec)
+}
+
+// routeCluster classify 分流（复查与首次共用）。
+func (w *AutoPublishWorker) routeCluster(ctx context.Context, rec *model.AutoPublishRecord) {
+	// 重新拉簇幸存行（复查场景下行可能更新）。
+	var survivorID uint
+	w.db.WithContext(ctx).Table("torrent_snapshots").
+		Select("MAX(id)").Where("client_uid = ? AND save_path = ? AND name = ? AND is_hidden = ?",
+		rec.ClientUID, rec.SavePath, rec.Name, false).Scan(&survivorID)
+	var snap model.TorrentSnapshot
+	if survivorID == 0 || w.db.WithContext(ctx).First(&snap, survivorID).Error != nil {
+		w.updateStatus(rec, "skipped", "snapshot gone")
+		return
+	}
+
+	// 簇 metas→best（轻量口径：完整口径由 Execute 内 ResourceResolver 权威）。
+	meta := w.resolveClusterMeta(ctx, snap.Hash)
+	st := w.h.classifySeedStatusLite(ctx, snap.Name, meta, w.isMusicCluster(ctx, meta), snap.FetchFailedAt != nil)
+
+	switch st {
+	case "reviewed":
+		// 竞态兜底（人抢审）+复查场景已审：直接发布。
+		w.publishCluster(ctx, rec, meta)
+	case "pending":
+		// 主链（定案 11）：盖章四件套（域内唯一入口）→发布。
+		if err := w.h.stampReviewed(ctx, meta.InfoHash, w.logger); err != nil {
+			w.updateStatus(rec, "failed", "stamp: "+err.Error())
+			return
+		}
+		w.publishCluster(ctx, rec, meta)
+	case "incomplete":
+		// ⑱a 细分：异步产物族缺（screenshots/BDInfo→mediainfo）→waiting 复查；
+		// 同步产物族缺（title/poster 等）→pending_human。
+		missing := w.h.checkRequiredFields(meta, w.isMusicCluster(ctx, meta))
+		if onlyAsyncMissing(missing) {
+			w.updateStatus(rec, "waiting_artifacts", "missing async: "+strings.Join(missing, ","))
+		} else {
+			w.updateStatus(rec, "pending_human", "missing: "+strings.Join(missing, ","))
+		}
+	case "forbidden":
+		w.updateStatus(rec, "skipped", "forbidden")
+	case "unsupported":
+		w.updateStatus(rec, "skipped", "unsupported（烙印）")
+	default:
+		// unfetched（复查场景获取又没成？/空 meta）→回 waiting 下轮再获。
+		w.updateStatus(rec, "waiting_artifacts", "still unfetched")
+	}
+}
+
+// onlyAsyncMissing 异步产物族判定（⑱a）：missing ⊆ {screenshots, mediainfo}。
+// （screenshots=mpv/源站策略异步·mediainfo=BDInfo 队列异步〔原盘〕或 MI 同步
+// 预取失败可重试——两者复查轮可到·其余同步字段缺=人工域）。
+func onlyAsyncMissing(missing []string) bool {
+	if len(missing) == 0 {
+		return false
+	}
+	for _, m := range missing {
+		if m != "screenshots" && m != "mediainfo" {
+			return false
+		}
+	}
+	return true
+}
+
+// publishCluster 预判五态+站级发布编排（簇内站并行·对齐手动批量形态）。
+func (w *AutoPublishWorker) publishCluster(ctx context.Context, rec *model.AutoPublishRecord, meta *model.TorrentMetadata) {
+	if meta == nil {
+		w.updateStatus(rec, "failed", "meta nil at publish")
+		return
+	}
+	w.updateStatus(rec, "classified", "")
+
+	var task model.AutoPublishTask
+	if err := w.db.WithContext(ctx).First(&task, rec.TaskID).Error; err != nil {
+		w.updateStatus(rec, "failed", "task gone")
+		return
+	}
+	var targetSites []string
+	_ = json.Unmarshal([]byte(task.TargetSites), &targetSites)
+	if len(targetSites) == 0 {
+		w.updateStatus(rec, "pending_human", "no target sites")
+		return
+	}
+
+	w.updateStatus(rec, "publishing", "")
+
+	// 预判层（五态置灰——①banned_group ②exclusion ③covered〔⑯a 单次三面
+	// 统一置灰+来源面〕④disabled ⑤其余执行）。
+	bannedGroup := publish.ExtractGroupName(meta.Title)
+	bannedSites := map[string]bool{}
+	if bannedGroup != "" {
+		for _, s := range targetSites {
+			if site.GroupBannedOnSite(bannedGroup, s) {
+				bannedSites[s] = true
+			}
+		}
+	}
+	// ⑯a：CoveredSitesOfCluster 单次三面（来源面记 detail reason）。
+	covered := publish.CoveredSitesOfCluster(ctx, w.db, w.newTrackerMatcher(), rec.InfoHash)
+	// disabled：站未启用发布配置。
+	disabledSites := w.disabledSites(ctx, targetSites)
+
+	var wg sync.WaitGroup
+	type siteOutcome struct {
+		site   string
+		status string
+	}
+	outcomes := make([]siteOutcome, len(targetSites))
+	batchCtx, cancel := context.WithTimeout(context.Background(), autoPublishBatchTimeout)
+	defer cancel()
+
+	for i, site := range targetSites {
+		// 预判置灰（不执行）。
+		switch {
+		case bannedSites[site]:
+			recordSiteDetail(w.db, rec, autoPublishSiteDetail{Site: site, Status: "skipped_banned_group",
+				Reason: fmt.Sprintf("小组 %s 黑名单", bannedGroup)}, w.logger)
+			outcomes[i] = siteOutcome{site, "skipped_banned_group"}
+			continue
+		case w.exclusionBlocked(batchCtx, meta, site):
+			recordSiteDetail(w.db, rec, autoPublishSiteDetail{Site: site, Status: "skipped_exclusion"}, w.logger)
+			outcomes[i] = siteOutcome{site, "skipped_exclusion"}
+			continue
+		case covered[site]:
+			recordSiteDetail(w.db, rec, autoPublishSiteDetail{Site: site, Status: "skipped_covered",
+				Reason: "已有（三面：做种/缓存/发布史）"}, w.logger)
+			outcomes[i] = siteOutcome{site, "skipped_covered"}
+			continue
+		case disabledSites[site]:
+			recordSiteDetail(w.db, rec, autoPublishSiteDetail{Site: site, Status: "skipped_disabled",
+				Reason: "站未启用发布配置"}, w.logger)
+			outcomes[i] = siteOutcome{site, "skipped_disabled"}
+			continue
+		}
+
+		// 执行（站级并行·BatchGroupID 分组——手动批量同款）。
+		wg.Add(1)
+		go func(idx int, siteName string) {
+			defer wg.Done()
+			defer func() {
+				if r := recover(); r != nil {
+					outcomes[idx] = siteOutcome{siteName, "failed"}
+					recordSiteDetail(w.db, rec, autoPublishSiteDetail{Site: siteName, Status: "failed",
+						Reason: fmt.Sprintf("panic: %v", r)}, w.logger)
+				}
+			}()
+			// 站点前置检查（§59.176：不可发布仅跳过该站·隔离语义）。
+			if pf := w.h.preflightSite(batchCtx, siteName); pf != nil && !pf.Allowed {
+				recordSiteDetail(w.db, rec, autoPublishSiteDetail{Site: siteName, Status: "preflight_blocked",
+					Reason: pf.Reason}, w.logger)
+				outcomes[idx] = siteOutcome{siteName, "preflight_blocked"}
+				return
+			}
+			res := w.h.executor.Execute(batchCtx, publish.ExecuteInput{
+				InfoHash:     rec.InfoHash,
+				TargetSite:   siteName,
+				BatchGroupID: fmt.Sprintf("auto-%d", rec.ID),
+			})
+			recordSiteDetail(w.db, rec, autoPublishSiteDetail{Site: siteName, Status: res.Status,
+				Reason: res.Message}, w.logger)
+			outcomes[idx] = siteOutcome{siteName, res.Status}
+		}(i, site)
+	}
+	wg.Wait()
+
+	// 簇行 done（零成败汇总——站级事实在 ResultRecord+detail）。
+	w.updateStatus(rec, "done", "")
+}
+
+// ---- 辅助（handler 能力的 worker 侧包装）----
+
+func (w *AutoPublishWorker) updateStatus(rec *model.AutoPublishRecord, status, note string) {
+	if rec == nil {
+		return
+	}
+	rec.Status = status
+	updates := map[string]interface{}{"status": status, "updated_at": time.Now()}
+	if note != "" && status != "done" && status != "publishing" {
+		// 备注性 note 落 detail 简单形态（waiting/failed 原因可溯）。
+		details := []autoPublishSiteDetail{}
+		if rec.Detail != "" {
+			_ = json.Unmarshal([]byte(rec.Detail), &details)
+		}
+		if len(details) == 0 {
+			details = append(details, autoPublishSiteDetail{Site: "", Status: status, Reason: note})
+			if b, err := json.Marshal(details); err == nil {
+				updates["detail"] = string(b)
+			}
+		}
+	}
+	w.db.Model(&model.AutoPublishRecord{}).Where("id = ?", rec.ID).Updates(updates)
+}
+
+func (w *AutoPublishWorker) isClientLocal(clientUID uint) bool {
+	var c model.ClientConfig
+	if err := w.db.Where("id = ?", clientUID).First(&c).Error; err != nil {
+		return false
+	}
+	return c.IsLocal
+}
+
+func (w *AutoPublishWorker) resolveClusterMeta(ctx context.Context, hash string) *model.TorrentMetadata {
+	var metas []model.TorrentMetadata
+	w.db.WithContext(ctx).Where("info_hash = ?", hash).Find(&metas)
+	if len(metas) == 0 {
+		return nil
+	}
+	// 簇 best 简化口径：优先 reviewed·其次字段最全（resolver 同义·worker 侧
+	// 轻量版——完整口径由 routeCluster 后的 Execute 内 ResourceResolver 权威）。
+	best := metas[0]
+	for _, m := range metas[1:] {
+		if (m.Reviewed && !best.Reviewed) || (m.Reviewed == best.Reviewed && len(m.Title) > len(best.Title)) {
+			best = m
+		}
+	}
+	return &best
+}
+
+func (w *AutoPublishWorker) isMusicCluster(_ context.Context, meta *model.TorrentMetadata) bool {
+	if meta == nil {
+		return false
+	}
+	return metadata.HasMusic(meta.DetailSourceJSON)
+}
+
+func (w *AutoPublishWorker) newTrackerMatcher() *site.TrackerMatcher {
+	return site.NewTrackerMatcher(w.db)
+}
+
+func (w *AutoPublishWorker) disabledSites(ctx context.Context, targetSites []string) map[string]bool {
+	out := map[string]bool{}
+	for _, s := range targetSites {
+		var site model.Site
+		if err := w.db.WithContext(ctx).Where("name = ?", s).First(&site).Error; err != nil {
+			out[s] = true // 站不存在=不可发
+			continue
+		}
+		cfg := model.ParseFormConfig(site.PublishFormConfig)
+		if cfg == nil || !cfg.Enabled {
+			out[s] = true
+		}
+	}
+	return out
+}
+
+// exclusionBlocked 预判②：互斥/禁转/排除（executor 公共包装——五重门纯判定）。
+func (w *AutoPublishWorker) exclusionBlocked(ctx context.Context, meta *model.TorrentMetadata, targetSite string) bool {
+	if w.h == nil || w.h.executor == nil {
+		return false
+	}
+	blocked, _ := w.h.executor.PreflightBlocked(ctx, meta, targetSite)
+	return blocked
+}

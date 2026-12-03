@@ -108,6 +108,12 @@ func NewPublishExecutor(pipe *Pipeline) *PublishExecutor {
 }
 
 // Execute 单站发布主流程。
+// PreflightBlocked §59.630 刀2：preflightNoTransfer 的公共出口（五重门纯
+// 判定——自动发布 worker 预判层复用〔api 包跨包不可达私有〕·只判不执行。
+func (e *PublishExecutor) PreflightBlocked(ctx context.Context, meta *model.TorrentMetadata, targetSite string) (bool, string) {
+	return e.preflightNoTransfer(ctx, meta, targetSite)
+}
+
 // preflightNoTransfer §59.409 附二: 发布行为前置检查——禁转/互斥/排除
 // 家族单点（用户语义定案两层：获取链打标与目标无关；发布链拦"转载/
 // 发布行为本身"与目标相关）。原挂 Pipeline.CheckPublishEligibility——
