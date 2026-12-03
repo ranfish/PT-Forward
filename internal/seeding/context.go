@@ -66,6 +66,8 @@ type exprEnv struct {
 	ScoringScore  float64 `expr:"scoringScore"`
 	ScoringRank   int     `expr:"scoringRank"`
 	LowScoreCount int     `expr:"lowScoreCount"`
+	// §59.631 刀1：发布锚（与 rule 包同步——防环境差集⑱同型）
+	PublishedTime int64 `expr:"publishedTime"`
 }
 
 func buildExprEnv(rc *RuleContext) *exprEnv {
@@ -109,6 +111,7 @@ func buildExprEnv(rc *RuleContext) *exprEnv {
 		ScoringScore:  rc.ScoringScore,
 		ScoringRank:   rc.ScoringRank,
 		LowScoreCount: rc.LowScoreCount,
+		PublishedTime:     rc.PublishedTime,
 	}
 
 	if rc.Record.FreeEndAt != nil {

@@ -40,6 +40,8 @@ var ruleConditionFields = map[string]struct{}{
 	"activeDownloads": {}, "globalUploadSpeed": {}, "globalDownloadSpeed": {},
 	// 评分层
 	"scoringScore": {}, "scoringRank": {}, "lowScoreCount": {},
+	// §59.631 刀1：发布锚（平级条件字段·秒底层·零值恒不中天然圈定发布种）
+	"publishedTime": {},
 }
 
 // ruleConditionOperators 操作符白名单（两实现 evalCondition 的

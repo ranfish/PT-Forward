@@ -50,6 +50,9 @@ type RuleContext struct {
 	ScoringTotalInCycle int
 	LowScoreCount       int
 
+	// §59.631 刀1：发布锚（评估侧 enrich 填充·秒底层——与 rule.Context 同步）
+	PublishedTime int64
+
 	logger *zap.Logger
 }
 
@@ -146,6 +149,9 @@ func (rc *RuleContext) fieldValue(key string) (string, bool) {
 	}
 
 	switch key {
+	case "publishedTime":
+		// §59.631 刀1：发布锚（秒·零值恒不中）
+		return fmt.Sprintf("%d", rc.PublishedTime), true
 	case "freeRemainSec":
 		if rec.FreeEndAt != nil {
 			remain := rec.FreeEndAt.Sub(rc.Now).Seconds()
