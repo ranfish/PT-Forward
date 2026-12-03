@@ -1,6 +1,6 @@
 # 39 `SeedingStats` 饼图 ECharts 实例卸载泄漏
 
-- **状态**：**已精读定案（三刀待用户实施后复审·纯文档零代码）**。2026-12-02 审计方按用户要求拉新后盘点并定案。未复用业主自报证据。
+- **状态**：**已整改收官（审计方独立复审通过无附条件·2026-12-03）**。代码落地 `27869e07`（v0.0.1746），审计方于基线 `8ef15d1e` 独立复审：刀1逐处核对、刀2专项锚回绿、刀3三阴性 A/B/C 独立实跑翻红并复原 SHA256 一致；未采信自报证据。
 - **日期**：2026-12-02
 - **基线**：审计方定案时工作区 `main=d5c4b70e`（`origin/main` 已同步），生产源码未改动。目标文件 SHA256：`web/src/views/seeding/SeedingStats.vue=c8790a5656e8a2a779a4a6281c5180f61cfb4297e7c024954c6809fc3175b3ce`。
 - **定案过程**：拉新确认无新提交后，做轻量只读盘点（echarts init/dispose、add/removeEventListener、timer、异步回写形态）。发现 `SeedingStats.vue` 4 个 ECharts 实例中仅 2 个在卸载时 dispose；精读该文件确认 `todayPieChart/historyPieChart` 创建、resize、未 dispose 的静态形态。对照审计 33（timer 未清）与 36（卸载钩子注册时机）确认正交。
@@ -103,3 +103,10 @@ onBeforeUnmount(() => {
 - 审计方定案记录：`evidence/seeding-stats-echarts-dispose-repro.txt`
 - 生产目标文件基线 SHA256：`web/src/views/seeding/SeedingStats.vue=c8790a5656e8a2a779a4a6281c5180f61cfb4297e7c024954c6809fc3175b3ce`
 - 正交参考：审计 33（timer 清理）、审计 36（卸载钩子注册时机）
+
+
+## 7. 复审记录（2026-12-03 审计方独立复审）
+
+- 结论：**通过（无附条件）**。
+- 证据：`evidence/seeding-stats-echarts-dispose-audit-verification.txt`。
+- 方法：刀1逐处核对整改、刀2正向锚/回归、刀3三阴性 A/B/C 独立实跑翻红，逐轮备份→注入→实跑→记录→复原→SHA256 一致，终态回绿；未采信开发者自报证据。

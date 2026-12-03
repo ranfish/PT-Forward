@@ -1,0 +1,117 @@
+# 审计 49 复审验证记录（BBCode 属性逃逸 DOM-XSS 风险）
+
+- 复审时间：2026-12-03（审计方独立复审，不采信自报证据）
+- 基线提交：8ef15d1e (8ef15d1e370767796badddf00f97eeac1704323e)
+- 复审范围：`web/src/utils/bbcode.ts`、`web/src/views/publish/CrossSeedPanel.vue`、`web/src/utils/bbcode-xss-escape.test.ts`
+- 复审结论：**通过（刀1/刀2/刀3 均满足定案口径）**；保持“机制已复核、未做端到端外部响应注入/真实浏览器 XSS 取证”的诚实边界。
+
+## 刀1 逐处核对
+
+- `web/src/utils/bbcode.ts`：初始转义阶段已包含 `& < > " '`，且位于所有 BBCode 替换之前；`[url]`、`[url=...]`、`[img]` 替换保持受限 https 形态，属性值不再能携带原始双引号逃逸。
+- `web/src/views/publish/CrossSeedPanel.vue:99`：仍为唯一 `v-html` 汇聚点，内容来自 `previewRenderedDesc`/`parseBBCode` 路径；本次复审未发现新增 `innerHTML`/`v-html` 汇聚点。
+- 合法输出语义保持：受限 `[b]/[i]/[u]/[size]/[color]/[url]/[img]` 形态与锚测一致。
+
+## 刀2 正向锚/回归
+
+命令：
+```bash
+cd /home/incast/work/engagements/10.0.0.49/PT-Forward
+PATH=/home/incast/.local/node22/bin:$PATH npx vitest run web/src/utils/bbcode-xss-escape.test.ts
+```
+
+结果摘要：
+- `Test Files 1 passed (1)`
+- `Tests 7 passed (7)`
+
+## 刀3 三阴性（审计方独立实跑）
+
+工作区基线文件 SHA256（注入前=复原后校验）：
+- `web/src/utils/bbcode.ts` = `428d7978391d84400baf961d71920ecb7b300d22b5b44178a4659c9a9856cc38`
+
+| 阴性 | 注入 | 预期 | 实跑结果 |
+|---|---|---|---|
+| A | 删除初始转义中的 `"`/`'` 实体映射 | S1/B1/B2 翻红 | **翻红**：`Tests 4 failed | 3 passed (7)` |
+| B | 将引号转义从初始阶段移到标签替换之后（return 前） | S1/S2/B1/B2 翻红 | **翻红**：`Tests 2 failed | 5 passed (7)` |
+| C | 仅保护 `[img]`，漏 `[url]/[url=]` | B2/S2 翻红 | **翻红**：`Tests 3 failed | 4 passed (7)` |
+
+A 关键尾部：
+```
+
+Expected: "say &quot;hi&quot;"
+Received: "say "hi""
+
+ ❯ web/src/utils/bbcode-xss-escape.test.ts:67:37
+     65|   it('B4：普通文本 & < > 转义不回归·引号文本被转义', () => {
+     66|     expect(parseBBCode('a<b>c&d')).toBe('a&lt;b&gt;c&amp;d')
+     67|     expect(parseBBCode('say "hi"')).toBe('say &quot;hi&quot;')
+       |                                     ^
+     68|     expect(parseBBCode("it's")).toBe('it&#39;s')
+     69|     // 无双重转义：输入已是实体时不再二次转义之外的破坏
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/4]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  4 failed | 3 passed (7)
+   Start at  08:34:43
+   Duration  341ms (transform 53%, import 22%, tests 20%, worker 5%)
+
+```
+
+B 关键尾部：
+```
+
+Expected: "<img src="https://x/y.png" style="max-width:100%;border-radius:4px;margin:4px 0" />"
+Received: "<img src=&quot;https://x/y.png&quot; style=&quot;max-width:100%;border-radius:4px;margin:4px 0&quot; />"
+
+ ❯ web/src/utils/bbcode-xss-escape.test.ts:57:55
+     55|   it('B3：合法输入输出与整改前逐字节一致（基线固化）', () => {
+     56|     // 基线输出在整改前固化（转义 `"` 不影响无引号合法输入）
+     57|     expect(parseBBCode('[img]https://x/y.png[/img]')).toBe('<img src="…
+       |                                                       ^
+     58|     expect(parseBBCode('[url]https://x[/url]')).toBe('<a href="https:/…
+     59|     expect(parseBBCode('[url=https://x]text[/url]')).toBe('<a href="ht…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 5 passed (7)
+   Start at  08:33:47
+   Duration  374ms (transform 54%, import 22%, tests 18%, worker 5%)
+
+```
+
+C 关键尾部：
+```
+
+Expected: "say &quot;hi&quot;"
+Received: "say "hi""
+
+ ❯ web/src/utils/bbcode-xss-escape.test.ts:67:37
+     65|   it('B4：普通文本 & < > 转义不回归·引号文本被转义', () => {
+     66|     expect(parseBBCode('a<b>c&d')).toBe('a&lt;b&gt;c&amp;d')
+     67|     expect(parseBBCode('say "hi"')).toBe('say &quot;hi&quot;')
+       |                                     ^
+     68|     expect(parseBBCode("it's")).toBe('it&#39;s')
+     69|     // 无双重转义：输入已是实体时不再二次转义之外的破坏
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed | 4 passed (7)
+   Start at  08:34:19
+   Duration  299ms (import 34%, tests 32%, transform 26%, worker 8%)
+
+```
+
+## 复原校验
+
+- 每轮阴性均为：备份→注入→跑锚→记录→`git checkout -- web/src/utils/bbcode.ts` 复原→SHA256 与注入前一致。
+- 终态锚点回绿：`bbcode-xss-escape.test.ts` 7/7 通过。
+
+## 诚实边界
+
+- 未做端到端外部响应注入、真实浏览器点击/渲染利用取证；结论为源码与机制级复核通过。
+- `CrossSeedPanel.vue` 仍通过 `v-html` 渲染 parseBBCode 输出，安全性依赖 `parseBBCode` 转义契约；本次复审确认契约成立。

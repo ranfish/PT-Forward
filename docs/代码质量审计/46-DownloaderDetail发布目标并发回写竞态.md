@@ -1,6 +1,6 @@
 # 46 `DownloaderDetail` 发布目标并发回写竞态
 
-- **状态**：**已精读定案（三刀待用户实施后复审·纯文档零代码）**。2026-12-02 审计方拉新盘点后精读定案。未复用业主自报证据。
+- **状态**：**已整改收官（审计方独立复审通过无附条件·2026-12-03）**。代码落地 `31da617b`（v0.0.1753），审计方于基线 `8ef15d1e` 独立复审：刀1逐处核对、刀2专项锚回绿、刀3三阴性 A/B/C 独立实跑翻红并复原 SHA256 一致；未采信自报证据；本篇范围仍仅 `fetchPublishTargets`，与 44 `fetchTorrents` 正交。
 - **日期**：2026-12-02
 - **基线**：审计方定案时工作区 `main=1e50f742`（`origin/main` 已同步），生产源码未改动。目标文件 SHA256：`web/src/views/downloaders/DownloaderDetail.vue=fa847c1dcf221dab65629882545047a6e2fed1309d9c7fdb772b9873bc44c285`。
 - **定案过程**：拉新后复核 `DownloaderDetail.vue` 发现 44 已覆盖 `fetchTorrents()`，但同文件 `fetchPublishTargets()` 仍有 Tab 切换/增改删启停后刷新等并发入口，await 后无请求门闩。精读源码并用 Node22 同构机制复核旧响应晚返回覆盖新状态；证据落盘。
@@ -94,3 +94,10 @@
 - 生产目标文件基线 SHA256：`web/src/views/downloaders/DownloaderDetail.vue=fa847c1dcf221dab65629882545047a6e2fed1309d9c7fdb772b9873bc44c285`
 - 设计权威：`docs/31-模块设计决策记录.md` §59.614
 - 正交参考：审计 44（同文件 fetchTorrents）、审计 29/38/40/41/42/43/45（同型页面漏接）
+
+
+## 7. 复审记录（2026-12-03 审计方独立复审）
+
+- 结论：**通过（无附条件）**。
+- 证据：`evidence/downloader-detail-publish-targets-race-audit-verification.txt`。
+- 方法：刀1逐处核对整改、刀2正向锚/回归、刀3三阴性 A/B/C 独立实跑翻红，逐轮备份→注入→实跑→记录→复原→SHA256 一致，终态回绿；未采信开发者自报证据。

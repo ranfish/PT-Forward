@@ -1,6 +1,6 @@
 # 38 `SeedingHistory` 筛选分页并发回写竞态
 
-- **状态**：**已精读定案（三刀待用户实施后复审·纯文档零代码）**。2026-12-01 机制预审立项，2026-12-02 审计方按用户要求精读重审并补全为正式定案。未复用业主自报证据。
+- **状态**：**已整改收官（审计方独立复审通过无附条件·2026-12-03）**。代码落地 `d3b185be`（v0.0.1745），审计方于基线 `8ef15d1e` 独立复审：刀1逐处核对、刀2专项锚回绿、刀3三阴性 A/B/C 独立实跑翻红并复原 SHA256 一致；未采信自报证据。
 - **日期**：2026-12-01（预审） / 2026-12-02（重审定案）
 - **基线**：审计方重审时工作区 `main=e3ddc2aa`（`origin/main` 已同步），生产源码未改动。目标文件 SHA256：`web/src/views/seeding/SeedingHistory.vue=993cfd7dfeda0539a5ba05cf2ae5c5f32fd31fc5642131c6652e45f70d8e1f42`。
 - **定案/重审过程**：先查设计权威 `docs/31 §59.614`（前端异步回写并发门闩通用铁律，审计 29 落盘）与审计 29/34/36 正交边界；再精读 `web/src/views/seeding/SeedingHistory.vue`，确认页面自建 `fetchData()`，未复用已修复的 `usePagination`。模板筛选/搜索/分页三入口直接调用 `fetchData()`；`fetchData()` await 后无条件回写 `records/total/sites/clients`，catch 无条件 `message.error`，finally 无条件清 `loading`。审计方用 Node22 做同构机制复核（临时脚本，未落盘）验证旧页晚返回覆盖新页与派生筛选项；原始摘要与边界记录在 `evidence/seeding-history-race-repro.txt`。
@@ -122,3 +122,10 @@ async function fetchData() {
 - 生产目标文件基线 SHA256：`web/src/views/seeding/SeedingHistory.vue=993cfd7dfeda0539a5ba05cf2ae5c5f32fd31fc5642131c6652e45f70d8e1f42`
 - 设计权威：`docs/31-模块设计决策记录.md` §59.614（前端异步回写并发门闩通用铁律）
 - 正交参考：`docs/代码质量审计/29-usePagination并发回写竞态.md`
+
+
+## 7. 复审记录（2026-12-03 审计方独立复审）
+
+- 结论：**通过（无附条件）**。
+- 证据：`evidence/seeding-history-race-audit-verification.txt`。
+- 方法：刀1逐处核对整改、刀2正向锚/回归、刀3三阴性 A/B/C 独立实跑翻红，逐轮备份→注入→实跑→记录→复原→SHA256 一致，终态回绿；未采信开发者自报证据。

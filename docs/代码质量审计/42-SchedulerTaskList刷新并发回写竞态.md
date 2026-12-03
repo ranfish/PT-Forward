@@ -1,6 +1,6 @@
 # 42 `SchedulerTaskList` 刷新/操作后刷新并发回写竞态
 
-- **状态**：**已精读定案（三刀待用户实施后复审·纯文档零代码）**。2026-12-02 审计方拉新盘点后精读定案。未复用业主自报证据。
+- **状态**：**已整改收官（审计方独立复审通过无附条件·2026-12-03）**。代码落地 `2bc7992b`（v0.0.1749），审计方于基线 `8ef15d1e` 独立复审：刀1逐处核对、刀2专项锚回绿、刀3三阴性 A/B/C 独立实跑翻红并复原 SHA256 一致；未采信自报证据。
 - **日期**：2026-12-02
 - **基线**：审计方定案时工作区 `main=fff05a92`（`origin/main` 已同步），生产源码未改动。目标文件 SHA256：`web/src/views/scheduler/SchedulerTaskList.vue=44ea930540ded9fef95bb53db251b67cfe8f0257c34537656f6002b81582ea21`。
 - **定案过程**：拉新后只读盘点发现 `SchedulerTaskList.vue` 刷新与多个操作成功后都会触发 `fetchTasks()`，无请求门闩。精读源码确认并发入口与无条件回写；审计方用 Node22 同构机制复核旧响应晚返回覆盖新状态；证据落盘。
@@ -114,3 +114,10 @@ async function fetchTasks() {
 - 生产目标文件基线 SHA256：`web/src/views/scheduler/SchedulerTaskList.vue=44ea930540ded9fef95bb53db251b67cfe8f0257c34537656f6002b81582ea21`
 - 设计权威：`docs/31-模块设计决策记录.md` §59.614
 - 正交参考：审计 29（usePagination）、审计 37（TaskRegistry 锁分裂）、审计 38/40/41（同型页面漏接）
+
+
+## 7. 复审记录（2026-12-03 审计方独立复审）
+
+- 结论：**通过（无附条件）**。
+- 证据：`evidence/scheduler-task-list-race-audit-verification.txt`。
+- 方法：刀1逐处核对整改、刀2正向锚/回归、刀3三阴性 A/B/C 独立实跑翻红，逐轮备份→注入→实跑→记录→复原→SHA256 一致，终态回绿；未采信开发者自报证据。

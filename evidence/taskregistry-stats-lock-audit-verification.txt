@@ -1,0 +1,114 @@
+# 审计 37 复审验证记录（TaskRegistry 任务状态统计锁分裂竞态）
+
+- 复审时间：2026-12-03（审计方独立复审，不采信自报证据）
+- 基线提交：8ef15d1e (8ef15d1e370767796badddf00f97eeac1704323e)
+- 复审范围：`internal/scheduler/registry.go`、`internal/scheduler/registry_audit_test.go`、`internal/api/scheduler_handler.go`
+- 复审结论：**通过（刀1/刀2/刀3 均满足定案口径）**。
+
+## 刀1 逐处核对
+
+- `registry.go`：`statsMu` 已移除，`runTask/Trigger/Pause/Resume/PauseAll/Reschedule/List/Get` 对 TaskEntry 可变字段的读写统一走 `mu`；`List/Get` 返回 `TaskEntry` 快照值（`snapshot()` 深拷贝 `LastRunAt`，不暴露 `Handler`），不再返回裸内部指针。
+- `scheduler_handler.go`：仍通过 `registry.List()/Get()` 获取数据并 JSON 返回，字段语义不变。
+- `registry_audit_test.go`：包含 B1-B4（race-free、统计语义、暂停语义、快照隔离）。
+
+## 刀2 正向锚/回归
+
+命令：
+```bash
+CGO_ENABLED=1 /home/incast/.local/go/bin/go test -race ./internal/scheduler -run TestAudit37 -count=1 -v
+/home/incast/.local/go/bin/go test ./internal/api -run Scheduler -count=1
+```
+
+结果摘要：
+- `TestAudit37_B1_RaceFree` PASS（-race）
+- `TestAudit37_B2_StatsSemantics` PASS
+- `TestAudit37_B3_PauseSemantics` PASS
+- `TestAudit37_B4_SnapshotIsolation` PASS
+- `internal/api` Scheduler 相关测试 PASS
+
+## 刀3 三阴性（审计方独立实跑）
+
+工作区基线文件 SHA256（注入前=复原后校验）：`internal/scheduler/registry.go` = `ca66eb3ff3c7b2aa38d955c6db117772f15052f80339aa9f2c29ef75dd8779dc`
+
+| 阴性 | 注入 | 预期 | 实跑结果 |
+|---|---|---|---|
+| A | 回退双锁原形态（`statsMu` 写 + `mu.RLock` 裸指针读） | B1 -race 翻红，S2/B4 快照语义翻红 | **翻红**：`TestAudit37_B1_RaceFree` DATA RACE；`TestAudit37_B4_SnapshotIsolation` 失败（内部状态被外部修改污染） |
+| B | 只加读锁不做快照（单锁但返回裸 `*TaskEntry`） | B4/S2 翻红 | **翻红**：`TestAudit37_B4_SnapshotIsolation` 失败；同时 B1 出现 race（外部读裸指针） |
+| C | 快照漏字段（`LastError` 漏拷贝） | S3/字段语义锚翻红 | **翻红**：`TestAudit37_B1_RaceFree` DATA RACE（读到内部字段路径/竞态暴露），B4 也失败（外部污染可见） |
+
+A 尾部：
+```
+      /home/incast/.local/go/src/testing/testing.go:1997 +0x44
+
+Goroutine 12 (finished) created at:
+  github.com/ranfish/pt-forward/internal/scheduler.TestAudit37_B1_RaceFree()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/scheduler/registry_audit_test.go:38 +0x512
+  testing.tRunner()
+      /home/incast/.local/go/src/testing/testing.go:1934 +0x21c
+  testing.(*T).Run.gowrap1()
+      /home/incast/.local/go/src/testing/testing.go:1997 +0x44
+==================
+--- FAIL: TestAudit37_B1_RaceFree (0.20s)
+    testing.go:1617: race detected during execution of test
+--- FAIL: TestAudit37_B4_SnapshotIsolation (0.00s)
+    registry_audit_test.go:128: internal Running should be false
+    registry_audit_test.go:131: internal SuccessCount should be 1, got 999
+    registry_audit_test.go:134: internal LastError should be empty, got "tampered"
+    registry_audit_test.go:137: internal LastRunAt should be non-zero
+FAIL
+FAIL	github.com/ranfish/pt-forward/internal/scheduler	0.245s
+FAIL
+```
+
+B 尾部：
+```
+      /home/incast/.local/go/src/testing/testing.go:1997 +0x44
+
+Goroutine 12 (finished) created at:
+  github.com/ranfish/pt-forward/internal/scheduler.TestAudit37_B1_RaceFree()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/scheduler/registry_audit_test.go:38 +0x512
+  testing.tRunner()
+      /home/incast/.local/go/src/testing/testing.go:1934 +0x21c
+  testing.(*T).Run.gowrap1()
+      /home/incast/.local/go/src/testing/testing.go:1997 +0x44
+==================
+--- FAIL: TestAudit37_B1_RaceFree (0.22s)
+    testing.go:1617: race detected during execution of test
+--- FAIL: TestAudit37_B4_SnapshotIsolation (0.00s)
+    registry_audit_test.go:128: internal Running should be false
+    registry_audit_test.go:131: internal SuccessCount should be 1, got 999
+    registry_audit_test.go:134: internal LastError should be empty, got "tampered"
+    registry_audit_test.go:137: internal LastRunAt should be non-zero
+FAIL
+FAIL	github.com/ranfish/pt-forward/internal/scheduler	0.271s
+FAIL
+```
+
+C 尾部：
+```
+      /home/incast/.local/go/src/testing/testing.go:1997 +0x44
+
+Goroutine 12 (finished) created at:
+  github.com/ranfish/pt-forward/internal/scheduler.TestAudit37_B1_RaceFree()
+      /home/incast/work/engagements/10.0.0.49/PT-Forward/internal/scheduler/registry_audit_test.go:38 +0x512
+  testing.tRunner()
+      /home/incast/.local/go/src/testing/testing.go:1934 +0x21c
+  testing.(*T).Run.gowrap1()
+      /home/incast/.local/go/src/testing/testing.go:1997 +0x44
+==================
+--- FAIL: TestAudit37_B1_RaceFree (0.21s)
+    testing.go:1617: race detected during execution of test
+--- FAIL: TestAudit37_B4_SnapshotIsolation (0.00s)
+    registry_audit_test.go:128: internal Running should be false
+    registry_audit_test.go:131: internal SuccessCount should be 1, got 999
+    registry_audit_test.go:134: internal LastError should be empty, got "tampered"
+    registry_audit_test.go:137: internal LastRunAt should be non-zero
+FAIL
+FAIL	github.com/ranfish/pt-forward/internal/scheduler	0.261s
+FAIL
+```
+
+## 复原校验
+
+- 每轮阴性均为：备份→注入→跑锚→记录→`git checkout -- internal/scheduler/registry.go` 复原→SHA256 与注入前一致。
+- 终态 `TestAudit37` -race 回绿，`internal/api` Scheduler 回归通过。

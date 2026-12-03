@@ -1,0 +1,109 @@
+# 审计 47 复审验证记录（PublishStats 趋势查询 Rows 错误处理缺口）
+
+- 复审时间：2026-12-03（审计方独立复审，不采信自报证据）
+- 基线提交：8ef15d1e (8ef15d1e370767796badddf00f97eeac1704323e)
+- 复审范围：`internal/api/publish_torrents_handler_seeddata.go`、`internal/crypto/callbacks.go`、`internal/api/publish_stats_rows_err_audit_test.go`
+- 复审结论：**通过（刀1/刀2/刀3 均满足定案口径）**。
+
+## 刀1 逐处核对
+
+- `publish_torrents_handler_seeddata.go`：`Rows()` 错误已检查，失败日志告警并安全降级为 dayMap 零值趋势；成功路径 `defer rows.Close()`，`rows.Next()` 后检查 `rows.Err()` 并日志告警；无 nil rows 继续使用。
+- `crypto/callbacks.go`：迁移迭代后已补 `rows.Err()` 检查，失败记录 `migration rows iteration incomplete`，避免静默漏迁移误导 completed 语义。
+- 统计 JSON 契约/统计口径未见本篇范围外改动。
+
+## 刀2 正向锚/回归
+
+命令：
+```bash
+cd /home/incast/work/engagements/10.0.0.49/PT-Forward
+/home/incast/.local/go/bin/go test ./internal/api -run TestAudit47 -count=1 -v
+/home/incast/.local/go/bin/go test ./internal/crypto -run MigratePlaintext -count=1
+/home/incast/.local/go/bin/go test ./internal/api ./internal/crypto
+```
+
+结果摘要：
+- `TestAudit47`：7/7 PASS（S1-S4, B1-B3）
+- `internal/crypto` MigratePlaintext 相关回归：PASS
+- 受影响包回归：`ok github.com/ranfish/pt-forward/internal/api`、`ok github.com/ranfish/pt-forward/internal/crypto`
+
+## 刀3 三阴性（审计方独立实跑）
+
+工作区基线文件 SHA256（注入前=复原后校验）：
+- `internal/api/publish_torrents_handler_seeddata.go` = `3e264d9e7c37fb94b837c17d62e040ea88620ea36ad233f2758805d692bbf69e`
+- `internal/crypto/callbacks.go` = `cdbb0249979c193a5e20e909ec2b7b6c0b9eae9acd9c29aae0039e0ee649545b`
+
+| 阴性 | 注入 | 预期 | 实跑结果 |
+|---|---|---|---|
+| A | `rows, err :=` 回退 `rows, _ :=`，去掉 err 分支与 rows.Err 检查 | S1/S2/S4 翻红 | **翻红**：S2/S4 失败并触发 panic（nil/缺检查形态被锚点捕获） |
+| B | 删除 handleStats 与 callbacks 的 `rows.Err()` 检查 | S2/S3 翻红 | **翻红**：S2、S3 失败 |
+| C | err 分支仍继续使用 rows（Close/Next/Err 不受 else 保护） | S4/B1 翻红 | **翻红**：S4 panic，nil rows 被继续使用路径被锚点捕获 |
+
+A 尾部：
+```
+    publish_stats_rows_err_audit_test.go:75: S2: Next 循环后缺 rows.Err() 检查（迭代中断静默回归）
+    publish_stats_rows_err_audit_test.go:78: S2: rows.Err 检查缺日志告警（静默吞没回归）
+--- FAIL: TestAudit47_S4_NilRowsNotClosedOrNexted (0.00s)
+panic: runtime error: slice bounds out of range [:-1] [recovered, repanicked]
+
+goroutine 16 [running]:
+testing.tRunner.func1.2({0x17136e0, 0xc0003dc150})
+	/home/incast/.local/go/src/testing/testing.go:1872 +0x237
+testing.tRunner.func1()
+	/home/incast/.local/go/src/testing/testing.go:1875 +0x35b
+panic({0x17136e0?, 0xc0003dc150?})
+	/home/incast/.local/go/src/runtime/panic.go:783 +0x132
+github.com/ranfish/pt-forward/internal/api.TestAudit47_S4_NilRowsNotClosedOrNexted(0xc0000db180)
+	/home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/publish_stats_rows_err_audit_test.go:98 +0x225
+testing.tRunner(0xc0000db180, 0x1925720)
+	/home/incast/.local/go/src/testing/testing.go:1934 +0xea
+created by testing.(*T).Run in goroutine 1
+	/home/incast/.local/go/src/testing/testing.go:1997 +0x465
+FAIL	github.com/ranfish/pt-forward/internal/api	0.047s
+FAIL
+```
+
+B 尾部：
+```
+# github.com/mattn/go-sqlite3
+sqlite3-binding.c: In function 'sqlite3ShadowTableName':
+sqlite3-binding.c:123133:9: warning: assignment discards 'const' qualifier from pointer target type [-Wdiscarded-qualifiers]
+123133 |   zTail = strrchr(zName, '_');
+       |         ^
+--- FAIL: TestAudit47_S2_RowsErrCheckedAfterIteration (0.00s)
+    publish_stats_rows_err_audit_test.go:75: S2: Next 循环后缺 rows.Err() 检查（迭代中断静默回归）
+    publish_stats_rows_err_audit_test.go:78: S2: rows.Err 检查缺日志告警（静默吞没回归）
+--- FAIL: TestAudit47_S3_CallbacksRowsErrChecked (0.00s)
+    publish_stats_rows_err_audit_test.go:90: S3: crypto 迁移迭代后缺 rows.Err() 检查（F-01 回归）
+FAIL
+FAIL	github.com/ranfish/pt-forward/internal/api	0.080s
+FAIL
+```
+
+C 尾部：
+```
+123133 |   zTail = strrchr(zName, '_');
+       |         ^
+--- FAIL: TestAudit47_S4_NilRowsNotClosedOrNexted (0.00s)
+panic: runtime error: slice bounds out of range [:-1] [recovered, repanicked]
+
+goroutine 54 [running]:
+testing.tRunner.func1.2({0x17136e0, 0xc000042690})
+	/home/incast/.local/go/src/testing/testing.go:1872 +0x237
+testing.tRunner.func1()
+	/home/incast/.local/go/src/testing/testing.go:1875 +0x35b
+panic({0x17136e0?, 0xc000042690?})
+	/home/incast/.local/go/src/runtime/panic.go:783 +0x132
+github.com/ranfish/pt-forward/internal/api.TestAudit47_S4_NilRowsNotClosedOrNexted(0xc000503340)
+	/home/incast/work/engagements/10.0.0.49/PT-Forward/internal/api/publish_stats_rows_err_audit_test.go:98 +0x225
+testing.tRunner(0xc000503340, 0x1925760)
+	/home/incast/.local/go/src/testing/testing.go:1934 +0xea
+created by testing.(*T).Run in goroutine 1
+	/home/incast/.local/go/src/testing/testing.go:1997 +0x465
+FAIL	github.com/ranfish/pt-forward/internal/api	0.043s
+FAIL
+```
+
+## 复原校验
+
+- 每轮阴性均为：备份→注入→跑锚→记录→`git checkout -- ...` 复原→SHA256 与注入前一致。
+- 终态 `TestAudit47`、受影响包 `go test` 回绿。

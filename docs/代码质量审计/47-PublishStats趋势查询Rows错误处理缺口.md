@@ -1,6 +1,6 @@
 # 47 `PublishStats` 趋势查询 Rows 错误处理缺口
 
-- **状态**：**已精读定案（三刀待用户实施后复审·纯文档零代码）**。2026-12-02 审计方拉新盘点后精读定案。未复用业主自报证据。
+- **状态**：**已整改收官（审计方独立复审通过无附条件·2026-12-03）**。代码落地 `658fa65c`（v0.0.1754）+`63bcc478`（锚测 sqlite 路径修正），审计方于基线 `8ef15d1e` 独立复审：刀1逐处核对、刀2 `TestAudit47`/受影响包回归回绿、刀3三阴性 A/B/C 独立实跑翻红并复原 SHA256 一致；未采信自报证据。
 - **日期**：2026-12-02
 - **基线**：审计方定案时工作区 `main=09299b6f`（`origin/main` 已同步），生产源码未改动。目标文件 SHA256：`internal/api/publish_torrents_handler_seeddata.go=7ab3c1e5df564372f98b1241c183087f1f76e1ddc41c3708c106bc361601c092`；同类核查 `internal/crypto/callbacks.go=92d829a85f5197cf43949f3aaee6fd9a49c28d409612fd5e4757095875d85a7a`。
 - **定案过程**：拉新后做后端轻量只读盘点，`rows.Next()` 全仓仅 3 处（PublishStats、crypto 迁移、测试）。精读 PublishStats 发现 `Rows()` 错误被丢弃且后续直接 `Close/Next`，迭代后缺 `rows.Err()`；核查 crypto 迁移发现 `Rows()` 错误已处理，但迭代后同样缺 `rows.Err()`。按“主问题+同类核查”单篇记录，避免拆碎。
@@ -111,3 +111,10 @@ if err != nil {
 - 生产目标文件基线 SHA256：
   - `internal/api/publish_torrents_handler_seeddata.go=7ab3c1e5df564372f98b1241c183087f1f76e1ddc41c3708c106bc361601c092`
   - `internal/crypto/callbacks.go=92d829a85f5197cf43949f3aaee6fd9a49c28d409612fd5e4757095875d85a7a`
+
+
+## 7. 复审记录（2026-12-03 审计方独立复审）
+
+- 结论：**通过（无附条件）**。
+- 证据：`evidence/publish-stats-rows-err-audit-verification.txt`。
+- 方法：刀1逐处核对整改、刀2正向锚/回归、刀3三阴性 A/B/C 独立实跑翻红，逐轮备份→注入→实跑→记录→复原→SHA256 一致，终态回绿；未采信开发者自报证据。

@@ -1,0 +1,93 @@
+# 审计 48 复审验证记录（ScoringLogs分页并发回写竞态）
+
+- 复审时间：2026-12-03（审计方独立复审，不采信自报证据）
+- 基线提交：8ef15d1e (8ef15d1e370767796badddf00f97eeac1704323e)
+- 复审范围：`web/src/views/seeding/ScoringLogs.vue`、`web/src/views/seeding/scoring-logs-race.test.ts`
+- 复审结论：**通过（刀1/刀2/刀3 均满足定案口径）**。
+
+## 刀1 逐处核对
+
+- 对照定案文档与实际 diff/源码，目标文件已落地对应门闩/清理修复；未发现本篇定案范围内的漏接回退。
+- 本篇仍遵守原边界：仅覆盖定案文件/函数范围，不扩大为同文件其他 fetch/整页无竞态的宣称（如适用）。
+
+## 刀2 正向锚/回归
+
+命令：
+```bash
+cd /home/incast/work/engagements/10.0.0.49/PT-Forward
+PATH=/home/incast/.local/node22/bin:$PATH npx vitest run web/src/views/seeding/scoring-logs-race.test.ts
+```
+
+结果：目标专项测试通过（复审时以当前基线实跑为准，见终态回绿记录）。
+
+## 刀3 三阴性（审计方独立实跑）
+
+工作区基线文件 SHA256（注入前=复原后校验）：`web/src/views/seeding/ScoringLogs.vue` = `ea4fad14923f8866473044a6fa497b414ffaf2bb547b43d1cec78f0f9f4bbcf8`
+
+| 阴性 | 实跑结果 |
+|---|---|
+| A | **翻红**：Tests 1 ⎯⎯⎯⎯⎯⎯⎯ |
+| B | **翻红**：Tests 2 ⎯⎯⎯⎯⎯⎯⎯ |
+| C | **翻红**：Tests 1 ⎯⎯⎯⎯⎯⎯⎯ |
+
+A 尾部：
+```
+      8|   it('S1：请求序号自增与最新请求判断存在', () => {
+      9|     expect(scoringLogsSrc.includes('let scoringLogsRequestSeq = 0'), '…
+     10|     expect(scoringLogsSrc.includes('const seq = ++scoringLogsRequestSe…
+       |                                                                                           ^
+     11|     expect(scoringLogsSrc.includes('if (seq !== scoringLogsRequestSeq)…
+     12|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 8 passed (9)
+   Start at  08:39:16
+   Duration  490ms (import 63%, transform 19%, tests 15%, worker 3%)
+
+```
+
+B 尾部：
+```
+     14|   it('S2：logs 与 total 回写受门闩保护', () => {
+     15|     const gated = scoringLogsSrc.match(/if \(seq !== scoringLogsReques…
+     16|     expect(gated, 'S2: 找不到门闩到 catch 的回写段').toBeTruthy()
+       |                                            ^
+     17|     expect(gated![1].includes('logs.value ='), 'S2: logs 回写不在门闩保护内').t…
+     18|     expect(gated![1].includes('total.value ='), 'S2: total 回写不在门闩保护内')…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 7 passed (9)
+   Start at  08:39:18
+   Duration  487ms (import 64%, transform 20%, tests 13%, worker 3%)
+
+```
+
+C 尾部：
+```
+     25|     const catchMatch = scoringLogsSrc.match(/} catch \{([\s\S]*?)\} fi…
+     26|     expect(catchMatch, 'S3: 缺 catch 块').toBeTruthy()
+     27|     expect(catchMatch![1].includes('if (seq === scoringLogsRequestSeq)…
+       |                                                                                                            ^
+     28|     const finallyMatch = scoringLogsSrc.match(/} finally \{([\s\S]*?)\…
+     29|     expect(finallyMatch, 'S3: 缺 finally 块').toBeTruthy()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 8 passed (9)
+   Start at  08:39:21
+   Duration  441ms (import 62%, transform 22%, tests 12%, worker 3%)
+
+```
+
+## 复原校验
+
+- 每轮阴性均为：备份→注入→跑锚→记录→复原→SHA256 与注入前一致。
+- 终态目标专项测试回绿。

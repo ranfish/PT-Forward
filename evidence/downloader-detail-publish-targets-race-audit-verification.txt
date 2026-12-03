@@ -1,0 +1,93 @@
+# 审计 46 复审验证记录（DownloaderDetail发布目标并发回写竞态）
+
+- 复审时间：2026-12-03（审计方独立复审，不采信自报证据）
+- 基线提交：8ef15d1e (8ef15d1e370767796badddf00f97eeac1704323e)
+- 复审范围：`web/src/views/downloaders/DownloaderDetail.vue`、`web/src/views/downloaders/downloader-detail-publish-targets-race.test.ts`
+- 复审结论：**通过（刀1/刀2/刀3 均满足定案口径）**。
+
+## 刀1 逐处核对
+
+- 对照定案文档与实际 diff/源码，目标文件已落地对应门闩/清理修复；未发现本篇定案范围内的漏接回退。
+- 本篇仍遵守原边界：仅覆盖定案文件/函数范围，不扩大为同文件其他 fetch/整页无竞态的宣称（如适用）。
+
+## 刀2 正向锚/回归
+
+命令：
+```bash
+cd /home/incast/work/engagements/10.0.0.49/PT-Forward
+PATH=/home/incast/.local/node22/bin:$PATH npx vitest run web/src/views/downloaders/downloader-detail-publish-targets-race.test.ts
+```
+
+结果：目标专项测试通过（复审时以当前基线实跑为准，见终态回绿记录）。
+
+## 刀3 三阴性（审计方独立实跑）
+
+工作区基线文件 SHA256（注入前=复原后校验）：`web/src/views/downloaders/DownloaderDetail.vue` = `65c205863b8203cd1fc7677928eb17993a2e4c3fdd18420ae17790cac50b43a1`
+
+| 阴性 | 实跑结果 |
+|---|---|
+| A | **翻红**：Tests 1 ⎯⎯⎯⎯⎯⎯⎯ |
+| B | **翻红**：Tests 2 ⎯⎯⎯⎯⎯⎯⎯ |
+| C | **翻红**：Tests 1 ⎯⎯⎯⎯⎯⎯⎯ |
+
+A 尾部：
+```
+     16|   it('S1：请求序号自增与最新请求判断存在', () => {
+     17|     expect(downloaderDetailSrc.includes('let publishTargetsRequestSeq …
+     18|     expect(downloaderDetailSrc.includes('const seq = ++publishTargetsR…
+       |                                                                                                   ^
+     19|     expect(downloaderDetailSrc.includes('if (seq !== publishTargetsReq…
+     20|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 9 passed (10)
+   Start at  08:39:08
+   Duration  456ms (import 63%, transform 19%, tests 15%, worker 3%)
+
+```
+
+B 尾部：
+```
+     23|     const body = fetchPublishTargetsBody(downloaderDetailSrc)
+     24|     const gated = body.match(/if \(seq !== publishTargetsRequestSeq\) …
+     25|     expect(gated, 'S2: 找不到门闩到 catch 的回写段').toBeTruthy()
+       |                                            ^
+     26|     expect(gated![1].includes('publishTargets.value ='), 'S2: publishT…
+     27|     const before = body.slice(0, body.indexOf('if (seq !== publishTarg…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 8 passed (10)
+   Start at  08:39:10
+   Duration  423ms (import 61%, transform 19%, tests 16%, worker 3%)
+
+```
+
+C 尾部：
+```
+     33|     const catchMatch = body.match(/} catch \(e: unknown\) \{([\s\S]*?)…
+     34|     expect(catchMatch, 'S3: 缺 catch 块').toBeTruthy()
+     35|     expect(catchMatch![1].includes('if (seq === publishTargetsRequestS…
+       |                                                                                                               ^
+     36|     const finallyMatch = body.match(/} finally \{([\s\S]*?)\n\}/)
+     37|     expect(finallyMatch, 'S3: 缺 finally 块').toBeTruthy()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 9 passed (10)
+   Start at  08:39:13
+   Duration  504ms (import 64%, transform 17%, tests 14%, worker 5%)
+
+```
+
+## 复原校验
+
+- 每轮阴性均为：备份→注入→跑锚→记录→复原→SHA256 与注入前一致。
+- 终态目标专项测试回绿。

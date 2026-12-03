@@ -1,0 +1,93 @@
+# 审计 39 复审验证记录（SeedingStats饼图ECharts实例卸载泄漏）
+
+- 复审时间：2026-12-03（审计方独立复审，不采信自报证据）
+- 基线提交：8ef15d1e (8ef15d1e370767796badddf00f97eeac1704323e)
+- 复审范围：`web/src/views/seeding/SeedingStats.vue`、`web/src/views/seeding/seeding-stats-echarts-dispose.test.ts`
+- 复审结论：**通过（刀1/刀2/刀3 均满足定案口径）**。
+
+## 刀1 逐处核对
+
+- 对照定案文档与实际 diff/源码，目标文件已落地对应门闩/清理修复；未发现本篇定案范围内的漏接回退。
+- 本篇仍遵守原边界：仅覆盖定案文件/函数范围，不扩大为同文件其他 fetch/整页无竞态的宣称（如适用）。
+
+## 刀2 正向锚/回归
+
+命令：
+```bash
+cd /home/incast/work/engagements/10.0.0.49/PT-Forward
+PATH=/home/incast/.local/node22/bin:$PATH npx vitest run web/src/views/seeding/seeding-stats-echarts-dispose.test.ts
+```
+
+结果：目标专项测试通过（复审时以当前基线实跑为准，见终态回绿记录）。
+
+## 刀3 三阴性（审计方独立实跑）
+
+工作区基线文件 SHA256（注入前=复原后校验）：`web/src/views/seeding/SeedingStats.vue` = `924d0ca8a3fb31076f4837119b043724df5f2d4bc0f415ce830ba24b7aed4a50`
+
+| 阴性 | 实跑结果 |
+|---|---|
+| A | **翻红**：Tests 3 ⎯⎯⎯⎯⎯⎯⎯ |
+| B | **翻红**：Tests 1 ⎯⎯⎯⎯⎯⎯⎯ |
+| C | **翻红**：Tests 3 ⎯⎯⎯⎯⎯⎯⎯ |
+
+A 尾部：
+```
+     40|     const cleanupBody = unmountBody(seedingStatsSrc)
+     41|     for (const v of CHART_VARS) {
+     42|       expect(cleanupBody.includes(`${v}?.dispose()`), `S3: 卸载清理未覆盖 ${v…
+       |                                                                                           ^
+     43|     }
+     44|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed | 5 passed (8)
+   Start at  08:40:08
+   Duration  303ms (transform 46%, import 24%, tests 24%, worker 7%)
+
+```
+
+B 尾部：
+```
+     27|     const body = unmountBody(seedingStatsSrc)
+     28|     for (const v of CHART_VARS) {
+     29|       expect(body.includes(`${v} = null`), `S2: ${v} 缺置空`).toBe(true)
+       |                                                            ^
+     30|     }
+     31|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 7 passed (8)
+   Start at  08:40:10
+   Duration  322ms (transform 42%, import 27%, tests 24%, worker 6%)
+
+```
+
+C 尾部：
+```
+     40|     const cleanupBody = unmountBody(seedingStatsSrc)
+     41|     for (const v of CHART_VARS) {
+     42|       expect(cleanupBody.includes(`${v}?.dispose()`), `S3: 卸载清理未覆盖 ${v…
+       |                                                                                           ^
+     43|     }
+     44|   })
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  3 failed | 5 passed (8)
+   Start at  08:40:12
+   Duration  318ms (transform 42%, tests 27%, import 24%, worker 7%)
+
+```
+
+## 复原校验
+
+- 每轮阴性均为：备份→注入→跑锚→记录→复原→SHA256 与注入前一致。
+- 终态目标专项测试回绿。

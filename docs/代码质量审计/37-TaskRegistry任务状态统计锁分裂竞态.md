@@ -1,6 +1,6 @@
 # 37 `TaskRegistry` 任务状态统计锁分裂竞态
 
-- **状态**：**已整改（B1-B4 四锚全绿·-race 零 DATA RACE·待审计方三阴性复审）**。2026-12-01 默认盘点据实立项，2026-12-02 审计方按用户要求重审代码并补全技术方案。未复用业主自报证据。
+- **状态**：**已整改收官（审计方独立复审通过无附条件·2026-12-03）**。代码落地 `1e50f742`（v0.0.1741），审计方于基线 `8ef15d1e` 独立复审：刀1逐处核对、刀2 `TestAudit37` -race/回归回绿、刀3三阴性 A/B/C 独立实跑翻红并复原 SHA256 一致；未采信自报证据。
 - **日期**：2026-12-01（定案） / 2026-12-02（重审补全）
 - **基线**：审计方重审时工作区 `main=499fe23c`（`origin/main` 已同步），生产源码未改动。取证基线 SHA256：`internal/scheduler/registry.go=f442701f7ac1e1804282f31bc3ec551f4ab8d8cbfc9c1144d3ad2e8078122432`、`internal/scheduler/registry_test.go=efefbccb467440c252ba8ab76f4ce8bd3e9cdad5ebe98cc997587741d1284469`、`internal/api/scheduler_handler.go=e08ce996b6847dae5737046225af1b8c9ff827417f5b6744c2e95265266ea75a`。
 - **定案/重审过程**：先查设计文档 `docs/31 §33.2.32`/`§34.11.13`，确认 TaskRegistry 为全局定时任务权威，Scheduler API 暴露 `TaskEntry`。精读 `internal/scheduler/registry.go`（`:29-37` 双锁、`:107-120` Trigger、`:199-218` List/Get 裸返回、`:264-309` runTask 写运行态/统计）、`internal/api/scheduler_handler.go:55-73`（List/Get 直接序列化裸对象）。审计方在本地包内编写临时 race 测试（并发阻塞 handler + `Trigger` + `List/Get` 读取 `Running/LastRunAt/LastError/SuccessCount/ErrorCount/ConsecutiveErrors`），`CGO_ENABLED=1 go test -race -run TestAudit37StatsLockSplit -count=2 -v ./internal/scheduler` 两轮均检出 DATA RACE；临时测试取证后删除，工作区无生产代码改动。
@@ -116,3 +116,10 @@
   - `internal/scheduler/registry_test.go=efefbccb467440c252ba8ab76f4ce8bd3e9cdad5ebe98cc997587741d1284469`
   - `internal/api/scheduler_handler.go=e08ce996b6847dae5737046225af1b8c9ff827417f5b6744c2e95265266ea75a`
 - 设计权威：`docs/31-模块设计决策记录.md` §33.2.32、§34.11.13（职责/API 权威；无字段锁纪律）。
+
+
+## 7. 复审记录（2026-12-03 审计方独立复审）
+
+- 结论：**通过（无附条件）**。
+- 证据：`evidence/taskregistry-stats-lock-audit-verification.txt`。
+- 方法：刀1逐处核对整改、刀2 `CGO_ENABLED=1 go test -race ./internal/scheduler -run TestAudit37 -count=1 -v` 与 `go test ./internal/api -run Scheduler -count=1`、刀3三阴性 A/B/C 独立实跑翻红，逐轮备份→注入→实跑→记录→复原→SHA256 一致，终态回绿；未采信开发者自报证据。
