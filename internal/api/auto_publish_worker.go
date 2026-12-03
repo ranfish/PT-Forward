@@ -138,7 +138,11 @@ func (w *AutoPublishWorker) recoverPending() {
 	w.logger.Info("auto-publish worker: recovered pending records", zap.Int("count", len(recs)))
 }
 
-// reviewWaiting ⑱a 复查段：waiting_artifacts 行重新 classify 分流。
+// reviewWaiting ⑱a 复查段：waiting_artifacts 行重走 fetchAndRoute。
+// 三来源统一入口（获取幂等〔§59.61 簇内已有→跳过〕）：a.获取后异步族缺
+// （获取跳过→route 重判 classify）；b.busy 未获取（重获）；c.瞬态失败
+// （重获=周期自愈·⑱a 定案「复查轮重获」）。走 routeCluster 会致 b/c
+// 无 meta 死循环 unfetched（回归审核缺陷②修正）。
 func (w *AutoPublishWorker) reviewWaiting(ctx context.Context) {
 	var recs []model.AutoPublishRecord
 	w.db.WithContext(ctx).Where("status = ?", "waiting_artifacts").
@@ -147,7 +151,7 @@ func (w *AutoPublishWorker) reviewWaiting(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		w.routeCluster(ctx, &recs[i])
+		w.fetchAndRoute(ctx, &recs[i])
 	}
 }
 
@@ -311,6 +315,10 @@ func (w *AutoPublishWorker) publishCluster(ctx context.Context, rec *model.AutoP
 		w.updateStatus(rec, "failed", "meta nil at publish")
 		return
 	}
+	if w.h == nil || w.h.executor == nil {
+		w.updateStatus(rec, "failed", "executor 未注入")
+		return
+	}
 	w.updateStatus(rec, "classified", "")
 
 	var task model.AutoPublishTask
@@ -442,21 +450,48 @@ func (w *AutoPublishWorker) isClientLocal(clientUID uint) bool {
 	return c.IsLocal
 }
 
+// resolveClusterMeta 簇口径 meta best（ResourceResolver 同款：hash→快照行
+// →资源键〔client+path+name〕扩簇全 hash→AllMetas→best——设计定案 15。
+// 回归审核缺陷①修正：原单 hash 查询漏簇内主种 metadata）。
 func (w *AutoPublishWorker) resolveClusterMeta(ctx context.Context, hash string) *model.TorrentMetadata {
+	var snap model.TorrentSnapshot
+	if err := w.db.WithContext(ctx).Where("hash = ?", hash).First(&snap).Error; err != nil {
+		// 快照 miss（hidden/异常）→单 hash 直查兜底（resolver 同款兜底）。
+		var metas []model.TorrentMetadata
+		w.db.WithContext(ctx).Where("info_hash = ?", hash).Find(&metas)
+		if len(metas) == 0 {
+			return nil
+		}
+		best := pickBestMeta(metas)
+		return best
+	}
+	var hashes []string
+	w.db.WithContext(ctx).Model(&model.TorrentSnapshot{}).
+		Where("client_uid = ? AND save_path = ? AND name = ? AND is_hidden = ?",
+			snap.ClientUID, snap.SavePath, snap.Name, false).
+		Pluck("hash", &hashes)
+	if len(hashes) == 0 {
+		hashes = []string{hash}
+	}
 	var metas []model.TorrentMetadata
-	w.db.WithContext(ctx).Where("info_hash = ?", hash).Find(&metas)
+	w.db.WithContext(ctx).Where("info_hash IN ?", hashes).Find(&metas)
 	if len(metas) == 0 {
 		return nil
 	}
-	// 簇 best 简化口径：优先 reviewed·其次字段最全（resolver 同义·worker 侧
-	// 轻量版——完整口径由 routeCluster 后的 Execute 内 ResourceResolver 权威）。
-	best := metas[0]
-	for _, m := range metas[1:] {
+	return pickBestMeta(metas)
+}
+
+// pickBestMeta 簇 best 选择（优先 reviewed·其次 title 最长——selectSourceMeta
+// 同族语义·Execute 内 resolver 权威兜底）。
+func pickBestMeta(metas []model.TorrentMetadata) *model.TorrentMetadata {
+	best := &metas[0]
+	for i := range metas[1:] {
+		m := &metas[i+1]
 		if (m.Reviewed && !best.Reviewed) || (m.Reviewed == best.Reviewed && len(m.Title) > len(best.Title)) {
 			best = m
 		}
 	}
-	return &best
+	return best
 }
 
 func (w *AutoPublishWorker) isMusicCluster(_ context.Context, meta *model.TorrentMetadata) bool {

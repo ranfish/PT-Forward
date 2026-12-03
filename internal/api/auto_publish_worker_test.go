@@ -174,3 +174,45 @@ func TestUpdateStatus_FlowAndDetail(t *testing.T) {
 		t.Error("B4: waiting 原因未落 detail（瞬态原因不可溯）")
 	}
 }
+
+// B5（回归审核缺陷①修正锚）：resolveClusterMeta 扩簇——辅种 hash 进、主种 best 出
+func TestResolveClusterMeta_ClusterExpansion(t *testing.T) {
+	w := &AutoPublishWorker{h: newAutoPublishTestHandler(t), logger: zapNop()}
+	w.db = w.h.db
+	db := w.h.db
+
+	// 簇：hashA（主种·有完整 metadata）+hashB（辅种·幸存行·无 metadata）
+	now := time.Now()
+	db.Create(&model.TorrentSnapshot{Hash: "hashA", ClientUID: 1, SavePath: "/p", Name: "簇M",
+		IsHidden: false, Progress: 1.0, Status: "pending", CreatedAt: now, UpdatedAt: now})
+	db.Create(&model.TorrentSnapshot{Hash: "hashB", ClientUID: 1, SavePath: "/p", Name: "簇M",
+		IsHidden: false, Progress: 1.0, Status: "pending", CreatedAt: now, UpdatedAt: now})
+	db.Create(&model.TorrentMetadata{InfoHash: "hashA", SiteName: "站A", Title: "主种完整标题", Reviewed: false})
+
+	// 从辅种 hash 查——扩簇应找到主种 meta（原缺陷①：单 hash 查 nil）
+	meta := w.resolveClusterMeta(context.Background(), "hashB")
+	if meta == nil {
+		t.Fatal("B5: 扩簇失败——辅种 hash 查不到主种 metadata（缺陷①回归）")
+	}
+	if meta.InfoHash != "hashA" {
+		t.Errorf("B5: best 应为主种 hashA·got %s", meta.InfoHash)
+	}
+}
+
+func zapNop() *zap.Logger { return zap.NewNop() }
+
+// B6（回归审核缺陷③修正锚）：publishCluster executor nil 边界不 panic
+func TestPublishCluster_ExecutorNilGuard(t *testing.T) {
+	w := &AutoPublishWorker{h: newAutoPublishTestHandler(t), logger: zapNop()}
+	w.db = w.h.db
+	db := w.h.db
+	rec := &model.AutoPublishRecord{TaskID: 1, ClientUID: 1, SavePath: "/p", Name: "簇N", InfoHash: "x"}
+	db.Create(rec)
+	meta := &model.TorrentMetadata{InfoHash: "x", SiteName: "s", Title: "t"}
+	w.publishCluster(context.Background(), rec, meta) // executor nil→failed 不 panic
+	var got model.AutoPublishRecord
+	db.First(&got, rec.ID)
+	if got.Status != "failed" {
+		t.Errorf("B6: executor nil 应 failed·got %s", got.Status)
+	}
+}
