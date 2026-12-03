@@ -11,6 +11,7 @@ import (
 	"github.com/ranfish/pt-forward/internal/client"
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/ranfish/pt-forward/internal/rule"
+	"github.com/ranfish/pt-forward/internal/site"
 	"github.com/ranfish/pt-forward/internal/setting"
 	"github.com/ranfish/pt-forward/internal/util"
 	"go.uber.org/zap"
@@ -648,9 +649,31 @@ func (s *Syncer) evaluateClientRules(ctx context.Context, c model.DownloaderClie
 		rulePtrs = append(rulePtrs, &rules[i])
 	}
 
+	// §59.631 刀4：下载域 Context 补齐——缺口② siteName（tracker 归一 TrackerMatcher）
+	// +缺口③ scope（managed=DownloadTask 存在性判据·对齐刷流任务表模式）+
+	// PublishedTime enrich（批量查 ResultRecord 最早成功发布时刻）。
+	trackerMatcher := site.NewTrackerMatcher(s.db)
+	// scope=managed：只评估 DownloadTask 在管的种子（「仅 PT-Forward 推送」语义
+	// 落地——原配置存 UI/API 但评估零消费〔缺口③断链〕）。
+	scopedTorrents := torrents
+	if cfg.Scope == "managed" {
+		scopedTorrents = s.filterManagedTorrents(ctx, torrents)
+		s.logger.Debug("scope=managed filtered", zap.Int("total", len(torrents)), zap.Int("managed", len(scopedTorrents)))
+	}
+	// PublishedTime enrich（一轮一次批量查——⑳ 语义）
+	pubTime := s.loadEarliestPublishTime(ctx, scopedTorrents)
+
 	var contexts []*rule.Context
-	for _, ti := range torrents {
-		contexts = append(contexts, rule.ContextFromTorrentInfo(ti, "", 0, now))
+	for _, ti := range scopedTorrents {
+		rc := rule.ContextFromTorrentInfo(ti, "", 0, now)
+		// 缺口②：siteName=tracker 域归一（下载域规则 site_name 条件从此可判定）
+		if rc.SiteName == "" && ti.TrackerURL != "" && trackerMatcher != nil {
+			if name := trackerMatcher.Match(ti.TrackerURL); name != "" {
+				rc.SiteName = name
+			}
+		}
+		rc.PublishedTime = pubTime[ti.Hash]
+		contexts = append(contexts, rc)
 	}
 
 	activeHashes := make(map[string]bool)
@@ -818,4 +841,77 @@ func trackerHostOf(u string) string {
 		return strings.ToLower(p.Hostname())
 	}
 	return ""
+}
+
+
+// filterManagedTorrents §59.631 刀4（缺口③）：scope=managed 的在管种子过滤
+// （DownloadTask 存在性判据——「仅 PT-Forward 推送」语义：订阅链+转移+发布
+// 加种的 hash 并集。DownloadTask 现覆盖 RSS 订阅链——多源 hash 并集实施
+// 时对齐〔㉗ 标注〕）。
+func (s *Syncer) filterManagedTorrents(ctx context.Context, torrents []*model.TorrentInfo) []*model.TorrentInfo {
+	if s.db == nil {
+		return torrents
+	}
+	managed := map[string]bool{}
+	var hashes []string
+	for _, t := range torrents {
+		if t != nil && t.Hash != "" {
+			hashes = append(hashes, t.Hash)
+		}
+	}
+	if len(hashes) == 0 {
+		return nil
+	}
+	// DownloadTask 存在性（在管=有任务行·status!=deleted）
+	var rows []string
+	s.db.WithContext(ctx).Model(&model.DownloadTask{}).
+		Where("info_hash IN ? AND status != ?", hashes, model.DownloadStatusDeleted).
+		Pluck("info_hash", &rows)
+	for _, h := range rows {
+		managed[h] = true
+	}
+	var out []*model.TorrentInfo
+	for _, t := range torrents {
+		if t != nil && managed[t.Hash] {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// loadEarliestPublishTime §59.631 刀4：PublishedTime enrich（批量查每 hash 的
+// 最早成功发布时刻——join 形态对齐 covered 面3 先例。一轮一次）。
+func (s *Syncer) loadEarliestPublishTime(ctx context.Context, torrents []*model.TorrentInfo) map[string]int64 {
+	out := map[string]int64{}
+	if s.db == nil || len(torrents) == 0 {
+		return out
+	}
+	now := time.Now()
+	hashes := make([]string, 0, len(torrents))
+	for _, t := range torrents {
+		if t != nil && t.Hash != "" {
+			hashes = append(hashes, t.Hash)
+		}
+	}
+	if len(hashes) == 0 {
+		return out
+	}
+	// 注：MIN 聚合列的 *time.Time Scan 零值缺陷（string 实测有值·指针解析
+	// 失败——GORM Scan 对聚合列指针 time 的缺陷）——两段式：string 接收再解析。
+	var rows []struct {
+		InfoHash string
+		Earliest string
+	}
+	s.db.WithContext(ctx).Table("publish_result_records AS prr").
+		Select("pc.info_hash AS info_hash, MIN(prr.created_at) AS earliest").
+		Joins("JOIN publish_candidates AS pc ON prr.candidate_id = pc.id").
+		Where("pc.info_hash IN ? AND prr.status IN ?", hashes, model.PublishSkipStatuses).
+		Group("pc.info_hash").
+		Scan(&rows)
+	for _, r := range rows {
+		if t, err := time.Parse("2006-01-02 15:04:05.999999999-07:00", r.Earliest); err == nil {
+			out[r.InfoHash] = int64(now.Sub(t).Seconds())
+		}
+	}
+	return out
 }

@@ -36,6 +36,7 @@ import (
 
 	"github.com/ranfish/pt-forward/internal/metadata"
 	"github.com/ranfish/pt-forward/internal/model"
+	rulepkg "github.com/ranfish/pt-forward/internal/rule"
 	"github.com/ranfish/pt-forward/internal/publish"
 	"github.com/ranfish/pt-forward/internal/site"
 )
@@ -43,6 +44,9 @@ import (
 const (
 	// 主轮周期（节流非硬节拍——一轮处理完才 sleep）。
 	autoPublishPollInterval = 30 * time.Second
+	// §59.631 刀4：任务级规则评估轮周期（B 定案·默认 5min 可配——
+	// 规则条件实时值变化慢·评估成本轻·与 30s 新簇节奏分离）。
+	autoPublishEvalInterval = 5 * time.Minute
 	// 单簇发布批次超时（§59.568 先例：手动批量 10min/批次）。
 	autoPublishBatchTimeout = 10 * time.Minute
 )
@@ -56,6 +60,7 @@ type AutoPublishWorker struct {
 	baseCtx  context.Context // §59.562 刀3：service ctx——停机总闸
 	source   string          // batchFetch 进度来源标记（⑰：worker 触发的获取标 worker）
 	stopOnce sync.Once
+	actionExec *rulepkg.ActionExecutor // §59.631 刀4：规则执行引擎（lazy）
 }
 
 // NewAutoPublishWorker 构造（main 装配：router.PublishTorrents() 传入）。
@@ -82,6 +87,8 @@ func (w *AutoPublishWorker) Start(ctx context.Context) {
 
 	ticker := time.NewTicker(autoPublishPollInterval)
 	defer ticker.Stop()
+	evalTicker := time.NewTicker(autoPublishEvalInterval) // §59.631 刀4：规则评估轮
+	defer evalTicker.Stop()
 	for {
 		select {
 		case <-ctx.Done():
@@ -89,8 +96,167 @@ func (w *AutoPublishWorker) Start(ctx context.Context) {
 			return
 		case <-ticker.C:
 			w.runOnce(ctx)
+		case <-evalTicker.C:
+			w.runRuleEvaluation(ctx) // §59.631：任务级规则评估（RuleIDs×登记 hash 集）
 		}
 	}
+}
+
+// runRuleEvaluation §59.631 刀4：任务级规则评估——遍历 enabled 任务×
+// RuleIDs 绑定规则×任务域登记表 hash 集（圈定=任务发的种·不评估全下载器
+// 种子）→ rule 匹配判定 → ActionExecutor 执行（种子级·与 631 引擎对接）。
+func (w *AutoPublishWorker) runRuleEvaluation(ctx context.Context) {
+	defer func() {
+		if r := recover(); r != nil {
+			w.logger.Error("auto-publish rule evaluation panic", zap.Any("panic", r))
+		}
+	}()
+	if w.h == nil || w.h.db == nil {
+		return
+	}
+	var tasks []model.AutoPublishTask
+	w.db.WithContext(ctx).Where("enabled = ?", true).Find(&tasks)
+	for i := range tasks {
+		if ctx.Err() != nil {
+			return
+		}
+		w.evalTaskRules(ctx, &tasks[i])
+	}
+}
+
+// evalTaskRules 单任务的规则评估（任务域 hash 集合×绑定规则）。
+func (w *AutoPublishWorker) evalTaskRules(ctx context.Context, task *model.AutoPublishTask) {
+	var ruleIDs []uint
+	_ = json.Unmarshal([]byte(task.RuleIDs), &ruleIDs)
+	if len(ruleIDs) == 0 {
+		return // 无规则绑定
+	}
+	// 任务域 hash 集（登记表全部态的行——done/skipped/failed 全算：规则对象=任务发的种
+	// 不论发布成败——设计「哪颗种子达到条件就对哪颗执行」）。
+	var recs []model.AutoPublishRecord
+	w.db.WithContext(ctx).Where("task_id = ?", task.ID).Find(&recs)
+	if len(recs) == 0 {
+		return
+	}
+	// 规则加载（enabled 的）
+	rules, err := rulepkg.NewModule(w.db).ListRulesByIDs(ctx, ruleIDs)
+	if err != nil || len(rules) == 0 {
+		return
+	}
+	// 下载器与种子实时数据
+	client, err := w.h.clientMgr.Get(task.ClientUID)
+	if err != nil {
+		w.logger.Debug("rule eval: client unavailable", zap.Uint("client_uid", task.ClientUID))
+		return
+	}
+	torrents, err := client.GetAllTorrents(ctx)
+	if err != nil {
+		return
+	}
+	torrentMap := map[string]*model.TorrentInfo{}
+	for _, t := range torrents {
+		if t != nil {
+			torrentMap[t.Hash] = t
+		}
+	}
+	// PublishedTime enrich（任务 hash 集批量）
+	pubTime := w.loadTaskPublishTime(ctx, recs, torrents)
+
+	// 构造 Context（种子级——下载域补齐同款：siteName tracker 归一+PublishedTime）
+	tm := site.NewTrackerMatcher(w.db)
+	contexts := make([]*rulepkg.Context, 0, len(recs))
+	recByHash := map[string]*model.AutoPublishRecord{}
+	for i := range recs {
+		rec := &recs[i]
+		ti := torrentMap[rec.InfoHash]
+		if ti == nil {
+			continue // 种子已不在下载器（删除终态——天然跳过）
+		}
+		rc := rulepkg.ContextFromTorrentInfo(ti, "", 0, time.Now())
+		if rc.SiteName == "" && ti.TrackerURL != "" && tm != nil {
+			if name := tm.Match(ti.TrackerURL); name != "" {
+				rc.SiteName = name
+			}
+		}
+		rc.PublishedTime = pubTime[rec.InfoHash]
+		contexts = append(contexts, rc)
+		recByHash[rec.InfoHash] = rec
+	}
+	// 匹配+执行（FitTime 门——hash 键·rule 公共 FitTimer 复用？worker 无
+	// fitTimer——评估轮内简单判定〔持续匹配门属周期自愈语义·任务级初版
+	// 免 FitTime·设计「实施时对齐」标注〕）
+	for _, rc := range contexts {
+		for j := range rules {
+			if rulepkg.MatchRule(rc, &rules[j]) {
+				w.executeTaskRule(ctx, task, client, recByHash[rc.InfoHash], &rules[j], torrents)
+				break // 首中即停（单绑定方内 Priority 序——0b）
+			}
+		}
+	}
+}
+
+// executeTaskRule 执行（ActionExecutor 统一分派——与 631 引擎对接）。
+func (w *AutoPublishWorker) executeTaskRule(ctx context.Context, task *model.AutoPublishTask, client model.DownloaderClient, rec *model.AutoPublishRecord, r *model.DeleteRule, torrents []*model.TorrentInfo) {
+	if w.actionExec == nil {
+		w.actionExec = rulepkg.NewActionExecutor(w.db, w.logger)
+	}
+	ti := &model.TorrentInfo{}
+	for _, t := range torrents {
+		if t != nil && t.Hash == rec.InfoHash {
+			ti = t
+			break
+		}
+	}
+	ok, reason := w.actionExec.Execute(ctx, rulepkg.ActionInput{
+		Client:      client,
+		ClientUID:   task.ClientUID,
+		InfoHash:    rec.InfoHash,
+		Name:        ti.Name,
+		SavePath:    rec.SavePath,
+		Rule:        r,
+		AllTorrents: torrents,
+	})
+	if !ok {
+		w.logger.Warn("task rule action failed",
+			zap.String("hash", rec.InfoHash[:min(10, len(rec.InfoHash))]),
+			zap.String("action", r.Action),
+			zap.String("reason", reason))
+	}
+}
+
+// loadTaskPublishTime 任务 hash 集的发布锚 enrich（对齐 syncer 同款——单任务批量）。
+func (w *AutoPublishWorker) loadTaskPublishTime(ctx context.Context, recs []model.AutoPublishRecord, torrents []*model.TorrentInfo) map[string]int64 {
+	out := map[string]int64{}
+	if w.db == nil {
+		return out
+	}
+	hashes := make([]string, 0, len(recs))
+	for i := range recs {
+		if recs[i].InfoHash != "" {
+			hashes = append(hashes, recs[i].InfoHash)
+		}
+	}
+	if len(hashes) == 0 {
+		return out
+	}
+	now := time.Now()
+	// 两段式（同 syncer 注：MIN 聚合指针 time Scan 零值缺陷——string 接收再解析）
+	var rows []struct {
+		InfoHash string
+		Earliest string
+	}
+	w.db.WithContext(ctx).Table("publish_result_records AS prr").
+		Select("pc.info_hash AS info_hash, MIN(prr.created_at) AS earliest").
+		Joins("JOIN publish_candidates AS pc ON prr.candidate_id = pc.id").
+		Where("pc.info_hash IN ? AND prr.status IN ?", hashes, model.PublishSkipStatuses).
+		Group("pc.info_hash").
+		Scan(&rows)
+	for _, r := range rows {
+		if t, err := time.Parse("2006-01-02 15:04:05.999999999-07:00", r.Earliest); err == nil {
+			out[r.InfoHash] = int64(now.Sub(t).Seconds())
+		}
+	}
+	return out
 }
 
 // runOnce 单轮主循环：A. waiting 复查段 + B. 新簇段。
