@@ -228,12 +228,17 @@ func (w *AutoPublishWorker) processNewCluster(ctx context.Context, task *model.A
 }
 
 // fetchAndRoute 获取+分流（waiting 复查与首次处理共用——瞬态/异步复查同入口）。
+// 颗内 Background（§59.562 刀3 惯例：service ctx 只做循环顶停机检查·正在执行
+// 的颗完整跑完——对齐 runBatchFetch；停机在途簇不因 ctx cancel 误判结构性
+// 失败而烙印〔"context canceled" 不在瞬态清单〕）。
 func (w *AutoPublishWorker) fetchAndRoute(ctx context.Context, rec *model.AutoPublishRecord) {
+	_ = ctx // 循环顶已检查——颗内 Background
 	w.updateStatus(rec, "fetching", "")
 
-	// 簇内已有完整数据（§59.61 幂等跳过——重跑场景）·获取全语义继承
-	// （fetchSingleTorrent：五层选择/烙印三不烙/瞬态分类/双层超时/音乐分流）。
-	if err := w.h.fetchSingleTorrent(ctx, rec.ClientUID, rec.InfoHash, rec.Name, 0, rec.SavePath, w.isClientLocal(rec.ClientUID)); err != nil {
+	// 修①：size=幸存行 Size（搜索链〔音乐兜底/主搜索〕的 size 匹配判据——
+	// 原传 0 断链）。幸存行快照查（复查场景行可能更新）。
+	size := w.survivorSize(rec)
+	if err := w.h.fetchSingleTorrent(context.Background(), rec.ClientUID, rec.InfoHash, rec.Name, size, rec.SavePath, w.isClientLocal(rec.ClientUID)); err != nil {
 		if isTransientFetchErr(err) {
 			// 瞬态→waiting（⑱a 统一：复查轮重获=周期自愈·对齐 deferred 语义·
 			// 防登记表簇键 hit 拦死瞬态簇）。
@@ -247,8 +252,10 @@ func (w *AutoPublishWorker) fetchAndRoute(ctx context.Context, rec *model.AutoPu
 	w.routeCluster(ctx, rec)
 }
 
-// routeCluster classify 分流（复查与首次共用）。
+// routeCluster classify 分流（复查与首次共用·颗内 Background）。
 func (w *AutoPublishWorker) routeCluster(ctx context.Context, rec *model.AutoPublishRecord) {
+	ctx = context.Background() // 颗内语义（fetchAndRoute 同款）——保留签名兼容
+
 	// 重新拉簇幸存行（复查场景下行可能更新）。
 	var survivorID uint
 	w.db.WithContext(ctx).Table("torrent_snapshots").
@@ -440,6 +447,18 @@ func (w *AutoPublishWorker) updateStatus(rec *model.AutoPublishRecord, status, n
 		}
 	}
 	w.db.Model(&model.AutoPublishRecord{}).Where("id = ?", rec.ID).Updates(updates)
+}
+
+// survivorSize 幸存行 Size（搜索链 size 判据——修①：fetchAndRoute 传幸存行
+// 真实 size 而非 0）。
+func (w *AutoPublishWorker) survivorSize(rec *model.AutoPublishRecord) int64 {
+	var size int64
+	w.db.WithContext(context.Background()).Table("torrent_snapshots").
+		Select("COALESCE(MAX(size), 0)").
+		Where("client_uid = ? AND save_path = ? AND name = ? AND is_hidden = ?",
+			rec.ClientUID, rec.SavePath, rec.Name, false).
+		Scan(&size)
+	return size
 }
 
 func (w *AutoPublishWorker) isClientLocal(clientUID uint) bool {
