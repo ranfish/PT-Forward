@@ -234,3 +234,45 @@ func TestActionExecutor_UnknownAction(t *testing.T) {
 		t.Error("B4: 失败记录未落")
 	}
 }
+
+// B5（刀5·安全语义显式锚）：单删数据保护——单颗删除+有同伴 → DeleteData 强制
+// false（PlanDelete 内置——同伴共享数据保护·终稿⑧）。mockClient DeleteTorrent
+// 记录 deleteFiles 参数验证。
+type deleteFileRecorder struct {
+	mockClient
+	deleteFilesSeen map[string]bool
+}
+
+func (d *deleteFileRecorder) DeleteTorrent(_ context.Context, hash string, deleteFiles bool) error {
+	if d.deleteFilesSeen == nil {
+		d.deleteFilesSeen = map[string]bool{}
+	}
+	d.deleteFilesSeen[hash] = deleteFiles
+	return nil
+}
+
+func TestActionExecutor_SingleDeleteDataProtection(t *testing.T) {
+	db := newActionTestDB(t)
+	e := NewActionExecutor(db, zap.NewNop())
+	ctx := context.Background()
+
+	// 簇：h1+h2 同名同路径（互为同伴）——单删 h1（DeleteCompanions=false）
+	mk := func(h, name, path string) *model.TorrentInfo {
+		return &model.TorrentInfo{Hash: h, Name: name, SavePath: path}
+	}
+	all := []*model.TorrentInfo{mk("h1", "簇X", "/p"), mk("h2", "簇X", "/p")}
+
+	rec := &deleteFileRecorder{}
+	r := &model.DeleteRule{ID: 1, Alias: "r", Action: "delete", DeleteCompanions: false}
+	ok, _ := e.Execute(ctx, ActionInput{Client: rec, ClientUID: 5, InfoHash: "h1", Name: "簇X", SavePath: "/p", Rule: r, AllTorrents: all})
+	if !ok {
+		t.Fatal("B5: 单删执行失败")
+	}
+	// h1 被删且 deleteFiles=false（数据保护——h2 还在共享数据）
+	if rec.deleteFilesSeen["h1"] != false {
+		t.Errorf("B5: 单颗删除 deleteFiles 应强制 false（数据保护）·got %v", rec.deleteFilesSeen["h1"])
+	}
+	if _, deleted := rec.deleteFilesSeen["h2"]; deleted {
+		t.Error("B5: 不连带模式下同伴 h2 不应被删")
+	}
+}
