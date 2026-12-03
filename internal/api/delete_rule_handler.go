@@ -130,6 +130,9 @@ func (h *DeleteRuleHandler) handleCreate(w http.ResponseWriter, r *http.Request)
 		ReannounceRetries    int    `json:"reannounce_retries"`
 		ReannounceIntervalMs int    `json:"reannounce_interval_ms"`
 		DeleteCompanions     bool   `json:"delete_companions"`
+		// §59.631 刀2（回归审核③修）：新动作参数 JSON（前端已提交——原后端
+		// 未接收链路断裂：参数落不了库→执行「参数未配」失败）
+		ActionParams string `json:"action_params"`
 	}
 	if !decodeJSONBody(w, r, &req) {
 		return
@@ -268,6 +271,10 @@ func (h *DeleteRuleHandler) handleUpdate(w http.ResponseWriter, r *http.Request,
 	}
 	if v, ok := req["delete_companions"].(bool); ok {
 		updates["delete_companions"] = v
+	}
+	// §59.631（回归审核③修）：action_params presence 更新
+	if v, ok := req["action_params"].(string); ok {
+		updates["action_params"] = v
 	}
 	if exprVal, ok := req["expr"].(string); ok && exprVal != "" {
 		effectiveType, _ := req["type"].(string)

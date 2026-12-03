@@ -210,7 +210,16 @@ func (e *ActionExecutor) executeDelete(ctx context.Context, in ActionInput) (boo
 	}
 
 	// ② PlanDelete（数据保护内置）：单颗删除+有同伴→DeleteData 强制 false。
-	plan := companion.PlanDelete(findTorrent(in.AllTorrents, hash), in.AllTorrents, r.DeleteCompanions, true)
+	target := findTorrent(in.AllTorrents, hash)
+	// 回归审核①修：AllTorrents nil/目标不在列表时 fallback 单 hash（原
+	// PlanDelete(nil,...) 返回空 MainHash→DeleteTorrent("") 失败——边界防御）
+	if target == nil {
+		target = &model.TorrentInfo{Hash: hash, Name: in.Name, SavePath: in.SavePath}
+	}
+	plan := companion.PlanDelete(target, in.AllTorrents, r.DeleteCompanions, true)
+	if plan.MainHash == "" {
+		plan.MainHash = hash
+	}
 	for _, compHash := range plan.CompanionHashes {
 		if err := c.DeleteTorrent(ctx, compHash, false); err != nil {
 			if e.logger != nil {

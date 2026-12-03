@@ -800,10 +800,24 @@ function openModal(record?: DeleteRule) {
   editingRule.value = record || null
   showRawJson.value = false
   if (record) {
-    let mode: 'delete' | 'pause' | 'limit_speed' = 'delete'
-    if (record.action === 'pause') mode = 'pause'
-    else if (record.action === 'limit_speed') mode = 'limit_speed'
-    actionMode.value = mode
+    // §59.631 刀3（回归审核②修）：全十动作回显（原三旧分支——七新动作
+    // 编辑时错显 delete→保存静默改动作=数据破坏）
+    const validActions = ['delete', 'pause', 'limit_speed', 'resume', 'super_seeding', 'set_category', 'set_tags', 'set_save_path', 'reannounce', 'recheck']
+    let mode: string = 'delete'
+    if (validActions.includes(record.action)) mode = record.action
+    actionMode.value = mode as any
+    // ActionParams 回填（编辑时参数表单不再空白——保存不丢参数）
+    try {
+      const ap = JSON.parse(record.action_params || '{}')
+      actionParams.value = {
+        enable: !!ap.enable,
+        category: ap.category || '',
+        tagsInput: Array.isArray(ap.tags) ? ap.tags.join(',') : '',
+        save_path: ap.save_path || '',
+      }
+    } catch {
+      actionParams.value = { enable: false, category: '', tagsInput: '', save_path: '' }
+    }
 
     Object.assign(form, {
       alias: record.alias || '',

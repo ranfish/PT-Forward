@@ -136,6 +136,7 @@ export interface DeleteRule {
   reannounce_retries: number
   reannounce_interval_ms: number
   delete_companions: boolean
+  action_params?: string
 }
 
 export interface SeedingScoringConfig {
