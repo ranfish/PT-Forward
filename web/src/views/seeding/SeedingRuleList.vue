@@ -870,17 +870,10 @@ async function handleSubmit() {
     }
     (payload as Record<string, unknown>).action_params = JSON.stringify(ap)
     delete (payload as Record<string, unknown>).limit_speed_mb
-    switch (actionMode.value) {
-      case 'delete':
-        payload.action = 'delete'
-        break
-      case 'pause':
-        payload.action = 'pause'
-        break
-      case 'limit_speed':
-        payload.action = 'limit_speed'
-        break
-    }
+    // §59.631 联合回归修：七新动作的 action 直传（actionMode 值=action 值一一
+    // 对应——原 switch 只三 case·七新选后 payload.action 保持初始 'delete'
+    // 〔静默改动作——与②同族·更直接〕）
+    payload.action = actionMode.value
     if (editingRule.value) {
       await deleteRulesApi.update(editingRule.value.id, payload)
     } else {
