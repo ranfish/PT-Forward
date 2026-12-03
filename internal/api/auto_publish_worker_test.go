@@ -5,6 +5,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -14,6 +15,8 @@ import (
 	"gorm.io/gorm/logger"
 
 	"github.com/ranfish/pt-forward/internal/model"
+	"github.com/ranfish/pt-forward/internal/publish"
+	"github.com/ranfish/pt-forward/internal/site"
 )
 
 func newAutoPublishTestHandler(t *testing.T) *PublishTorrentsHandler {
@@ -27,7 +30,8 @@ func newAutoPublishTestHandler(t *testing.T) *PublishTorrentsHandler {
 	if err := db.AutoMigrate(
 		&model.AutoPublishTask{}, &model.AutoPublishRecord{},
 		&model.TorrentSnapshot{}, &model.TorrentMetadata{}, &model.ClientConfig{},
-		&model.Site{}, &model.AutoPublishTask{},
+		&model.Site{}, &model.PublishCandidate{}, &model.PublishResultRecord{},
+		&model.SiteCoverageCache{},
 	); err != nil {
 		t.Fatalf("automigrate: %v", err)
 	}
@@ -214,5 +218,61 @@ func TestPublishCluster_ExecutorNilGuard(t *testing.T) {
 	db.First(&got, rec.ID)
 	if got.Status != "failed" {
 		t.Errorf("B6: executor nil 应 failed·got %s", got.Status)
+	}
+}
+
+// B7（刀5·预判置灰族·disabled 维度）：disabledSites 判定（无行/未启用=置灰·
+// enabled 站放行）
+func TestPublishCluster_DisabledSites(t *testing.T) {
+	w := &AutoPublishWorker{h: newAutoPublishTestHandler(t), logger: zapNop()}
+	w.db = w.h.db
+	db := w.h.db
+	ctx := context.Background()
+
+	db.Create(&model.Site{ID: 1, Domain: "d1.com", Name: "normal站", PublishFormConfig: `{"enabled":true}`})
+	db.Create(&model.Site{ID: 2, Domain: "d2.com", Name: "off站", PublishFormConfig: `{"enabled":false}`})
+
+	got := w.disabledSites(ctx, []string{"normal站", "off站", "unknown站"})
+	if got["normal站"] {
+		t.Error("B7: enabled 站被误置灰")
+	}
+	if !got["off站"] {
+		t.Error("B7: form_config disabled 站未置灰")
+	}
+	if !got["unknown站"] {
+		t.Error("B7: 不存在站未置灰（无行=disabled）")
+	}
+}
+
+type testSiteDetail struct {
+	Site   string `json:"site"`
+	Status string `json:"status"`
+	Reason string `json:"reason"`
+}
+
+func parseDetailForTest(detail string) []testSiteDetail {
+	out := []testSiteDetail{}
+	if detail != "" {
+		_ = json.Unmarshal([]byte(detail), &out)
+	}
+	return out
+}
+
+// B8（刀5·⑯a covered 置灰）：三面之一（发布史）命中站置灰 skipped_covered
+func TestCoveredGray_PublishHistory(t *testing.T) {
+	h := newAutoPublishTestHandler(t)
+	db := h.db
+	// 快照簇+发布记录（面3）
+	now := time.Now()
+	db.Create(&model.TorrentSnapshot{Hash: "hashK", ClientUID: 1, SavePath: "/p", Name: "簇K",
+		IsHidden: false, Progress: 1.0, Status: "pending", CreatedAt: now, UpdatedAt: now})
+	db.Create(&model.PublishCandidate{InfoHash: "hashK", PublishStatus: model.CandidatePublishing})
+	var cand model.PublishCandidate
+	db.First(&cand, "info_hash = ?", "hashK")
+	db.Create(&model.PublishResultRecord{CandidateID: cand.ID, TargetSite: "站Z", Status: "pushed"})
+
+	covered := publish.CoveredSitesOfCluster(context.Background(), db, site.NewTrackerMatcher(db), "hashK")
+	if !covered["站Z"] {
+		t.Error("B8: 发布史（面3）未命中 covered——⑯a 判据断链")
 	}
 }
