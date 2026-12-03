@@ -73,6 +73,8 @@ func AllModels() []any {
 		&TitleRule{},
 		&ComplianceRule{},
 		&setting.Setting{},
+		&AutoPublishTask{},
+		&AutoPublishRecord{},
 	}
 }
 
