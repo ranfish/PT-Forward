@@ -685,7 +685,7 @@ func (s *Syncer) evaluateClientRules(ctx context.Context, c model.DownloaderClie
 				s.fitTimer.MarkMatched(r.ID, hash, now)
 				nowCopy := now
 				s.db.WithContext(ctx).Model(&model.DownloadTask{}).
-					Where("client_uid = ? AND info_hash = ?", name, hash).
+					Where("client_uid = ? AND info_hash = ?", c.GetID(), hash).
 					Update("first_matched_at", &nowCopy)
 				continue
 			}
@@ -728,7 +728,7 @@ func (s *Syncer) evaluateClientRules(ctx context.Context, c model.DownloaderClie
 				action = model.DeleteActionSiteOnly
 			}
 			s.db.WithContext(ctx).Model(&model.DownloadTask{}).
-				Where("client_uid = ? AND info_hash = ?", name, hash).
+				Where("client_uid = ? AND info_hash = ?", c.GetID(), hash).
 				Updates(map[string]interface{}{
 					"status":           model.DownloadStatusDeleted,
 					"deleted_at":       &now,
@@ -742,7 +742,7 @@ func (s *Syncer) evaluateClientRules(ctx context.Context, c model.DownloaderClie
 	for hash := range activeHashes {
 		if _, matched := matchedSet[hash]; !matched {
 			s.db.WithContext(ctx).Model(&model.DownloadTask{}).
-				Where("client_uid = ? AND info_hash = ?", name, hash).
+				Where("client_uid = ? AND info_hash = ?", c.GetID(), hash).
 				Update("first_matched_at", nil)
 		}
 	}

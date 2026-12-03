@@ -837,6 +837,10 @@ func (e *Engine) executeRuleAction(ctx context.Context, rec *model.SeedingTorren
 	switch rule.Action {
 	case "delete", "pause", "limit_speed":
 		// §59.631 刀2：旧三动作保留域副作用形态（行为等价——域状态机在域侧）
+		// §59.631 刀2 回归审核 B 修：旧三动作补 rule_executions 记录（引擎
+		// 记录能力单点复用——域副作用形态保持·跨域历史覆盖面补齐）
+		prevErr := result.Errors
+		prevDel, prevPause, prevLimit := result.Deleted, result.Paused, result.Limited
 		switch rule.Action {
 		case "delete":
 			e.executeRuleDelete(ctx, rec, ti, ec, rule, result)
@@ -845,6 +849,7 @@ func (e *Engine) executeRuleAction(ctx context.Context, rec *model.SeedingTorren
 		case "limit_speed":
 			e.executeRuleLimitSpeed(ctx, rec, ec, rule, result)
 		}
+		e.recordRuleExec(ctx, rec, ti, rule, result, prevErr, prevDel, prevPause, prevLimit)
 	default:
 		// §59.631 刀2：七新动作族走统一分派引擎（resume/upload_limit/super_seeding/
 		// set_category/set_tags/set_save_path/reannounce/recheck——种子级指令+执行记录）
@@ -1018,4 +1023,51 @@ func (e *Engine) reannounceRuleBeforeDelete(ctx context.Context, client model.Do
 	}
 
 	return false
+}
+
+
+// recordRuleExec §59.631 刀2 回归审核 B 修：旧三动作的执行记录（rule_executions
+// 跨域历史覆盖面——七新动作走引擎自带记录·旧三域副作用形态此处补齐）。
+func (e *Engine) recordRuleExec(ctx context.Context, rec *model.SeedingTorrentRecord, ti *model.TorrentInfo, rule *model.DeleteRule, result *EvaluateResult, prevErr int, prevDel, prevPause, prevLimit int) {
+	if e.db == nil || rule == nil || rec == nil {
+		return
+	}
+	ok := true
+	reason := ""
+	switch rule.Action {
+	case "delete":
+		if result.Deleted <= prevDel {
+			ok, reason = false, "delete failed（域状态机未推进——详见引擎日志）"
+		}
+	case "pause":
+		if result.Paused <= prevPause {
+			ok, reason = false, "pause failed（域状态机未推进）"
+		}
+	case "limit_speed":
+		if result.Limited <= prevLimit {
+			// limit_speed 幂等防抖（LastActionBy actionKey 已执行过跳过——非失败）
+			if rec.LastActionBy == "limit_speed:"+rule.Alias {
+				return // 幂等跳过——不记录（防抖语义·非执行）
+			}
+			ok, reason = false, "limit_speed failed（域状态机未推进）"
+		}
+	}
+	name := ""
+	hash := rec.InfoHash
+	if ti != nil {
+		name = ti.Name
+	}
+	exec := &model.RuleExecution{
+		RuleID:      rule.ID,
+		RuleAlias:   rule.Alias,
+		ClientUID:   rec.ClientUID,
+		InfoHash:    hash,
+		TorrentName: name,
+		Action:      rule.Action,
+		Result:      map[bool]string{true: "ok", false: "fail"}[ok],
+		Reason:      reason,
+	}
+	if err := e.db.WithContext(ctx).Create(exec).Error; err != nil {
+		e.logger.Warn("rule exec record failed", zap.Error(err))
+	}
 }

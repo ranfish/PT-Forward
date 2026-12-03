@@ -418,8 +418,8 @@ func (h *DeleteRuleHandler) handleTestRule(w http.ResponseWriter, r *http.Reques
 }
 
 func (h *DeleteRuleHandler) handleTestRuleDryrun(w http.ResponseWriter, r *http.Request, id uint) {
-	var rule model.DeleteRule
-	if err := h.db.WithContext(r.Context()).First(&rule, id).Error; err != nil {
+	var dr model.DeleteRule
+	if err := h.db.WithContext(r.Context()).First(&dr, id).Error; err != nil {
 		Error(w, http.StatusNotFound, 40400, "规则不存在")
 		return
 	}
@@ -436,11 +436,11 @@ func (h *DeleteRuleHandler) handleTestRuleDryrun(w http.ResponseWriter, r *http.
 	matched := false
 	reason := "未匹配"
 
-	if rule.Type == "expr" && rule.Expr != "" {
-		if err := seeding.ValidateExpr(rule.Expr); err != nil {
+	if dr.Type == "expr" && dr.Expr != "" {
+		if err := seeding.ValidateExpr(dr.Expr); err != nil {
 			// §59.607 案A 裁决: dryrun 测试端点保留详情（调试语义·纯内存构造
 			// 不触达真实用户数据·04 §8「调试类可留」）——只补日志不改响应
-			h.logger.Warn("delete rule dryrun expr invalid", zap.String("op", "delete_rule_dryrun"), zap.Any("id", rule.ID), zap.Error(err))
+			h.logger.Warn("delete rule dryrun expr invalid", zap.String("op", "delete_rule_dryrun"), zap.Any("id", dr.ID), zap.Error(err))
 			reason = "表达式语法错误: " + err.Error()
 		} else {
 			rc := &seeding.RuleContext{
@@ -459,40 +459,35 @@ func (h *DeleteRuleHandler) handleTestRuleDryrun(w http.ResponseWriter, r *http.
 				FreeSpace: -1,
 				Now:       time.Now(),
 			}
-			ok, err := seeding.EvalExprForTest(rule.Expr, rc)
+			ok, err := seeding.EvalExprForTest(dr.Expr, rc)
 			if err != nil {
 				// §59.607 案A 裁决: dryrun 保留详情（同上）——只补日志
-				h.logger.Warn("delete rule dryrun eval failed", zap.String("op", "delete_rule_dryrun"), zap.Any("id", rule.ID), zap.Error(err))
+				h.logger.Warn("delete rule dryrun eval failed", zap.String("op", "delete_rule_dryrun"), zap.Any("id", dr.ID), zap.Error(err))
 				reason = "表达式求值错误: " + err.Error()
 			} else if ok {
 				matched = true
-				reason = "表达式匹配: " + rule.Expr
+				reason = "表达式匹配: " + dr.Expr
 			}
 		}
 	}
 
-	if !matched && rule.Conditions != "" {
-		rc := &seeding.RuleContext{
-			Record: &model.SeedingTorrentRecord{
-				SiteName:  "test",
-				Status:    model.SeedingStatusSeeding,
-				Discount:  model.DiscountNone,
-				IsFree:    false,
-				HasHR:     false,
-				ClientUID: 1,
-				TorrentID: "test",
-			},
-			Torrent: &model.TorrentInfo{
-				Name:        req.TorrentName,
-				TotalSize:   req.Size,
-				NumComplete: req.Seeders,
-			},
-			FreeSpace: -1,
-			Now:       time.Now(),
+	if !matched && dr.Conditions != "" {
+		// §59.631 刀2（⑭ 单点化——回归审核 C 修）：dryrun 判定同切 rule.MatchRule
+		rc := &rule.Context{
+			SiteName:    "test",
+			Status:      "seeding",
+			Discount:    string(model.DiscountNone),
+			ClientUID:   1,
+			TorrentID:   "test",
+			Name:        req.TorrentName,
+			TotalSize:   req.Size,
+			NumComplete: req.Seeders,
+			FreeSpace:   -1,
+			Now:         time.Now(),
 		}
-		conditions := seeding.ParseConditions(rule.Conditions)
-		if seeding.MatchContextWithLogic(rc, conditions, rule.Logic) {
+		if rule.MatchRule(rc, &dr) {
 			matched = true
+			conditions := rule.ParseConditions(dr.Conditions)
 			reason = fmt.Sprintf("条件匹配: %d 个条件", len(conditions))
 		}
 	}
