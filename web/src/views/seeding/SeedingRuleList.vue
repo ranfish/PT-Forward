@@ -140,11 +140,32 @@
             <a-select-option value="delete">{{ t('seeding.deleteTorrent') }}</a-select-option>
             <a-select-option value="pause">{{ t('seeding.pauseTorrent') }}</a-select-option>
             <a-select-option value="limit_speed">{{ t('seeding.limitSpeed') }}</a-select-option>
+            <!-- §59.631 刀3：七新动作族（统一分派引擎·ActionParams JSON 参数） -->
+            <a-select-option value="resume">继续做种</a-select-option>
+            <a-select-option value="super_seeding">超级做种</a-select-option>
+            <a-select-option value="set_category">设置分类</a-select-option>
+            <a-select-option value="set_tags">设置标签</a-select-option>
+            <a-select-option value="set_save_path">迁移保存路径</a-select-option>
+            <a-select-option value="reannounce">重新宣告</a-select-option>
+            <a-select-option value="recheck">重新校验</a-select-option>
           </a-select>
         </a-form-item>
         <a-form-item v-if="actionMode === 'limit_speed'" :label="t('seeding.speedLimitLabel')">
           <a-input-number v-model:value="form.limit_speed_mb" :min="0" style="width: calc(100% - 50px)" />
           <span style="margin-left: 8px; color: #999">MB/s</span>
+        </a-form-item>
+        <!-- §59.631 刀3：七新动作的 ActionParams 参数（条件性显示） -->
+        <a-form-item v-if="actionMode === 'super_seeding'" label="超级做种">
+          <a-switch v-model:checked="actionParams.enable" />
+        </a-form-item>
+        <a-form-item v-if="actionMode === 'set_category'" label="分类名">
+          <a-input v-model:value="actionParams.category" placeholder="如 my-category" />
+        </a-form-item>
+        <a-form-item v-if="actionMode === 'set_tags'" label="标签（逗号分隔）">
+          <a-input v-model:value="actionParams.tagsInput" placeholder="如 tag1,tag2" />
+        </a-form-item>
+        <a-form-item v-if="actionMode === 'set_save_path'" label="新保存路径">
+          <a-input v-model:value="actionParams.save_path" placeholder="如 /PT10/new-dir" />
         </a-form-item>
         <a-form-item :label="t('seeding.priority')" name="priority">
           <a-input-number v-model:value="form.priority" :min="0" style="width: 100%" />
@@ -320,6 +341,9 @@ const submitting = ref(false)
 const editingRule = ref<DeleteRule | null>(null)
 const rules = ref<DeleteRule[]>([])
 
+// §59.631 刀3：新动作 ActionParams（提交时序列化进 form.action_params）
+const actionParams = ref({ enable: false, category: '', tagsInput: '', save_path: '' })
+
 const form = reactive({
   alias: '',
   type: 'normal',
@@ -339,7 +363,7 @@ const form = reactive({
   delete_companions: true,
 })
 
-const actionMode = ref<'delete' | 'pause' | 'limit_speed'>('delete')
+const actionMode = ref<'delete' | 'pause' | 'limit_speed' | 'resume' | 'super_seeding' | 'set_category' | 'set_tags' | 'set_save_path' | 'reannounce' | 'recheck'>('delete')
 
 interface ConditionItem { field: string; operator: string; value: string; unit?: string }
 const conditions = ref<ConditionItem[]>([])
@@ -637,6 +661,7 @@ const availableFields = [
   { value: 'subscription_id', label: t('seeding.fieldSubscriptionID') },
   { value: 'name', label: t('seeding.fieldTorrentName') },
   { value: 'seed_time', label: t('seeding.fieldSeedTime') },
+  { value: 'publishedTime', label: '发布时长（秒·§59.631·零=未发布恒不中）' },
   { value: 'size', label: t('seeding.fieldSize') },
   { value: 'totalSize', label: t('seeding.fieldTotalSize') },
   { value: 'progress', label: t('seeding.fieldProgress') },
@@ -821,6 +846,15 @@ async function handleSubmit() {
     // §59.596: fit_time 显示值按单位换算落秒（0=立即语义 0×any=0 天然兼容）
     form.fit_time = durationStoreValue(fitTimeDisplay.value, fitTimeUnit.value, 1)
     const payload = { ...form, limit_speed_bytes: Math.round((form.limit_speed_mb || 0) * 1048576) }
+    // §59.631 刀3：新动作 ActionParams 组装
+    const ap: Record<string, unknown> = {}
+    switch (actionMode.value) {
+      case 'super_seeding': ap.enable = actionParams.value.enable; break
+      case 'set_category': ap.category = actionParams.value.category; break
+      case 'set_tags': ap.tags = actionParams.value.tagsInput.split(',').map((x: string) => x.trim()).filter(Boolean); break
+      case 'set_save_path': ap.save_path = actionParams.value.save_path; break
+    }
+    (payload as Record<string, unknown>).action_params = JSON.stringify(ap)
     delete (payload as Record<string, unknown>).limit_speed_mb
     switch (actionMode.value) {
       case 'delete':

@@ -120,7 +120,7 @@
     "downloaders": "下载器",
     "subscriptions": "RSS 订阅",
     "seeding": "刷流管理",
-    "seedingRules": "删种规则",
+    "seedingRules": "下载规则",
     "seedingScoring": "评分策略",
     "seedingTorrents": "跟踪种子",
     "seedingStats": "刷流统计",
@@ -147,7 +147,7 @@
     "coreFeatures": "核心功能",
     "system": "系统",
     "downloads": "下载管理",
-    "deleteRules": "删种规则"
+    "deleteRules": "下载规则"
   },
   "dashboard": {
     "sitesOnline": "站点 (在线/总数)",
@@ -742,7 +742,7 @@
     "fieldScoringRank": "评分排名",
     "diskProtect": "磁盘保护",
     "diskProtectShort": "磁盘空间保护",
-    "deleteRules": "删种规则",
+    "deleteRules": "下载规则",
     "minDiskSpaceGB": "最小磁盘空间 (GB)",
     "pleaseInputDownloaderId": "请输入下载器 ID",
     "pleaseInputRuleAlias": "请输入规则别名",
@@ -836,8 +836,8 @@
     "cascadeDelete": "级联删除",
     "cascadeMaxDepth": "级联最大深度",
     "rejectRuleIds": "拒绝规则",
-    "deleteRuleIds": "删种规则",
-    "selectDeleteRules": "选择删种规则",
+    "deleteRuleIds": "下载规则",
+    "selectDeleteRules": "选择下载规则",
     "selectRejectRules": "选择拒绝规则",
     "managementScope": "管理范围",
     "scopeManaged": "已管理",
@@ -865,7 +865,7 @@
     "deleteCompanionsOn": "删除辅种 + 数据",
     "deleteCompanionsOff": "仅删本站种子",
     "unregisteredKeywordsTitle": "站点删种检测关键词",
-    "unregisteredKeywordsHint": "tracker 返回信息包含以下关键词时，标记该种子为站点删种；处置由绑定的删种规则执行，未绑定规则则只标记不删除",
+    "unregisteredKeywordsHint": "tracker 返回信息包含以下关键词时，标记该种子为站点删种；处置由绑定的下载规则执行，未绑定规则则只标记不删除",
     "unregisteredKeywordsPlaceholder": "输入关键词，如 unregistered torrent"
   },
   "reseed": {
@@ -1442,6 +1442,6 @@
     "transferRetrySent": "重试请求已发送",
     "configTitle": "下载配置",
     "addConfig": "添加配置",
-    "selectRules": "选择删种规则"
+    "selectRules": "选择下载规则"
   }
 }
