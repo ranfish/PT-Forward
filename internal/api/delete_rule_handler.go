@@ -9,6 +9,7 @@ import (
 
 	dbimpl "github.com/ranfish/pt-forward/internal/db"
 	"github.com/ranfish/pt-forward/internal/model"
+	"github.com/ranfish/pt-forward/internal/rule"
 	"github.com/ranfish/pt-forward/internal/seeding"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -303,11 +304,12 @@ func (h *DeleteRuleHandler) handleDelete(w http.ResponseWriter, r *http.Request,
 }
 
 func (h *DeleteRuleHandler) handleTestRule(w http.ResponseWriter, r *http.Request, id uint) {
-	var rule model.DeleteRule
-	if err := h.db.WithContext(r.Context()).First(&rule, id).Error; err != nil {
+	var dr model.DeleteRule
+	if err := h.db.WithContext(r.Context()).First(&dr, id).Error; err != nil {
 		Error(w, http.StatusNotFound, 40400, "规则不存在")
 		return
 	}
+	// §59.631 刀2：包名 shadow 规避（参数/局部 rule → 判定用 rule2 传 MatchRule）
 
 	var records []model.SeedingTorrentRecord
 	if err := h.db.WithContext(r.Context()).Where("status = ?", "seeding").Limit(100).Find(&records).Error; err != nil {
@@ -384,32 +386,13 @@ func (h *DeleteRuleHandler) handleTestRule(w http.ResponseWriter, r *http.Reques
 	}
 
 	matched := make([]map[string]interface{}, 0)
+	now := time.Now()
 	for _, c := range candidates {
-		hit := false
-
-		if rule.Type == "expr" && rule.Expr != "" {
-			rc := &seeding.RuleContext{
-				Record:  c.rec,
-				Torrent: c.ti,
-				Now:     time.Now(),
-			}
-			ok, err := seeding.EvalExprForTest(rule.Expr, rc)
-			if err == nil && ok {
-				hit = true
-			}
-		}
-
-		if !hit && rule.Conditions != "" {
-			rc := &seeding.RuleContext{
-				Record:  c.rec,
-				Torrent: c.ti,
-				Now:     time.Now(),
-			}
-			conditions := seeding.ParseConditions(rule.Conditions)
-			if seeding.MatchContextWithLogic(rc, conditions, rule.Logic) {
-				hit = true
-			}
-		}
+		// §59.631 刀2（⑭ 单点化）：测试判定切 rule.MatchRule（生产判定单点——
+		// 原 seeding.RuleContext+seeding 族=第三套判定实现·与生产漂移风险
+		// 〔用户测试通过·生产不中——⑱ 差集实证〕）。
+		rc := testRuleContext(c.rec, c.ti, now)
+		hit := rule.MatchRule(rc, &dr)
 
 		if hit {
 			title := c.rec.TorrentID
@@ -430,7 +413,7 @@ func (h *DeleteRuleHandler) handleTestRule(w http.ResponseWriter, r *http.Reques
 		"matched":      matched,
 		"total":        len(matched),
 		"totalScanned": len(candidates),
-		"rule":         rule,
+		"rule":         dr,
 	})
 }
 
@@ -519,4 +502,53 @@ func (h *DeleteRuleHandler) handleTestRuleDryrun(w http.ResponseWriter, r *http.
 		"reason":  reason,
 		"ruleId":  id,
 	})
+}
+
+// testRuleContext §59.631 刀2（⑭）：测试路径的 rule.Context 构造（生产判定
+// 单点对接——字段映射对齐 toRuleContext 同义）。
+func testRuleContext(rec *model.SeedingTorrentRecord, ti *model.TorrentInfo, now time.Time) *rule.Context {
+	ctx := &rule.Context{
+		Now: now,
+	}
+	if rec != nil {
+		ctx.SiteName = rec.SiteName
+		ctx.Status = string(rec.Status)
+		ctx.IsFree = rec.IsFree
+		ctx.HasHR = rec.HasHR
+		ctx.HRSeedTimeH = rec.HRSeedTimeH
+		ctx.Discount = string(rec.Discount)
+		ctx.ClientUID = rec.ClientUID
+		ctx.TorrentID = rec.TorrentID
+		ctx.FreeLevel = rec.FreeLevel
+		ctx.Source = rec.Source
+		ctx.LastActionBy = rec.LastActionBy
+		ctx.Unregistered = rec.Unregistered
+		ctx.UnregisteredMsg = rec.UnregisteredMsg
+		ctx.SubscriptionID = rec.SubscriptionID
+		ctx.FreeEndAt = rec.FreeEndAt
+	}
+	if ti != nil {
+		ctx.InfoHash = ti.Hash
+		ctx.Name = ti.Name
+		ctx.SavePath = ti.SavePath
+		ctx.TotalSize = ti.TotalSize
+		ctx.TrackerURL = ti.TrackerURL
+		ctx.Category = ti.Category
+		ctx.Tags = ti.Tags
+		ctx.Ratio = ti.Ratio
+		ctx.Progress = ti.Progress
+		ctx.UploadSpeed = ti.UploadSpeed
+		ctx.DownloadSpeed = ti.DownloadSpeed
+		ctx.Uploaded = ti.Uploaded
+		ctx.Downloaded = ti.Downloaded
+		ctx.SeedTime = ti.SeedTime
+		ctx.State = ti.State
+		ctx.ErrorMsg = ti.Error
+		ctx.NumComplete = ti.NumComplete
+		ctx.NumIncomplete = ti.NumIncomplete
+		ctx.IsFinished = ti.IsFinished
+		ctx.IsPaused = ti.IsPaused
+		ctx.AddedAt = ti.AddedAt
+	}
+	return ctx
 }

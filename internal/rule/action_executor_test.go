@@ -1,0 +1,236 @@
+package rule
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"go.uber.org/zap"
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+
+	"github.com/ranfish/pt-forward/internal/model"
+)
+
+// mockClient 记录指令调用序列（十动作分派验证）。
+type mockClient struct {
+	deleteHashes  []string
+	pauseHashes   []string
+	resumeHashes  []string
+	reannounceC   int
+	recheckC      int
+	uploadLimits  map[string]int64
+	superSeeding  map[string]bool
+	categories    map[string]string
+	tags          map[string][]string
+	savePaths     map[string]string
+	failOn        map[string]error
+}
+
+func (m *mockClient) GetName() string { return "mock" }
+func (m *mockClient) DeleteTorrent(_ context.Context, hash string, _ bool) error {
+	if err := m.failOn["delete"]; err != nil {
+		return err
+	}
+	m.deleteHashes = append(m.deleteHashes, hash)
+	return nil
+}
+func (m *mockClient) PauseTorrent(_ context.Context, hash string) error {
+	if err := m.failOn["pause"]; err != nil {
+		return err
+	}
+	m.pauseHashes = append(m.pauseHashes, hash)
+	return nil
+}
+func (m *mockClient) ResumeTorrent(_ context.Context, hash string) error {
+	m.resumeHashes = append(m.resumeHashes, hash)
+	return nil
+}
+func (m *mockClient) Reannounce(_ context.Context, _ string) error { m.reannounceC++; return nil }
+func (m *mockClient) Recheck(_ context.Context, _ string) error    { m.recheckC++; return nil }
+func (m *mockClient) SetUploadLimit(_ context.Context, h string, v int64) error {
+	if m.uploadLimits == nil {
+		m.uploadLimits = map[string]int64{}
+	}
+	m.uploadLimits[h] = v
+	return nil
+}
+func (m *mockClient) SetSuperSeeding(_ context.Context, h string, e bool) error {
+	if m.superSeeding == nil {
+		m.superSeeding = map[string]bool{}
+	}
+	m.superSeeding[h] = e
+	return nil
+}
+func (m *mockClient) SetCategory(_ context.Context, h string, c string) error {
+	if m.categories == nil {
+		m.categories = map[string]string{}
+	}
+	m.categories[h] = c
+	return nil
+}
+func (m *mockClient) SetTorrentTags(_ context.Context, h string, tags []string) error {
+	if m.tags == nil {
+		m.tags = map[string][]string{}
+	}
+	m.tags[h] = tags
+	return nil
+}
+func (m *mockClient) SetSavePath(_ context.Context, h string, sp string) error {
+	if m.savePaths == nil {
+		m.savePaths = map[string]string{}
+	}
+	m.savePaths[h] = sp
+	return nil
+}
+
+func newActionTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/ae.db"), &gorm.Config{
+		Logger: logger.Default.LogMode(logger.Silent),
+	})
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	if err := db.AutoMigrate(&model.RuleExecution{}); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	return db
+}
+
+func (m *mockClient) WithFail(action string, err error) *mockClient {
+	if m.failOn == nil {
+		m.failOn = map[string]error{}
+	}
+	m.failOn[action] = err
+	return m
+}
+
+// B1：十动作分派（每动作指令正确路由）
+func TestActionExecutor_Dispatch(t *testing.T) {
+	db := newActionTestDB(t)
+	e := NewActionExecutor(db, zap.NewNop())
+	ctx := context.Background()
+
+	cases := []struct {
+		action  string
+		params  string
+		verify  func(m *mockClient) bool
+	}{
+		{"pause", "", func(m *mockClient) bool { return len(m.pauseHashes) == 1 }},
+		{"resume", "", func(m *mockClient) bool { return len(m.resumeHashes) == 1 }},
+		{"upload_limit", `{"limit_bytes_per_sec":1048576}`, func(m *mockClient) bool { return m.uploadLimits["h1"] == 1048576 }},
+		{"limit_speed", "", func(m *mockClient) bool { return false }}, // 参数 0→fail（下方单独测）
+		{"super_seeding", `{"enable":true}`, func(m *mockClient) bool { return m.superSeeding["h1"] }},
+		{"set_category", `{"category":"catA"}`, func(m *mockClient) bool { return m.categories["h1"] == "catA" }},
+		{"set_tags", `{"tags":["t1","t2"]}`, func(m *mockClient) bool { return len(m.tags["h1"]) == 2 }},
+		{"set_save_path", `{"save_path":"/new"}`, func(m *mockClient) bool { return m.savePaths["h1"] == "/new" }},
+		{"reannounce", "", func(m *mockClient) bool { return m.reannounceC == 1 }},
+		{"recheck", "", func(m *mockClient) bool { return m.recheckC == 1 }},
+	}
+	for _, tc := range cases {
+		m := &mockClient{}
+		r := &model.DeleteRule{ID: 1, Alias: "r", Action: tc.action, ActionParams: tc.params}
+		if tc.action == "limit_speed" {
+			r.LimitSpeedBytes = 2097152 // 散字段兜底路径
+			tc.verify = func(m *mockClient) bool { return m.uploadLimits["h1"] == 2097152 }
+		}
+		ok, _ := e.Execute(ctx, ActionInput{Client: m, ClientUID: 5, InfoHash: "h1", Name: "n", SavePath: "/p", Rule: r})
+		if !ok && tc.action != "limit_speed" {
+			t.Errorf("B1: %s 执行失败", tc.action)
+			continue
+		}
+		if tc.action == "limit_speed" && !ok {
+			t.Errorf("B1: limit_speed 散字段兜底失败")
+			continue
+		}
+		if !tc.verify(m) {
+			t.Errorf("B1: %s 指令路由验证失败", tc.action)
+		}
+	}
+}
+
+// B2：执行记录（含失败行——重试轨迹）
+func TestActionExecutor_Records(t *testing.T) {
+	db := newActionTestDB(t)
+	e := NewActionExecutor(db, zap.NewNop())
+	ctx := context.Background()
+
+	// 成功
+	m1 := &mockClient{}
+	e.Execute(ctx, ActionInput{Client: m1, ClientUID: 5, InfoHash: "hOK", Name: "n1", SavePath: "/p",
+		Rule: &model.DeleteRule{ID: 1, Alias: "r1", Action: "pause"}})
+	// 失败
+	m2 := (&mockClient{}).WithFail("delete", errors.New("not found"))
+	e.Execute(ctx, ActionInput{Client: m2, ClientUID: 5, InfoHash: "hFAIL", Name: "n2", SavePath: "/p",
+		Rule: &model.DeleteRule{ID: 1, Alias: "r1", Action: "delete"}})
+
+	var recs []model.RuleExecution
+	db.Order("id").Find(&recs)
+	if len(recs) != 2 {
+		t.Fatalf("B2: 应 2 行·got %d", len(recs))
+	}
+	if recs[0].Result != "ok" || recs[0].Action != "pause" || recs[0].InfoHash != "hOK" || recs[0].ClientUID != 5 {
+		t.Errorf("B2: 成功行字段错: %+v", recs[0])
+	}
+	if recs[1].Result != "fail" || recs[1].Reason == "" {
+		t.Errorf("B2: 失败行应含 reason: %+v", recs[1])
+	}
+}
+
+// B3：delete 安全语义（簇连带+ReannounceBefore+单删数据保护）
+func TestActionExecutor_DeleteSemantics(t *testing.T) {
+	db := newActionTestDB(t)
+	e := NewActionExecutor(db, zap.NewNop())
+	ctx := context.Background()
+
+	// 簇：h1（目标）+h2（同伴·同 save_path+name）+h3（无关）
+	mk := func(h, name, path string) *model.TorrentInfo {
+		return &model.TorrentInfo{Hash: h, Name: name, SavePath: path}
+	}
+	all := []*model.TorrentInfo{mk("h1", "簇A", "/p"), mk("h2", "簇A", "/p"), mk("h3", "簇B", "/q")}
+
+	// 连带删除
+	m := &mockClient{}
+	r := &model.DeleteRule{ID: 1, Alias: "r", Action: "delete", DeleteCompanions: true, ReannounceBefore: true}
+	ok, _ := e.Execute(ctx, ActionInput{Client: m, ClientUID: 5, InfoHash: "h1", Name: "簇A", SavePath: "/p", Rule: r, AllTorrents: all})
+	if !ok {
+		t.Fatal("B3: delete 执行失败")
+	}
+	if len(m.deleteHashes) != 2 { // h1+h2（同伴连带）
+		t.Errorf("B3: 簇连带应删 2 颗·got %v", m.deleteHashes)
+	}
+	if m.reannounceC != 1 {
+		t.Error("B3: ReannounceBefore 未执行（统计保真语义缺失）")
+	}
+
+	// 不连带（单删——DeleteCompanions=false）
+	m2 := &mockClient{}
+	r2 := &model.DeleteRule{ID: 2, Alias: "r2", Action: "delete", DeleteCompanions: false}
+	e.Execute(ctx, ActionInput{Client: m2, ClientUID: 5, InfoHash: "h1", Name: "簇A", SavePath: "/p", Rule: r2, AllTorrents: all})
+	if len(m2.deleteHashes) != 1 {
+		t.Errorf("B3: 不连带应删 1 颗·got %v", m2.deleteHashes)
+	}
+}
+
+// B4：未知动作（fail+记录）
+func TestActionExecutor_UnknownAction(t *testing.T) {
+	db := newActionTestDB(t)
+	e := NewActionExecutor(db, zap.NewNop())
+	ok, reason := e.Execute(context.Background(), ActionInput{
+		Client: &mockClient{}, ClientUID: 1, InfoHash: "h", Name: "n", SavePath: "/p",
+		Rule: &model.DeleteRule{ID: 1, Alias: "r", Action: "nonexistent"},
+	})
+	if ok {
+		t.Fatal("B4: 未知动作不应成功")
+	}
+	if reason == "" {
+		t.Error("B4: 失败原因应为空")
+	}
+	var rec model.RuleExecution
+	db.Last(&rec)
+	if rec.Result != "fail" {
+		t.Error("B4: 失败记录未落")
+	}
+}

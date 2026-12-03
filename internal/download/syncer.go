@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/ranfish/pt-forward/internal/client"
-	"github.com/ranfish/pt-forward/internal/companion"
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/ranfish/pt-forward/internal/rule"
 	"github.com/ranfish/pt-forward/internal/setting"
@@ -31,6 +30,8 @@ type Syncer struct {
 	// §59.603 刀3: hidden 化重算回调（闭包注入——§59.577 SetGroupKindChecker
 	// 先例·main 装配期注入 api 层 ReclassifyByHashes；nil 容忍——单测）
 	onHiddenReclassify func(ctx context.Context, hashes []string)
+	// §59.631 刀2：统一动作分派引擎（lazy 构造）
+	actionExecutor *rule.ActionExecutor
 }
 
 // SetOnHiddenReclassify §59.603 刀3: hidden 化重算回调注入（nil 容忍）。
@@ -690,25 +691,38 @@ func (s *Syncer) evaluateClientRules(ctx context.Context, c model.DownloaderClie
 			}
 		}
 
-		s.logger.Info("rule matched, deleting",
+		s.logger.Info("rule matched, executing",
 			zap.String("client", name),
 			zap.String("hash", hash),
 			zap.String("rule", r.Alias),
-			zap.Uint("rule_id", r.ID))
+			zap.Uint("rule_id", r.ID),
+			zap.String("action", r.Action))
 
-		plan := companion.PlanDelete(ti, torrents, r.DeleteCompanions, true)
-
-		for _, compHash := range plan.CompanionHashes {
-			if err := c.DeleteTorrent(ctx, compHash, false); err != nil {
-				s.logger.Warn("rule delete companion failed",
-					zap.String("hash", compHash), zap.Error(err))
-			}
+		// §59.631 刀2：统一动作分派引擎（种子级指令族——delete/pause/
+		// limit_speed/七新动作。下载域缺口①修复：pause/limit_speed 规则
+		// 在下载域生效〔原仅 delete 一条路——静默失效存量修复〕）。
+		if s.actionExecutor == nil {
+			s.actionExecutor = rule.NewActionExecutor(s.db, s.logger)
+		}
+		ok, reason := s.actionExecutor.Execute(ctx, rule.ActionInput{
+			Client:      c,
+			ClientUID:   c.GetID(),
+			InfoHash:    hash,
+			Name:        ti.Name,
+			SavePath:    ti.SavePath,
+			Rule:        r,
+			AllTorrents: torrents,
+		})
+		if !ok {
+			s.logger.Warn("rule action failed",
+				zap.String("hash", hash),
+				zap.String("action", r.Action),
+				zap.String("reason", reason))
+			continue
 		}
 
-		if err := c.DeleteTorrent(ctx, plan.MainHash, plan.DeleteData); err != nil {
-			s.logger.Warn("rule delete main failed",
-				zap.String("hash", plan.MainHash), zap.Error(err))
-		} else {
+		// 域内状态机副作用（保留——引擎只做指令+记录·域状态在域侧）
+		if r.Action == "delete" {
 			action := model.DeleteActionWithCompanions
 			if !r.DeleteCompanions {
 				action = model.DeleteActionSiteOnly

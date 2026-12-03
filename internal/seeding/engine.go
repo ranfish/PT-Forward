@@ -10,6 +10,7 @@ import (
 
 	"github.com/ranfish/pt-forward/internal/event"
 	"github.com/ranfish/pt-forward/internal/model"
+	"github.com/ranfish/pt-forward/internal/rule"
 	"github.com/ranfish/pt-forward/internal/pusher"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -38,6 +39,8 @@ type Engine struct {
 	maindataCache    map[uint]*maindataEntry // §59.251: 键=client UID
 	fitTimer         *FitTimer
 	freeWaitMonitor  *FreeWaitMonitor
+	// §59.631 刀2：统一动作分派引擎（七新动作族·lazy）
+	actionExecutor *rule.ActionExecutor
 	refreshCancel    context.CancelFunc
 	wg               sync.WaitGroup
 	pusher           *pusher.Pusher

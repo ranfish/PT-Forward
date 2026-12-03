@@ -8,6 +8,7 @@ import (
 	"github.com/ranfish/pt-forward/internal/audit"
 	"github.com/ranfish/pt-forward/internal/companion"
 	"github.com/ranfish/pt-forward/internal/model"
+	rul "github.com/ranfish/pt-forward/internal/rule"
 	"go.uber.org/zap"
 )
 
@@ -834,14 +835,49 @@ func (e *Engine) evaluateRulesPhase(ctx context.Context, ec *evaluateContext, dr
 
 func (e *Engine) executeRuleAction(ctx context.Context, rec *model.SeedingTorrentRecord, ti *model.TorrentInfo, ec *evaluateContext, rule *model.DeleteRule, result *EvaluateResult) {
 	switch rule.Action {
-	case "delete":
-		e.executeRuleDelete(ctx, rec, ti, ec, rule, result)
-	case "pause":
-		e.executeRulePause(ctx, rec, ec, rule, result)
-	case "limit_speed":
-		e.executeRuleLimitSpeed(ctx, rec, ec, rule, result)
+	case "delete", "pause", "limit_speed":
+		// §59.631 刀2：旧三动作保留域副作用形态（行为等价——域状态机在域侧）
+		switch rule.Action {
+		case "delete":
+			e.executeRuleDelete(ctx, rec, ti, ec, rule, result)
+		case "pause":
+			e.executeRulePause(ctx, rec, ec, rule, result)
+		case "limit_speed":
+			e.executeRuleLimitSpeed(ctx, rec, ec, rule, result)
+		}
 	default:
-		e.logger.Warn("unknown rule action", zap.String("action", rule.Action), zap.Uint("ruleID", rule.ID))
+		// §59.631 刀2：七新动作族走统一分派引擎（resume/upload_limit/super_seeding/
+		// set_category/set_tags/set_save_path/reannounce/recheck——种子级指令+执行记录）
+		if e.actionExecutor == nil {
+			e.actionExecutor = rul.NewActionExecutor(e.db, e.logger)
+		}
+		client := ec.client
+		if client == nil {
+			e.logger.Warn("rule action: client nil", zap.String("action", rule.Action))
+			return
+		}
+		var allTorrents []*model.TorrentInfo
+		for _, t := range ec.torrents {
+			allTorrents = append(allTorrents, t)
+		}
+		ok, reason := e.actionExecutor.Execute(ctx, rul.ActionInput{
+			Client:      client,
+			ClientUID:   rec.ClientUID,
+			InfoHash:    rec.InfoHash,
+			Name:        ti.Name,
+			SavePath:    ti.SavePath,
+			Rule:        rule,
+			AllTorrents: allTorrents,
+		})
+		if ok {
+			result.Evaluated++
+		} else {
+			result.Errors++
+			e.logger.Warn("rule action failed（新动作族）",
+				zap.String("hash", rec.InfoHash[:min(10, len(rec.InfoHash))]),
+				zap.String("action", rule.Action),
+				zap.String("reason", reason))
+		}
 	}
 }
 
