@@ -65,6 +65,11 @@ type Context struct {
 	ScoringScore  float64
 	ScoringRank   int
 	LowScoreCount int
+
+	// §59.631 刀1：发布锚（秒底层——与 addedTime 同构：Now - 该 hash 最早
+	// 成功发布时刻·评估侧 enrich 批量查 ResultRecord·无发布记录=0（恒不中
+	// 天然圈定发布种）。平级条件字段·无引擎偏向（用户定案 0/5）。
+	PublishedTime int64
 }
 
 func (c *Context) fieldValue(key string) (string, bool) {
@@ -149,6 +154,9 @@ func (c *Context) fieldValue(key string) (string, bool) {
 			return fmt.Sprintf("%.0f", c.Now.Sub(c.AddedAt).Seconds()), true
 		}
 		return "0", true
+	case "publishedTime":
+		// §59.631 刀1：发布锚（秒·无记录=0——大于比较天然圈定发布种）
+		return fmt.Sprintf("%d", c.PublishedTime), true
 	case "freeRemainSec":
 		if c.FreeEndAt != nil {
 			remain := c.FreeEndAt.Sub(c.Now).Seconds()
@@ -391,6 +399,7 @@ type ExprEnv struct {
 	ScoringScore        float64 `expr:"scoringScore"`
 	ScoringRank         int     `expr:"scoringRank"`
 	LowScoreCount       int     `expr:"lowScoreCount"`
+	PublishedTime       int64   `expr:"publishedTime"`
 }
 
 func buildExprEnv(c *Context) *ExprEnv {
@@ -431,6 +440,7 @@ func buildExprEnv(c *Context) *ExprEnv {
 		ScoringScore:        c.ScoringScore,
 		ScoringRank:         c.ScoringRank,
 		LowScoreCount:       c.LowScoreCount,
+		PublishedTime:       c.PublishedTime,
 	}
 	if c.TotalSpace > 0 {
 		env.DiskUsedPct = float64(c.TotalSpace-c.FreeSpace) / float64(c.TotalSpace) * 100.0

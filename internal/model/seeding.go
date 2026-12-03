@@ -180,7 +180,12 @@ type DeleteRule struct {
 
 	FitTime int `json:"fit_time" gorm:"default:0"`
 
-	Action          string `json:"action" gorm:"size:20;not null;default:'delete'"`
+	Action          string `json:"action" gorm:"size:20;not null;default:'delete'"` // §59.631: 下载规则动作族（delete/pause/resume/upload_limit/super_seeding/set_category/set_tags/set_save_path/reannounce/recheck——刀2 分派）
+	// §59.631 刀1：动作参数 JSON（新动作专用——upload_limit 的 limit_bytes_per_sec/
+	// set_category 的 category 等·key 集合按动作类型固定·校验随分派）。旧三动作
+	// （delete/pause/limit_speed）参数走既有散字段（存量兼容——「旧散字段保留
+	// 三旧动作全家·ActionParams 只装七新动作」终稿定案）。
+	ActionParams    string `json:"action_params" gorm:"type:text"`
 	DeleteNum       int    `json:"delete_num" gorm:"default:1"`
 	LimitSpeedBytes int64  `json:"limit_speed_bytes" gorm:"default:0"`
 
