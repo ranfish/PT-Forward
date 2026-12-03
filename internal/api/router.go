@@ -38,6 +38,7 @@ type Router struct {
 	settingsHandler        *SettingsHandler
 	seedingHandler         *SeedingHandler
 	deleteRuleHandler      *DeleteRuleHandler
+	autoPublishHandler     *AutoPublishHandler
 	reseedHandler          *ReseedHandler
 	publishHandler         *PublishHandler
 	manualForwardHandler   *ManualForwardHandler
@@ -119,6 +120,7 @@ func NewRouter(ctx context.Context, authManager *auth.AuthManager, db *gorm.DB, 
 		settingsHandler:        NewSettingsHandler(settingsRepo, logger),
 		seedingHandler:         NewSeedingHandler(db, logger, seedingEngine),
 		deleteRuleHandler:      NewDeleteRuleHandler(db, logger, clientMgrIface),
+		autoPublishHandler:     NewAutoPublishHandler(db, logger),
 		reseedHandler:          NewReseedHandler(reseedEngine, logger),
 		publishHandler:         NewPublishHandler(publishPipeline, logger, db),
 		manualForwardHandler:   manualForwardHandler,
@@ -443,6 +445,12 @@ func (rt *Router) RegisterWithEndpointLimits(mux *http.ServeMux, corsOrigins []s
 	deleteRuleHandler := rt.chain(rt.rateLimitMW, rt.deleteRuleHandler.ServeHTTP)
 	mux.Handle("/api/v1/seeding/delete-rules", deleteRuleHandler)
 	mux.Handle("/api/v1/seeding/delete-rules/", deleteRuleHandler)
+	// §59.630 刀3：自动发布任务 CRUD+记录+重试。
+	autoPublishAPI := rt.chain(rt.rateLimitMW, rt.autoPublishHandler.ServeHTTP)
+	mux.Handle("/api/v1/publish/auto-publish/tasks", autoPublishAPI)
+	mux.Handle("/api/v1/publish/auto-publish/tasks/", autoPublishAPI)
+	mux.Handle("/api/v1/publish/auto-publish/records", autoPublishAPI)
+	mux.Handle("/api/v1/publish/auto-publish/records/", autoPublishAPI)
 	mux.Handle("/api/v1/seeding/rules", deleteRuleHandler)
 	mux.Handle("/api/v1/seeding/rules/", deleteRuleHandler)
 
