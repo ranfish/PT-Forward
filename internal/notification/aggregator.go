@@ -87,7 +87,8 @@ func newAggregator(logger *zap.Logger, nowFn func() time.Time,
 	}
 }
 
-// resolveMode §16.3b.8：通道 overrides > 全局 defaults > 事件默认 > realtime。
+// resolveMode §16.3b.8 四级：通道 overrides > 全局 defaults > 事件默认
+// （eventDef.DefaultMode·D-5 落地）> realtime 兜底。
 // overrides/defaults 均为 JSON {"pattern": "mode"}——pattern 支持精确+.* 前缀。
 func resolveMode(ch *model.NotificationChannel, event string, defaults map[string]string) string {
 	// 1. 通道 overrides
@@ -99,9 +100,13 @@ func resolveMode(ch *model.NotificationChannel, event string, defaults map[strin
 			}
 		}
 	}
-	// 2+3. 全局 defaults（精确+前缀）
+	// 2. 全局 defaults（精确+前缀）
 	if mode := matchModePattern(defaults, event); mode != "" {
 		return mode
+	}
+	// 3. 事件默认（§16.3b.2 eventDefs——D-5）
+	if def, ok := LookupEventDef(event); ok && def.DefaultMode != "" {
+		return def.DefaultMode
 	}
 	// 4. 兜底 realtime
 	return "realtime"

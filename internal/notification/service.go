@@ -37,6 +37,9 @@ type Service struct {
 	dedupMu    sync.Mutex
 	dedupMap   map[string]time.Time
 	rateLimit  map[uint]*rateWindow
+
+	// 审计 50 刀4（D-4·U-P1-9）：SSE 推送广播器（前端实时通知流）。
+	broadcaster *NotificationBroadcaster
 }
 
 // rateWindow D-3：per-channel 投递窗口（MaxErrorsPerHour 小时内失败计数
@@ -197,6 +200,17 @@ func (s *Service) Dispatch(ctx context.Context, event string, msg model.Formatte
 		Find(&channels).Error; err != nil {
 		return err
 	}
+
+	// 审计 50 刀4（D-5·U-P1-4）：未知事件 warn（惰性——Dispatch 入口一次·
+	// 零启动扫描成本。未知事件不拒绝投递·resolveMode 兜底 realtime）。
+	if _, known := LookupEventDef(event); !known {
+		s.logger.Warn("未知通知事件名（不在 §16.3b.2 事件表）", zap.String("event", event))
+	}
+
+	// 审计 50 刀4（D-4·U-P1-9）：Dispatch 同时 emit 到 SSE Hub——前端
+	// notification.dispatch 事件（右上角 toast 展示）。emit 在 dedup 前
+	// （前端实时性与通知侧去重解耦——设计原文「Dispatch 同时 emit」）。
+	s.emitToStream(event, msg)
 
 	// 审计 50 刀3（D-1）：通知去重——event:resourceID 键 TTL 窗口内跳过
 	// （U-P1-7）。**入口级一次判定**（非 channel 循环内——循环内会让第二
@@ -627,4 +641,22 @@ func (s *Service) effectivePriority(msg model.FormattedMessage) int {
 	default:
 		return 3
 	}
+}
+
+
+// SetBroadcaster D-4：SSE 广播器注入（main 接线——nil=无前端通知流·安全跳过）。
+func (s *Service) SetBroadcaster(b *NotificationBroadcaster) {
+	if s == nil { // 附录A §2.5 边界防御（测试 nil service 构造 router）
+		return
+	}
+	s.broadcaster = b
+}
+
+// emitToStream D-4（U-P1-9）：Dispatch 时同步 emit 到 SSE 流
+// （事件类型 notification.dispatch·payload=FormattedMessage+event 字段）。
+func (s *Service) emitToStream(event string, msg model.FormattedMessage) {
+	if s.broadcaster == nil {
+		return
+	}
+	s.broadcaster.Broadcast(event, msg)
 }

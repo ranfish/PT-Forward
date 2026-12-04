@@ -60,6 +60,7 @@ type Router struct {
 	imageHostHandler       *ImageHostHandler
 	metadataHandler        *MetadataHandler
 	sseLogHandler          *SSELogHandler
+	sseNotifyHandler       *SSENotifyHandler
 	orphanHandler          *OrphanHandler
 	debugSiteProvider      *site.Provider
 	logBroadcaster         *LogBroadcaster
@@ -85,6 +86,10 @@ func NewRouter(ctx context.Context, authManager *auth.AuthManager, db *gorm.DB, 
 	filterRepo := filter.NewRepository(db)
 	filterEng := filter.NewEngine(filterRepo, logger)
 	notifyRepo := notification.NewRepository(db)
+	// 审计 50 刀4（D-4·U-P1-9）：通知流广播器——router 内部构造+注入
+	// notifyService（接线单点·零 NewRouter 签名变化）。
+	notifyBroadcaster := notification.NewNotificationBroadcaster()
+	notifyService.SetBroadcaster(notifyBroadcaster)
 	settingsRepo := setting.NewRepository(db)
 	if hub == nil {
 		hub = NewHub()
@@ -131,6 +136,7 @@ func NewRouter(ctx context.Context, authManager *auth.AuthManager, db *gorm.DB, 
 		metadataHandler:       NewMetadataHandler(db, logger),
 		logBroadcaster:        logBroadcaster,
 		sseLogHandler:         NewSSELogHandler(logBroadcaster, logger),
+		sseNotifyHandler:      NewSSENotifyHandler(notifyBroadcaster, logger),
 		dashboardHandler:      dashHandler,
 		systemHandler:         sysHandler,
 		iyuuHandler:           NewIYUUHandler(db, logger, iyuuSvc),
@@ -409,6 +415,9 @@ func (rt *Router) RegisterWithEndpointLimits(mux *http.ServeMux, corsOrigins []s
 	notifyHandler := rt.chain(rt.rateLimitMW, rt.notifyHandler.ServeHTTP)
 	mux.Handle("/api/v1/notifications/channels", notifyHandler)
 	mux.Handle("/api/v1/notifications/channels/", notifyHandler)
+
+	sseNotifyHandler := rt.chain(rt.rateLimitMW, rt.sseNotifyHandler.ServeHTTP)
+	mux.Handle("/api/v1/notifications/stream", sseNotifyHandler)
 
 	settingsHandler := rt.chain(rt.rateLimitMW, rt.settingsHandler.ServeHTTP)
 	mux.Handle("/api/v1/settings", settingsHandler)
