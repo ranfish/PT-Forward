@@ -1,6 +1,7 @@
 package api
 
 import (
+	"strconv"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -180,6 +181,9 @@ func (h *NotifyHandler) handleRouteByPath(w http.ResponseWriter, r *http.Request
 	case http.MethodGet:
 		if len(parts) == 2 && parts[1] == "history" {
 			h.handleHistory(w, r, parts[0])
+		} else if len(parts) == 2 && parts[1] == "health" {
+			// 审计 50 刀1：U-P1-1 尾句——GET channels/:id/health（设计有·实现缺）
+			h.handleHealth(w, r, parts[0])
 		} else {
 			h.handleGet(w, r, parts[0])
 		}
@@ -499,4 +503,27 @@ func urlFieldsForType(t string) []string {
 	default:
 		return nil
 	}
+}
+
+
+// handleHealth 审计 50 刀1（U-P1-1）：通道健康状态端点——返回 Healthy/
+// ConsecutiveFailures/MaxErrorsPerHour（设计「新增 API health」落地）。
+func (h *NotifyHandler) handleHealth(w http.ResponseWriter, r *http.Request, idStr string) {
+	id, err := strconv.ParseUint(idStr, 10, 64)
+	if err != nil {
+		Error(w, http.StatusBadRequest, 40001, "invalid channel id")
+		return
+	}
+	ch, err := h.repo.GetByID(r.Context(), uint(id))
+	if err != nil {
+		Error(w, http.StatusNotFound, 40400, "通道不存在")
+		return
+	}
+	Success(w, map[string]interface{}{
+		"id":                   ch.ID,
+		"name":                 ch.Name,
+		"healthy":              ch.Healthy,
+		"consecutive_failures": ch.ConsecutiveFailures,
+		"max_errors_per_hour":  ch.MaxErrorsPerHour,
+	})
 }

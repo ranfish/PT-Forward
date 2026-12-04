@@ -748,8 +748,10 @@ func TestService_Send_Failover(t *testing.T) {
 	svc.client = srv.Client()
 
 	err := svc.Send(ctx, model.FormattedMessage{Title: "t", Message: "m", Level: "info"})
-	if err == nil {
-		t.Error("expected error because primary fails")
+	// 审计 50 刀1（V-4 语义修正）：failover 成功=消息已成功交付——返回 nil
+	// （原断言旧语义「primary 失败即返回错误」——fallback 成功后调用方误判整体失败）
+	if err != nil {
+		t.Errorf("failover succeeded but Send returned error: %v", err)
 	}
 
 	var history []model.NotificationHistory

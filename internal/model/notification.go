@@ -10,7 +10,7 @@ type NotificationChannel struct {
 	Enabled          bool      `json:"enabled" gorm:"default:true"`
 	Config           string    `json:"config" gorm:"type:text" encrypted:"true"`
 	Events           string    `json:"events" gorm:"type:text"`
-	MaxErrorsPerHour int       `json:"max_errors_per_hour" gorm:"default:100"`
+	MaxErrorsPerHour int       `json:"max_errors_per_hour" gorm:"default:5"` // 审计 50 刀1 V-3 修：语义=连续失败阈值（原 100 误差窗口口径·设计 U-P1-1=连续 5 次——default 对齐；存量值不迁移〔用户显式配置保留〕）
 	Overrides        string    `json:"overrides" gorm:"type:text"`
 	CreatedAt        time.Time `json:"created_at"`
 	UpdatedAt        time.Time `json:"updated_at"`

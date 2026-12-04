@@ -105,6 +105,10 @@ func (s *Service) Send(ctx context.Context, msg model.FormattedMessage) error {
 							zap.String("from", res.ch.Name),
 							zap.String("to", fb.Name),
 						)
+						// 审计 50 刀1（V-4 修）：failover 成功语义闭环——主通道
+						// 失败+fallback 成功=消息已成功交付——lastErr 清除（原返回
+						// primary 错误导致调用方误判整体失败）。
+						lastErr = nil
 						break
 					}
 				}
@@ -160,17 +164,19 @@ func (s *Service) Test(ctx context.Context) error {
 	return s.Send(ctx, msg)
 }
 
+// sendToChannel §16.3b.8b U-P1-3 对齐（审计 50 刀1·V-2 修）：realtime
+// 失败后重试 1 次（间隔 5s）——外层统一重试单点（原三层嵌套：外 3 轮
+// attempt²+内 doHTTP 2 次 200ms=最坏 6 次×15s——设计口径 1 重试·嵌套删除）。
 func (s *Service) sendToChannel(ctx context.Context, ch *model.NotificationChannel, msg model.FormattedMessage) (bool, string) {
-	maxRetries := 2
+	const retryDelay = 5 * time.Second // U-P1-3：重试间隔 5s
 
 	var lastErr string
-	for attempt := 0; attempt <= maxRetries; attempt++ {
+	for attempt := 0; attempt <= 1; attempt++ { // 1 次原始 + 1 次重试（U-P1-3）
 		if attempt > 0 {
-			backoff := time.Duration(attempt*attempt) * time.Second
 			select {
 			case <-ctx.Done():
 				return false, "context canceled during retry"
-			case <-time.After(backoff):
+			case <-time.After(retryDelay):
 			}
 		}
 
@@ -225,7 +231,10 @@ func (s *Service) sendTelegram(ctx context.Context, ch *model.NotificationChanne
 		"text":       fmt.Sprintf("<b>%s</b>\n%s", escapeHTML(msg.Title), escapeHTML(msg.Message)),
 		"parse_mode": "HTML",
 	}
-	bodyBytes, _ := json.Marshal(payload)
+	bodyBytes, err := json.Marshal(payload)
+	if err != nil {
+		return false, fmt.Sprintf("marshal: %v", err) // 审计 50 刀1 V-5 修
+	}
 	return s.doHTTPPost(ctx, apiURL, "application/json", string(bodyBytes))
 }
 
@@ -250,7 +259,10 @@ func (s *Service) sendServerChan(ctx context.Context, ch *model.NotificationChan
 
 	apiURL := fmt.Sprintf("https://sctapi.ftqq.com/%s.send", sendKey)
 	payload := map[string]string{"title": msg.Title, "desp": msg.Message}
-	bodyBytes, _ := json.Marshal(payload)
+	bodyBytes, err := json.Marshal(payload)
+	if err != nil {
+		return false, fmt.Sprintf("marshal: %v", err) // V-5 修
+	}
 	return s.doHTTPPost(ctx, apiURL, "application/json", string(bodyBytes))
 }
 
@@ -271,7 +283,10 @@ func (s *Service) sendDingTalk(ctx context.Context, ch *model.NotificationChanne
 
 	payload := map[string]string{"content": fmt.Sprintf("%s\n%s", msg.Title, msg.Message)}
 	dingBody := map[string]interface{}{"msgtype": "text", "text": payload}
-	bodyBytes, _ := json.Marshal(dingBody)
+	bodyBytes, err := json.Marshal(dingBody)
+	if err != nil {
+		return false, fmt.Sprintf("marshal: %v", err) // V-5 修
+	}
 	return s.doHTTPPost(ctx, apiURL, "application/json", string(bodyBytes))
 }
 
@@ -282,78 +297,58 @@ func (s *Service) sendWebhook(ctx context.Context, ch *model.NotificationChannel
 		return false, "缺少 url"
 	}
 
-	payload, _ := json.Marshal(map[string]string{
+	payload, err := json.Marshal(map[string]string{
 		"title":   msg.Title,
 		"message": msg.Message,
 		"level":   msg.Level,
 	})
+	if err != nil {
+		return false, fmt.Sprintf("marshal: %v", err) // V-5 修
+	}
 	return s.doHTTPPost(ctx, webhookURL, "application/json", string(payload))
 }
 
+// doHTTPPost 审计 50 刀1（V-2 修）：单次执行（重试统一由 sendToChannel
+// 外层管理——原内嵌 2 次 200ms 退避与外层嵌套放大·删除）。
 func (s *Service) doHTTPPost(ctx context.Context, apiURL, contentType, body string) (bool, string) {
-	var lastErr string
-	for attempt := 0; attempt < 2; attempt++ {
-		req, err := http.NewRequestWithContext(ctx, "POST", apiURL, strings.NewReader(body))
-		if err != nil {
-			return false, err.Error()
-		}
-		req.Header.Set("Content-Type", contentType)
-		req.Header.Set("User-Agent", "PT-Forward/1.0")
-
-		resp, err := s.client.Do(req)
-		if err != nil {
-			lastErr = err.Error()
-			if attempt == 0 {
-				select {
-				case <-time.After(200 * time.Millisecond):
-				case <-ctx.Done():
-					return false, lastErr
-				}
-				continue
-			}
-			return false, lastErr
-		}
-		respBody, _ := httpclient.ReadBody(resp)
-		httpclient.DrainBody(resp)
-
-		if resp.StatusCode >= 400 {
-			return false, fmt.Sprintf("HTTP %d: %s", resp.StatusCode, string(respBody))
-		}
-		return true, ""
+	req, err := http.NewRequestWithContext(ctx, "POST", apiURL, strings.NewReader(body))
+	if err != nil {
+		return false, err.Error()
 	}
-	return false, lastErr
+	req.Header.Set("Content-Type", contentType)
+	req.Header.Set("User-Agent", "PT-Forward/1.0")
+
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return false, err.Error()
+	}
+	respBody, _ := httpclient.ReadBody(resp)
+	httpclient.DrainBody(resp)
+
+	if resp.StatusCode >= 400 {
+		return false, fmt.Sprintf("HTTP %d: %s", resp.StatusCode, string(respBody))
+	}
+	return true, ""
 }
 
+// doHTTPGet 审计 50 刀1（V-2 修）：单次执行（同 doHTTPPost——重试外层统一）。
 func (s *Service) doHTTPGet(ctx context.Context, apiURL string) (bool, string) {
-	var lastErr string
-	for attempt := 0; attempt < 2; attempt++ {
-		req, err := http.NewRequestWithContext(ctx, "GET", apiURL, nil)
-		if err != nil {
-			return false, err.Error()
-		}
-		req.Header.Set("User-Agent", "PT-Forward/1.0")
-
-		resp, err := s.client.Do(req)
-		if err != nil {
-			lastErr = err.Error()
-			if attempt == 0 {
-				select {
-				case <-time.After(200 * time.Millisecond):
-				case <-ctx.Done():
-					return false, lastErr
-				}
-				continue
-			}
-			return false, lastErr
-		}
-		if resp.StatusCode >= 400 {
-			httpclient.DrainBody(resp)
-			return false, fmt.Sprintf("HTTP %d", resp.StatusCode)
-		}
-		httpclient.DrainBody(resp)
-		return true, ""
+	req, err := http.NewRequestWithContext(ctx, "GET", apiURL, nil)
+	if err != nil {
+		return false, err.Error()
 	}
-	return false, lastErr
+	req.Header.Set("User-Agent", "PT-Forward/1.0")
+
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return false, err.Error()
+	}
+	if resp.StatusCode >= 400 {
+		httpclient.DrainBody(resp)
+		return false, fmt.Sprintf("HTTP %d", resp.StatusCode)
+	}
+	httpclient.DrainBody(resp)
+	return true, ""
 }
 
 func (s *Service) recordHistory(ctx context.Context, channelID uint, msg model.FormattedMessage, success bool, errMsg string) {
