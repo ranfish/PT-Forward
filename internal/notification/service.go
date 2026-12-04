@@ -26,13 +26,67 @@ type Service struct {
 	// §59.292 附: 时钟注入（测试时区 flake 修复——CI UTC 03:2x 命中
 	// 03:00-04:00 窗口而本地 CST 不中的双环境飘移；nil=time.Now）
 	nowFn func() time.Time
+
+	// 审计 50 刀2（§16.3b.8）：聚合引擎（batch/digest 三档+Flush）+全局默认模式。
+	aggregator *Aggregator
+	defaults   map[string]string
 }
 
 func NewService(db *gorm.DB, logger *zap.Logger) *Service {
-	return &Service{
-		db:     db,
-		logger: logger,
-		client: &http.Client{Timeout: 15 * time.Second},
+	s := &Service{
+		db:       db,
+		logger:   logger,
+		client:   &http.Client{Timeout: 15 * time.Second},
+		defaults: map[string]string{}, // 全局默认模式（空=全 realtime——设置侧接线）
+	}
+	// 刀2：聚合引擎（flushFn 闭包=通道查找+健康门+failover+sendToChannel+record）
+	s.aggregator = newAggregator(logger, nil, s.flushAggregated)
+	return s
+}
+
+// SetDefaults 全局默认模式注入（设置侧接线——JSON {"event.*": "batch"}）。
+func (s *Service) SetDefaults(defaults map[string]string) {
+	if defaults != nil {
+		s.defaults = defaults
+	}
+}
+
+// Close 优雅关闭（#425：flush 所有未发送 batch/digest 防丢）。
+func (s *Service) Close(ctx context.Context) {
+	if s.aggregator != nil {
+		s.aggregator.Close(ctx)
+	}
+}
+
+// FlushBatch/FlushDigest 公共出口（定时器/触发方调用）。
+func (s *Service) FlushBatch(ctx context.Context, channelID uint) {
+	if s.aggregator != nil {
+		s.aggregator.FlushBatch(ctx, channelID)
+	}
+}
+
+func (s *Service) FlushDigest(ctx context.Context) {
+	if s.aggregator != nil {
+		s.aggregator.FlushDigest(ctx)
+	}
+}
+
+// flushAggregated 聚合 flush 的通道发送闭包（查通道+健康门+sendToChannel+record）。
+func (s *Service) flushAggregated(ctx context.Context, channelID uint, msg model.FormattedMessage) {
+	var ch model.NotificationChannel
+	if err := s.db.WithContext(ctx).First(&ch, channelID).Error; err != nil {
+		s.logger.Warn("aggregate flush: channel gone", zap.Uint("id", channelID))
+		return
+	}
+	if !ch.Enabled || !ch.Healthy {
+		return // 健康门（U-P1-1）
+	}
+	success, errMsg := s.sendToChannel(ctx, &ch, msg)
+	s.recordHistory(ctx, ch.ID, msg, success, errMsg)
+	if success {
+		s.resetFailures(ctx, &ch)
+	} else {
+		s.incrementFailures(ctx, &ch)
 	}
 }
 
@@ -141,14 +195,22 @@ func (s *Service) Dispatch(ctx context.Context, event string, msg model.Formatte
 			continue
 		}
 
-		success, errMsg := s.sendToChannel(ctx, ch, msg)
-		s.recordHistory(ctx, ch.ID, msg, success, errMsg)
-
-		if success {
-			s.resetFailures(ctx, ch)
-		} else {
-			lastErr = notifyError(ErrNotifyChannel, fmt.Sprintf("%s: %s", ch.Name, errMsg), nil)
-			s.incrementFailures(ctx, ch)
+		// 审计 50 刀2（§16.3b.8）：聚合三档分派——resolveMode 决定形态。
+		mode := resolveMode(ch, event, s.defaults)
+		switch mode {
+		case "batch", "digest":
+			// 聚合缓冲（flush 由 TTL/定时器/Close 触发——非本循环直发）
+			s.aggregator.Route(ctx, ch, msg, mode)
+		default:
+			// realtime：直发（原链路）
+			success, errMsg := s.sendToChannel(ctx, ch, msg)
+			s.recordHistory(ctx, ch.ID, msg, success, errMsg)
+			if success {
+				s.resetFailures(ctx, ch)
+			} else {
+				lastErr = notifyError(ErrNotifyChannel, fmt.Sprintf("%s: %s", ch.Name, errMsg), nil)
+				s.incrementFailures(ctx, ch)
+			}
 		}
 	}
 
