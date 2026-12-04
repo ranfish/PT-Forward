@@ -85,7 +85,7 @@
   },
   "auth": {
     "login": "登录",
-    "loginTitle": "PT 自动化转发平台",
+    "loginTitle": "PT 手动/自动 转发平台",
     "initialSetup": "首次使用，请创建管理员账号",
     "username": "用户名",
     "password": "密码",
