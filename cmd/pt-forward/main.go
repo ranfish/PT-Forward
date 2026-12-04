@@ -918,6 +918,13 @@ func main() {
 		case <-time.After(pusher.EventBusDrainTimeout):
 			log.Warn("event bus drain timeout, exiting")
 		}
+
+		// 审计 50 刀4 回归审核修④：通知聚合缓冲停机 flush（#425 防丢——
+		// Close 零调用方=死挂点·batch/digest 缓冲随进程退出丢失）。
+		// 短超时（Finalize 形态：Background+限时——附录A context 四类约定）。
+		flushCtx, flushCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		notifyService.Close(flushCtx)
+		flushCancel()
 	}()
 
 	log.Info("server listening", zap.String("addr", addr))

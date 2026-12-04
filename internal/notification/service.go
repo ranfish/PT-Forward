@@ -110,87 +110,13 @@ func (s *Service) flushAggregated(ctx context.Context, channelID uint, msg model
 	}
 }
 
+// Send 广播入口（无事件上下文——Level 作事件维度）。
+// 审计 50 刀4 回归审核修①：内部委托 Dispatch——消灭平行旧链（原独立
+// 通道循环绕过 D-1 dedup/D-2 priority/D-3 rate/D-4 emit/刀2 聚合分派
+// 全部门控——半死代码但隐患）。并发扇出+failover 能力已完整移植
+// Dispatch realtime 分支（修②③）。
 func (s *Service) Send(ctx context.Context, msg model.FormattedMessage) error {
-	var channels []model.NotificationChannel
-	if err := s.db.WithContext(ctx).
-		Where("enabled = ?", true).
-		Find(&channels).Error; err != nil {
-		return notifyError(ErrNotifyChannel, "查询通知通道失败", err)
-	}
-
-	if len(channels) == 0 {
-		return nil
-	}
-
-	healthyChannels := make([]*model.NotificationChannel, 0, len(channels))
-	failoverGroups := make(map[string][]*model.NotificationChannel)
-
-	for i := range channels {
-		ch := &channels[i]
-		if !s.matchEvent(ch, "all") && !s.matchEvent(ch, msg.Level) {
-			continue
-		}
-		if s.inQuietHours(ch) {
-			s.recordHistory(ctx, ch.ID, msg, false, "suppressed: quiet hours")
-			continue
-		}
-		if ch.Healthy {
-			healthyChannels = append(healthyChannels, ch)
-		}
-		if ch.FailoverGroupID != "" {
-			failoverGroups[ch.FailoverGroupID] = append(failoverGroups[ch.FailoverGroupID], ch)
-		}
-	}
-
-	type mainResult struct {
-		ch      *model.NotificationChannel
-		success bool
-		errMsg  string
-	}
-	resultCh := make(chan mainResult, len(healthyChannels))
-	for _, ch := range healthyChannels {
-		go func(ch *model.NotificationChannel) {
-			success, errMsg := s.sendToChannel(ctx, ch, msg)
-			resultCh <- mainResult{ch: ch, success: success, errMsg: errMsg}
-		}(ch)
-	}
-
-	var lastErr error
-	for i := 0; i < len(healthyChannels); i++ {
-		res := <-resultCh
-		s.recordHistory(ctx, res.ch.ID, msg, res.success, res.errMsg)
-		if res.success {
-			s.resetFailures(ctx, res.ch)
-			continue
-		}
-		lastErr = notifyError(ErrNotifyChannel, fmt.Sprintf("%s: %s", res.ch.Name, res.errMsg), nil)
-		s.incrementFailures(ctx, res.ch)
-
-		if res.ch.FailoverGroupID != "" {
-			if fallbacks, ok := failoverGroups[res.ch.FailoverGroupID]; ok {
-				for _, fb := range fallbacks {
-					if fb.ID == res.ch.ID || !fb.Healthy {
-						continue
-					}
-					fbOk, fbErr := s.sendToChannel(ctx, fb, msg)
-					s.recordHistory(ctx, fb.ID, msg, fbOk, fbErr)
-					if fbOk {
-						s.logger.Info("failover to backup channel",
-							zap.String("from", res.ch.Name),
-							zap.String("to", fb.Name),
-						)
-						// 审计 50 刀1（V-4 修）：failover 成功语义闭环——主通道
-						// 失败+fallback 成功=消息已成功交付——lastErr 清除（原返回
-						// primary 错误导致调用方误判整体失败）。
-						lastErr = nil
-						break
-					}
-				}
-			}
-		}
-	}
-
-	return lastErr
+	return s.Dispatch(ctx, msg.Level, msg)
 }
 
 func (s *Service) Dispatch(ctx context.Context, event string, msg model.FormattedMessage) error {
@@ -220,7 +146,10 @@ func (s *Service) Dispatch(ctx context.Context, event string, msg model.Formatte
 		return nil
 	}
 
-	var lastErr error
+	// 门控过滤（matchEvent/Healthy/MinPriority/rate/quiet）+ failover 组收集
+	failoverGroups := make(map[string][]*model.NotificationChannel)
+	realtimeTargets := make([]*model.NotificationChannel, 0, len(channels))
+
 	for i := range channels {
 		ch := &channels[i]
 		if !s.matchEvent(ch, event) {
@@ -246,6 +175,10 @@ func (s *Service) Dispatch(ctx context.Context, event string, msg model.Formatte
 			continue
 		}
 
+		if ch.FailoverGroupID != "" {
+			failoverGroups[ch.FailoverGroupID] = append(failoverGroups[ch.FailoverGroupID], ch)
+		}
+
 		// 审计 50 刀2（§16.3b.8）：聚合三档分派——resolveMode 决定形态。
 		mode := resolveMode(ch, event, s.defaults)
 		switch mode {
@@ -253,15 +186,58 @@ func (s *Service) Dispatch(ctx context.Context, event string, msg model.Formatte
 			// 聚合缓冲（flush 由 TTL/定时器/Close 触发——非本循环直发）
 			s.aggregator.Route(ctx, ch, msg, mode)
 		default:
-			// realtime：直发（原链路）
+			// realtime：收集目标（下方并发扇出——修③）
+			realtimeTargets = append(realtimeTargets, ch)
+		}
+	}
+
+	// realtime 并发扇出+failover（修②③——完整移植原 Send 成熟逻辑：
+	// 并发避免多通道串行超时累积〔3 通道最坏 90s 串行 vs 并发 30s〕；
+	// failover 主失败→同组 fallback 顶上〔V-4 语义：fallback 成功=整体成功〕）。
+	type mainResult struct {
+		ch      *model.NotificationChannel
+		success bool
+		errMsg  string
+	}
+	resultCh := make(chan mainResult, len(realtimeTargets))
+	for _, ch := range realtimeTargets {
+		go func(ch *model.NotificationChannel) {
 			success, errMsg := s.sendToChannel(ctx, ch, msg)
-			s.recordHistory(ctx, ch.ID, msg, success, errMsg)
-			if success {
-				s.resetFailures(ctx, ch)
-			} else {
-				lastErr = notifyError(ErrNotifyChannel, fmt.Sprintf("%s: %s", ch.Name, errMsg), nil)
-				s.incrementFailures(ctx, ch)
-				s.recordRateFail(ch.ID) // D-3：投递失败计数（#422 窗口限流联动）
+			resultCh <- mainResult{ch: ch, success: success, errMsg: errMsg}
+		}(ch)
+	}
+
+	var lastErr error
+	for i := 0; i < len(realtimeTargets); i++ {
+		res := <-resultCh
+		s.recordHistory(ctx, res.ch.ID, msg, res.success, res.errMsg)
+		if res.success {
+			s.resetFailures(ctx, res.ch)
+			continue
+		}
+		lastErr = notifyError(ErrNotifyChannel, fmt.Sprintf("%s: %s", res.ch.Name, res.errMsg), nil)
+		s.incrementFailures(ctx, res.ch)
+		s.recordRateFail(res.ch.ID) // D-3：投递失败计数（#422 窗口限流联动）
+
+		if res.ch.FailoverGroupID != "" {
+			if fallbacks, ok := failoverGroups[res.ch.FailoverGroupID]; ok {
+				for _, fb := range fallbacks {
+					if fb.ID == res.ch.ID || !fb.Healthy {
+						continue
+					}
+					fbOk, fbErr := s.sendToChannel(ctx, fb, msg)
+					s.recordHistory(ctx, fb.ID, msg, fbOk, fbErr)
+					if fbOk {
+						s.logger.Info("failover to backup channel",
+							zap.String("from", res.ch.Name),
+							zap.String("to", fb.Name),
+						)
+						// 审计 50 刀1（V-4 修）：failover 成功语义闭环——主通道
+						// 失败+fallback 成功=消息已成功交付——lastErr 清除。
+						lastErr = nil
+						break
+					}
+				}
 			}
 		}
 	}
@@ -507,7 +483,9 @@ func (s *Service) incrementFailures(ctx context.Context, ch *model.NotificationC
 }
 
 func (s *Service) matchEvent(ch *model.NotificationChannel, event string) bool {
-	if ch.Events == "" || ch.Events == "*" {
+	// 回归审核修："all" 提为通配（原仅 Send 路径认 "all"——Send 委托 Dispatch
+	// 后存量 Events="all" 通道若不通配将全拒——行为回退防御）。
+	if ch.Events == "" || ch.Events == "*" || ch.Events == "all" {
 		return true
 	}
 	events := strings.Split(ch.Events, ",")
