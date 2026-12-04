@@ -1,0 +1,103 @@
+# 78 业务链17：CloudFP与指纹绕过
+
+- **状态**：**初审完成（2026-12-04）——待开发整改；仅代码精读与文档审计，未改生产代码**
+- **日期**：2026-12-04
+- **基线**：`3222d024`（`main`，本地工作区）
+- **审计范围**：CloudFP 配置/测试/状态 API、CloudFP service（远端 lookup/report/contribute、熔断、鉴权头）、指纹仓库与指纹 API（作为 CloudFP/绕过能力的数据面）。
+- **审计方法**：只读精读 + 代码实证；未运行测试、未实机访问云端指纹服务、未改生产代码。
+- **不纳入（仅记依赖）**：辅种/发布链如何消费 CloudFP 结果做“绕过/复用”决策的完整业务策略、前端 CloudFP/指纹页面、云端 PT-IDX 服务端实现。
+
+> 本文为代码质量/安全设计审计结论，不是渗透测试报告。行号为基线快照，实施前请重新定位。
+
+## 1. 结论摘要
+
+| 编号 | 问题 | 处置 | 依据 |
+|---|---|---:|---|
+| V-01 | CloudFP 管理接口仅挂 `rateLimitMW`；配置更新/连接测试为高副作用操作且缺少审计 | 待修 | `router.go:590-596`；`api/cloud_fp_handler.go:30-140` |
+| V-02 | CloudFP API Token 回显已掩码，但测试/后续请求会把真实 token 发往可配置 BaseURL | 待修 | `api/cloud_fp_handler.go:72-140`；`cloudfp/service.go:160-240` |
+| V-03 | BaseURL 未做 SSRF/协议限制；CloudFP service 直接请求 `baseURL + path` | 待评估 | `api/cloud_fp_handler.go:107-140`；`cloudfp/service.go:160-220` |
+| V-04 | 指纹 API 允许无审计删除单条指纹与清空搜索缓存，且仅 `rateLimitMW` | 待修 | `router.go:598-600`；`api/fingerprint_handler.go:52-166` |
+| V-05 | 搜索缓存清理为全表删除（`1 = 1`），缺少范围/确认/审计 | 待评估 | `api/fingerprint_handler.go:156-166` |
+
+## 2. 审计边界与信任模型
+
+- **访问控制**：`/api/v1/cloud-fp/*` 与 `/api/v1/fingerprints*` 均通过 `rateLimitMW` 暴露（`router.go:590-600`）。
+- **副作用**：CloudFP 配置影响远端指纹查询/贡献/删除上报；测试接口会携带 Bearer Token 访问 BaseURL；指纹删除/缓存清理会影响本地指纹数据与查询性能/结果。
+- **敏感数据**：CloudFP API Token 为外部凭据；指纹记录包含 info_hash、pieces_hash、站点名、torrent_id 等业务敏感标识。
+
+## 3. 重点发现
+
+### 3.1 V-01（中 · 待修）CloudFP 配置/测试接口保护与审计不足
+
+- **证据**：
+  - `internal/api/router.go:590-596`：CloudFP config/test/status 仅 `rateLimitMW`。
+  - `internal/api/cloud_fp_handler.go:66-88`：`PUT /config` 可修改 enabled、baseURL、token、timeout；保存成功无审计。
+  - `internal/api/cloud_fp_handler.go:89-140`：`POST /test` 使用已保存配置向外部服务发请求。
+- **影响**：配置被误改会导致凭据外送或指纹链路失效；缺少变更追溯。
+- **建议方向**：写接口纳入 `writeLimitMW`；为 config update/test 增加审计（不记录 token 明文）。
+
+### 3.2 V-02（中 · 待修）Token 掩码正确，但存在凭据外送面
+
+- **证据**：
+  - `internal/api/cloud_fp_handler.go:57-65,83-87`：GET/PUT 返回通过 `maskCloudFPToken` 掩码 token。
+  - `internal/api/cloud_fp_handler.go:72-79`：传入 `"***"` 时保留旧 token（正向）。
+  - `internal/api/cloud_fp_handler.go:107-121`：测试请求设置 `Authorization: Bearer <cfg.APIToken>` 并请求 `cfg.BaseURL + "/api/v1/fingerprints/contribute"`。
+  - `internal/cloudfp/service.go:205-218`：service 请求同样将 token 作为 Bearer 头发送。
+- **影响**：虽然不回显明文，但若 BaseURL 被改为攻击者控制地址，测试/后续 service 请求会携带真实 token。
+- **建议方向**：限制 BaseURL 为可信域名/https；配置变更时对 baseURL 变更做高亮审计；考虑分环境 token。
+
+### 3.3 V-03（低 · 待评估）CloudFP BaseURL 缺少 SSRF 边界
+
+- **证据**：
+  - `internal/api/cloud_fp_handler.go:107-140`：直接使用 `cfg.BaseURL` 构造请求。
+  - `internal/cloudfp/service.go:160-220`：`doRequest` 拼接 `baseURL + path` 发起请求，无 scheme/内网地址限制。
+  - `internal/cloudfp/service.go:42-57`：reload 时仅设置 timeout，不校验 URL。
+- **影响**：管理面被滥用时可探测内网服务（SSRF）；也可能把 token 发到不可信目标。
+- **建议方向**：校验 URL（https、禁止 loopback/link-local/私网/metadata）；或采用允许列表。
+
+### 3.4 V-04（中 · 待修）指纹删除与缓存清理缺少写保护/审计
+
+- **证据**：
+  - `internal/api/router.go:598-600`：指纹接口仅 `rateLimitMW`。
+  - `internal/api/fingerprint_handler.go:52-74`：支持按 ID 删除指纹。
+  - `internal/api/fingerprint_handler.go:156-166`：支持清理搜索缓存。
+  - handler 全文件无审计记录。
+- **影响**：误删指纹会影响去重/绕过判断与排障证据；缓存清理可被滥用造成性能抖动。
+- **建议方向**：删除类操作纳入写保护并审计；返回删除对象摘要；缓存清理增加频控/确认语义。
+
+### 3.5 V-05（低 · 待评估）缓存清理为全表删除
+
+- **证据**：
+  - `internal/api/fingerprint_handler.go:156-166`：`Where("1 = 1").Delete(&model.SearchCache{})`，无站点/时间范围参数。
+- **影响**：一次操作影响全局缓存，粒度过粗。
+- **建议方向**：支持按 site/hash/时间范围清理；默认限制范围并记录影响行数审计。
+
+## 4. 已确认的正向控制
+
+| 控制点 | 结论 | 证据 |
+|---|---|---|
+| CloudFP token 掩码 | GET/PUT 返回掩码 token | `cloud_fp_handler.go:57-65,83-87,160-169` |
+| token 保留语义 | `***` 表示不修改原 token | `cloud_fp_handler.go:72-79` |
+| 连接失败不透传细节 | 对外返回通用错误，细节入日志 | `cloud_fp_handler.go:122-129` |
+| 熔断器 | 连续失败后熔断，恢复窗口后恢复 | `cloudfp/service.go:250-305` |
+| 响应体限制+排空 | 读取上限 1MiB，超限时 DrainBody | `cloudfp/service.go:182-240` |
+| 指纹保存同步覆盖 | Save/BatchSave 后同步 coverage 表 | `fingerprint/repository.go:51-118,240-260` |
+
+## 5. 建议整改顺序
+
+1. **先补权限与审计**：V-01、V-04。
+2. **收敛外发凭据风险**：V-02、V-03（BaseURL 校验/白名单）。
+3. **优化运维粒度**：V-05（缓存清理范围化）。
+
+## 6. 验证建议（整改后）
+
+- **V-01/V-04**：CloudFP 配置/测试、指纹删除、缓存清理均有写保护与审计。
+- **V-02/V-03**：BaseURL 指向内网/metadata/非可信目标时被拒绝；不会向非可信地址发送 token。
+- **V-05**：缓存清理可按条件执行并返回受影响范围。
+
+## 7. 本次未覆盖
+
+- 未实测 CloudFP 云端 API 真实协议与返回。
+- 未审辅种/发布链中 CloudFP 查询结果如何影响“绕过/跳过”决策的完整策略。
+- 未审指纹计算（bencode/compute）算法正确性与性能。
+- 未做大批量 lookup/contribute/delete 的压力验证。
