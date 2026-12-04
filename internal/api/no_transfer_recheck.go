@@ -145,6 +145,14 @@ func (h *PublishTorrentsHandler) RunNoTransferRecheck(ctx context.Context) {
 		switch h.applyNoTransferResult(ctx, &metas[i], rr.forbidden, rr.until) {
 		case "cleared":
 			cleared++
+			// 禁转解除联动复活（§59.633 用户定案 A）：站方标记消失=该种子
+			// 实态已变——把自动发布登记表的 forbidden 烙印记录重置回复查轮
+			// （record 终态 skipped 不在 worker 任何复查面〔A 段仅
+			// waiting_artifacts/B 段仅 unfetched×水位线〕——解除的存量种
+			// created_at 早于水位线永不可能重新进入·必须事件驱动复活）。
+			// 下轮 30s 复查轮 classify 实态判（flags 已清→非 forbidden）→
+			// pending→盖章→publishCluster（任务 enabled 才真发）。
+			h.reactivateAutoPublishForHash(ctx, metas[i].InfoHash)
 		case "kept":
 			kept++
 		case "renewed":
@@ -446,4 +454,63 @@ func boolStr(b bool) string {
 		return "true"
 	}
 	return "false"
+}
+
+// reactivateAutoPublishForHash §59.633（复检解除联动复活）：按 hash 查
+// 自动发布登记表 skipped 记录——逐条解析 detail 判 reason=="forbidden"
+// （精确区分：skipped 还有 unsupported 烙印〔§59.578 尊重不重试〕不能
+// 误伤）→重置 waiting_artifacts 进复查轮。detail 解析失败/空=保守不复活。
+func (h *PublishTorrentsHandler) reactivateAutoPublishForHash(ctx context.Context, infoHash string) {
+	if infoHash == "" || h.db == nil {
+		return
+	}
+	var recs []model.AutoPublishRecord
+	// 状态机口径：skipped 含 forbidden/unsupported 两种烙印——下方逐条
+	// reason 精筛。
+	if err := h.db.WithContext(ctx).
+		Where("info_hash = ? AND status = ?", infoHash, "skipped").
+		Limit(50).Find(&recs).Error; err != nil || len(recs) == 0 {
+		return
+	}
+	type siteDetail struct {
+		Site   string `json:"site"`
+		Status string `json:"status"`
+		Reason string `json:"reason"`
+	}
+	reactivated := 0
+	for i := range recs {
+		var details []siteDetail
+		if recs[i].Detail == "" {
+			continue // 无 detail=不可识别来源·保守不复活
+		}
+		if err := json.Unmarshal([]byte(recs[i].Detail), &details); err != nil {
+			continue
+		}
+		isForbidden := false
+		for _, d := range details {
+			if d.Reason == "forbidden" { // routeCluster 禁转烙印（区别 "unsupported（烙印）"）
+				isForbidden = true
+				break
+			}
+		}
+		if !isForbidden {
+			continue
+		}
+		if err := h.db.WithContext(ctx).Model(&model.AutoPublishRecord{}).
+			Where("id = ?", recs[i].ID).
+			Updates(map[string]interface{}{
+				"status":     "waiting_artifacts",
+				"updated_at": time.Now(),
+			}).Error; err != nil {
+			h.logger.Warn("reactivate auto-publish record failed",
+				zap.Uint("id", recs[i].ID), zap.Error(err))
+			continue
+		}
+		reactivated++
+	}
+	if reactivated > 0 {
+		h.logger.Info("auto-publish records reactivated (no-transfer cleared)",
+			zap.Int("count", reactivated),
+			zap.String("hash", safeHashPrefix(infoHash)))
+	}
 }
