@@ -300,9 +300,12 @@ const repushing = ref<number | null>(null)  // 单颗补推 loading 键
 const selectedRowKeys = ref<number[]>([])
 const batchRepushing = ref<boolean | undefined>(undefined)
 const batchDeleting = ref<boolean | undefined>(undefined)
-function checkboxProps(record: Record<string, unknown>): { disabled: boolean } {
-  const tid = String(record.torrent_id ?? '')
-  return { disabled: !(tid && tid !== '0' && !record.seeded && record.downloader_id && record.save_path) }
+// 回归审核修①（勾选放开）：原 §59.374 B2 勾选禁用（仅可补推行可勾）对
+// 批量删除形成领域约束传染——成功记录（seeded）不可勾·清理历史场景
+// 不可用。全行放开：批量补推靠后端 Where 同判据过滤兜底（§59.509 附六
+// 前后端双判据设计——勾了不可推行后端静默滤掉·全不可推 404 提示明确）。
+function checkboxProps(_record: Record<string, unknown>): { disabled: boolean } {
+  return { disabled: false }
 }
 function onSelectionChange(keys: (number | string)[]) {
   selectedRowKeys.value = keys.map(Number)
