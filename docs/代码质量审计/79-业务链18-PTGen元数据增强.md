@@ -53,6 +53,7 @@
   - `internal/api/ptgen_handler.go:79-87`：查询失败统一返回“PTGen 查询失败，请稍后重试”。
   - `internal/api/ptgen_handler.go:126-150`：`retainDays` 仅在 `atoi>0` 时采用，否则回退默认 30；无上限/异常审计。
   - `internal/ptgen/provider.go:213-260`：远端失败仅 debug 日志并尝试下一个 endpoint，最终汇总错误。
+  - **补充深读结论（2026-12-04 复核后）**：深读 `internal/ptgen/provider.go:213-260,286-320` 确认——`queryRemote` 从 settings/DB 读端点与 key 后直接发起请求；`queryEndpoint/queryStandard/queryDoubanInfo/queryCspt` 无 URL scheme/内网地址限制，key/token 随请求发出（与 V-02 互证）。
 - **影响**：运维难区分超时、限速、鉴权失败、端点配置错误、解析错误；异常清理参数也缺少可追溯性。
 - **建议方向**：区分错误码；记录 endpoint 命中序号（不含密钥）与失败类型；为 retainDays 设置合理范围。
 
