@@ -506,7 +506,8 @@ func TestScenario_F10_FailoverGroup(t *testing.T) {
 	}
 	_ = svc.Send(ctx, msg)
 
-	assert.Equal(t, int32(3), atomic.LoadInt32(&primaryCalled), "primary should be called 3 times (1 + 2 retries)")
+	// 审计 50 刀1（V-2 语义更新）：U-P1-3=重试 1 次（间隔 5s）——总尝试 2 次
+	assert.Equal(t, int32(2), atomic.LoadInt32(&primaryCalled), "primary should be called 2 times (1 + 1 retry U-P1-3)")
 	assert.GreaterOrEqual(t, atomic.LoadInt32(&fallbackCalled), int32(1), "fallback should be called at least once")
 
 	var histories []model.NotificationHistory
