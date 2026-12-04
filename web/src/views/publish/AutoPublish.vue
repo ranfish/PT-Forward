@@ -2,7 +2,7 @@
   <div style="padding: 0 24px">
     <a-page-header
       title="自动发布"
-      sub-title="指定下载器×路径扫描新簇 → 自动获取 → 字段完整自动盖章 → 预判置灰 → 自动发布（新簇=水位线后新增·详情见 §59.630）"
+      sub-title="指定下载器×路径扫描新簇 → 自动获取 → 字段完整自动盖章 → 预判置灰 → 自动发布"
       style="padding-left: 0"
     >
       <template #extra>
