@@ -315,9 +315,9 @@ func (c *Checker) checkSite(ctx context.Context, title, siteName string) *Result
 	return Pass
 }
 
-// CheckWithTask（辅种域）§59.638 注：辅种 title 级检查——无 metadata 上下文
-// （豆瓣判据 false=保守拦·等同现状零回归。辅种任务的站点黑名单/关键词
-// 排除继续生效——辖域正交）。
+// CheckWithTask 辅种域检查。§59.638 注：辅种 title 级检查——无 metadata
+// 上下文（豆瓣判据 false=保守拦·等同现状零回归。辅种任务的站点黑名单/
+// 关键词排除继续生效——辖域正交）。
 func (c *Checker) CheckWithTask(ctx context.Context, title string, task *model.ReseedTask) *Result {
 	r := c.checkFull(ctx, title, "", ScopeReseed)
 	if !r.Passed {
