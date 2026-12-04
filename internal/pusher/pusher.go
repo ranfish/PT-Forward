@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/ranfish/pt-forward/internal/fingerprint"
-	"github.com/ranfish/pt-forward/internal/httpclient"
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/ranfish/pt-forward/internal/util"
 	"go.uber.org/zap"
@@ -331,5 +330,3 @@ func parseUint(s string) (uint, error) {
 	return v, nil
 }
 
-var _ = httpclient.DrainBody
-var _ = strings.TrimSpace

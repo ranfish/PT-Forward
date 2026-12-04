@@ -2,7 +2,6 @@ package publish
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/ranfish/pt-forward/internal/pusher"
@@ -50,4 +49,3 @@ func (p *Pipeline) OnPushed(ctx context.Context, event *pusher.PushedEvent) {
 		zap.String("role", event.Role))
 }
 
-var _ = fmt.Sprintf

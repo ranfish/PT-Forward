@@ -310,7 +310,7 @@ func (g *PublishArtifactGenerator) captureOneCandidate(ctx context.Context, engi
 	localShots, tmpDir, err := engine.Capture(ctx, videoPath, subtitleSID)
 	if err != nil || len(localShots) == 0 {
 		if tmpDir != "" {
-			_ = os.RemoveAll(tmpDir)
+			removeTmpDir(g.logger, tmpDir) // 审计 53 刀1（V-02）：清理失败 Warn——磁盘异常早期信号（附录A §2.6 副作用不静默）
 		}
 		g.logger.Warn("local screenshot capture failed", zap.Int("shots", len(localShots)), zap.Error(err))
 		return nil, ""
@@ -323,7 +323,7 @@ func (g *PublishArtifactGenerator) captureOneCandidate(ctx context.Context, engi
 func (g *PublishArtifactGenerator) uploadCapturedShots(ctx context.Context, localShots []string, tmpDir string) []string {
 	if g.imageHostMgr == nil {
 		if tmpDir != "" {
-			_ = os.RemoveAll(tmpDir)
+			removeTmpDir(g.logger, tmpDir) // 审计 53 刀1（V-02）
 		}
 		g.logger.Warn("imageHostMgr not configured, skipping upload")
 		return nil
@@ -331,10 +331,10 @@ func (g *PublishArtifactGenerator) uploadCapturedShots(ctx context.Context, loca
 	uploaded, failedPaths := g.uploadShotsWithRetry(ctx, localShots)
 	if tmpDir != "" {
 		if len(uploaded) >= MinScreenshots || len(failedPaths) == 0 {
-			_ = os.RemoveAll(tmpDir)
+			removeTmpDir(g.logger, tmpDir) // 审计 53 刀1（V-02）
 		}
 		// §59.61 附3 层3: 不足 Min 且有失败张——tmpDir 保留给二次补传（defer 兜底清理）
-		defer func() { _ = os.RemoveAll(tmpDir) }()
+		defer func() { removeTmpDir(g.logger, tmpDir) }()
 	}
 	if len(uploaded) == 0 {
 		g.logger.Warn("screenshot upload all failed", zap.Int("captured", len(localShots)))
@@ -548,4 +548,15 @@ func (g *PublishArtifactGenerator) ProcessScreenshotsRemote(urls []string) []str
 	}
 	// 无 ctx 需求时用 context.Background（Rehost 内部有自身超时）
 	return g.processScreenshotsAuto(context.Background(), urls)
+}
+
+// removeTmpDir 审计 53 刀1（V-02）：临时目录清理——错误 Warn 可见（磁盘
+// 异常早期信号——243 有磁盘问题史）·原 `_ = os.RemoveAll` 吞没。tmp 语
+// 境不升级 error（主流程错误优先·清理失败只观测）。
+func removeTmpDir(logger *zap.Logger, dir string) {
+	if err := os.RemoveAll(dir); err != nil {
+		if logger != nil {
+			logger.Warn("tmp dir cleanup failed", zap.String("dir", dir), zap.Error(err))
+		}
+	}
 }

@@ -3,7 +3,6 @@ package seeding
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"sort"
 	"time"
 
@@ -539,4 +538,3 @@ func (e *Engine) createRecordFromPush(ctx context.Context, clientUID uint, event
 	}
 }
 
-var _ = fmt.Sprintf

@@ -119,7 +119,9 @@ func (e *ScreenshotEngine) Capture(ctx context.Context, videoPath string, subtit
 	}
 	defer func() {
 		if err != nil {
-			_ = os.RemoveAll(tmpDir)
+			// 审计 53 刀1（V-02 清单外同型）：screenshot.go 临时目录清理——
+			// 同包同语义收编 removeTmpDir（Warn 可见）
+			removeTmpDir(e.logger, tmpDir)
 		}
 	}()
 

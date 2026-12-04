@@ -1,6 +1,6 @@
 # 53 后端主链Context边界与后台任务错误处理
 
-- **状态**：**已定案（精读完成 · 待启动三刀整改）**
+- **状态**：**精读交叉核验收官（v0.0.1782·V-01 全销案+V-02 点1 销案/点2 小修+V-03 设计锚销案+孤儿清理）**
 - **日期**：2026-12-03
 - **基线**：`f5f9ac82`（`main`）
 - **审计范围**：`internal/publish/`、`internal/seeding/`、`internal/pusher/` 生产代码（主链面）；设计权威：`docs/31` Context 规则（附录A）、后台任务停机（02）、清理错误处理（35）。
@@ -10,10 +10,10 @@
 
 ## 1. 结论摘要
 
-- 本次对后端主链（publish / seeding / pusher）Context 边界与后台任务错误处理扫出：
-  - **V-01（Context）**：`context.Background()` / `context.WithTimeout(context.Background(), …)` 等在主链内出现（`artifact_generator.go:51/549-550`、`bdinfo_queue.go:178`、`seeding/engine.go:204-209/306-314`、`seeding/flush.go:184`）。
-  - **V-02（后台任务/资源）**：`artifact_generator.go:159 go func` 后台任务；`:313-337` `_ = os.RemoveAll(tmpDir)` 清理错误吞没。
-  - **V-03（死代码/错误吞没）**：`var _ = …` dead-code 形态（`publish/consumer.go:53`、`seeding/consumer.go:542`、`seeding/contract.go:89`、`pusher/pusher.go:334-335`）。
+- **精读交叉核验（2026-12-04·v0.0.1782）后三发现大半销案**：
+  - **V-01 → 全销案（五点全有注释+定案链）**：`artifact_generator.go:51`（配置读取 ctx 占位——settings GetBool 签名要求·快操作无取消需求）/`:549-550`（**注释明示**「无 ctx 需求·Rehost 内部有自身超时」）；`bdinfo_queue.go:178`（**§59.568 刀1 定案明文**——批量后台类·预算自适应 max(30min, size÷6MB/s×1.3)·脱离调用方 ctx 是设计决策〔调用方 ctx 均不适配 5-11min 长任务〕）；`seeding/engine.go:204-209`（**§59.563 刀C 定案**——rootCtx nil 安全读取·附录A §2.5）；`seeding/flush.go:184`（§59.563 刀C 同款·测试形态兜底）。「口径待比对」比对完成=全部对齐。
+  - **V-02 → 点1 销案+点2 小修**：点1（:159 go func）**销案——分类错误**：函数内 fan-out/fan-in 并行（miCh 缓冲 1·同函数消费·ctx 传播 ✓）·非脱离请求的后台任务（附录A「后台任务接停机」不适用——它随调用方 ctx 生死）。点2（3 处 `_ = os.RemoveAll`）**小修**：补 `removeTmpDir` helper（错误 Warn 可见——磁盘异常早期信号〔243 有磁盘问题史〕·附录A §2.6 对齐）+清单外同型收编（screenshot.go:122 同包同语义）。
+  - **V-03 → 设计锚销案+孤儿清理**：`seeding/contract.go:91`（**注释明示编译期断言**「确保 rule 包语义单点在 seeding 侧可达（双路径一致性）」——设计锚·53 篇列 dead code 未读注释）；其余三文件 4 行（publish/seeding consumer `var _ = fmt.Sprintf`+pusher `var _ = httpclient.DrainBody`/`var _ = strings.TrimSpace`）=重构残留孤儿 import 锚——**已清理**（删 var _ +孤儿 import·编译期即锚·零行为影响）。
 
 ## 2. 重点发现
 
@@ -33,11 +33,11 @@
 - **证据**：`var _ = fmt.Sprintf` / `var _ = rule.DownloadUploadRatioOf` / `var _ = httpclient.DrainBody` / `var _ = strings.TrimSpace`。
 - **整改**：清理/治理。
 
-## 3. 整改建议（三刀骨架，待启动）
+## 3. 核验后处置（原三刀骨架改判为一刀）
 
-- **刀1**：Context 边界收口（V-01）。
-- **刀2**：后台任务/清理错误处理（V-02）。
-- **刀3**：dead code/错误吞没治理（V-03）。
+- **刀1（合并）**：①removeTmpDir helper 收编 4 处（artifact_generator×3+screenshot.go 清单外同型——Warn 可见）②孤儿锚清理 3 文件 4 行（contract.go:91 设计锚**保留**）。
+- **原刀1（V-01）→ 全销案**：五点全有注释+定案链（§59.568/§59.563/附录A §2.5）——「Context 边界收口」零改动。
+- **原刀2 点1 → 销案**：函数内并行非后台任务（分类错误）。
 
 ## 4. 验证建议
 
