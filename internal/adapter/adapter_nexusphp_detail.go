@@ -26,6 +26,10 @@ func (a *NexusPHPAdapter) GetTorrentDetail(ctx context.Context, config *model.Si
 	if err := CheckDetailVacuum(detail); err != nil {
 		return nil, err
 	}
+	// §59.638: 词条信息区链接提取（豆瓣/IMDb 只填空——Engine〔faqlink 字段区〕
+	// miss 时词条区◎行兜住：springsunday 499080 案形态〔发布者贴 PTGen 简介
+	// 未填字段→Engine 空→词条区有〕）
+	a.fillLinksFromEntryInfo(html, detail)
 	if strings.Contains(config.Domain, "keepfrds") {
 		a.enrichKeepfrdsTransferFlags(ctx, config, torrentID, detail, html)
 	}
@@ -38,6 +42,41 @@ func (a *NexusPHPAdapter) GetTorrentDetail(ctx context.Context, config *model.Si
 		a.enrichHdwingTransferFlags(ctx, config, torrentID, detail, html)
 	}
 	return detail, nil
+}
+
+// reDoubanInDesc/reIMDbInDesc §59.638（词条区定向）: ◎豆瓣链接/◎IMDb链接
+// 行内链接提取——锚定词条信息区（发布流程 PTGen 简介标配·比 faqlink 字段区
+// 回显稳定：发布者必贴简介含豆瓣行〔站方脚本要求〕·faqlink 回显依赖发布者
+// 熟悉度。词条区在 HTML 文档序后于字段区——全页 FindString 先命中 faqlink·
+// 实现不了词条优先 → ◎锚定定向正则。
+// 懒惰窗口 300 字符：实测 ◎豆瓣链接 → <span class="text-content">　<a href=
+// 约 100 字符·300 上限安全（text-title/text-content/a 标签跨层）。
+var (
+	reDoubanInDesc = regexp.MustCompile(
+		`◎豆瓣链接[\s\S]{0,300}?(https?://(?:www\.)?(?:movie\.)?douban\.com/(?:subject|movie)/\d+)`)
+	reIMDbInDesc = regexp.MustCompile(
+		`◎IMDb链接[\s\S]{0,300}?(https?://(?:www\.)?imdb\.com/title/tt\d+)`)
+)
+
+// fillLinksFromEntryInfo §59.638: 词条信息区链接提取（豆瓣/IMDb——只填空。
+// 挂 GetTorrentDetail enrich 段（Engine/legacy 双路后统一跑·keepfrds/hhan
+// enrich 同款先例）。顺序语义（用户定案）：词条区【主提取】→faqlink 字段区
+// （Engine 已填）【补充】→ ptgen 标题兜底——本函数只补空（Engine 的字段区
+// 值不被覆盖）。
+func (a *NexusPHPAdapter) fillLinksFromEntryInfo(html string, detail *model.TorrentDetail) {
+	if detail == nil || html == "" {
+		return
+	}
+	if detail.DoubanURL == "" {
+		if m := reDoubanInDesc.FindStringSubmatch(html); len(m) > 1 {
+			detail.DoubanURL = m[1]
+		}
+	}
+	if detail.IMDbURL == "" {
+		if m := reIMDbInDesc.FindStringSubmatch(html); len(m) > 1 {
+			detail.IMDbURL = m[1]
+		}
+	}
 }
 
 // enrichHhanTransferFlags §59.167: 憨憨禁转标签采集——详情页"标签"字段区块直提。

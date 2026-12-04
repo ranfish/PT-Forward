@@ -169,6 +169,13 @@ func (c *Checker) CheckWithScope(ctx context.Context, title, subtitle string, sc
 // 误判系统禁转——音乐语境 [YYYY.MM.DD] 是发行日期标准命名法（影视/综合
 // 站才是成人特征）。保留：禁转词/禁转组/用户词/站点黑名单（音乐≠免疫
 // 禁转——皇后 ShareRule R7 依赖）。
+// CheckOptions §59.638: 豆瓣判据扩展后的参数形态（isMusic/hasDouban 显式
+// 化——编译器强制调用点更新·变参漏传=静默 false 的回归面根除）。
+type CheckOptions struct {
+	IsMusic   bool
+	HasDouban bool // §59.638: 豆瓣链接存在（影视）——adult 域放行判据
+}
+
 func (c *Checker) checkFull(ctx context.Context, title, subtitle string, scope CheckScope, isMusicOpt ...bool) *Result {
 	if title == "" && subtitle == "" {
 		return Pass
@@ -180,6 +187,15 @@ func (c *Checker) checkFull(ctx context.Context, title, subtitle string, scope C
 			break
 		}
 	}
+	return c.checkFullWithDouban(ctx, title, subtitle, scope, CheckOptions{IsMusic: isMusic})
+}
+
+// checkFullWithDouban §59.638: 带 hasDouban 的完整判定（豆瓣判据入口——
+// 语义：豆瓣不收录色情影视+PT 站非色情发布必带豆瓣（用户定案·领域权威
+// 一票）——命中成人关键词/qui 正则但有豆瓣 → 放行 adult 段继续查禁转/
+// 组/用户词。无豆瓣=不能证明非色情=保守拦（与 gate nil detector 同哲学）。
+func (c *Checker) checkFullWithDouban(ctx context.Context, title, subtitle string, scope CheckScope, opts CheckOptions) *Result {
+	isMusic := opts.IsMusic
 
 	// §56.39: 从 DB 加载规则并按 scope 过滤（缓存 5 分钟）
 	adult, forbidden, group := c.getFilteredRules(ctx, scope)
@@ -204,12 +220,21 @@ func (c *Checker) checkFull(ctx context.Context, title, subtitle string, scope C
 				if isChineseFalsePositive(title, kw) || isChineseFalsePositive(subtitle, kw) {
 					continue
 				}
+				// §59.638: 豆瓣放行（用户定案：豆瓣不收录色情+PT 非色情发布必带
+				// 豆瓣——领域权威一票。命中词+有豆瓣=非色情·跳过 adult 段）
+				if opts.HasDouban {
+					goto forbiddenCheck
+				}
 				return &Result{Passed: false, Reason: kw, Category: "adult"}
 			}
 		}
 
 		// qui 精确正则检测（JAV 番号 / 日期格式 / XXX 关键词），补充关键词无法覆盖的结构化模式
 		if matched, reason := DetectAdult(title, subtitle); matched {
+			// §59.638: A2 同款豆瓣放行（一致性——日期格式正则本身有误伤面）
+			if opts.HasDouban {
+				goto forbiddenCheck
+			}
 			return &Result{Passed: false, Reason: reason, Category: "adult"}
 		}
 	}
@@ -251,6 +276,17 @@ func (c *Checker) CheckWithSite(ctx context.Context, title, siteName string, isM
 	return c.checkSite(ctx, title, siteName)
 }
 
+// CheckWithSiteOpts §59.638: 带 CheckOptions 的站点检查（豆瓣判据入口——
+// 调用方传 meta.DoubanURL != ""）。checkSite 独立第二段不受豆瓣影响
+// （馒头 adult 类目黑名单双保险保持）。
+func (c *Checker) CheckWithSiteOpts(ctx context.Context, title, siteName string, opts CheckOptions) *Result {
+	r := c.checkFullWithDouban(ctx, title, "", ScopePublish, opts)
+	if !r.Passed {
+		return r
+	}
+	return c.checkSite(ctx, title, siteName)
+}
+
 func (c *Checker) checkSite(ctx context.Context, title, siteName string) *Result {
 
 	if siteName == "" {
@@ -279,6 +315,9 @@ func (c *Checker) checkSite(ctx context.Context, title, siteName string) *Result
 	return Pass
 }
 
+// CheckWithTask（辅种域）§59.638 注：辅种 title 级检查——无 metadata 上下文
+// （豆瓣判据 false=保守拦·等同现状零回归。辅种任务的站点黑名单/关键词
+// 排除继续生效——辖域正交）。
 func (c *Checker) CheckWithTask(ctx context.Context, title string, task *model.ReseedTask) *Result {
 	r := c.checkFull(ctx, title, "", ScopeReseed)
 	if !r.Passed {

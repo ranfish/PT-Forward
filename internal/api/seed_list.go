@@ -6,6 +6,7 @@ package api
 // 行为锚：seed_list_filter_test.go 九态+observing（拆分前后同绿）。
 
 import (
+	"github.com/ranfish/pt-forward/internal/compliance"
 	"context"
 	"fmt"
 	"net/http"
@@ -509,6 +510,7 @@ func (h *PublishTorrentsHandler) buildSeedListItems(r *http.Request, sc *seedLis
 		}
 		if meta != nil {
 			item["site_name"] = meta.SiteName
+			item["douban_url"] = meta.DoubanURL // §59.638: compliance 豆瓣判据数据传递
 			item["title"] = meta.Title
 			item["subtitle"] = meta.Subtitle
 			item["poster"] = meta.Poster
@@ -732,7 +734,10 @@ func (h *PublishTorrentsHandler) refinePageCompliance(ctx context.Context, items
 		// §59.578: 跳过清单=禁转+不支持（原 no_mapping 位——
 		// compliance 精化跳过未获取族·防双重覆盖）
 		if status != "forbidden" && status != "unsupported" {
-			if r2 := h.complianceChecker.CheckWithSite(ctx, name, siteName, clusterIsMusic(item)); r2 != nil && !r2.Passed {
+			// §59.638: 豆瓣判据（item 的 meta.DoubanURL 传递——无 meta 行
+			// 为空串=hasDouban false=保守拦·等同现状零回归）
+			douban, _ := item["douban_url"].(string)
+			if r2 := h.complianceChecker.CheckWithSiteOpts(ctx, name, siteName, CheckOpts(clusterIsMusic(item), douban)); r2 != nil && !r2.Passed {
 				item["status"] = "system_forbidden"
 			}
 		}
@@ -747,7 +752,9 @@ func (h *PublishTorrentsHandler) finalizeSeedList(r *http.Request, items []map[s
 		for _, item := range items {
 			name, _ := item["name"].(string)
 			siteName, _ := item["site_name"].(string)
-			if r2 := h.complianceChecker.CheckWithSite(r.Context(), name, siteName, clusterIsMusic(item)); r2 != nil && !r2.Passed {
+			// §59.638: 豆瓣判据（同 refine）
+			douban, _ := item["douban_url"].(string)
+			if r2 := h.complianceChecker.CheckWithSiteOpts(r.Context(), name, siteName, CheckOpts(clusterIsMusic(item), douban)); r2 != nil && !r2.Passed {
 				item["status"] = "system_forbidden"
 				filtered = append(filtered, item)
 			}
@@ -1002,4 +1009,12 @@ func (h *PublishTorrentsHandler) selfHealPending(ctx context.Context, q listSeed
 		return 0
 	}
 	return len(rows)
+}
+
+// CheckOpts §59.638: compliance 检查项构造（音乐+豆瓣判据）。
+func CheckOpts(isMusic bool, doubanURL string) compliance.CheckOptions {
+	return compliance.CheckOptions{
+		IsMusic:   isMusic,
+		HasDouban: doubanURL != "",
+	}
 }

@@ -101,6 +101,12 @@ func (h *PublishTorrentsHandler) runMainlinePTGen(ctx context.Context, meta *mod
 	if result.PosterURL != "" {
 		updates["poster"] = result.PosterURL
 	}
+	// §59.638: ptgen 回填豆瓣链接（只填空列——对齐手动链 :236「非空不覆盖
+	// 尊重源站/用户编辑」语义。主案 499080 形态：字段区+词条区提取均空但
+	// ptgen 标题兜底查到 → result.DoubanURL 回填 → compliance 豆瓣判据可读）
+	if result.DoubanURL != "" && meta.DoubanURL == "" {
+		updates["douban_url"] = result.DoubanURL
+	}
 	if uErr := h.db.WithContext(ctx).Model(&model.TorrentMetadata{}).
 		Where("info_hash = ? AND site_name = ?", meta.InfoHash, meta.SiteName).
 		Updates(updates).Error; uErr != nil {

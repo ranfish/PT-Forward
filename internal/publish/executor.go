@@ -10,6 +10,7 @@
 package publish
 
 import (
+	"github.com/ranfish/pt-forward/internal/compliance"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -163,7 +164,11 @@ func (e *PublishExecutor) preflightNoTransfer(ctx context.Context, meta *model.T
 	if e.pipe.complianceChecker != nil {
 		// §59.489: 音乐种分流（音乐不存在成人内容·用户定案——School Rumble
 		// 案 [YYYY.MM.DD] 日期前缀误判 bracket_date）。禁转词/组保留。
-		if r := e.pipe.complianceChecker.CheckWithSite(ctx, meta.Title, sourceSite, metadata.HasMusic(meta.DetailSourceJSON)); r != nil && !r.Passed {
+		// §59.638: 豆瓣判据（发布链 meta 在手——hasDouban=meta.DoubanURL 非空）
+		if r := e.pipe.complianceChecker.CheckWithSiteOpts(ctx, meta.Title, sourceSite, compliance.CheckOptions{
+			IsMusic:   metadata.HasMusic(meta.DetailSourceJSON),
+			HasDouban: meta.DoubanURL != "",
+		}); r != nil && !r.Passed {
 			return true, fmt.Sprintf("系统禁转（compliance %s）：%s", r.Category, r.Reason)
 		}
 	}

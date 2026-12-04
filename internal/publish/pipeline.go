@@ -644,6 +644,8 @@ func (p *Pipeline) CheckPublishEligibility(ctx context.Context, candidate *model
 	if p.complianceChecker == nil {
 		return false, "compliance checker 未装配（装配点 main.go——初始化缺陷）"
 	}
+	// §59.638: candidate 级无 meta——豆瓣判据 false（保守拦·等同现状零回归；
+	// 发布链 executor 级（meta 在手）有豆瓣放行——两层的辖域分工）
 	if result := p.complianceChecker.CheckWithSite(ctx, candidate.TorrentName, candidate.SourceSite); !result.Passed {
 		return false, fmt.Sprintf("compliance_blocked:%s — %s", result.Category, result.Reason)
 	}
