@@ -202,7 +202,9 @@ func (e *PublishExecutor) Execute(ctx context.Context, in ExecuteInput) *Execute
 	// ① 簇数据（ResourceResolver——数据权威层出口）
 	rv := e.resolver.ResolveResource(ctx, in.InfoHash)
 	if rv == nil || rv.Meta == nil {
-		return fail("ineligible", "资源无元数据（未获取）")
+		// 用户定案文案（249 案：种子已删场景「未获取」误导——统一为
+		// 「资源不存在」指向下载器自查·覆盖未获取/已删两态）
+		return fail("ineligible", "资源不存在，请自行检查下载器")
 	}
 	meta := rv.Meta
 
