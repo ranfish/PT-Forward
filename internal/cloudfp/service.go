@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ranfish/pt-forward/internal/httpclient"
 	"github.com/ranfish/pt-forward/internal/model"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -176,6 +177,10 @@ func (s *Service) isEnabled() bool {
 	return s.config != nil && s.config.Enabled
 }
 
+// maxRespBodySize 云端指纹服务响应读上限（1 MiB·原内联 1<<20 提常量——
+// 附录A 命名常量精神）。
+const maxRespBodySize = 1 << 20
+
 func (s *Service) doRequest(ctx context.Context, method, path string, body []byte) ([]byte, error) {
 	baseURL := s.getBaseURL()
 	if baseURL == "" {
@@ -212,7 +217,13 @@ func (s *Service) doRequest(ctx context.Context, method, path string, body []byt
 			return nil, lastErr
 		}
 
-		respBody, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		respBody, err := io.ReadAll(io.LimitReader(resp.Body, maxRespBodySize))
+		// 审计 51 精读核验（51 篇清单外新发现）：读满上限时残余 body 未排空
+		// →连接不可复用（09 铁律「ReadBody+DrainBody 成对」漏网点——09 收编
+		// 17 处裸 ReadAll 时此处因带 LimitReader 漏网）。排空保连接复用。
+		if len(respBody) >= maxRespBodySize {
+			httpclient.DrainBody(resp)
+		}
 		_ = resp.Body.Close()
 
 		if err != nil {
