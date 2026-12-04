@@ -501,6 +501,11 @@ func (h *PublishTorrentsHandler) reactivateAutoPublishForHash(ctx context.Contex
 			Updates(map[string]interface{}{
 				"status":     "waiting_artifacts",
 				"updated_at": time.Now(),
+				// 回归审核修⑤：清 detail——旧 forbidden 残留会挡掉后续
+				// updateStatus 的 note 落库（len(details)==0 才 append）·
+				// 复活后的流转原因可溯性全丢+done 后显示误导。清空后
+				// 复查轮新状态按空 detail 正常追加。
+				"detail": "",
 			}).Error; err != nil {
 			h.logger.Warn("reactivate auto-publish record failed",
 				zap.Uint("id", recs[i].ID), zap.Error(err))

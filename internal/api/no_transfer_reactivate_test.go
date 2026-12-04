@@ -62,6 +62,10 @@ func TestReactivateAutoPublish_ForbiddenRevived(t *testing.T) {
 	if rec.Status != "waiting_artifacts" {
 		t.Errorf("R1: forbidden 烙印应复活为 waiting_artifacts·got %q", rec.Status)
 	}
+	// 回归审核修⑤：detail 应清空（旧残留挡后续 note 落库——流转可溯性）
+	if rec.Detail != "" {
+		t.Errorf("R1: 复活应清 detail（防残留挡 note）·got %q", rec.Detail)
+	}
 }
 
 // R2（精确区分）：unsupported 烙印不复活（§59.578 尊重不重试）。
