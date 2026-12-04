@@ -61,6 +61,7 @@
 
 - **证据**：
   - `internal/cookiecloud/sync.go:89-99`：保存 history 失败仅日志；`getConfig` 失败时 `if saveErr := s.db.Save(history).Error; err != nil { ... }` 使用了错误的变量判断（`err` 而非 `saveErr`）。
+  - **补充深读结论（2026-12-04 复核后）**：深读 `internal/cookiecloud/sync.go:89-99` 确认——`saveErr` 命名虽意图区分 DB 错误，但条件判断误用了外层 `err`，导致保存失败的判断走错变量，属同步可靠性缺陷；另 `sync.go:140-199,235-317` 多处 Save/Update/Create 错误未检查。
   - `internal/cookiecloud/sync.go:140-199`：多个 `s.db.Save(history)`/`Update` 错误未检查；站点 cookie 更新失败仅计入 skipped。
   - `internal/cookiecloud/sync.go:235-317`：`SyncFromEncrypted` 中 Create/Save/Find 多处错误未检查。
   - `internal/cookiecloud/server.go:170-189`：更新 `last_encrypted` 的 DB 错误未检查；`scheduleDebouncedSync` 无法感知后续失败。
