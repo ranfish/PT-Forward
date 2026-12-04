@@ -1,0 +1,109 @@
+# 76 业务链15：CookieCloud同步
+
+- **状态**：**初审完成（2026-12-04）——待开发整改；仅代码精读与文档审计，未改生产代码**
+- **日期**：2026-12-04
+- **基线**：`452fd46a`（`main`，本地工作区）
+- **审计范围**：CookieCloud 配置/同步/测试/历史 API、内置推送端（`/cookiecloud/update`、`/cookiecloud/get/:uuid`）、同步服务（远程拉取/本地解密/站点 cookie 写回/周期循环）。
+- **审计方法**：只读精读 + 代码实证；未运行测试、未实机访问 CookieCloud 服务、未改生产代码。
+- **不纳入（仅记依赖）**：站点 cookie 实际登录有效性验证、前端 CookieCloud 页面交互、浏览器插件协议兼容性细节。
+
+> 本文为代码质量/安全设计审计结论，不是渗透测试报告。行号为基线快照，实施前请重新定位。
+
+## 1. 结论摘要
+
+| 编号 | 问题 | 处置 | 依据 |
+|---|---|---:|---|
+| V-01 | 内置 CookieCloud 推送/读取端点直接暴露且无认证，`GET /cookiecloud/get/:uuid` 可按 UUID 取回加密密文 | 待修 | `router.go:563-568`；`cookiecloud/server.go:55-210` |
+| V-02 | 管理 API 路由仅挂 `rateLimitMW`，且 `GET config` 直接回传明文 `password` 与 `lastEncrypted` 存在标识信息 | 待修 | `router.go:608-616`；`cookiecloud_handler.go:61-105` |
+| V-03 | CookieCloud 同步会将解密后的 cookie 明文写入站点表，但同步链缺少细粒度审计/脱敏与最小暴露控制 | 待评估 | `sync.go:102-199,248-317`；`cookiecloud_handler.go:190-208` |
+| V-04 | 多处 DB/保存错误被忽略或弱处理，失败时仍可能返回/记录不完整状态 | 待评估 | `sync.go:89-199,235-334`；`server.go:170-189` |
+| V-05 | 远程 serverURL 未做 SSRF/协议限制（注释明确跳过），测试/同步会由服务端发起请求 | 待评估 | `cookiecloud_handler.go:107-188,256-305`；`client.go:142-176` |
+
+## 2. 审计边界与信任模型
+
+- **管理接口**：`/api/v1/cookiecloud/*` 由 `rateLimitMW` 暴露（`router.go:608-616`）。
+- **内置服务端接口**：`/cookiecloud/update`、`/cookiecloud/get/*` 在启用 server 时直接挂到 mux，无 `authMW/rateLimitMW`（`router.go:563-568`）；设计上用于浏览器插件推送/拉取。
+- **敏感数据**：CookieCloud password、加密 payload、解密后的站点 cookie 均为高敏感凭据材料。
+
+## 3. 重点发现
+
+### 3.1 V-01（高 · 待修）内置端点未认证暴露，密文可被 UUID 读取
+
+- **证据**：
+  - `internal/api/router.go:563-568`：`/cookiecloud/update` 与 `/cookiecloud/get/` 直接 `mux.Handle` 到 `cookiecloudServer`，未包鉴权/限流中间件。
+  - `internal/cookiecloud/server.go:67-87`：`ServeHTTP` 仅按路径/方法分发。
+  - `internal/cookiecloud/server.go:191-219`：`handleGet` 从 URL 末段取 `uuid`，命中 `store` 即返回 `encrypted` 密文 JSON，无认证、无来源校验。
+  - `internal/cookiecloud/server.go:89-189`：`handleUpdate` 虽要求配置存在、模式为 builtin、UUID 与配置一致，但仍是未认证公网可达写入口（依赖 UUID 知识匹配）。
+- **影响**：知道或猜测到 UUID 的攻击者可直接拉取加密密文；未认证写入口也扩大了探测/滥用面。即使密文仍需 password 解密，也违反“凭据材料最小暴露”原则，并增加离线破解/误配置泄露风险。
+- **建议方向**：为 `/cookiecloud/*` 增加访问控制（独立 token/来源限制/仅内网监听/反向代理 ACL）；至少对 GET 禁止返回密文或要求额外认证；补充速率限制与失败告警。
+
+### 3.2 V-02（中 · 待修）配置接口保护不足且回传敏感字段
+
+- **证据**：
+  - `internal/api/router.go:608-616`：管理接口仅 `rateLimitMW`。
+  - `internal/api/cookiecloud_handler.go:61-105`：`GET /config` 返回 `serverUrl/uuid/syncEnabled/.../hasPassword`，同时直接返回 `"password": cfg.Password`。
+  - `internal/api/cookiecloud_handler.go:107-188`：更新配置可修改 serverURL、UUID、password、mode、syncEnabled 等；仅记录 `update_config` 审计，无旧值/新值摘要（且不应记录明文）。
+  - `internal/api/cookiecloud_handler.go:190-208`：手动同步失败返回通用消息，但接口本身无写保护中间件。
+- **影响**：任意已通过外层访问边界的调用方可读取 CookieCloud 明文密码（若接口被误暴露或会话被滥用）；配置变更也缺少强保护与可追溯性。
+- **建议方向**：GET 不回传明文 password（仅 `hasPassword`）；更新/同步/测试纳入写链路保护与审计；敏感字段变更做脱敏 diff 审计。
+
+### 3.3 V-03（中 · 待评估）同步链写入站点明文 cookie，缺少最小暴露控制
+
+- **证据**：
+  - `internal/cookiecloud/sync.go:102-199`：解密后按域名匹配 cookie，`CookiesToString` 拼接后直接 `Update("cookie", cookieStr)` 写入站点表。
+  - `internal/cookiecloud/sync.go:248-317`：内置推送同步同样明文写入站点 cookie。
+  - `internal/cookiecloud/client.go:216-226`：`CookiesToString` 生成 `name=value; ...` 明文串。
+  - `internal/api/cookiecloud_handler.go:190-208,256-305`：手动同步/测试会触发解密与远程请求；审计仅记录动作成功。
+- **影响**：这是功能所需，但扩大了敏感凭据在 DB、日志、排障流程中的暴露面；一旦后续日志/导出误打印站点 cookie，会造成二次泄露。
+- **建议方向**：明确 cookie 字段敏感级别；日志/审计/导出统一脱敏；必要时评估加密存储与按需解密（需兼容现有站点调用链）。
+
+### 3.4 V-04（低 · 待评估）错误处理存在吞没与不一致
+
+- **证据**：
+  - `internal/cookiecloud/sync.go:89-99`：保存 history 失败仅日志；`getConfig` 失败时 `if saveErr := s.db.Save(history).Error; err != nil { ... }` 使用了错误的变量判断（`err` 而非 `saveErr`）。
+  - `internal/cookiecloud/sync.go:140-199`：多个 `s.db.Save(history)`/`Update` 错误未检查；站点 cookie 更新失败仅计入 skipped。
+  - `internal/cookiecloud/sync.go:235-317`：`SyncFromEncrypted` 中 Create/Save/Find 多处错误未检查。
+  - `internal/cookiecloud/server.go:170-189`：更新 `last_encrypted` 的 DB 错误未检查；`scheduleDebouncedSync` 无法感知后续失败。
+- **影响**：同步历史可能缺失或不准确；配置已启用但实际未持久化/未同步时难以发现。
+- **建议方向**：统一检查并记录 DB 写错误；修正 `err/saveErr` 变量误用；关键失败返回明确状态。
+
+### 3.5 V-05（低 · 待评估）服务端主动请求缺少 SSRF 边界
+
+- **证据**：
+  - `internal/api/cookiecloud_handler.go:125-127`：注释明确“CookieCloud URL is user-configured (trusted input), skip SSRF validation”。
+  - `internal/cookiecloud/client.go:142-176`：`FetchAndDecrypt` 直接 `http.Client.Get(serverURL + "/get/" + uuid)`。
+  - `internal/api/cookiecloud_handler.go:256-305`：测试接口会触发该请求。
+- **影响**：若管理界面被滥用，可被用作向内网/元数据地址发起请求探测（SSRF）。风险取决于部署边界与谁能访问管理接口。
+- **建议方向**：至少限制 scheme 为 http/https、禁止 loopback/link-local/metadata/私网目标（按产品需求可配置白名单）；或明确仅允许可信域名。
+
+## 4. 已确认的正向控制
+
+| 控制点 | 结论 | 证据 |
+|---|---|---|
+| 内置 push 绑定配置 UUID/模式 | push 要求 config 存在、mode=builtin、UUID 匹配后才写入 | `cookiecloud/server.go:121-169` |
+| builtin 更新按主键精确写 | `last_encrypted` 使用 `Model(&cfg)` 按主键更新，避免全表写 | `server.go:170-173` |
+| 解密失败不直接写站点 cookie | 先解密 payload，成功后才遍历站点写 cookie | `sync.go:118-168,248-299` |
+| 同步历史记录 | 手动/自动同步创建 history 并记录 synced/skipped/errors | `sync.go:20-199` |
+| 周期循环有上下文退出 | `StartSyncLoop` 监听 `ctx.Done()` | `sync.go:389-424` |
+| 响应体读取限制 | push 请求体 `LimitReader` 50MB，JSON/解密流程有错误处理 | `server.go:89-119` |
+
+## 5. 建议整改顺序
+
+1. **先收口暴露面**：V-01、V-02（内置端点访问控制、config 不回传明文密码、写接口保护）。
+2. **补凭据最小暴露**：V-03（脱敏、导出/日志边界、存储策略评估）。
+3. **修可靠性与边界**：V-04、V-05（错误处理、SSRF 限制）。
+
+## 6. 验证建议（整改后）
+
+- **V-01**：未授权请求无法读取 `/cookiecloud/get/:uuid` 密文；合法插件推送仍可用；错误 UUID/未配置/非 builtin 有明确拒绝。
+- **V-02**：`GET /config` 不返回明文 password；配置更新/同步/测试具备写保护与审计。
+- **V-03**：日志、审计、导出中不出现明文 cookie/password；站点同步功能正常。
+- **V-04**：DB 保存失败可被观测且不会被误报成功；`saveErr` 判断修正后行为正确。
+- **V-05**：serverURL 指向内网/metadata/非法 scheme 时被拒绝（或按白名单策略处理）。
+
+## 7. 本次未覆盖
+
+- 未实测浏览器插件 push/get 协议兼容性与真实 CookieCloud 服务端交互。
+- 未验证站点 cookie 写入后的实际登录成功率。
+- 未审前端 CookieCloud 页面是否二次暴露 password/encrypted 字段。
+- 未做高频 push、超大 payload、并发同步的压力验证。
