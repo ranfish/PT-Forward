@@ -41,6 +41,8 @@ else
   git checkout -- . 2>/dev/null || true
   rm -f libavfilter/vf_dovi_reshape.c
   git apply "$REPO/patches/ffmpeg/ffmpeg-registration.patch"
+  # §59.634: CMCTV 形态非标 TS（DOVI 视频标 0x06 私有流）→改判 HEVC
+  git apply "$REPO/patches/ffmpeg/mpegts-dovi-private.patch"
   cp "$REPO/patches/ffmpeg/vf_dovi_reshape.c" libavfilter/
 
   rm -rf /tmp/ffsrc && mkdir -p /tmp/ffsrc && cd /tmp/ffsrc

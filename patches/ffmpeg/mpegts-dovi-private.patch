@@ -1,0 +1,32 @@
+diff --git a/libavformat/mpegts.c b/libavformat/mpegts.c
+index 8e6d175e9a..25f606cdc7 100644
+--- a/libavformat/mpegts.c
++++ b/libavformat/mpegts.c
+@@ -2530,6 +2530,27 @@ int ff_parse_mpeg2_descriptor(AVFormatContext *fc, AVStream *st, int stream_type
+                    dovi->dv_bl_signal_compatibility_id,
+                    dovi->dv_md_compression);
+ 
++            /* PT-Forward patch (§59.634): non-standard TS muxing (CMCTV form)
++             * tags the Dolby Vision video stream as stream_type=0x06 (PES
++             * private data) + DOVI descriptor, where the standard form is
++             * 0x24 (HEVC video). FFmpeg conservatively classifies it as
++             * Data(bin_data), so mpv/ffprobe see no video stream at all
++             * (fnos case: screenshot exits 2 with empty output). The DV base
++             * layer is HEVC (P5 / P8.bl), so reclassify the stream here.
++             * Guard is three-fold: stream_type 0x06 AND currently Data AND
++             * codec unset/bin_data (never touch known Data codecs such as
++             * KLV/VANC/ID3). */
++            if (stream_type == STREAM_TYPE_PRIVATE_DATA &&
++                st->codecpar->codec_type == AVMEDIA_TYPE_DATA &&
++                (st->codecpar->codec_id == AV_CODEC_ID_NONE ||
++                 st->codecpar->codec_id == AV_CODEC_ID_BIN_DATA)) {
++                st->codecpar->codec_type = AVMEDIA_TYPE_VIDEO;
++                st->codecpar->codec_id   = AV_CODEC_ID_HEVC;
++                av_log(fc, AV_LOG_INFO,
++                       "PT-Forward: DOVI descriptor on private-data stream, reclassified as HEVC video (profile %d)\n",
++                       dovi->dv_profile);
++            }
++
+             /* A Profile 7 dual-track EL stream points at its base layer via
+              * the descriptor's dependency_pid. Record a pending group entry,
+              * it will be resolved once all streams are available. */
