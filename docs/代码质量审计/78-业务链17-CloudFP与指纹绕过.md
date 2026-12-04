@@ -52,6 +52,7 @@
   - `internal/api/cloud_fp_handler.go:107-140`：直接使用 `cfg.BaseURL` 构造请求。
   - `internal/cloudfp/service.go:160-220`：`doRequest` 拼接 `baseURL + path` 发起请求，无 scheme/内网地址限制。
   - `internal/cloudfp/service.go:42-57`：reload 时仅设置 timeout，不校验 URL。
+  - **补充深读结论（2026-12-04 复核后）**：深读 `internal/cloudfp/service.go:42-57,160-220` 确认——`reload` 仅设置 timeout 而不校验 BaseURL；`doRequest` 直接拼接 `baseURL + path` 且不做 scheme/内网地址限制；与 V-02 的“token 掩码正确、凭据外送面由 BaseURL 控制”相互印证。
 - **影响**：管理面被滥用时可探测内网服务（SSRF）；也可能把 token 发到不可信目标。
 - **建议方向**：校验 URL（https、禁止 loopback/link-local/私网/metadata）；或采用允许列表。
 
