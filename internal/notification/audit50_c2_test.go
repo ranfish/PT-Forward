@@ -149,7 +149,7 @@ func TestAudit50_C2_BatchTTL(t *testing.T) {
 
 	ag := &Aggregator{
 		batchBuf:  map[uint][]batchEntry{},
-		digestBuf: map[uint][]model.FormattedMessage{},
+		digestBuf: map[uint][]digestEntry{},
 		logger:    zap.NewNop(),
 		nowFn:     func() time.Time { return fakeNow },
 		flushFn: func(ctx context.Context, id uint, msg model.FormattedMessage) {

@@ -49,4 +49,7 @@ type FormattedMessage struct {
 	Title   string `json:"title"`
 	Message string `json:"message"`
 	Level   string `json:"level"`
+	// 审计 50 刀3（D-2·U-P2-1）：优先级 1=高/2=中/3=低。
+	// 零值时按 Level 推导（error→1/warn→2/其余→3）——见 Service.effectivePriority。
+	Priority int `json:"priority"`
 }

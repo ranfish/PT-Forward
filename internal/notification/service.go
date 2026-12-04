@@ -2,6 +2,7 @@ package notification
 
 import (
 	"context"
+	"sync"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -30,14 +31,29 @@ type Service struct {
 	// 审计 50 刀2（§16.3b.8）：聚合引擎（batch/digest 三档+Flush）+全局默认模式。
 	aggregator *Aggregator
 	defaults   map[string]string
+
+	// 审计 50 刀3（D-1/D-3）：去重缓存（key=event:resourceID·TTL 清理）+
+	// per-channel 限流（投递失败计数窗口——#422 语义）。
+	dedupMu    sync.Mutex
+	dedupMap   map[string]time.Time
+	rateLimit  map[uint]*rateWindow
+}
+
+// rateWindow D-3：per-channel 投递窗口（MaxErrorsPerHour 小时内失败计数
+// 限流——设计 #422「Allow 不再接收 level 参数（限流改为投递失败计数）」）。
+type rateWindow struct {
+	fails      int
+	windowStart time.Time
 }
 
 func NewService(db *gorm.DB, logger *zap.Logger) *Service {
 	s := &Service{
-		db:       db,
-		logger:   logger,
-		client:   &http.Client{Timeout: 15 * time.Second},
-		defaults: map[string]string{}, // 全局默认模式（空=全 realtime——设置侧接线）
+		db:        db,
+		logger:    logger,
+		client:    &http.Client{Timeout: 15 * time.Second},
+		defaults:  map[string]string{}, // 全局默认模式（空=全 realtime——设置侧接线）
+		dedupMap:  map[string]time.Time{},
+		rateLimit: map[uint]*rateWindow{},
 	}
 	// 刀2：聚合引擎（flushFn 闭包=通道查找+健康门+failover+sendToChannel+record）
 	s.aggregator = newAggregator(logger, nil, s.flushAggregated)
@@ -87,6 +103,7 @@ func (s *Service) flushAggregated(ctx context.Context, channelID uint, msg model
 		s.resetFailures(ctx, &ch)
 	} else {
 		s.incrementFailures(ctx, &ch)
+		s.recordRateFail(ch.ID) // D-3：聚合 flush 失败同样计数
 	}
 }
 
@@ -181,6 +198,14 @@ func (s *Service) Dispatch(ctx context.Context, event string, msg model.Formatte
 		return err
 	}
 
+	// 审计 50 刀3（D-1）：通知去重——event:resourceID 键 TTL 窗口内跳过
+	// （U-P1-7）。**入口级一次判定**（非 channel 循环内——循环内会让第二
+	// 个通道把第一个通道的正常投递误判为重复〔fan-out bug〕）。resourceID
+	// 取 msg.Title——FormattedMessage 无独立资源 ID 字段·Title 是现成唯一维度。
+	if s.isDuplicate(event, msg.Title) {
+		return nil
+	}
+
 	var lastErr error
 	for i := range channels {
 		ch := &channels[i]
@@ -188,6 +213,18 @@ func (s *Service) Dispatch(ctx context.Context, event string, msg model.Formatte
 			continue
 		}
 		if !ch.Healthy {
+			continue
+		}
+		// 审计 50 刀3（D-2）：优先级过滤——U-P2-1 原文
+		// 「if msg.Priority > ch.MinPriority { skip }」：数值小=紧急（1=高），
+		// MinPriority=该通道可接收的最低重要性（default 3=全收）。
+		if s.effectivePriority(msg) > ch.MinPriority {
+			continue
+		}
+		// 审计 50 刀3（D-3）：per-channel 限流——小时窗口失败计数超
+		// MaxErrorsPerHour → 跳过（#422 投递失败计数语义·非请求计数）。
+		if !s.allowByRate(ch) {
+			s.logger.Warn("通知被限流", zap.String("channel", ch.Name), zap.String("event", event))
 			continue
 		}
 		if s.inQuietHours(ch) {
@@ -210,6 +247,7 @@ func (s *Service) Dispatch(ctx context.Context, event string, msg model.Formatte
 			} else {
 				lastErr = notifyError(ErrNotifyChannel, fmt.Sprintf("%s: %s", ch.Name, errMsg), nil)
 				s.incrementFailures(ctx, ch)
+				s.recordRateFail(ch.ID) // D-3：投递失败计数（#422 窗口限流联动）
 			}
 		}
 	}
@@ -513,4 +551,80 @@ func calcDingTalkSign(timestamp int64, secret string) string {
 func (s *Service) CleanupHistory(ctx context.Context, retainDays int) error {
 	repo := NewRepository(s.db)
 	return repo.CleanupOldHistory(ctx, retainDays)
+}
+
+
+// isDuplicate D-1（U-P1-7）：event:resourceID 去重（TTL 窗口 10min——短窗
+// 防轰炸·非长窗防重发。成功投递后不清理〔通知场景允许周期性重复〕——
+// 只有 TTL 到期自然过期）。
+const dedupTTL = 10 * time.Minute
+
+func (s *Service) isDuplicate(event, resourceID string) bool {
+	if resourceID == "" {
+		return false
+	}
+	key := event + ":" + resourceID
+	s.dedupMu.Lock()
+	defer s.dedupMu.Unlock()
+	now := time.Now()
+	// 顺路清理过期（惰性清理——零后台 goroutine）
+	for k, t := range s.dedupMap {
+		if now.Sub(t) > dedupTTL {
+			delete(s.dedupMap, k)
+		}
+	}
+	if t, ok := s.dedupMap[key]; ok && now.Sub(t) < dedupTTL {
+		return true
+	}
+	s.dedupMap[key] = now
+	return false
+}
+
+// allowByRate D-3（#422）：per-channel 小时窗口失败计数限流。
+// 语义：过去 1h 内失败次数 >= MaxErrorsPerHour → 拒绝（保护通道不被
+// 持续失败轰炸——与健康的连续 5 次不同维度〔连续=快速熔断·窗口=慢速保护〕）。
+func (s *Service) allowByRate(ch *model.NotificationChannel) bool {
+	if ch.MaxErrorsPerHour <= 0 {
+		return true // 零=不限
+	}
+	s.dedupMu.Lock()
+	defer s.dedupMu.Unlock()
+	now := time.Now()
+	rw, ok := s.rateLimit[ch.ID]
+	if !ok {
+		s.rateLimit[ch.ID] = &rateWindow{windowStart: now}
+		return true
+	}
+	if now.Sub(rw.windowStart) > time.Hour {
+		rw.fails = 0
+		rw.windowStart = now
+	}
+	return rw.fails < ch.MaxErrorsPerHour
+}
+
+// recordRateFail D-3：失败计数（incrementFailures 调用侧联动——非公开 API）。
+func (s *Service) recordRateFail(channelID uint) {
+	s.dedupMu.Lock()
+	defer s.dedupMu.Unlock()
+	if rw, ok := s.rateLimit[channelID]; ok {
+		rw.fails++
+	}
+}
+
+
+// effectivePriority D-2（U-P2-1）：Priority 非零用原值；零值按 Level 推导
+// （error→1 高/warn→2 中/其余→3 低）。设计原文「默认 2」是无 level 信号的
+// 兜底——本实现 level 感知推导（error 通知在任何严格通道不被降级）。
+func (s *Service) effectivePriority(msg model.FormattedMessage) int {
+	if msg.Priority != 0 {
+		return msg.Priority
+	}
+	switch msg.Level {
+	case "error":
+		return 1
+	case "warn", "warning":
+		return 2
+	default:
+		return 3
+	}
 }

@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"text/template"
 	"time"
 
 	"github.com/ranfish/pt-forward/internal/model"
@@ -33,10 +34,34 @@ import (
 type Aggregator struct {
 	mu           sync.Mutex
 	batchBuf     map[uint][]batchEntry // channelID → batch 缓冲
-	digestBuf    map[uint][]model.FormattedMessage
+	digestBuf    map[uint][]digestEntry
+	digestTpl    map[uint]string // channelID → DigestTemplate 快照（D-7·buffer 时取最新）
 	logger       *zap.Logger
 	nowFn        func() time.Time // §59.292 时钟注入（测试 flake 修复）
 	flushFn      func(ctx context.Context, channelID uint, msg model.FormattedMessage) // 发送注入（Service 闭包：查通道+健康门+failover+sendToChannel+record）
+}
+
+// digestEntry D-7：digest 条目带时间戳（U-P1-2 模板 {{.TimeRange}} 数据源）。
+type digestEntry struct {
+	msg     model.FormattedMessage
+	addedAt time.Time
+}
+
+// digestTplData D-7（U-P1-2）：digest 自定义模板数据结构（对齐设计模板字段）。
+type digestTplData struct {
+	TimeRange string
+	Total     int
+	Groups    []digestGroup
+}
+
+type digestGroup struct {
+	EventType string
+	Count     int
+	Items     []digestItem
+}
+
+type digestItem struct {
+	Title string
 }
 
 type batchEntry struct {
@@ -54,7 +79,8 @@ func newAggregator(logger *zap.Logger, nowFn func() time.Time,
 	}
 	return &Aggregator{
 		batchBuf:  make(map[uint][]batchEntry),
-		digestBuf: make(map[uint][]model.FormattedMessage),
+		digestBuf: make(map[uint][]digestEntry),
+		digestTpl: make(map[uint]string),
 		logger:    logger,
 		nowFn:     nowFn,
 		flushFn:   flushFn,
@@ -124,7 +150,8 @@ func (a *Aggregator) bufferBatch(ch *model.NotificationChannel, msg model.Format
 
 func (a *Aggregator) bufferDigest(ch *model.NotificationChannel, msg model.FormattedMessage) {
 	a.mu.Lock()
-	a.digestBuf[ch.ID] = append(a.digestBuf[ch.ID], msg)
+	a.digestBuf[ch.ID] = append(a.digestBuf[ch.ID], digestEntry{msg: msg, addedAt: a.nowFn()})
+	a.digestTpl[ch.ID] = ch.DigestTemplate // D-7：模板快照（最新配置生效）
 	a.mu.Unlock()
 }
 
@@ -161,30 +188,44 @@ func (a *Aggregator) FlushBatch(ctx context.Context, channelID uint) {
 // 定时触发（digestIntervalMin·调用方管理定时器）或 Close 时。
 func (a *Aggregator) FlushDigest(ctx context.Context) {
 	a.mu.Lock()
-	// 快照+清空（digest 全通道 flush）
-	buffers := make(map[uint][]model.FormattedMessage, len(a.digestBuf))
+	// 快照+清空（digest 全通道 flush——模板快照同批带走）
+	buffers := make(map[uint][]digestEntry, len(a.digestBuf))
 	for k, v := range a.digestBuf {
 		buffers[k] = v
 	}
-	a.digestBuf = make(map[uint][]model.FormattedMessage)
+	tpls := make(map[uint]string, len(a.digestTpl))
+	for k, v := range a.digestTpl {
+		tpls[k] = v
+	}
+	a.digestBuf = make(map[uint][]digestEntry)
 	a.mu.Unlock()
 
-	for chID, msgs := range buffers {
-		if len(msgs) == 0 {
+	for chID, entries := range buffers {
+		if len(entries) == 0 {
 			continue
 		}
-		msg := a.buildDigestMessage(msgs)
+		msg := a.buildDigestMessage(entries, tpls[chID])
 		a.flushToChannel(ctx, chID, msg)
 	}
 }
 
 // buildDigestMessage U-P1-2 digest 模板：按事件分组+统计摘要。
-func (a *Aggregator) buildDigestMessage(msgs []model.FormattedMessage) model.FormattedMessage {
-	// 按事件（msg.Level 作事件键——FormattedMessage 无独立 event 字段·
-	// Level 是现成分组维度）分组
+// D-7：tplStr 非空 → text/template 渲染 digestTplData（对齐设计模板字段
+// TimeRange/Groups[].EventType/Count/Items[].Title）——渲染失败 fallback
+// 内置模板（warn 日志·不丢通知）。
+func (a *Aggregator) buildDigestMessage(entries []digestEntry, tplStr string) model.FormattedMessage {
+	title := fmt.Sprintf("通知摘要（%d 条）", len(entries))
+
+	if tplStr != "" {
+		if msg, ok := a.renderDigestTemplate(tplStr, entries, title); ok {
+			return msg
+		}
+	}
+
+	// 内置模板（无自定义/渲染失败 fallback）
 	groups := map[string][]model.FormattedMessage{}
-	for _, m := range msgs {
-		groups[m.Level] = append(groups[m.Level], m)
+	for _, e := range entries {
+		groups[e.msg.Level] = append(groups[e.msg.Level], e.msg)
 	}
 	keys := make([]string, 0, len(groups))
 	for k := range groups {
@@ -193,7 +234,7 @@ func (a *Aggregator) buildDigestMessage(msgs []model.FormattedMessage) model.For
 	sort.Strings(keys)
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "📊 通知摘要（共 %d 条）\n", len(msgs))
+	fmt.Fprintf(&b, "📊 通知摘要（共 %d 条）\n", len(entries))
 	for _, k := range keys {
 		items := groups[k]
 		fmt.Fprintf(&b, "\n【%s】%d 条\n", k, len(items))
@@ -206,10 +247,61 @@ func (a *Aggregator) buildDigestMessage(msgs []model.FormattedMessage) model.For
 		}
 	}
 	return model.FormattedMessage{
-		Title:   fmt.Sprintf("通知摘要（%d 条）", len(msgs)),
+		Title:   title,
 		Message: b.String(),
 		Level:   "info",
 	}
+}
+
+// renderDigestTemplate D-7：自定义模板渲染（失败=false→调用方 fallback）。
+func (a *Aggregator) renderDigestTemplate(tplStr string, entries []digestEntry, fallbackTitle string) (model.FormattedMessage, bool) {
+	groups := map[string][]model.FormattedMessage{}
+	for _, e := range entries {
+		groups[e.msg.Level] = append(groups[e.msg.Level], e.msg)
+	}
+	keys := make([]string, 0, len(groups))
+	for k := range groups {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+
+	// TimeRange：首末条目时间（无条目防御——调用方已保证非空）
+	timeRange := ""
+	if len(entries) > 0 {
+		first, last := entries[0].addedAt, entries[len(entries)-1].addedAt
+		if last.Before(first) {
+			first, last = last, first
+		}
+		timeRange = first.Format("01-02 15:04") + " ~ " + last.Format("15:04")
+	}
+
+	data := digestTplData{
+		TimeRange: timeRange,
+		Total:     len(entries),
+	}
+	for _, k := range keys {
+		g := digestGroup{EventType: k, Count: len(groups[k])}
+		for _, m := range groups[k] {
+			g.Items = append(g.Items, digestItem{Title: m.Title})
+		}
+		data.Groups = append(data.Groups, g)
+	}
+
+	tpl, err := template.New("digest").Parse(tplStr)
+	if err != nil {
+		a.logger.Warn("digest template parse failed, fallback builtin", zap.Error(err))
+		return model.FormattedMessage{}, false
+	}
+	var b strings.Builder
+	if err := tpl.Execute(&b, data); err != nil {
+		a.logger.Warn("digest template execute failed, fallback builtin", zap.Error(err))
+		return model.FormattedMessage{}, false
+	}
+	return model.FormattedMessage{
+		Title:   fallbackTitle,
+		Message: b.String(),
+		Level:   "info",
+	}, true
 }
 
 // flushToChannel 发送汇总消息（flushFn=Service 闭包：查通道+健康门+failover+sendToChannel+record）。
