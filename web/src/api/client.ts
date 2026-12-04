@@ -1,5 +1,6 @@
 import axios from 'axios'
 import router from '@/router'
+import { disconnectNotificationStream } from '@/composables/useNotificationToast'
 import i18n from '@/composables/useI18n'
 
 const client = axios.create({
@@ -86,6 +87,8 @@ client.interceptors.response.use(
           failRefreshQueue(refreshErr)
           localStorage.removeItem('pt-forward-access-token')
           localStorage.removeItem('pt-forward-refresh-token')
+          // 回归审核修②：401 断通知流（防旧 token SSE 死循环重连）
+          disconnectNotificationStream()
           router.push({ name: 'Login' })
         }
       } else {
@@ -94,6 +97,8 @@ client.interceptors.response.use(
         failRefreshQueue(error)
         localStorage.removeItem('pt-forward-access-token')
         localStorage.removeItem('pt-forward-refresh-token')
+        // 回归审核修②：401 断通知流（防旧 token SSE 死循环重连）
+        disconnectNotificationStream()
         router.push({ name: 'Login' })
       }
     }

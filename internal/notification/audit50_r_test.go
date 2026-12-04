@@ -163,3 +163,41 @@ func TestAudit50_R5_AllWildcard(t *testing.T) {
 		t.Errorf("R5: Events=\"all\" 应通配全收·got %d", got)
 	}
 }
+
+// R6（修④·flush 静默门）：夜间 quiet hours 时聚合 flush 被压制
+// （记 history suppressed·不发送——用户 QuietHours 配置不被 digest 绕过）。
+func TestAudit50_R6_FlushQuietHours(t *testing.T) {
+	svc, db := newAudit50Service(t)
+
+	var calls int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&calls, 1)
+	}))
+	defer srv.Close()
+	svc.client = srv.Client()
+
+	// 通道配静默时段=全天（00:00-23:59——恒压制）
+	db.Create(&model.NotificationChannel{
+		Name: "quiet", Type: "webhook", Enabled: true, Healthy: true,
+		Config: fmt.Sprintf(`{"url":"%s"}`, srv.URL), Events: "*",
+		QuietHoursStart: "00:00", QuietHoursEnd: "23:59",
+	})
+	var ch model.NotificationChannel
+	db.First(&ch, "name = ?", "quiet")
+
+	// 直接调 flushAggregated（聚合 flush 闭包路径）
+	svc.flushAggregated(context.Background(), ch.ID,
+		model.FormattedMessage{Title: "夜间摘要", Message: "m", Level: "info"})
+
+	if atomic.LoadInt32(&calls) != 0 {
+		t.Errorf("R6: 静默时段 flush 应被压制·实际发送 %d 次", calls)
+	}
+	// suppressed 记录在案
+	var hist model.NotificationHistory
+	if err := db.First(&hist, "channel_id = ?", ch.ID).Error; err != nil {
+		t.Fatal("R6: 应有 suppressed history 记录")
+	}
+	if hist.Success {
+		t.Error("R6: suppressed 记录 success 应为 false")
+	}
+}

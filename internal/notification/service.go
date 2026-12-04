@@ -100,6 +100,13 @@ func (s *Service) flushAggregated(ctx context.Context, channelID uint, msg model
 	if !ch.Enabled || !ch.Healthy {
 		return // 健康门（U-P1-1）
 	}
+	// 回归审核修④：聚合 flush 过静默时段门（原实时路径有此门·flush 缺失
+	// ——用户配 QuietHours 的预期被 digest 定时绕过。压制=丢弃+记 history
+	// 〔与实时路径 suppressed 形态一致——聚合 TTL 5min 短窗·压制窗通常整夜〕）。
+	if s.inQuietHours(&ch) {
+		s.recordHistory(ctx, ch.ID, msg, false, "suppressed: quiet hours (aggregate flush)")
+		return
+	}
 	success, errMsg := s.sendToChannel(ctx, &ch, msg)
 	s.recordHistory(ctx, ch.ID, msg, success, errMsg)
 	if success {
@@ -245,6 +252,12 @@ func (s *Service) Dispatch(ctx context.Context, event string, msg model.Formatte
 	return lastErr
 }
 
+// sendToChannel §16.3b.8b U-P1-3 对齐（审计 50 刀1·V-2 修）：realtime
+// 失败后重试 1 次（间隔 5s）——外层统一重试单点（原三层嵌套：外 3 轮
+// attempt²+内 doHTTP 2 次 200ms=最坏 6 次×15s——设计口径 1 重试·嵌套删除）。
+// Test 服务链路自检（固定消息走 Send 全链——既有锚 TestService_* 依赖。
+// 生产入口走 API handleTest 的独立 TestService〔单通道〕——本方法为
+// 服务级全链测试接口）。
 func (s *Service) Test(ctx context.Context) error {
 	msg := model.FormattedMessage{
 		Title:   "PT-Forward 测试通知",
@@ -254,9 +267,6 @@ func (s *Service) Test(ctx context.Context) error {
 	return s.Send(ctx, msg)
 }
 
-// sendToChannel §16.3b.8b U-P1-3 对齐（审计 50 刀1·V-2 修）：realtime
-// 失败后重试 1 次（间隔 5s）——外层统一重试单点（原三层嵌套：外 3 轮
-// attempt²+内 doHTTP 2 次 200ms=最坏 6 次×15s——设计口径 1 重试·嵌套删除）。
 func (s *Service) sendToChannel(ctx context.Context, ch *model.NotificationChannel, msg model.FormattedMessage) (bool, string) {
 	const retryDelay = 5 * time.Second // U-P1-3：重试间隔 5s
 

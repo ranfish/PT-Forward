@@ -41,12 +41,16 @@ function showToast(se: NotificationStreamEvent) {
     description: se.message,
     duration: se.priority <= 1 ? 0 : 4.5, // 高优（1）不自动关闭
     placement: 'topRight',
+    // 回归审核修⑤：key 去重（同 event:title 不堆叠——重复事件 toast 风暴防御）
+    key: `notify:${se.event}:${se.title}`,
   })
 }
 
 function connect() {
-  disconnect()
-  const token = localStorage.getItem('pt-forward-access-token') || ''
+  // 回归审核修①：登录后连流（SPA 无页面刷新——mounted 检查一次不够）
+  const token = localStorage.getItem('pt-forward-access-token')
+  if (!token) return
+  if (eventSource) return // 幂等（已连接跳过——refresh token 场景重复触发）
   const proto = window.location.protocol === 'https:' ? 'https:' : 'http:'
   const url = `${proto}//${window.location.host}/api/v1/notifications/stream?token=${token}`
   eventSource = new EventSource(url)
@@ -65,6 +69,9 @@ function connect() {
   // 断线重连（SSE 原生只自动重连一次——主动轮询式重连）
   eventSource.onerror = () => {
     disconnect()
+    // 回归审核修②：401/token 失效死循环防御——重连前 gate
+    // （token 已清除〔登出/401 拦截〕则停止——等待下次登录显式连接）
+    if (!localStorage.getItem('pt-forward-access-token')) return
     reconnectTimer = setTimeout(connect, RECONNECT_DELAY_MS)
   }
 }
@@ -82,16 +89,16 @@ function disconnect() {
 
 // useNotificationToast：App.vue 全局挂载一次（登录后才连——token 存在即连）。
 export function useNotificationToast(): void {
-  onMounted(() => {
-    const token = localStorage.getItem('pt-forward-access-token')
-    if (token) {
-      connect()
-    }
-  })
+  onMounted(connect) // 已登录直连（token gate 在 connect 内）
   onBeforeUnmount(disconnect)
 }
 
-// axios 401 拦截联动（登出时断流）——由 auth 拦截器调用。
+// 登录/登出挂点（显式调用——对齐 useWebSocketStore.disconnect 惯例）：
+// login 成功 → connectNotificationStream()；logout/401 清除 → disconnectNotificationStream()。
+export function connectNotificationStream(): void {
+  connect()
+}
+
 export function disconnectNotificationStream(): void {
   disconnect()
 }
