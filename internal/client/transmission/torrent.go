@@ -463,3 +463,84 @@ func (c *TRClient) GetTrackers(ctx context.Context, hash string) ([]string, erro
 	}
 	return urls, nil
 }
+
+// GetIncompleteDir §59.635: 全局 incomplete-dir（session-get fields 精读·
+// 实例缓存——配置级不变量）。返回 (dir, enabled)——enabled=false 或空=无
+// 缓存路径（下载直落保存路径·无移动窗口）。
+func (c *TRClient) GetIncompleteDir(ctx context.Context) (string, bool, error) {
+	c.mu.Lock()
+	if c.incompleteLoaded {
+		dir, enabled := c.incompleteDir, c.incompleteEnabled
+		c.mu.Unlock()
+		return dir, enabled, nil
+	}
+	c.mu.Unlock()
+
+	// raw.Arguments 已是 arguments 对象内容（rpcResponse.Arguments RawMessage）
+	// ——resp 直接对应内层结构（勿再包一层 "arguments"：双重包裹字段全空）
+	var resp struct {
+		IncompleteDir        string `json:"incomplete-dir"`
+		IncompleteDirEnabled bool   `json:"incomplete-dir-enabled"`
+	}
+	raw, err := c.rpcCall(ctx, "session-get", map[string]interface{}{
+		"fields": []string{"incomplete-dir", "incomplete-dir-enabled"},
+	})
+	if err != nil {
+		return "", false, fmt.Errorf("session-get incomplete-dir: %w", err)
+	}
+	if len(raw.Arguments) == 0 {
+		return "", false, fmt.Errorf("session-get: empty arguments")
+	}
+	if err := json.Unmarshal(raw.Arguments, &resp); err != nil {
+		return "", false, fmt.Errorf("decode session-get: %w", err)
+	}
+	dir := resp.IncompleteDir
+	enabled := resp.IncompleteDirEnabled && dir != ""
+
+	c.mu.Lock()
+	c.incompleteDir, c.incompleteEnabled, c.incompleteLoaded = dir, enabled, true
+	c.mu.Unlock()
+	return dir, enabled, nil
+}
+
+// IsStorageMoving §59.635: tr 存储（incomplete→download）移动中判定。
+// tr RPC 无 moving/current_dir 字段（源码实证）——用「源目录消失」判据：
+// files().move 全部完成+leftover 清理后 name 目录消失=移动全链完成的原子
+// 标志（纯 Stat 零大小计算）。四态：
+//   未配置/未启用 → false（无缓存路径无移动窗口）
+//   映射 miss     → false+warn（探测路径无效——Stat 原路径必不存在会误读就位）
+//   同路径        → false（incomplete==save 怪配置——tr is_same 短路零移动）
+//   源目录存在    → true（移动中）·消失 → false（就位）
+// Stat/RPC err 保守等（err 返回上层门按等待处理）。
+func (c *TRClient) IsStorageMoving(ctx context.Context, torrent *model.TorrentInfo) (bool, error) {
+	if torrent == nil {
+		return false, nil
+	}
+	dir, enabled, err := c.GetIncompleteDir(ctx)
+	if err != nil {
+		return true, err // 保守等待（配置态未知——RPC 抖动 30s 重试代价小）
+	}
+	if !enabled || dir == "" {
+		return false, nil
+	}
+	// 映射命中校验（miss 误放防御——MapPath 原样返回致 Stat 必不存在）
+	mapped, hit := model.MapPathHit(dir, c.sharedPaths)
+	if !hit {
+		c.logger.Warn("tr incomplete-dir not in shared path mappings, skip move probe",
+			zap.String("incomplete_dir", dir))
+		return false, nil
+	}
+	// 同路径怪配置（incomplete==save·tr is_same 短路零移动——探测恒存在死等）
+	saveMapped, _ := model.MapPathHit(torrent.SavePath, c.sharedPaths)
+	if mapped == saveMapped {
+		return false, nil
+	}
+	_, statErr := os.Stat(filepath.Join(mapped, torrent.Name))
+	if statErr == nil {
+		return true, nil // 源目录还在=移动中
+	}
+	if os.IsNotExist(statErr) {
+		return false, nil // 源消失=移动全链完成
+	}
+	return true, fmt.Errorf("stat source dir: %w", statErr) // 权限等异常保守等
+}

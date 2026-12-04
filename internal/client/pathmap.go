@@ -14,3 +14,4 @@ func MapPath(sourcePath string, mappings []model.SharedPathMapping) string {
 	}
 	return sourcePath
 }
+

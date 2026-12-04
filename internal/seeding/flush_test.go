@@ -36,6 +36,10 @@ func (m *flushMockClient) GetMainData(_ context.Context) (*model.Maindata, error
 func (m *flushMockClient) GetMainDataIncremental(_ context.Context, _ int) (*model.Maindata, int, error) {
 	return nil, 0, nil
 }
+func (m *flushMockClient) IsStorageMoving(_ context.Context, _ *model.TorrentInfo) (bool, error) {
+	return false, nil // §59.635 mock 桩
+}
+
 func (m *flushMockClient) GetTorrentByHash(_ context.Context, _ string) (*model.TorrentInfo, error) {
 	return nil, nil
 }

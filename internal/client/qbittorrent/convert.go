@@ -19,6 +19,7 @@ type qbTorrent struct {
 	Ratio         float64 `json:"ratio"`
 	State         string  `json:"state"`
 	SavePath      string  `json:"save_path"`
+	ContentPath   string  `json:"content_path"` // §59.635: 实际文件位置（移动窗口判据）
 	Category      string  `json:"category"`
 	Tags          string  `json:"tags"`
 	NumComplete   int     `json:"num_complete"`
@@ -67,6 +68,7 @@ func (t qbTorrent) toModel() *model.TorrentInfo {
 		NumIncomplete: t.NumIncomplete,
 		Ratio:         t.Ratio,
 		SavePath:      t.SavePath,
+		ContentPath:   t.ContentPath, // §59.635: qb 专用（tr 不填空）
 		Tags:          tags,
 		TotalSize:     t.TotalSize,
 		Category:      t.Category,

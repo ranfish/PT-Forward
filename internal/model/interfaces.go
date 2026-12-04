@@ -114,6 +114,9 @@ type DownloaderClient interface {
 	GetTorrentDir() string
 
 	GetTorrentByHash(ctx context.Context, hash string) (*TorrentInfo, error)
+	// IsStorageMoving §59.635: 存储（缓存→保存）移动中判定——主辅分离门
+	// （移动窗口内禁止转移：B 校验需数据就位）。err=保守等待（非放行）。
+	IsStorageMoving(ctx context.Context, torrent *TorrentInfo) (bool, error)
 	GetSeedingTorrents(ctx context.Context) ([]*TorrentInfo, error)
 	GetAllTorrents(ctx context.Context) ([]*TorrentInfo, error)
 	GetTorrentsByPath(ctx context.Context, savePath string) ([]*TorrentInfo, error)

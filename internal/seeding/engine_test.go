@@ -39,6 +39,10 @@ func (m *mockDownloaderClient) AddFromFile(_ context.Context, _ []byte, _ model.
 func (m *mockDownloaderClient) ExportTorrent(_ context.Context, _ string) ([]byte, error) {
 	return nil, nil
 }
+func (m *mockDownloaderClient) IsStorageMoving(_ context.Context, _ *model.TorrentInfo) (bool, error) {
+	return false, nil // §59.635 mock 桩（接口新增——默认不移动）
+}
+
 func (m *mockDownloaderClient) GetTorrentByHash(_ context.Context, hash string) (*model.TorrentInfo, error) {
 	if m.torrentByHash != nil {
 		if ti, ok := m.torrentByHash[hash]; ok {

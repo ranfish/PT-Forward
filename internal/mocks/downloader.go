@@ -14,6 +14,7 @@ type DownloaderClient struct {
 	FreeSpaceVal      int64
 
 	GetTorrentByHashFn       func(ctx context.Context, hash string) (*model.TorrentInfo, error)
+	IsStorageMovingFn        func(ctx context.Context, torrent *model.TorrentInfo) (bool, error)
 	GetSeedingTorrentsFn     func(ctx context.Context) ([]*model.TorrentInfo, error)
 	GetAllTorrentsFn         func(ctx context.Context) ([]*model.TorrentInfo, error)
 	GetTorrentsByPathFn      func(ctx context.Context, savePath string) ([]*model.TorrentInfo, error)
@@ -45,6 +46,14 @@ func (m *DownloaderClient) GetTransferTargetUID() uint                { return m
 func (m *DownloaderClient) GetID() uint                               { return m.ID }
 func (m *DownloaderClient) GetSharedPaths() []model.SharedPathMapping { return nil }
 func (m *DownloaderClient) GetTorrentDir() string                     { return "" }
+
+// IsStorageMoving §59.635 mock（Fn 注入——nil 默认不移动·兼容既有用例）
+func (m *DownloaderClient) IsStorageMoving(ctx context.Context, torrent *model.TorrentInfo) (bool, error) {
+	if m.IsStorageMovingFn == nil {
+		return false, nil
+	}
+	return m.IsStorageMovingFn(ctx, torrent)
+}
 
 func (m *DownloaderClient) GetTorrentByHash(ctx context.Context, hash string) (*model.TorrentInfo, error) {
 	if m.GetTorrentByHashFn != nil {

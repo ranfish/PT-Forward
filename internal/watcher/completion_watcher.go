@@ -18,7 +18,14 @@ import (
 type watchEntry struct {
 	candidateID uint
 	submittedAt time.Time
+	// §59.635: 移动观察锚（首拦时刻——独立于 submittedAt 的 2h 上限防
+	// 无限顺延泄漏：TTL 顺延仅作用于移动等待·真下载不完仍走 48h 兜底）
+	movingSince *time.Time
 }
+
+// movingObserveTimeout §59.635: 移动观察上限（2h——500GB HDD 慢移场景覆盖；
+// 超时 orphan+日志注明——移动卡死〔磁盘错误〕的显性化而非无限等）。
+const movingObserveTimeout = 2 * time.Hour
 
 type CompletionWatcher struct {
 	db        *gorm.DB
@@ -204,6 +211,29 @@ func (w *CompletionWatcher) pollOnce(ctx context.Context) {
 		}
 
 		if torrent.IsFinished {
+			// §59.635 移动中门：下载完成≠货物就位（缓存→保存移动窗口）——
+			// 移动中/探测错误保守等待（TTL 顺延+moving 超时上限）
+			moving, err := dl.IsStorageMoving(ctx, torrent)
+			if moving || err != nil {
+				if err != nil {
+					w.logger.Debug("storage move probe failed, waiting",
+						zap.Uint("client_uid", clientUID), zap.Error(err))
+				}
+				now := time.Now()
+				if entry.movingSince == nil {
+					entry.movingSince = &now
+				} else if now.Sub(*entry.movingSince) > movingObserveTimeout {
+					w.logger.Warn("storage move observe timeout, marking orphan",
+						zap.Uint("candidate_id", candidateID),
+						zap.Duration("timeout", movingObserveTimeout))
+					w.watchStore.Delete(key)
+					w.markCandidateOrphan(ctx, candidateID)
+					return true
+				}
+				entry.submittedAt = now // TTL 顺延（移动等待不计入下载兜底计时）
+				w.watchStore.Store(keyStr, entry)
+				return true // 留 watch·下轮再查
+			}
 			w.watchStore.Delete(key)
 			w.onWatchCompleted(ctx, candidateID, torrent)
 		}

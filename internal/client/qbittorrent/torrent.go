@@ -1,6 +1,7 @@
 package qbittorrent
 
 import (
+	"path/filepath"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -631,4 +632,26 @@ func (c *QBClient) GetTrackers(ctx context.Context, hash string) ([]string, erro
 		}
 	}
 	return urls, nil
+}
+
+// IsStorageMoving §59.635: qb 存储（缓存→保存）移动中判定。
+// 主门=content_path≠save+name（即时值零窗口——m_statusUpdatedTriggers 异步
+// 队列有秒级 moving 置位延迟·content_path 无队列延迟）；辅门=state=="moving"
+// （m_storageIsMoving 全移动场景覆盖〔含下载完成后 AdjustCurrentLocation〕——
+// WebAPI 透出 serialize_torrent.cpp:82）。ContentPath 空防御（旧版字段缺失）
+// 只走 state 门。
+func (c *QBClient) IsStorageMoving(ctx context.Context, torrent *model.TorrentInfo) (bool, error) {
+	if torrent == nil {
+		return false, nil
+	}
+	if torrent.State == "moving" {
+		return true, nil
+	}
+	if torrent.ContentPath != "" {
+		expected := filepath.Join(torrent.SavePath, torrent.Name)
+		if torrent.ContentPath != expected {
+			return true, nil
+		}
+	}
+	return false, nil
 }

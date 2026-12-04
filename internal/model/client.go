@@ -63,6 +63,9 @@ type TorrentInfo struct {
 	Hash          string    `json:"hash"`
 	Name          string    `json:"name"`
 	IsFinished    bool      `json:"is_finished"`
+	// §59.635: qb content_path（实际文件位置——移动期间=缓存路径·
+	// 移动完成=save+name。空=tr/旧版（客户端不提供）——qb IsStorageMoving 主门判据）
+	ContentPath   string    `json:"content_path"`
 	IsPaused      bool      `json:"is_paused"`
 	Removed       bool      `json:"removed"`
 	State         string    `json:"state"`

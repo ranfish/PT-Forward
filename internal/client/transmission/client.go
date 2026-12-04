@@ -26,6 +26,11 @@ type TRClient struct {
 	sessionID   string
 	sharedPaths []model.SharedPathMapping
 	mu          sync.Mutex
+
+	// §59.635: 全局 incomplete-dir 缓存（session-get 一次读——配置级不变量）
+	incompleteDir     string
+	incompleteEnabled bool
+	incompleteLoaded  bool
 }
 
 type rpcRequest struct {
