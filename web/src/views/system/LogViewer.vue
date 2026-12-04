@@ -38,6 +38,9 @@ const connected = ref(false)
 const levelFilter = ref('')
 const logContainer = ref<HTMLElement>()
 let eventSource: EventSource | null = null
+// 审计 52 刀1（V-01）：断线自动重连 timer（1779 useNotificationToast 同型范式）
+let reconnectTimer: ReturnType<typeof setTimeout> | null = null
+const RECONNECT_DELAY_MS = 15_000
 
 const displayLogs = computed(() => {
   if (logs.value.length > maxLogs) {
@@ -87,6 +90,16 @@ function connect() {
   }
   eventSource.onerror = () => {
     connected.value = false
+    // 审计 52 刀1（V-01）：断线自动重连（原仅置 false——SSE 断开后需手动
+    // 切开关恢复·服务重启/网络抖动即死流）。复用 1779 通知流范式：
+    // close 原生重连 + 延时重连 + token gate（401/token 失效停止重连）。
+    if (eventSource) {
+      eventSource.close()
+      eventSource = null
+    }
+    if (reconnectTimer) clearTimeout(reconnectTimer)
+    if (!localStorage.getItem('pt-forward-access-token')) return
+    reconnectTimer = setTimeout(connect, RECONNECT_DELAY_MS)
   }
 }
 
@@ -94,6 +107,11 @@ function disconnect() {
   if (eventSource) {
     eventSource.close()
     eventSource = null
+  }
+  // 审计 52 刀1（V-01）：卸载/手动断开闸——清重连 timer（防幽灵重连）
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer)
+    reconnectTimer = null
   }
   connected.value = false
 }
