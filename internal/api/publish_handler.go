@@ -64,6 +64,16 @@ func (h *PublishHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			methodNotAllowed(w)
 		}
 		return
+
+	// 批量删除发布记录（对齐 seed-data/reseed batch-delete 先例——
+	// 精确匹配须在下方 Contains(results/) 块之前·否则 ParseUint 400）
+	case trimmed == "/api/v1/publish/results/batch-delete":
+		if r.Method == http.MethodPost {
+			h.handleBatchDeleteResults(w, r)
+		} else {
+			methodNotAllowed(w)
+		}
+		return
 	}
 
 	if strings.Contains(trimmed, "/publish/results/") {
@@ -221,6 +231,32 @@ func (h *PublishHandler) handleDeleteResult(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	Success(w, map[string]interface{}{"deleted": id})
+}
+
+// handleBatchDeleteResults 批量删除发布记录（{ids: []uint}——对齐
+// seed-data handleBatchDelete 先例：Where IN 批量 Delete+RowsAffected
+// 计数返回·PublishResultRecord 独立表无外键级联删除安全）。
+func (h *PublishHandler) handleBatchDeleteResults(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		IDs []uint `json:"ids"`
+	}
+	if !decodeJSONBody(w, r, &req) {
+		return
+	}
+	if len(req.IDs) == 0 {
+		Error(w, http.StatusBadRequest, 40001, "ids required")
+		return
+	}
+	result := h.db.WithContext(r.Context()).
+		Where("id IN ?", req.IDs).
+		Delete(&model.PublishResultRecord{})
+	if result.Error != nil {
+		h.logger.Warn("batch delete publish results failed", zap.Error(result.Error))
+		Error(w, http.StatusInternalServerError, 50000, "db error")
+		return
+	}
+	h.logger.Info("batch delete publish results", zap.Int("count", int(result.RowsAffected)))
+	Success(w, map[string]interface{}{"deleted": int(result.RowsAffected)})
 }
 
 func (h *PublishHandler) handleCancelTask(w http.ResponseWriter, r *http.Request, id uint) {

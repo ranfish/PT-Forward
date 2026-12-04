@@ -51,6 +51,10 @@
             <a-button :disabled="selectedRowKeys.length === 0" :loading="batchRepushing">批量补推</a-button>
           </a-badge>
         </a-popconfirm>
+        <!-- 批量删除（selectedRowKeys 复用——后端 /publish/results/batch-delete） -->
+        <a-popconfirm :title="`确定删除选中的 ${selectedRowKeys.length} 条记录？删除不可恢复。`" @confirm="handleBatchDelete">
+          <a-button :disabled="selectedRowKeys.length === 0" :loading="batchDeleting" danger>批量删除</a-button>
+        </a-popconfirm>
         <!-- §59.509 附: margin-left 给左侧批量补推 badge 数字让位
              （红色 count 溢出按钮右上角被 CSV 按钮遮挡·用户实测） -->
         <a-button :disabled="tableData.length === 0" style="margin-left: 14px" @click="exportCSV"><DownloadOutlined /> CSV</a-button>
@@ -295,6 +299,7 @@ const repushing = ref<number | null>(null)  // 单颗补推 loading 键
 // 与行内补推按钮同判据单点一致。
 const selectedRowKeys = ref<number[]>([])
 const batchRepushing = ref<boolean | undefined>(undefined)
+const batchDeleting = ref<boolean | undefined>(undefined)
 function checkboxProps(record: Record<string, unknown>): { disabled: boolean } {
   const tid = String(record.torrent_id ?? '')
   return { disabled: !(tid && tid !== '0' && !record.seeded && record.downloader_id && record.save_path) }
@@ -429,6 +434,21 @@ async function handleDelete(record: PublishResultRecord) {
     fetchData()
   } catch (e: unknown) {
     message.error((e as Error).message)
+  }
+}
+
+// 批量删除（selectedRowKeys 复用——成功后清选择+刷新）
+async function handleBatchDelete() {
+  batchDeleting.value = true
+  try {
+    const resp = await publishApi.batchDeleteResults([...selectedRowKeys.value])
+    message.success(`已删除 ${resp.data.data.deleted} 条`)
+    selectedRowKeys.value = []
+    fetchData()
+  } catch (e: unknown) {
+    message.error((e as Error).message)
+  } finally {
+    batchDeleting.value = false
   }
 }
 

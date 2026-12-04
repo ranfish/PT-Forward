@@ -41,6 +41,10 @@ export const publishApi = {
   deleteResult(id: number) {
     return client.delete<ApiResponse<{ deleted: number }>>(`/publish/results/${id}`)
   },
+  // 批量删除发布记录（对齐 seed-data batch-delete payload 形态）
+  batchDeleteResults(ids: number[]) {
+    return client.post<ApiResponse<{ deleted: number }>>('/publish/results/batch-delete', { ids })
+  },
 
   // §59.374 B2: 批量补推（加种失败集——幂等：下载器自动校验）
   batchRepush(ids: number[]) {
