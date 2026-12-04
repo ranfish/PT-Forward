@@ -47,6 +47,9 @@ function showToast(se: NotificationStreamEvent) {
 }
 
 function connect() {
+  // CI 修复（EventSource 环境防御）：vitest/jsdom 等环境无 EventSource——
+  // 安全跳过（v0.0.1779 login 挂钩后 auth.test.ts 走到此处 ReferenceError）。
+  if (typeof EventSource === 'undefined') return
   // 回归审核修①：登录后连流（SPA 无页面刷新——mounted 检查一次不够）
   const token = localStorage.getItem('pt-forward-access-token')
   if (!token) return

@@ -38,13 +38,14 @@
 2. **灵魂四问** — nil 安全 / 边界安全 / `go vet`+`go test` / 前端构建（如涉及 `web/`）
 3. **先提交后部署** — `git commit + push` → 再编译部署
 4. **打 tag** — 如需发布新版本（`git tag vX.X.X && git push origin vX.X.X`）
+4b. **push 后盯 CI 到绿** — push/tag 后用 gh run list 确认 ci/release/docker 三流水终态（v0.0.1785 教训：CI 红五版本无人知·push ≠ 交付完成）
 5. **AGENTS.md 更新** — 如任务状态变化
 
 ## 当前任务焦点（新会话必读）
 
 > **已销案索引**：仓库安全专项九刀（2026-11-18 收官——全案见 docs/31 grep「§仓库安全」）；代码质量审计 01-49 四十九篇全毕收官（01-32 复审通过+33-49 十七篇整改毕并经审计方独立三阴性复审通过——2026-12-03 ed5627cf 归档·00-总索引见 docs/代码质量审计/·证据 evidence/）。
 
-**版本**：v0.0.1784（§59.632 附·回归审核修①——勾选约束传染修复：全行可勾+后端补推过滤兜底〔批量删除主场景解锁〕）。近期版本一句话索引：v0.0.1783 §59.632 批量删除；v0.0.1782 审计 50-61 十二篇全毕；v0.0.1781 审计 52 收官；v0.0.1780 审计 51 销案收官；v0.0.1779 二轮回归五修；v0.0.1778 刀4 回归审核四修；v0.0.1777 刀4 D-4 SSE+D-5 events_gen；v0.0.1776 刀3 D 类小项批；v0.0.1775 刀2 聚合三档；v0.0.1774 刀1 集成锚补丁；v0.0.1773 刀1 五修；v0.0.1772 631 联合回归；v0.0.1771 回归三修；v0.0.1770 刀5 锚补全；v0.0.1769 刀4 评估轮+缺口修；v0.0.1768 刀3 语义顺变；v0.0.1767 刀2 回归热修；v0.0.1766 刀2 分派引擎；v0.0.1765 刀1 补丁；v0.0.1764 刀1 模型扩展；v0.0.1763 630 联合回归；v0.0.1762 刀5 锚补全；v0.0.1761 刀4 前端；v0.0.1760 刀1-3 热修；v0.0.1759 刀3 API；v0.0.1758 刀2 worker 引擎；v0.0.1757 刀1 数据模型；v0.0.1756 审计 49 BBCode XSS；v0.0.1755 审计 48 ScoringLogs 竞态门闩；v0.0.1754 审计 47 PublishStats Rows 错误处理；v0.0.1753 审计 46 fetchPublishTargets 门闩（38-46 收官）；v0.0.1752 审计 45 SystemHealth fetchLogs 竞态门闩；v0.0.1751 审计 44 DownloaderDetail fetchTorrents 竞态门闩；v0.0.1750 审计 43 DownloadTaskList 竞态门闩；v0.0.1749 审计 42 SchedulerTaskList 竞态门闩；v0.0.1748 审计 41 TorrentEventList 竞态门闩；v0.0.1747 审计 40 AuditLogList 竞态门闩；v0.0.1746 审计 39 ECharts 泄漏；v0.0.1745 审计 38 SeedingHistory 竞态门闩；v0.0.1744 AV1 软解补全 libdav1d；v0.0.1743 樱花发布适配；v0.0.1742 樱花站点接入；v0.0.1741 审计 37 TaskRegistry 锁分裂竞态修复；v0.0.1740 mpegvideo parser 热修；v0.0.1739 编码矩阵一次补全；v0.0.1738 h264 parser 热修+1737 P5 根治+三二进制+容器瘦身 450MB；更早版本见 docs/31（grep §59.X）及 git log。
+**版本**：v0.0.1785（CI 红修复——EventSource 环境防御〔1779 埋雷〕+流程双缺口教训：前端验证漏 vitest+push 后盯 CI）。近期版本一句话索引：v0.0.1784 勾选放开；v0.0.1783 §59.632 批量删除；v0.0.1782 审计 50-61 十二篇全毕；v0.0.1781 审计 52 收官；v0.0.1780 审计 51 销案收官；v0.0.1779 二轮回归五修；v0.0.1778 刀4 回归审核四修；v0.0.1777 刀4 D-4 SSE+D-5 events_gen；v0.0.1776 刀3 D 类小项批；v0.0.1775 刀2 聚合三档；v0.0.1774 刀1 集成锚补丁；v0.0.1773 刀1 五修；v0.0.1772 631 联合回归；v0.0.1771 回归三修；v0.0.1770 刀5 锚补全；v0.0.1769 刀4 评估轮+缺口修；v0.0.1768 刀3 语义顺变；v0.0.1767 刀2 回归热修；v0.0.1766 刀2 分派引擎；v0.0.1765 刀1 补丁；v0.0.1764 刀1 模型扩展；v0.0.1763 630 联合回归；v0.0.1762 刀5 锚补全；v0.0.1761 刀4 前端；v0.0.1760 刀1-3 热修；v0.0.1759 刀3 API；v0.0.1758 刀2 worker 引擎；v0.0.1757 刀1 数据模型；v0.0.1756 审计 49 BBCode XSS；v0.0.1755 审计 48 ScoringLogs 竞态门闩；v0.0.1754 审计 47 PublishStats Rows 错误处理；v0.0.1753 审计 46 fetchPublishTargets 门闩（38-46 收官）；v0.0.1752 审计 45 SystemHealth fetchLogs 竞态门闩；v0.0.1751 审计 44 DownloaderDetail fetchTorrents 竞态门闩；v0.0.1750 审计 43 DownloadTaskList 竞态门闩；v0.0.1749 审计 42 SchedulerTaskList 竞态门闩；v0.0.1748 审计 41 TorrentEventList 竞态门闩；v0.0.1747 审计 40 AuditLogList 竞态门闩；v0.0.1746 审计 39 ECharts 泄漏；v0.0.1745 审计 38 SeedingHistory 竞态门闩；v0.0.1744 AV1 软解补全 libdav1d；v0.0.1743 樱花发布适配；v0.0.1742 樱花站点接入；v0.0.1741 审计 37 TaskRegistry 锁分裂竞态修复；v0.0.1740 mpegvideo parser 热修；v0.0.1739 编码矩阵一次补全；v0.0.1738 h264 parser 热修+1737 P5 根治+三二进制+容器瘦身 450MB；更早版本见 docs/31（grep §59.X）及 git log。
 
 **主线状态一句话**：代码质量审计 01-49 四十九篇全毕收官（33-49 十七篇整改+审计方独立复审通过·v0.0.1741-1756 十六版本）；NP 62 站适配收官（§59.450）；辅种覆盖六刀/发布链四维治理/音乐发布链均建成（docs/31 索引）。
 
@@ -210,6 +211,7 @@
 2. **边界安全**：空输入/空 DB/context 取消/并发锁竞争等边界情况是否处理？`context.WithTimeout` 后是否都调了 `cancel()`？锁是否有嵌套导致死锁风险？
 3. **回归通过**：`go vet` + `go test` + `vue-tsc -b` + `eslint` 是否全部通过？
    - **`vue-tsc` 必须带 `-b`**（build 模式/project references）——根 tsconfig 是 solution 文件，裸 `--noEmit` 会静默跳过全部子项目检查（v0.0.988 CI 全红教训：8 处类型错本地漏检）
+   - **前端改动必须 vitest 三跑齐**：vue-tsc+eslint+**vitest**（v0.0.1785 教训：1779 只跑前两者埋 EventSource 雷——CI 红五版本才爆；vitest 23 文件 248 测试本地 8s——无理由跳过）
    - **改 `dict/*.json` 后必跑 `go run ./cmd/gen-dict` 并提交生成的 `web/src/generated/dict.ts`**——CI 有 drift check，漏生成必红（§59.219/§59.235 教训）
 4. **前端构建**：本次改动是否涉及 `web/` 目录？如果是，是否执行了 `vite build → cp -r web/dist frontend/dist`？`vue-tsc`/`eslint` 只是验证，**不是构建**。`go build` embed 的是 `frontend/dist`，不是 `web/src`。跳过构建 = 前端改动不生效。
 
