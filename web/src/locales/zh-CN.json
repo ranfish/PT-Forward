@@ -1384,7 +1384,24 @@
     "passkey": "Passkey",
     "apiKey": "API Key",
     "authKey": "Auth Key",
-    "rssKey": "RSS Key"
+    "rssKey": "RSS Key",
+    "exportModalTitle": "导出站点配置",
+    "exportModeEncrypted": "口令加密导出（推荐）",
+    "exportModePlain": "明文导出",
+    "exportPassphrasePlaceholder": "导出口令",
+    "exportPassphraseHint": "口令不存储于系统——忘记口令将无法导入该文件",
+    "exportPassphraseRequired": "请输入导出口令",
+    "exportPassphraseWeak": "建议口令不少于 8 位",
+    "exportEncryptedDone": "已导出口令加密配置（忘记口令将无法导入）",
+    "exportPlainDone": "已导出站点配置（含明文凭证，请妥善保管）",
+    "exportPlainConfirmTitle": "确认明文导出？",
+    "exportPlainConfirmContent": "明文文件含全部站点凭证（passkey/apikey 等）——任何拿到文件的人都能直接使用。建议使用口令加密导出。",
+    "exportPlainConfirmOk": "仍然明文导出",
+    "exportPlainWarning": "明文文件含全部站点凭证·任何拿到文件的人都能直接使用",
+    "importPassphraseTitle": "输入导入口令",
+    "importPassphrasePlaceholder": "导出时设置的口令",
+    "importPassphraseHint": "口令错误或文件损坏时将无法导入",
+    "importPassphraseRequired": "请输入导入口令"
   },
   "fingerprints": {
     "piecesHash": "PiecesHash"

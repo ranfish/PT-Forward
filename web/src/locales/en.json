@@ -1407,7 +1407,24 @@
     "passkey": "Passkey",
     "apiKey": "API Key",
     "authKey": "Auth Key",
-    "rssKey": "RSS Key"
+    "rssKey": "RSS Key",
+    "exportModalTitle": "Export Site Config",
+    "exportModeEncrypted": "Passphrase-encrypted export (recommended)",
+    "exportModePlain": "Plaintext export",
+    "exportPassphrasePlaceholder": "Export passphrase",
+    "exportPassphraseHint": "Passphrase is not stored — losing it makes the file unimportable",
+    "exportPassphraseRequired": "Please enter the export passphrase",
+    "exportPassphraseWeak": "Passphrase of at least 8 characters is recommended",
+    "exportEncryptedDone": "Exported passphrase-encrypted config (unrecoverable without passphrase)",
+    "exportPlainDone": "Exported site config (contains plaintext credentials, keep it safe)",
+    "exportPlainConfirmTitle": "Export as plaintext?",
+    "exportPlainConfirmContent": "The plaintext file contains all site credentials (passkey/apikey etc.) — anyone who obtains it can use them directly. Passphrase-encrypted export is recommended.",
+    "exportPlainConfirmOk": "Export plaintext anyway",
+    "exportPlainWarning": "Plaintext file contains all site credentials — usable by anyone who obtains it",
+    "importPassphraseTitle": "Enter import passphrase",
+    "importPassphrasePlaceholder": "Passphrase set at export time",
+    "importPassphraseHint": "Import fails if passphrase is wrong or file is corrupted",
+    "importPassphraseRequired": "Please enter the import passphrase"
   },
   "fingerprints": {
     "piecesHash": "PiecesHash"

@@ -68,6 +68,14 @@ export const sitesApi = {
   exportConfig() {
     return client.get<ApiResponse<{ version: number; exported_at: string; warning: string; sites: unknown[] }>>('/sites/export')
   },
+  /** §59.647: 口令加密导出（passphrase 走 body 防日志/Referer 泄露） */
+  exportConfigEncrypted(passphrase: string) {
+    return client.post<ApiResponse<Record<string, unknown>>>('/sites/export', { passphrase })
+  },
+  /** §59.647: 导入原样转发（明文 {sites} 或加密信封+passphrase 同层） */
+  importConfigRaw(data: unknown) {
+    return client.post<ApiResponse<{ total: number; updated: number; skipped: string[]; warnings: string[]; errors: string[] }>>('/sites/import', data)
+  },
   importConfig(data: { sites: unknown[] }) {
     return client.post<ApiResponse<{ total: number; updated: number; skipped: string[]; warnings: string[]; errors: string[] }>>('/sites/import', data)
   },

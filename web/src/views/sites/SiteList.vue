@@ -40,10 +40,51 @@
         </template>
       </a-space>
       <a-space>
-        <a-button :loading="exporting" @click="handleExport">导出配置</a-button>
+        <a-button :loading="exporting" @click="exportModalVisible = true">导出配置</a-button>
         <a-upload :show-upload-list="false" :before-upload="handleImportFile" accept=".json">
           <a-button :loading="importing">导入配置</a-button>
         </a-upload>
+        <!-- §59.647: 加密导入口令 Modal -->
+        <a-modal
+          v-model:open="importPassphraseModalVisible"
+          :title="t('sites.importPassphraseTitle')"
+          :ok-text="t('common.confirm')"
+          :cancel-text="t('common.cancel')"
+          :confirm-loading="importing"
+          @ok="doEncryptedImport"
+        >
+          <a-input-password
+            v-model:value="importPassphrase"
+            :placeholder="t('sites.importPassphrasePlaceholder')"
+          />
+          <div style="color: #999; font-size: 12px; margin-top: 4px">{{ t('sites.importPassphraseHint') }}</div>
+        </a-modal>
+        <!-- §59.647: 导出形态选择 Modal（口令加密默认/明文警示） -->
+        <a-modal
+          v-model:open="exportModalVisible"
+          :title="t('sites.exportModalTitle')"
+          :ok-text="t('common.confirm')"
+          :cancel-text="t('common.cancel')"
+          :confirm-loading="exporting"
+          @ok="handleExport"
+        >
+          <a-form layout="vertical">
+            <a-form-item>
+              <a-radio-group v-model:value="exportMode">
+                <a-radio value="encrypted">{{ t('sites.exportModeEncrypted') }}</a-radio>
+                <a-radio value="plain">{{ t('sites.exportModePlain') }}</a-radio>
+              </a-radio-group>
+            </a-form-item>
+            <a-form-item v-if="exportMode === 'encrypted'">
+              <a-input-password
+                v-model:value="exportPassphrase"
+                :placeholder="t('sites.exportPassphrasePlaceholder')"
+              />
+              <div style="color: #999; font-size: 12px; margin-top: 4px">{{ t('sites.exportPassphraseHint') }}</div>
+            </a-form-item>
+            <div v-else style="color: #d46b08; font-size: 12px">{{ t('sites.exportPlainWarning') }}</div>
+          </a-form>
+        </a-modal>
       </a-space>
     </div>
 
@@ -589,13 +630,54 @@ async function syncSingleStats(id: number) {
   }
 }
 
+// §59.647: 导出形态选择（口令加密=默认推荐·明文=二次红色警示确认）
+const exportModalVisible = ref(false)
+const exportMode = ref<'encrypted' | 'plain'>('encrypted')
+const exportPassphrase = ref('')
+
 async function handleExport() {
+  if (exportMode.value === 'plain') {
+    // 明文：二次确认（红色警示）——onOk 异步干活
+    Modal.confirm({
+      title: t('sites.exportPlainConfirmTitle'),
+      content: t('sites.exportPlainConfirmContent'),
+      okText: t('sites.exportPlainConfirmOk'),
+      okType: 'danger',
+      cancelText: t('common.cancel'),
+      onOk: () => doExport('plain'),
+    })
+    return
+  }
+  // 口令加密：口令前置校验
+  if (!exportPassphrase.value) {
+    message.warning(t('sites.exportPassphraseRequired'))
+    return
+  }
+  if (exportPassphrase.value.length < 8) {
+    message.warning(t('sites.exportPassphraseWeak'))
+  }
+  await doExport('encrypted')
+}
+
+async function doExport(mode: 'encrypted' | 'plain') {
   exporting.value = true
   try {
-    const { data } = await sitesApi.exportConfig()
-    const blob = new Blob([JSON.stringify(data.data, null, 2)], { type: 'application/json' })
-    downloadBlob(blob, `pt-forward-sites-${formatDateForFilename()}.json`)
-    message.success('已导出站点配置（含明文凭证，请妥善保管）')
+    let payload: unknown
+    let filename: string
+    if (mode === 'encrypted') {
+      const { data } = await sitesApi.exportConfigEncrypted(exportPassphrase.value)
+      payload = data.data
+      filename = `pt-forward-sites-encrypted-${formatDateForFilename()}.json`
+    } else {
+      const { data } = await sitesApi.exportConfig()
+      payload = data.data
+      filename = `pt-forward-sites-${formatDateForFilename()}.json`
+    }
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
+    downloadBlob(blob, filename)
+    message.success(mode === 'encrypted' ? t('sites.exportEncryptedDone') : t('sites.exportPlainDone'))
+    exportModalVisible.value = false
+    exportPassphrase.value = ''
   } catch (e: unknown) {
     message.error('导出失败：' + (e instanceof Error ? e.message : String(e)))
   } finally {
@@ -615,11 +697,23 @@ const handleImportFile: UploadProps['beforeUpload'] = (file) => {
   return false
 }
 
+// §59.647: 加密文件探测+口令输入状态
+const importPassphraseModalVisible = ref(false)
+const importPassphrase = ref('')
+let pendingImportFile: File | null = null
+
 async function doImport(file: File) {
   importing.value = true
   try {
     const text = await file.text()
-    const parsed = JSON.parse(text) as { sites?: unknown[] }
+    const parsed = JSON.parse(text) as { sites?: unknown[]; format?: string; ciphertext?: string }
+    // §59.647: 加密信封探测（format:"encrypted"）→ 口令输入 Modal
+    if (parsed.format === 'encrypted' && parsed.ciphertext) {
+      pendingImportFile = file
+      importPassphrase.value = ''
+      importPassphraseModalVisible.value = true
+      return
+    }
     if (!parsed.sites || !Array.isArray(parsed.sites)) {
       message.error('文件格式错误：缺少 sites 数组')
       return
@@ -634,6 +728,37 @@ async function doImport(file: File) {
     if (r.errors.length > 0) message.error(summary)
     else if (r.warnings.length > 0) message.warning(summary)
     else message.success(summary)
+    await fetchAll()
+  } catch (e: unknown) {
+    message.error('导入失败：' + (e instanceof Error ? e.message : String(e)))
+  } finally {
+    importing.value = false
+  }
+}
+
+// §59.647: 加密导入执行（口令 Modal 确认）——原样转发完整信封+口令
+async function doEncryptedImport() {
+  if (!pendingImportFile) return
+  if (!importPassphrase.value) {
+    message.warning(t('sites.importPassphraseRequired'))
+    return
+  }
+  importing.value = true
+  try {
+    const text = await pendingImportFile.text()
+    const parsed = JSON.parse(text) as Record<string, unknown>
+    const { data } = await sitesApi.importConfigRaw({ ...parsed, passphrase: importPassphrase.value })
+    const r = data.data
+    const parts = [`更新 ${r.updated} 个`]
+    if (r.skipped.length > 0) parts.push(`跳过 ${r.skipped.length} 个（${r.skipped.join(', ')}）`)
+    if (r.warnings.length > 0) parts.push(`降级 ${r.warnings.length} 个`)
+    if (r.errors.length > 0) parts.push(`失败 ${r.errors.length} 个`)
+    const summary = `导入完成：${parts.join('，')}`
+    if (r.errors.length > 0) message.error(summary)
+    else if (r.warnings.length > 0) message.warning(summary)
+    else message.success(summary)
+    importPassphraseModalVisible.value = false
+    pendingImportFile = null
     await fetchAll()
   } catch (e: unknown) {
     message.error('导入失败：' + (e instanceof Error ? e.message : String(e)))

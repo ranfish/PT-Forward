@@ -2,10 +2,14 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/ranfish/pt-forward/internal/crypto"
 
 	"github.com/ranfish/pt-forward/internal/httpclient"
 	"github.com/ranfish/pt-forward/internal/middleware"
@@ -443,7 +447,9 @@ func (h *SiteHandler) handleRouteByPath(w http.ResponseWriter, r *http.Request) 
 	}
 
 	if remaining == "export" {
-		if r.Method == http.MethodGet {
+		// §59.647: POST=口令加密导出（passphrase 走 body 防日志/Referer
+		// 泄露）；GET=明文导出（向后兼容·用户自选形态）
+		if r.Method == http.MethodGet || r.Method == http.MethodPost {
 			h.handleExport(w, r)
 		} else {
 			methodNotAllowed(w)
@@ -589,6 +595,17 @@ type siteImportResult struct {
 }
 
 func (h *SiteHandler) handleExport(w http.ResponseWriter, r *http.Request) {
+	// §59.647: POST 形态解出口令（空/缺=明文导出——与 GET 等价）
+	passphrase := ""
+	if r.Method == http.MethodPost {
+		var req struct {
+			Passphrase string `json:"passphrase"`
+		}
+		if !decodeJSONBody(w, r, &req) {
+			return
+		}
+		passphrase = req.Passphrase
+	}
 	var sites []model.Site
 	if err := h.db.WithContext(r.Context()).Where("enabled = ?", true).Find(&sites).Error; err != nil {
 		Error(w, http.StatusInternalServerError, 50000, "查询站点失败")
@@ -651,6 +668,27 @@ func (h *SiteHandler) handleExport(w http.ResponseWriter, r *http.Request) {
 			PublishIntervalSeconds: intervalPtrOf(s.PublishIntervalSeconds),
 		})
 	}
+	// §59.647: 口令加密导出分支（passphrase 非空）——明文 payload →
+	// PBKDF2 派生 + AES-256-GCM 信封（运输层壳·导入端解密后过既有
+	// 三层门/域名族/白名单安检——零新语义）。口令不落库不落日志。
+	if passphrase != "" {
+		plain, mErr := json.Marshal(map[string]interface{}{"sites": out})
+		if mErr != nil {
+			Error(w, http.StatusInternalServerError, 50000, "导出序列化失败")
+			return
+		}
+		envelope, eErr := crypto.EncryptExportWithPassphrase(plain, passphrase)
+		if eErr != nil {
+			Error(w, http.StatusBadRequest, 40004, "口令加密导出失败: "+eErr.Error())
+			return
+		}
+		w.Header().Set("Content-Disposition", `attachment; filename="pt-forward-sites-export-encrypted.json"`)
+		auditLog(r, "site", "export", "sites", "", fmt.Sprintf("count=%d 口令加密导出", len(out)), "success")
+		var envParsed map[string]interface{}
+		_ = json.Unmarshal(envelope, &envParsed)
+		Success(w, envParsed)
+		return
+	}
 	w.Header().Set("Content-Disposition", `attachment; filename="pt-forward-sites-export.json"`)
 	// §59.646 V-5 先行: 明文导出补审计（口令加密导出单独立项——本行
 	// 为明文路径的可观测性最低成本先行·settings delete 的 auditLog 先例）
@@ -664,10 +702,35 @@ func (h *SiteHandler) handleExport(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *SiteHandler) handleImport(w http.ResponseWriter, r *http.Request) {
+	// §59.647: 先读原始 body（加密探测需要——decodeJSONBody 消费流
+	// 后不可重读）。加密信封（format:"encrypted"+同层 passphrase）→
+	// 解密 → 解密明文按既有导入链解析（三层门/域名族/白名单全复用
+	// ——加密=运输层壳）。口令不落库不落日志。
+	body, readErr := io.ReadAll(r.Body)
+	if readErr != nil {
+		Error(w, http.StatusBadRequest, 40001, "读取请求体失败")
+		return
+	}
+	if crypto.IsEncryptedExport(body) {
+		var envReq struct {
+			Passphrase string `json:"passphrase"`
+		}
+		if jerr := json.Unmarshal(body, &envReq); jerr != nil || envReq.Passphrase == "" {
+			Error(w, http.StatusBadRequest, 40006, "加密文件需口令")
+			return
+		}
+		plaintext, derr := crypto.DecryptExportWithPassphrase(body, envReq.Passphrase)
+		if derr != nil {
+			Error(w, http.StatusBadRequest, 40007, derr.Error())
+			return
+		}
+		body = plaintext
+	}
 	var req struct {
 		Sites []siteExportImport `json:"sites"`
 	}
-	if !decodeJSONBody(w, r, &req) {
+	if jerr := json.Unmarshal(body, &req); jerr != nil {
+		Error(w, http.StatusBadRequest, 40001, "文件格式错误：缺少 sites 数组")
 		return
 	}
 	result := siteImportResult{Skipped: []string{}, Warnings: []string{}, Errors: []string{}}

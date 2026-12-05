@@ -1,6 +1,8 @@
 package api
 
 import (
+	"bytes"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -225,5 +227,77 @@ func TestPublishLimitUpsertValidation(t *testing.T) {
 	}
 	if saved.MaxCount != 5 || saved.WindowHours != 2 {
 		t.Errorf("W6: 落库值异常: %+v", saved)
+	}
+}
+
+// W7（§59.647）: 端到端往返——POST 加密导出→导入解密（同口令成功/
+// 错口令拒/明文 GET 兼容）。
+func TestSiteExportImport_EncryptedRoundTrip(t *testing.T) {
+	h, db := newSiteImportEnv(t)
+	db.Create(&model.Site{Domain: "hdsky.me", Name: "天空", Enabled: true,
+		BaseURL: "https://hdsky.me", Framework: "nexusphp", AuthType: "cookie", Passkey: "secret-pk"})
+
+	// POST 加密导出
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/sites/export", strings.NewReader(`{"passphrase":"MyPass!234"}`))
+	rec := httptest.NewRecorder()
+	h.handleExport(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("W7 加密导出应 200: %d %s", rec.Code, rec.Body.String())
+	}
+	envelope := rec.Body.String()
+	if !strings.Contains(envelope, `"format":"encrypted"`) || !strings.Contains(envelope, `"ciphertext"`) {
+		t.Errorf("W7 加密信封形态缺失: %.200s", envelope)
+	}
+	if strings.Contains(envelope, "secret-pk") {
+		t.Error("W7: 加密导出响应不得含明文凭据")
+	}
+
+	// 导入：加密信封+口令（原样转发+同层 passphrase）
+	// 从响应提取 data 字段内的信封（Success 包裹形态）
+	var respWrap struct {
+		Data json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(envelope), &respWrap); err != nil {
+		t.Fatalf("W7 parse: %v", err)
+	}
+	impBody := map[string]json.RawMessage{}
+	if err := json.Unmarshal(respWrap.Data, &impBody); err != nil {
+		t.Fatalf("W7 envelope parse: %v", err)
+	}
+	impBody["passphrase"] = json.RawMessage(`"MyPass!234"`)
+	fullBody, _ := json.Marshal(impBody)
+
+	// 站点行已存在（加密导出后 DB 行还在）——导入应更新
+	req2 := httptest.NewRequest(http.MethodPost, "/api/v1/sites/import", bytes.NewReader(fullBody))
+	rec2 := httptest.NewRecorder()
+	h.handleImport(rec2, req2)
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("W7 加密导入应 200: %d %s", rec2.Code, rec2.Body.String())
+	}
+	if !strings.Contains(rec2.Body.String(), `"updated":1`) {
+		t.Errorf("W7 加密导入应更新 1 站: %.200s", rec2.Body.String())
+	}
+
+	// 错口令拒
+	impBody["passphrase"] = json.RawMessage(`"wrong-pass"`)
+	fullBody2, _ := json.Marshal(impBody)
+	req3 := httptest.NewRequest(http.MethodPost, "/api/v1/sites/import", bytes.NewReader(fullBody2))
+	rec3 := httptest.NewRecorder()
+	h.handleImport(rec3, req3)
+	if rec3.Code != http.StatusBadRequest {
+		t.Errorf("W7 错口令应 400: %d", rec3.Code)
+	}
+	if !strings.Contains(rec3.Body.String(), "口令错误") {
+		t.Errorf("W7 统一提示形态异常: %s", rec3.Body.String())
+	}
+
+	// 缺口令 400
+	delete(impBody, "passphrase")
+	fullBody3, _ := json.Marshal(impBody)
+	req4 := httptest.NewRequest(http.MethodPost, "/api/v1/sites/import", bytes.NewReader(fullBody3))
+	rec4 := httptest.NewRecorder()
+	h.handleImport(rec4, req4)
+	if rec4.Code != http.StatusBadRequest || !strings.Contains(rec4.Body.String(), "需口令") {
+		t.Errorf("W7 缺口令应 400 需口令: %d %s", rec4.Code, rec4.Body.String())
 	}
 }
