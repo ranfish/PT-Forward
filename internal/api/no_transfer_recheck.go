@@ -82,6 +82,12 @@ func (h *PublishTorrentsHandler) noTransferRecheckConfig(ctx context.Context) (b
 
 // RunNoTransferRecheck 任务主体：全量禁转族行逐颗复检（定时+手动共用）。
 func (h *PublishTorrentsHandler) RunNoTransferRecheck(ctx context.Context) {
+	// §59.644 V-1: nil 门——零值构造 handler（测试形态）baseCtx=nil 时
+	// ctx.Done() nil 接口调用 panic；main 注入恒非空（单点防御覆盖
+	// 手动/定时/测试全调用面）。
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	h.noTransferRecheck.mu.Lock()
 	if h.noTransferRecheck.running {
 		h.noTransferRecheck.mu.Unlock()
@@ -316,7 +322,16 @@ func (h *PublishTorrentsHandler) applyNoTransferResult(ctx context.Context, meta
 	}
 
 	// 回写（子集替换：keep+newForbidden；until 同步）
-	flagJSON, _ := json.Marshal(newFlags)
+	// §59.644 V-2: Marshal 显式判错（原 `, _ :=` 吞错——[]string 零现实
+	// 失败面·防御性收口：异常形态下避免非预期序列化结果落库+可观测）。
+	flagJSON, mErr := json.Marshal(newFlags)
+	if mErr != nil {
+		h.logger.Warn("no-transfer recheck marshal flags failed",
+			zap.String("site", meta.SiteName),
+			zap.String("hash", safeHashPrefix(meta.InfoHash)),
+			zap.Strings("new_flags", newFlags), zap.Error(mErr))
+		return "failed"
+	}
 	updates := map[string]interface{}{"flags": string(flagJSON)}
 	if newUntil != nil {
 		updates["no_transfer_until"] = *newUntil
@@ -396,7 +411,12 @@ func (h *PublishTorrentsHandler) handleNoTransferRecheckRun(w http.ResponseWrite
 		Success(w, map[string]interface{}{"started": false, "running": true})
 		return
 	}
-	go h.RunNoTransferRecheck(context.Background())
+	// §59.644 V-1: 手动触发接服务停机链（§59.563 刀3 先例复刻——审计 02
+	// §3.3 整改时漏网的兄弟点）：baseCtx=main 根 ctx·与定时路径
+	// （taskRegistry 注入的 service ctx 派生）同语义；任务主体 :129
+	// ctx.Done 逐行检查+running 防重入幂等——超时无需求（砍断批处理
+	// 反留半程状态）。nil 由主体头部门兜底。
+	go h.RunNoTransferRecheck(h.baseCtx)
 	Success(w, map[string]interface{}{"started": true, "running": true})
 }
 

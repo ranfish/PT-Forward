@@ -14,6 +14,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -385,4 +386,55 @@ func (p *nameCaptureProvider) GetAdapter(ctx context.Context, key string) (model
 func (p *nameCaptureProvider) GetSiteConfig(ctx context.Context, key string) (*model.SiteConfig, error) {
 	*p.got = key
 	return p.inner.config, nil
+}
+
+// TestNoTransferRecheck_CanceledCtxExits §59.644 V-1 锚：取消语义——
+// 预置待处理行（有活可干场景）+已取消 ctx→任务退出不挂死+running 复位
+// （再调不拒）。审计 61 篇 §4 验证建议：测取消语义非「函数可调用」。
+func TestNoTransferRecheck_CanceledCtxExits(t *testing.T) {
+	h := newRecheckTestHandler(t)
+	// 预置待处理行（确保进入行处理循环的路径上有活——取消退出非空跑即返）
+	future := time.Now().Add(24 * time.Hour)
+	seedRecheckRow(t, h, "守候站", []string{"禁转", "中字"}, &future)
+	seedRecheckSite(t, h, "守候站", "shouhou.example")
+	seedRecheckSnapshot(t, h, "aa1122334455")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // 已取消——任务应立即退出
+
+	done := make(chan struct{})
+	go func() {
+		h.RunNoTransferRecheck(ctx)
+		close(done)
+	}()
+	select {
+	case <-done:
+		// 退出 ✓
+	case <-time.After(10 * time.Second):
+		t.Fatal("取消语义锚：已取消 ctx 下任务未退出（挂死 10s）")
+	}
+	// running 复位——再调不拒（非「already running」拒绝）
+	h.noTransferRecheck.mu.Lock()
+	running := h.noTransferRecheck.running
+	h.noTransferRecheck.mu.Unlock()
+	if running {
+		t.Error("取消退出后 running 应复位")
+	}
+}
+
+// TestNoTransferRecheck_NoBareBackgroundTrigger §59.644 V-1 源码扫描锚
+// （TestNoBarePublishStatusList 指纹先例）：手动触发不得回归裸
+// context.Background()（脱离服务停机链——§59.563 刀3/§59.644 收口防线）。
+func TestNoTransferRecheck_NoBareBackgroundTrigger(t *testing.T) {
+	src, err := os.ReadFile("no_transfer_recheck.go")
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if strings.Contains(string(src), "go h.RunNoTransferRecheck(context.Background())") {
+		t.Error("V-1 回归：手动触发出现裸 context.Background()（应走 h.baseCtx——§59.644）")
+	}
+	// V-2 指纹：吞错形态不得回归（`, _ := json.Marshal`——防御性收口防线）
+	if strings.Contains(string(src), ", _ := json.Marshal") {
+		t.Error("V-2 回归：出现 json.Marshal 吞错形态（`, _ :=`——§59.644）")
+	}
 }
