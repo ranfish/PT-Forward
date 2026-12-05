@@ -30,7 +30,7 @@ import (
 func init() {
 	RegisterMigration(174, "piggo_form_config", func(gormDB *gorm.DB) error {
 		return gormDB.Exec(`UPDATE sites SET publish_form_config = ?, is_target = 1, updated_at = datetime('now') WHERE domain = 'piggo.me'`, `{
-"anonymous": true,
+"anonymous": false,
 "enabled": true,
 "framework": "piggo",
 "form_fields": {

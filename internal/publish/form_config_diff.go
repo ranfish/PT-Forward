@@ -422,10 +422,18 @@ func MergeDraftWithCurrent(current, draft *model.PublishFormConfig) (*model.Publ
 	}
 	diffs := []FormConfigDiffItem{}
 
-	// 字段名级 diff（改版信号）
+	// 字段名级 diff（改版信号 + 新增域 §59.640）
 	for domain, draftField := range draft.FormFields {
 		curField := current.FormFields[domain]
-		if curField != "" && curField != draftField {
+		if curField == "" {
+			// §59.640: 域级 added——current 无·draft 有（站方解锁新字段/
+			// 等级升级场景：樱花 uplver 案——原「零报告」致「全部匹配」假话
+			// 用户不点落库·自愈通道断线）
+			diffs = append(diffs, FormConfigDiffItem{
+				Domain: domain, Kind: "added", FieldRename: draftField,
+				Label: "(新增字段——站方解锁/改版)",
+			})
+		} else if curField != draftField {
 			diffs = append(diffs, FormConfigDiffItem{
 				Domain: domain, Kind: "changed", FieldRename: curField + " → " + draftField,
 				Label: "(字段名改版)",

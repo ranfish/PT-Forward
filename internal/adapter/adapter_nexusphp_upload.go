@@ -226,10 +226,12 @@ func (a *NexusPHPAdapter) UploadTorrent(ctx context.Context, config *model.SiteC
 	if req.IMDbLink != "" {
 		fw.writeField("url", req.IMDbLink)
 	}
+	// §59.640 件④ CSRF 对称：_token 无条件带（csrf 非空才写）——原只在
+	// anonymous 块内（实名不带）的不对称顺手修正：CSRF 站实名发布也会被拒。
+	if csrf != "" {
+		fw.writeField("_token", csrf) // §59.494: NP 新版 CSRF（优堡案）
+	}
 	if req.Anonymous {
-		if csrf != "" {
-			fw.writeField("_token", csrf) // §59.494: NP 新版 CSRF（优堡案）
-		}
 		fw.writeField("uplver", "yes") // §59.159: 幸运 checkbox value=yes（NP 存在即勾，值对齐站方）
 	}
 

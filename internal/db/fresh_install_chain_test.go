@@ -84,14 +84,15 @@ func TestFreshInstallChain(t *testing.T) {
 			t.Errorf("已适配站 %s(%s) 新装链 publish_form_config 为空——配置交付断裂（检查该站 form_config migration 是否存在/是否依赖 seed 先行）", supp.NameCN, supp.Domain)
 			continue
 		}
-		// §59.422 附二：匿名发布=全系统默认开启（用户定案）。有 uplver
-		// 字段（匿名能力）的站 anonymous 必须默认 true——未来新站漏配
-		// 或 refresh migration 整配置重写丢键即红（§59.421 附布尔重置
-		// 同族防线：65/68 refresh 丢 anonymous 实证）。
+		// §59.640 匿名发布=全系统默认关闭（用户定案·C 方案反转）。系统默认
+		// 匹配「最保守的用户起点」——低等级新用户不因高等级开发者采集的配置
+		// 被代决匿名。有 uplver 字段（匿名能力）的站 anonymous 必须默认
+		// false——未来新站漏配或 refresh 写 true 即 CI 红（防线锚同族：
+		// 65/68 refresh 丢键实证·§59.421 布尔重置同族）。
 		cfg := model.ParseFormConfig(s.PublishFormConfig)
 		if cfg != nil && cfg.FormFields != nil {
-			if _, hasUplver := cfg.FormFields["uplver"]; hasUplver && !cfg.Anonymous {
-				t.Errorf("已适配站 %s(%s) 有 uplver 字段但 anonymous 默认 false——违反全系统匿名默认开启定案（migration107 落盘；检查该站 form_config/refresh migration 是否携带 anonymous:true）", supp.NameCN, supp.Domain)
+			if _, hasUplver := cfg.FormFields["uplver"]; hasUplver && cfg.Anonymous {
+				t.Errorf("已适配站 %s(%s) 有 uplver 字段但 anonymous 默认 true——违反全系统匿名默认关闭定案（§59.640 C 方案；检查该站 form_config/refresh migration 是否携带 anonymous:true）", supp.NameCN, supp.Domain)
 			}
 		}
 	}

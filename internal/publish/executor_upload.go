@@ -6,16 +6,20 @@ package publish
 
 import (
 	"context"
-
 	"fmt"
 	"strconv"
 	"strings"
-
-	"github.com/ranfish/pt-forward/internal/pusher"
+	"time"
 
 	"github.com/ranfish/pt-forward/internal/model"
+	"github.com/ranfish/pt-forward/internal/pusher"
 	"go.uber.org/zap"
+	"gorm.io/gorm"
 )
+
+// anonymousDisableTimeout §59.640 件③：autoDisableAnonymous 落库写超时
+// （附录A Finalize 短超时命名常量惯例）。
+const anonymousDisableTimeout = 10 * time.Second
 
 // executeUploadContext 上传段输入（Execute 主函数产物汇聚）。
 type executeUploadContext struct {
@@ -186,6 +190,7 @@ func (e *PublishExecutor) executeUploadAndDedup(ctx context.Context, uc *execute
 
 	resp, upErr := adapter.UploadTorrent(ctx, siteConfig, pubReq)
 	timeoutRecheckMsg := ""
+	anonDegradeMsg := "" // §59.640 件③ B：匿名降级成功附注（走 msg 通道·对齐 timeoutRecheckMsg 模式——不早退·resp 正常落穿推种链）
 	if upErr != nil {
 		if isUploadTimeoutErr(upErr) {
 			recheckCtx, recheckCancel := context.WithTimeout(context.WithoutCancel(ctx), 60*1e9)
@@ -213,7 +218,38 @@ func (e *PublishExecutor) executeUploadAndDedup(ctx context.Context, uc *execute
 			if isUploadTimeoutErr(upErr) {
 				return nil, "", "failed", fmt.Sprintf("上传超时且站方复查不可用（%v）——超时≠失败，请上站核验是否已发布后再决定重试", upErr)
 			}
-			return nil, "", "failed", fmt.Sprintf("上传失败: %v", upErr)
+			// §59.640 件③ B：匿名被拒降级——错误文案含匿名关键词 +
+			// pubReq.Anonymous=true（false 时未发 uplver·不可能因匿名被拒）
+			// → 重发不带 uplver → 成功 → 自动关本站匿名开关（同批剩余颗
+			// 经查 DB 开关天然承接·零内存状态）。降级成功不早退——resp
+			// 正常落穿（推种/记录链不变）·附注走 msg 通道。
+			anonRetried := false
+			if pubReq.Anonymous && isAnonymousRejected(upErr.Error()) {
+				if e.logger != nil {
+					e.logger.Info("anonymous rejected, retrying without uplver",
+						zap.String("site", in.TargetSite), zap.Error(upErr))
+				}
+				pubReq.Anonymous = false
+				anonRetried = true
+				resp, upErr = adapter.UploadTorrent(ctx, siteConfig, pubReq)
+				if upErr == nil && resp != nil && resp.Success {
+					// 降级成功——自动关开关（写点说明：§59.318 set-anonymous
+					// 端点是用户显式操作唯一写点·本写点=运行时发现的客观事实
+					// 〔该站当前不支持匿名〕持久化——类比 failMatch 自动状态
+					// 回写的语义归属）。
+					e.autoDisableAnonymous(ctx, in.TargetSite)
+					anonDegradeMsg = "该站等级暂不支持匿名，已自动实名发布并关闭本站匿名开关（等级恢复后可到站点配置重新开启）"
+				}
+			}
+			if upErr != nil {
+				if anonRetried {
+					return nil, "", "failed", fmt.Sprintf("上传失败: %v（已尝试去除匿名重发仍失败=非匿名原因·未关开关）", upErr)
+				}
+				return nil, "", "failed", fmt.Sprintf("上传失败: %v", upErr)
+			}
+			if resp == nil {
+				return nil, "", "failed", "上传失败: 空响应"
+			}
 		}
 	}
 	if !resp.Success {
@@ -234,7 +270,7 @@ func (e *PublishExecutor) executeUploadAndDedup(ctx context.Context, uc *execute
 			resp.TorrentID = resp.ExistingID
 		}
 	}
-	return resp, timeoutRecheckMsg, "", ""
+	return resp, timeoutRecheckMsg + anonDegradeMsg, "", ""
 }
 
 // finalizeExecuteResult §59.559 PR-C: 落库返回段（原 Execute :567-631 抽取）——
@@ -297,4 +333,61 @@ func (e *PublishExecutor) finalizeExecuteResult(ctx context.Context, uc *execute
 		resp.TorrentID, result.TargetTorrentURL, seeded, fingerprintPiecesHash(uc.torrentData),
 		SerializeLocalAudit(localFindings))
 	return result
+}
+
+// isAnonymousRejected §59.640 件③ B：错误文案含匿名关键词判定（宽匹配
+// ——误判安全：只在降级成功后才关开关·仍失败不关）。关键词：匿名/
+// anonymous/uplver/权限/等级（站方措辞不一·宽兜底）。
+func isAnonymousRejected(errMsg string) bool {
+	lower := strings.ToLower(errMsg)
+	for _, kw := range []string{"匿名", "anonymous", "uplver", "权限", "等级"} {
+		if strings.Contains(lower, strings.ToLower(kw)) {
+			return true
+		}
+	}
+	return false
+}
+
+// autoDisableAnonymous §59.640 件③ B：自动关本站匿名开关（DB 直写——
+// 写点说明：§59.318 set-anonymous 端点是用户显式操作的唯一写点·本写点
+// = 运行时发现的客观事实（该站当前不支持匿名）持久化——类比 failMatch
+// 自动状态回写的语义归属。同批剩余颗通过查 DB 开关天然承接（匿名已
+// false → 不发 uplver → 零撞墙）。
+// 列语义：ident 对齐 GetByDomain（domain OR name 双列——auto worker 传
+// name/手动链传 domain 均命中——§59.251 错列查询同族防线）。
+// ctx：附录A Finalize 模式（Background+10s 短超时——§59.639 同族防线：
+// 上传成功后请求 ctx 可能已取消·开关写失败=同批后续颗继续撞墙）。
+func (e *PublishExecutor) autoDisableAnonymous(_ context.Context, siteIdent string) {
+	if e.db == nil {
+		return
+	}
+	bgCtx, cancel := context.WithTimeout(context.Background(), anonymousDisableTimeout)
+	defer cancel()
+	// 先读现值（幂等——已 false 不重复写）
+	var site model.Site
+	if err := e.db.WithContext(bgCtx).
+		Where("domain = ? OR name = ?", siteIdent, siteIdent).
+		First(&site).Error; err != nil {
+		if e.logger != nil {
+			e.logger.Warn("auto disable anonymous: site not found", zap.String("site", siteIdent))
+		}
+		return
+	}
+	cfg := model.ParseFormConfig(site.PublishFormConfig)
+	if cfg == nil || !cfg.Anonymous {
+		return // 已关——幂等
+	}
+	if err := e.db.WithContext(bgCtx).Model(&model.Site{}).
+		Where("id = ?", site.ID).
+		Update("publish_form_config",
+			gorm.Expr("json_set(?, '$.anonymous', json('false'))", site.PublishFormConfig)).Error; err != nil {
+		if e.logger != nil {
+			e.logger.Warn("auto disable anonymous: update failed", zap.String("site", siteIdent), zap.Error(err))
+		}
+		return
+	}
+	if e.logger != nil {
+		e.logger.Info("auto disabled anonymous for site (level requirement changed)",
+			zap.String("site", siteIdent))
+	}
 }

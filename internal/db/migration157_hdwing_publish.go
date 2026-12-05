@@ -30,7 +30,7 @@ func init() {
 		// ② form_config + is_target 开闸
 		return gormDB.Exec(`UPDATE sites SET publish_form_config = ?, is_target = 1, updated_at = datetime('now') WHERE domain = 'hdwing.org'`, `{
 			"enabled": true,
-			"anonymous": true,
+			"anonymous": false,
 			"form_fields": {
 				"type": "type",
 				"medium": "medium_sel",
