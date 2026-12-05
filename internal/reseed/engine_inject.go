@@ -230,13 +230,13 @@ func (e *Engine) injectMatch(ctx context.Context, match *model.ReseedMatch, task
 	now := time.Now()
 	audit.Log("system", "reseed", "inject", "torrent", match.SourceInfoHash,
 		fmt.Sprintf("辅种注入 client=%d %s→%s", match.ClientUID, match.SourceSite, match.TargetSite), "success")
-	return e.db.WithContext(ctx).Model(match).Updates(map[string]interface{}{
+	return e.finalizeMatchUpdates(match, map[string]interface{}{
 		"status":           model.MatchStatusInjected,
 		"target_info_hash": infoHash,
 		"injected_at":      &now,
 		"updated_at":       now,
 		"directory":        opts.SavePath,
-	}).Error
+	})
 }
 
 func (e *Engine) verifyDuplicateAndFinish(ctx context.Context, dlClient model.DownloaderClient, match *model.ReseedMatch, infoHash string) error {
@@ -273,7 +273,7 @@ func (e *Engine) verifyDuplicateAndFinish(ctx context.Context, dlClient model.Do
 	if infoHash != "" {
 		updates["target_info_hash"] = infoHash
 	}
-	if err := e.db.WithContext(ctx).Model(match).Updates(updates).Error; err != nil {
+	if err := e.finalizeMatchUpdates(match, updates); err != nil {
 		return err
 	}
 	return errAlreadyExists
@@ -308,6 +308,50 @@ func (e *Engine) waitForRecheck(ctx context.Context, dlClient model.DownloaderCl
 	return fmt.Errorf("校验超时（%v），请手动检查", timeout)
 }
 
+// finalizeMatchUpdates §59.639: 注入终态回写（Finalize ctx——附录A 四要件：
+// Background+短超时+注释）。三处消费：failMatch/injected 终态/verifyDuplicate
+// AndFinish。原实现 WithContext(请求ctx)——注入中途进程关闭时 ctx 取消→
+// 终态写静默跳过→状态机停在 injecting 僵尸（249 案 2 条实证：injected_at
+// 空+retry_count 0+fail_reason 空卡 14h+）。
+func (e *Engine) finalizeMatchUpdates(match *model.ReseedMatch, updates map[string]interface{}) error {
+	if match == nil {
+		return nil // 附录A §2.5 边界防御
+	}
+	// 父 ctx（请求链/进程）可能已取消——状态落库必须完成（防僵尸态）。
+	finalizeCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return e.db.WithContext(finalizeCtx).Model(match).Updates(updates).Error
+}
+
+// recoverStaleInjecting §59.639 件②: 启动僵尸恢复（启动瞬间的 status=injecting
+// 必是上代残留〔当代注入未开始+单进程无并发竞争〕——全量重置零误伤——
+// watcher recoverPendingWatches 同款先例模式）。
+func (e *Engine) recoverStaleInjecting() {
+	var stale []model.ReseedMatch
+	if err := e.db.Where("status = ?", model.MatchStatusInjecting).Find(&stale).Error; err != nil {
+		e.logger.Warn("recover stale injecting: query failed", zap.Error(err))
+		return
+	}
+	if len(stale) == 0 {
+		return
+	}
+	nextRetry := time.Now().Add(time.Minute)
+	for i := range stale {
+		if err := e.finalizeMatchUpdates(&stale[i], map[string]interface{}{
+			"status":        model.MatchStatusFailed,
+			"fail_reason":   "进程重启中断注入",
+			"next_retry_at": &nextRetry,
+			"updated_at":    time.Now(),
+		}); err != nil {
+			e.logger.Error("recover stale injecting: finalize failed",
+				zap.Uint("match_id", stale[i].ID), zap.Error(err))
+			continue
+		}
+		e.logger.Info("recovered stale injecting match (process restart interrupted)",
+			zap.Uint("match_id", stale[i].ID))
+	}
+}
+
 func (e *Engine) failMatch(ctx context.Context, match *model.ReseedMatch, reason string) error {
 	match.RetryCount++
 	match.FailReason = reason
@@ -318,18 +362,16 @@ func (e *Engine) failMatch(ctx context.Context, match *model.ReseedMatch, reason
 		decisionType = model.DecisionBlockedRelease
 	}
 
-	if err := e.db.WithContext(ctx).Model(match).Updates(map[string]interface{}{
+	if err := e.finalizeMatchUpdates(match, map[string]interface{}{
 		"status":        model.MatchStatusFailed,
 		"decision_type": string(decisionType),
 		"fail_reason":   reason,
 		"retry_count":   match.RetryCount,
 		"updated_at":    time.Now(),
-	}).Error; err != nil {
-		if errors.Is(err, context.Canceled) {
-			e.logger.Debug("failMatch update db skipped (context canceled)", zap.Uint("matchID", match.ID))
-		} else {
-			e.logger.Error("failMatch update db error", zap.Uint("matchID", match.ID), zap.Error(err))
-		}
+	}); err != nil {
+		// §59.639: Background 终态写超时（DeadlineExceeded 而非 Canceled——
+		// 原 ctx 取消静默跳过分支已删〔那是僵尸根因〕——超时保留 Error 证据）
+		e.logger.Error("failMatch finalize failed", zap.Uint("matchID", match.ID), zap.Error(err))
 	}
 
 	// 确定性失败（每次结果相同）设负面缓存，避免无限重试。

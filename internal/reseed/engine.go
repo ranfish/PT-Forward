@@ -251,6 +251,10 @@ func (e *Engine) Start(ctx context.Context) error {
 		e.logger.Info("reset stale running tasks", zap.Int64("count", result.RowsAffected))
 	}
 
+	// §59.639 件②: injecting 僵尸恢复（启动瞬间的 injecting 必是上代残留
+	// ——上代 running task 的同款恢复先例紧邻其上·模式一致）
+	e.recoverStaleInjecting()
+
 	var tasks []model.ReseedTask
 	if err := e.db.WithContext(ctx).Where("enabled = ?", true).Find(&tasks).Error; err != nil {
 		return reseedError(ErrReseedDB, "load reseed tasks", err)
