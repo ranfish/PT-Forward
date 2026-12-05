@@ -40,7 +40,8 @@
     "api_key_hint": "请从 控制台-实验室 获取",
     "verification_status": "verified",
     "special_notes": "CookieCloud 域名 m-team.cc；禁调 /login /admin/** /apikey/**",
-    "publish_supported": true
+    "publish_supported": true,
+    "details_url_template": "https://kp.m-team.cc/detail/{id}"
   },
   "audiences.me": {
     "domain": "audiences.me",

@@ -144,9 +144,26 @@ func fingerprintPiecesHash(torrentData []byte) string {
 }
 
 // detailURLOf 站内种详情 URL（拦截记录直达链接——tid 空返回空）。
+// detailURLOf 发布记录/推种结果的详情页链接（dedup 命中/超时复查场景）。
+// §59.643: 模板优先——§59.478 details_url_template 体系（馒头等
+// Domain=API 域站用 Domain 拼 details.php 产出 api 域错链——同款
+// adapter_mteam_upload :140 案）。渲染语义对齐 buildDetailsURL
+// （绝对 URL 直出/相对拼 Domain 域）。缺省回落现状（Domain 拼
+// details.php——NP 站 Domain=web 域零变化）。
 func detailURLOf(cfg *model.SiteConfig, tid string) string {
 	if tid == "" {
 		return ""
+	}
+	if tpl := cfg.DetailsURLTemplate; tpl != "" {
+		u := strings.ReplaceAll(tpl, "{id}", tid)
+		if !strings.HasPrefix(u, "http") {
+			d := strings.TrimRight(cfg.Domain, "/")
+			if !strings.HasPrefix(d, "http://") && !strings.HasPrefix(d, "https://") {
+				d = "https://" + d
+			}
+			return d + u
+		}
+		return u
 	}
 	// §59.491: 协议根修——裸 Domain 拼接产出无协议 URL（publish_url 落库
 	// "www.musopia.vip/..."）·前端 href 相对路径拼系统地址。PT 站全 https·

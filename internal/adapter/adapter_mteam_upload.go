@@ -137,7 +137,7 @@ func (a *MTeamAdapter) uploadViaAPI(ctx context.Context, config *model.SiteConfi
 			return &model.PublishResponse{
 				Success:    true,
 				TorrentID:  torrentID,
-				DetailURL:  baseURL + "/detail/" + torrentID,
+				DetailURL:  mteamDetailURL(config, torrentID),
 				TargetSite: config.Domain,
 			}, nil
 		}
@@ -152,7 +152,7 @@ func (a *MTeamAdapter) uploadViaAPI(ctx context.Context, config *model.SiteConfi
 		return &model.PublishResponse{
 			Success:    true,
 			TorrentID:  torrentID,
-			DetailURL:  baseURL + "/details.php?id=" + torrentID,
+			DetailURL:  mteamDetailURL(config, torrentID),
 			TargetSite: config.Domain,
 		}, nil
 	}
@@ -244,7 +244,7 @@ func (a *MTeamAdapter) uploadViaWeb(ctx context.Context, config *model.SiteConfi
 		return &model.PublishResponse{
 			Success:    true,
 			TorrentID:  torrentID,
-			DetailURL:  baseURL + "/details.php?id=" + torrentID,
+			DetailURL:  mteamDetailURL(config, torrentID),
 			TargetSite: config.Domain,
 		}, nil
 	}
@@ -270,6 +270,24 @@ func (a *MTeamAdapter) GetTorrentInfoHash(ctx context.Context, config *model.Sit
 		return "", notFoundError("未找到 info_hash")
 	}
 	return detail.InfoHash, nil
+}
+
+// mteamDetailURL §59.643: 馒头详情页 URL——模板优先（§59.478
+// details_url_template 体系：supported_sites 配「https://kp.m-team.cc/
+// detail/{id}」——web 前端域〔mteam.md :8 权威〕；API 域无 SPA 路由·
+// 243 实证 10 条 api.m-team.cc/detail/ 错链〔用户点击 404/WAF〕）。
+// 模板渲染语义对齐 buildDetailsURL（nexusphp :135——绝对 URL 直出/
+// 相对形态拼 resolveBaseURL 域/{id} 占位替换）。缺省回落现状
+// （baseURL + "/detail/"——无模板站兼容）。
+func mteamDetailURL(config *model.SiteConfig, torrentID string) string {
+	if tpl := config.DetailsURLTemplate; tpl != "" {
+		u := strings.ReplaceAll(tpl, "{id}", torrentID)
+		if !strings.HasPrefix(u, "http") {
+			return resolveBaseURL(config) + u
+		}
+		return u
+	}
+	return resolveBaseURL(config) + "/detail/" + torrentID
 }
 
 func resolveBaseURL(config *model.SiteConfig) string {
