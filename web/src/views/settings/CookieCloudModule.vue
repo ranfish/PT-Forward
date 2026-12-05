@@ -23,7 +23,10 @@
         <a-input v-model:value="form.uuid" :placeholder="t('cookiecloud.uuidPlaceholder')" />
       </a-form-item>
       <a-form-item :label="t('common.password')">
-        <a-input-password v-model:value="form.password" :placeholder="t('cookiecloud.passwordPlaceholder')" />
+        <a-input-password
+          v-model:value="form.password"
+          :placeholder="passwordConfigured ? t('cookiecloud.passwordKeepHint', { masked: passwordMaskedShown }) : t('cookiecloud.passwordPlaceholder')"
+        />
       </a-form-item>
       <a-form-item :label="t('cookiecloud.cryptoType')">
         <a-select v-model:value="form.cryptoType" style="width: 200px">
@@ -94,6 +97,13 @@ const syncing = ref(false)
 const historyLoading = ref(false)
 const histories = ref<Record<string, unknown>[]>([])
 
+// §59.645 V-5: password 不回填（后端只回 hasPassword+passwordMasked——
+// 明文行已删：组合链钥匙口〔config 两要素+匿名密文端点=应用层三步取
+// 全部 cookie〕）。表单留空=不改（后端 handleUpdateConfig 空串跳过
+// 天然成立）；输入新值=覆盖。
+const passwordConfigured = ref(false)
+const passwordMaskedShown = ref('')
+
 const form = reactive({
   mode: 'remote' as 'remote' | 'builtin',
   serverUrl: '',
@@ -136,7 +146,9 @@ async function load() {
       form.mode = (d.mode as 'remote' | 'builtin') || 'remote'
       form.serverUrl = d.serverUrl || ''
       form.uuid = d.uuid || ''
-      form.password = d.password || ''
+      // §59.645 V-5: 不回填明文（后端已删 password 字段）——留空=不改
+      passwordConfigured.value = Boolean(d.hasPassword)
+      passwordMaskedShown.value = (d.passwordMasked as string) || ''
       form.cryptoType = d.cryptoType || 'legacy'
       form.syncEnabled = Boolean(d.syncEnabled)
       form.syncInterval = d.syncInterval || 60

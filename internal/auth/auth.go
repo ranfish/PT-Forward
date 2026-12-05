@@ -544,6 +544,40 @@ func (m *AuthManager) SetPassword(ctx context.Context, password string) error {
 	return m.repo.UpdatePassword(ctx, user.ID, string(hash))
 }
 
+// RotateSigningKey §59.645 V-1: 轮换 JWT signing key（换锁）——旧
+// access+refresh token 全部立即失效（签名校验天然拒绝——比
+// RevokeAllRefreshTokens 更彻底：连 settings.refresh_tokens 持久化
+// 记录对应的旧 JWT 一并作废）。单管理员模型「改密=全世界重新登录」
+// 语义；ops token 独立通道（PTF_OPS_TOKEN 恒定比较）不受影响——运维
+// 掉线零风险。
+//
+// 实施顺序（消除「运行中有效+重启后失效」不一致）：先持久化
+// settings.jwt_signing_key 成功、再锁内替换内存 key+清 refreshTokens
+// ——持久化失败 return err（内存不动·零影响）。锁内不调
+// RevokeAllRefreshTokens（重入死锁）——map 清理内联·persist 锁外触发。
+func (m *AuthManager) RotateSigningKey(ctx context.Context) error {
+	if m.settingRepo == nil {
+		return authError(ErrAuthJWT, "rotate signing key: no setting store", nil)
+	}
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return authError(ErrAuthJWT, "rotate signing key: generation failed", err)
+	}
+	encoded := base64.StdEncoding.EncodeToString(key)
+	if err := m.settingRepo.Set(ctx, "jwt_signing_key", encoded); err != nil {
+		return authError(ErrAuthJWT, "rotate signing key: persist failed", err)
+	}
+	m.mu.Lock()
+	m.signingKey = key
+	m.refreshTokens = make(map[string]time.Time)
+	m.mu.Unlock()
+	m.triggerPersist()
+	if m.logger != nil {
+		m.logger.Info("JWT signing key rotated (all tokens invalidated)")
+	}
+	return nil
+}
+
 func (m *AuthManager) RevokeAllRefreshTokens() {
 	m.mu.Lock()
 	m.refreshTokens = make(map[string]time.Time)
@@ -638,16 +672,25 @@ func (m *AuthManager) SetupAdmin(ctx context.Context, username, password string)
 }
 
 func (m *AuthManager) signToken(claims jwt.MapClaims) (string, error) {
+	// §59.645 V-1: RLock 读 key——RotateSigningKey 热轮换的并发安全
+	// （原裸读 m.signingKey·切片头多 word 非原子赋值·轮换时竞态；
+	//   JWT 签发/校验非热路径·锁成本可忽略）。
+	m.mu.RLock()
+	key := m.signingKey
+	m.mu.RUnlock()
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-	return token.SignedString(m.signingKey)
+	return token.SignedString(key)
 }
 
 func (m *AuthManager) parseToken(tokenStr string) (jwt.MapClaims, error) {
+	m.mu.RLock()
+	key := m.signingKey
+	m.mu.RUnlock()
 	token, err := jwt.Parse(tokenStr, func(t *jwt.Token) (interface{}, error) {
 		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, authError(ErrAuthToken, fmt.Sprintf("unexpected signing method: %v", t.Header["alg"]), nil)
 		}
-		return m.signingKey, nil
+		return key, nil
 	})
 	if err != nil {
 		return nil, err

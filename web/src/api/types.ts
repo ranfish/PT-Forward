@@ -591,7 +591,9 @@ export interface CookieCloudConfig {
   mode: string
   serverUrl: string
   uuid: string
-  password: string
+  /** §59.645 V-5: 后端已删明文回显——仅脱敏回显（组合链钥匙口） */
+  password?: string
+  passwordMasked?: string
   hasPassword: boolean
   cryptoType: string
   syncEnabled: boolean

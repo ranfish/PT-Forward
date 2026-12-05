@@ -271,6 +271,10 @@ func NewWSHandler(hub *Hub, authManager *auth.AuthManager, corsOrigins []string)
 }
 
 func (s *WSHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// §59.645 V-3 产品定位（文档化）：WS 认证仅接受浏览器 access token
+	// 首包——不支持 ops token/HTTP query-token 形态（运维通道〔curl/
+	// 脚本〕消费 HTTP API·与 WS 实时推送消费面不重叠）。审计 62 V-03
+	// 定性：能力漂移是设计而非缺陷——如未来运维需 WS 再统一认证判定。
 	conn, err := s.upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		return

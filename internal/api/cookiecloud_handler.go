@@ -92,8 +92,13 @@ func (h *CookieCloudHandler) handleGetConfig(w http.ResponseWriter, r *http.Requ
 		"cryptoType":   cfg.CryptoType,
 		"lastSyncAt":   cfg.LastSyncAt,
 		"hasPassword":  cfg.Password != "",
-		"password":     cfg.Password,
-		"hasEncrypted": cfg.LastEncrypted != "",
+		// §59.645 V-5: 明文 password 行删除（组合链钥匙口——config 一次
+		// 回 uuid+password 两要素+V-04 匿名 /cookiecloud/get 拿密文=应用
+		// 层三步取全部站点 cookie；sites 侧已 CookieMasked 全脱敏——本
+		// 链是应用层拿凭证明文唯一路径）。脱敏回显复用同包
+		// maskSensitiveValue（settings github_token 先例·§59.367 附六）。
+		"passwordMasked": maskSensitiveValue(cfg.Password),
+		"hasEncrypted":   cfg.LastEncrypted != "",
 	})
 }
 

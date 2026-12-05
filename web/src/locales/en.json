@@ -1399,7 +1399,8 @@
     "connectionTestSuccess": "Connection test successful",
     "passwordPlaceholder": "CookieCloud password",
     "title": "CookieCloud",
-    "uuidPlaceholder": "CookieCloud UUID"
+    "uuidPlaceholder": "CookieCloud UUID",
+    "passwordKeepHint": "Configured ({masked}) - leave blank to keep, type to replace"
   },
   "sites": {
     "cookie": "Cookie",

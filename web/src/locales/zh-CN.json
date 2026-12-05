@@ -1376,7 +1376,8 @@
     "connectionTestSuccess": "连接测试成功",
     "passwordPlaceholder": "CookieCloud 密码",
     "title": "CookieCloud",
-    "uuidPlaceholder": "CookieCloud UUID"
+    "uuidPlaceholder": "CookieCloud UUID",
+    "passwordKeepHint": "已配置（{masked}）·留空保持不变，输入新值覆盖"
   },
   "sites": {
     "cookie": "Cookie",

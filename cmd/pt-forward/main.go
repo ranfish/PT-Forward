@@ -3,6 +3,8 @@ package main
 import (
 	"compress/gzip"
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -202,6 +204,14 @@ func main() {
 			log.Error("failed to reset password", zap.Error(err))
 			os.Exit(1) //nolint:gocritic
 		}
+		// §59.645 V-2: 显著审计提示（stdout 直告——§59.167 同款「必须在
+		// 任何日志级别下可见」语义）+1523 事故防复发三层之一（谁/何时
+		// 动的密码可感知）。
+		fmt.Println("============================")
+		fmt.Println("管理员密码已重置")
+		fmt.Println("所有会话已失效（JWT signing key 已轮换 + refresh token 已吊销）")
+		fmt.Println("Web 登录需使用新密码；运行中的服务需重启后新会话策略生效")
+		fmt.Println("============================")
 		log.Info("admin password reset successfully")
 		return
 	}
@@ -808,6 +818,11 @@ func main() {
 		if err := middleware.SetTrustedProxies(cfg.Security.TrustedProxies); err != nil {
 			log.Warn("failed to set trusted proxies", zap.Error(err))
 		}
+	} else {
+		// §59.645 V-8: 未配置 trusted proxies 的语义提示——默认不信任
+		// 代理头（偏安全）；反代部署下登录锁定/IP 审计退化成代理 IP
+		// （可能锁定误伤/审计粒度变粗）——部署文档强调反代场景必配。
+		log.Info("trusted proxies not configured: proxy headers (X-Forwarded-For/X-Real-IP) will be ignored; login lockout/IP audit will see proxy IP behind a reverse proxy")
 	}
 
 	addr := fmt.Sprintf("%s:%d", cfg.Server.Host, cfg.Server.Port)
@@ -1324,7 +1339,42 @@ func resetAdminPassword(db *gorm.DB, newPassword string, log *zap.Logger) error 
 		return fmt.Errorf("hash password: %w", err)
 	}
 	user.PasswordHash = hash
-	return repo.Update(ctx, user)
+	if err := repo.Update(ctx, user); err != nil {
+		return fmt.Errorf("update admin user: %w", err)
+	}
+	// §59.645 V-2: 补齐吊销语义（原仅改哈希——refresh token 继续有效+
+	// 运行实例无感知·与 Web 改密〔换锁〕语义不一致）。离线进程直接写
+	// settings：①轮换 jwt_signing_key（旧 access+refresh 全失效——与
+	// HandlePassword 的 RotateSigningKey 同效〔Web 通道走内存热替换·
+	// CLI 通道靠重启加载新 key——忘密码场景本就是停机处理好时机〕）
+	// ②清 refresh_tokens（持久化凭证记录——旧 key 下天然失效·清除
+	// 兼顾干净性）。威胁模型定位（用户定案）：CLI 可执行=OS 级沦陷已
+	// 是死局——本补齐的真实价值=用户 reset 自救时顺手踢网络层偷
+	// token 的早期小偷（场景 B·非防 OS 级攻击者）。
+	settingsRepo := setting.NewRepository(db)
+	if err := rotateSigningKeyOffline(ctx, settingsRepo, log); err != nil {
+		return fmt.Errorf("rotate signing key: %w", err)
+	}
+	if err := settingsRepo.Delete(ctx, "refresh_tokens"); err != nil {
+		log.Warn("clear refresh_tokens setting failed", zap.Error(err))
+	}
+	return nil
+}
+
+// rotateSigningKeyOffline §59.645 V-2: CLI 离线换锁——生成新 32 字节
+// key 持久化 settings.jwt_signing_key（base64·与 NewAuthManagerWithSettings
+// 的加载形态对齐）。运行中实例重启后加载新 key——旧 token 全失效。
+func rotateSigningKeyOffline(ctx context.Context, settingsRepo *setting.Repository, log *zap.Logger) error {
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return fmt.Errorf("generate key: %w", err)
+	}
+	encoded := base64.StdEncoding.EncodeToString(key)
+	if err := settingsRepo.Set(ctx, "jwt_signing_key", encoded); err != nil {
+		return fmt.Errorf("persist key: %w", err)
+	}
+	log.Info("JWT signing key rotated (offline)", zap.String("new_key_prefix", encoded[:8]))
+	return nil
 }
 
 func isAPIOrWS(path string) bool {

@@ -58,7 +58,11 @@ func setupTestEnv(t *testing.T) *testEnv {
 
 	logger := zap.NewNop()
 	authRepo := auth.NewGormAuthRepository(db)
-	authManager, err := auth.NewAuthManager(authRepo, logger)
+	// §59.645 V-1: 带 setting store 构造（对齐生产——HandlePassword 换锁
+	// 需要持久化 jwt_signing_key；旧 NewAuthManager 无 store·换锁降级路径
+	// 与生产形态不符）
+	settingsRepo := setting.NewRepository(db)
+	authManager, err := auth.NewAuthManagerWithSettings(authRepo, settingsRepo, logger)
 	if err != nil {
 		t.Fatalf("auth manager: %v", err)
 	}
@@ -4803,7 +4807,11 @@ func setupTestEnvWithClientMgr(t *testing.T) *testEnv {
 	}
 	logger := zap.NewNop()
 	authRepo := auth.NewGormAuthRepository(db)
-	authManager, err := auth.NewAuthManager(authRepo, logger)
+	// §59.645 V-1: 带 setting store 构造（对齐生产——HandlePassword 换锁
+	// 需要持久化 jwt_signing_key；旧 NewAuthManager 无 store·换锁降级路径
+	// 与生产形态不符）
+	settingsRepo := setting.NewRepository(db)
+	authManager, err := auth.NewAuthManagerWithSettings(authRepo, settingsRepo, logger)
 	if err != nil {
 		t.Fatalf("auth manager: %v", err)
 	}

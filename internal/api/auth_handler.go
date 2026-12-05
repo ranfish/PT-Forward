@@ -154,7 +154,15 @@ func (h *AuthHandler) HandlePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.authManager.RevokeAllRefreshTokens()
+	// §59.645 V-1: 换锁——旧 access+refresh token 全部立即失效（单管理
+	// 员模型「改密=全世界重新登录」；ops token 独立通道不受影响）。降级
+	// 保底：换锁失败（settings 持久化异常）回落 RevokeAllRefreshTokens
+	// （refresh 仍吊销·access 剩余有效期内可用——旧语义）+响应如实披露。
+	if rotErr := h.authManager.RotateSigningKey(r.Context()); rotErr != nil {
+		h.authManager.RevokeAllRefreshTokens()
+		Error(w, http.StatusInternalServerError, 50000, "密码已更新，refresh token 已吊销；但会话吊销不完整（access token 剩余有效期内仍可用，最长 30 分钟）")
+		return
+	}
 	Success(w, nil)
 }
 

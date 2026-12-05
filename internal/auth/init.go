@@ -18,9 +18,20 @@ func EnsureAdminUser(ctx context.Context, repo model.AuthRepository, logger *zap
 		return authError(ErrAuthInit, "check admin user", err)
 	}
 
-	password, err := GenerateRandomPassword(8)
-	if err != nil {
-		return authError(ErrAuthInit, "generate random password", err)
+	// §59.645 V-6: 生成循环校验强度策略——GenerateRandomPassword 随机
+	// 取字符不保证四类齐全（小概率不满足系统自身 ValidatePasswordStrength
+	// 的策略一致性缺口——审计 62 V-06）；不通过重生成（期望一轮通过·
+	// 四字符集下 P(缺某类)≈4×(3/4)^8≈10%·循环收敛快）。
+	var password string
+	for {
+		p, err := GenerateRandomPassword(8)
+		if err != nil {
+			return authError(ErrAuthInit, "generate random password", err)
+		}
+		password = p
+		if ValidatePasswordStrength(password) == nil {
+			break
+		}
 	}
 
 	hash, err := HashPassword(password)
