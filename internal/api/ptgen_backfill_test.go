@@ -24,6 +24,7 @@ func (f *fakePTGenDouban) AnalyzePTGen(ctx context.Context, key string) (*model.
 	return &model.PTGenResult{
 		RawBBCode: "简介 BBCode",
 		DoubanURL: "https://movie.douban.com/subject/35242942",
+		IMDBURL:   "https://www.imdb.com/title/tt4214862", // §59.642 件③锚扩展
 		PosterURL: "https://example.com/p.jpg",
 	}, nil
 }
@@ -72,7 +73,7 @@ func TestPTGenBackfill_NoOverwrite(t *testing.T) {
 	h, db, _ := newPTGenBackfillEnv(t)
 	meta := &model.TorrentMetadata{
 		InfoHash: "bb1122334455", SiteName: "不可说", TorrentID: "499081",
-		Title:      "Some.Title.2021",
+		Title:     "Some.Title.2021",
 		DoubanURL: "https://movie.douban.com/subject/1111111", // 已有值（用户/源站编辑）
 	}
 	db.Create(meta)
@@ -82,5 +83,46 @@ func TestPTGenBackfill_NoOverwrite(t *testing.T) {
 	db.First(&reloaded, "info_hash = ?", meta.InfoHash)
 	if reloaded.DoubanURL != "https://movie.douban.com/subject/1111111" {
 		t.Errorf("P2: 已有值不应被覆盖·got %q", reloaded.DoubanURL)
+	}
+}
+
+// P3（§59.642 件③）：im_db_url 列空+result 有 IMDb → 回填（844102 形态
+// ——ptgen_source_json imdb_url 在场但列空无回填通道的补桥）。
+func TestPTGenBackfill_IMDbEmptyColumn(t *testing.T) {
+	h, db, _ := newPTGenBackfillEnv(t)
+	meta := &model.TorrentMetadata{
+		InfoHash: "cc1122334455", SiteName: "不可说", TorrentID: "844102",
+		Title: "Wish.You.Well.2026", // 844102 案同名
+	}
+	db.Create(meta)
+
+	if !h.runMainlinePTGen(context.Background(), meta, false) {
+		t.Fatal("P3: runMainlinePTGen 应成功")
+	}
+	var reloaded model.TorrentMetadata
+	db.First(&reloaded, "info_hash = ?", meta.InfoHash)
+	if reloaded.IMDbURL != "https://www.imdb.com/title/tt4214862" {
+		t.Errorf("P3: im_db_url 应回填·got %q", reloaded.IMDbURL)
+	}
+	if reloaded.DoubanURL != "https://movie.douban.com/subject/35242942" {
+		t.Errorf("P3: douban_url 回填应并存·got %q", reloaded.DoubanURL)
+	}
+}
+
+// P4（§59.642 件③）：im_db_url 列已有值 → 不覆盖（豆瓣同语义）。
+func TestPTGenBackfill_IMDbNoOverwrite(t *testing.T) {
+	h, db, _ := newPTGenBackfillEnv(t)
+	meta := &model.TorrentMetadata{
+		InfoHash: "dd1122334455", SiteName: "不可说", TorrentID: "844103",
+		Title:   "Some.Title.2026",
+		IMDbURL: "https://www.imdb.com/title/tt1111111", // 已有值（用户/源站编辑）
+	}
+	db.Create(meta)
+
+	h.runMainlinePTGen(context.Background(), meta, false)
+	var reloaded model.TorrentMetadata
+	db.First(&reloaded, "info_hash = ?", meta.InfoHash)
+	if reloaded.IMDbURL != "https://www.imdb.com/title/tt1111111" {
+		t.Errorf("P4: IMDb 已有值不应被覆盖·got %q", reloaded.IMDbURL)
 	}
 }

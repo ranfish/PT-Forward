@@ -107,6 +107,12 @@ func (h *PublishTorrentsHandler) runMainlinePTGen(ctx context.Context, meta *mod
 	if result.DoubanURL != "" && meta.DoubanURL == "" {
 		updates["douban_url"] = result.DoubanURL
 	}
+	// §59.642 件③: IMDb 同款回填补桥（§59.638 只覆盖豆瓣列——844102
+	// 实证 ptgen_source_json imdb_url 在场〔tt4214862〕但列空无回填通道。
+	// 同语义只填空列；列名 im_db_url 对齐 gorm column 定义）
+	if result.IMDBURL != "" && meta.IMDbURL == "" {
+		updates["im_db_url"] = result.IMDBURL
+	}
 	if uErr := h.db.WithContext(ctx).Model(&model.TorrentMetadata{}).
 		Where("info_hash = ? AND site_name = ?", meta.InfoHash, meta.SiteName).
 		Updates(updates).Error; uErr != nil {

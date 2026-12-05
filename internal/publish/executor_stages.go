@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ranfish/pt-forward/internal/fingerprint"
+	"github.com/ranfish/pt-forward/internal/metadata"
 	"github.com/ranfish/pt-forward/internal/metadata/extract"
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/ranfish/pt-forward/internal/pusher"
@@ -87,6 +88,9 @@ type executeFormBuild struct {
 // 域值组装/tp 终态/标题锚定/jobs 映射/站点特化注入/tags/描述组装。
 // 失败返回 (nil, status, msg, useFailRec)——主函数按 useFailRec 选闭包。
 func (e *PublishExecutor) buildExecuteForm(ctx context.Context, in ExecuteInput, meta *model.TorrentMetadata, rv *ResourceView, site *model.Site, cfg *model.PublishFormConfig, torrentData []byte) (*executeFormBuild, string, string, bool) {
+	// §59.642 件②：发布侧 PTGen 缓存兜底——必须在 setForm/pubReq 消费前
+	// （双通道全覆盖：setForm 域填充 + pubReq.DoubanLink/IMDbLink 直构造）。
+	applyPTGenLinkFallback(meta)
 	// ④ 域值组装（DB 供给——value_mappings 反查）
 	// §59.159 用户定案"发布=填满上传页所有内容"：表单键必须是**站方字段名**
 	// （FormFields 映射）——此前用域常量做键（imdb_url=…），站方 input name 是 url → 投递丢失
@@ -401,4 +405,39 @@ func (e *PublishExecutor) dryRunCheckpoint(ctx context.Context, in ExecuteInput,
 		res.Message = strings.TrimSpace(res.Message + "\n.torrent 仲裁: " + strings.Join(arbNotes, "；"))
 	}
 	return res
+}
+
+// applyPTGenLinkFallback §59.642 件②：发布侧 PTGen 缓存兜底——§59.156
+// executor 头注释设计句「元数据走 torrent_metadata 落库数据 + PTGen 缓存
+// 兜底」的通用链接域兑现（此前仅野马/肉丝 region/genre 站点特化直读
+// ——链接域发布侧列空即投空零兜底·844102 实证 ptgen_source_json
+// 双链接在场+列双空+发布双投空）。
+//
+// 语义：列空 → 读 ptgen_source_json 结构化字段（内存态零写库——发布=
+// 纯消费落库资产铁律对齐·回填写列属采集侧 fetch_postprocess 域）。
+// 非空不覆盖——主源拓扑三要素（列胜）：①置信度（词条区人工确认值>
+// ptgen 标题模糊匹配）②生命周期（列累积态>快照覆盖写）③可编辑性
+// （列=Tab4 用户层>机器缓存层）。
+//
+// 消费覆盖：调用点在 buildExecuteForm 头部（setForm/pubReq 构造前）——
+// 双通道（setForm(FieldDomainDoubanURL/FieldDomainIMDBURL) 域填充 +
+// pubReq.DoubanLink/IMDbLink 直构造）+三入口（单颗/批量/自动 worker）
+// 全收敛。防御纵深第三道：词条区提取〔主〕→采集回填〔次〕→本兜底〔三〕。
+func applyPTGenLinkFallback(meta *model.TorrentMetadata) {
+	if meta == nil {
+		return
+	}
+	if meta.DoubanURL != "" && meta.IMDbURL != "" {
+		return // 双列非空——零兜底
+	}
+	src, err := metadata.UnmarshalPTGenSource(meta.PTGenSourceJSON)
+	if err != nil || src == nil {
+		return // 无缓存/形态异常——维持现状
+	}
+	if meta.DoubanURL == "" && src.DoubanURL != "" {
+		meta.DoubanURL = src.DoubanURL
+	}
+	if meta.IMDbURL == "" && src.IMDBURL != "" {
+		meta.IMDbURL = src.IMDBURL
+	}
 }
