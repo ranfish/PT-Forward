@@ -88,6 +88,35 @@ func (h *PublishLimitHandler) handleUpsert(w http.ResponseWriter, r *http.Reques
 		Error(w, http.StatusBadRequest, 40001, "site_name 不能为空")
 		return
 	}
+	// §59.646 V-8: 校验补齐——①site 存在（原可写孤儿限制记录）②数值
+	// 范围（MaxCount/WindowHours 正数——原负数/0 落库·CheckLimit 视为
+	// 放行但配置语义不清）③按 site_name 定位 upsert（原 Save(&req)
+	// 客户端可传 ID 跨行改他站限制——override upsert 同款模式）。
+	var siteCount int64
+	if err := h.db.WithContext(r.Context()).Model(&model.Site{}).
+		Where("name = ? OR domain = ?", req.SiteName, req.SiteName).
+		Count(&siteCount).Error; err != nil {
+		Error(w, http.StatusInternalServerError, 50000, "校验站点失败")
+		return
+	}
+	if siteCount == 0 {
+		Error(w, http.StatusBadRequest, 40002, "站点不存在: "+req.SiteName)
+		return
+	}
+	if req.MaxCount < 0 || req.WindowHours <= 0 {
+		Error(w, http.StatusBadRequest, 40003, "maxCount 需非负且 windowHours 需为正数")
+		return
+	}
+	// 按 site_name 定位 upsert（忽略客户端 ID——防跨行改写）
+	req.ID = 0
+	var existing model.SitePublishLimit
+	if err := h.db.WithContext(r.Context()).Where("site_name = ?", req.SiteName).
+		First(&existing).Error; err == nil {
+		req.ID = existing.ID
+	} else if err != gorm.ErrRecordNotFound {
+		Error(w, http.StatusInternalServerError, 50000, "查询发布限制失败")
+		return
+	}
 	if err := h.db.WithContext(r.Context()).Save(&req).Error; err != nil {
 		Error(w, http.StatusInternalServerError, 50000, "保存发布限制失败")
 		return

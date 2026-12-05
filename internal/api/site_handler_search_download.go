@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"github.com/ranfish/pt-forward/internal/httpclient"
 	"github.com/ranfish/pt-forward/internal/metrics"
 	"github.com/ranfish/pt-forward/internal/model"
+	"github.com/ranfish/pt-forward/internal/site"
 	"go.uber.org/zap"
 )
 
@@ -711,4 +713,43 @@ func setFormConfigEnabled(s *model.Site, enabled bool) (string, error) {
 		return "", err
 	}
 	return string(b), nil
+}
+
+// validateBaseURLInOfficialFamily §59.646 V-1: BaseURL 官方域名族校验
+// （导入/更新双入口同锁——用户定案：不支持自建反代场景·官方换域=
+// 系统适配事件等 OTA）。合法集三源：
+//
+//	① seed base_url host（data/sites.json 权威——可乐 api.colapt.com
+//	  等官方多域站形态）
+//	② seed domain（GetSupportedSite 白名单权威域）
+//	③ 本站 domain（须过 supported_sites 白名单——in.Domain 在导入
+//	  侧已过第一道门〔白名单背书〕·update 侧取 DB 行 domain〔内置
+//	  站恒在白名单〕——不含 sites.AlternativeDomains〔用户可写·
+//	  alt=evil+BaseURL=evil 自证洞〕）
+func validateBaseURLInOfficialFamily(siteDomain, baseURL string) error {
+	u, err := url.Parse(baseURL)
+	if err != nil || u.Hostname() == "" {
+		return fmt.Errorf("URL 解析失败")
+	}
+	host := u.Hostname()
+	// ① seed base_url host
+	if seedBase := site.GetSeedBaseURL(siteDomain); seedBase != "" {
+		if su, perr := url.Parse(seedBase); perr == nil && su.Hostname() == host {
+			return nil
+		}
+		// ② seed domain（host 与官方域名等同）
+		if supp, ok := site.GetSupportedSite(siteDomain); ok && supp.Domain == host {
+			return nil
+		}
+	}
+	// ② 兜底：supported_sites 白名单域
+	if supp, ok := site.GetSupportedSite(siteDomain); ok && supp.Domain == host {
+		return nil
+	}
+	// ③ 本站 domain（白名单背书——修道院形态：supported_sites 有而
+	// data/sites.json seed 无的站·BaseURL=domain 兜底合法）
+	if host == siteDomain {
+		return nil
+	}
+	return fmt.Errorf("host %s 不在该站官方域名族内（系统不支持自建反代地址）", host)
 }

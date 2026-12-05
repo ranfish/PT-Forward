@@ -9,6 +9,7 @@ import (
 	"github.com/ranfish/pt-forward/internal/httpclient"
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/ranfish/pt-forward/internal/publish"
+	"github.com/ranfish/pt-forward/internal/site"
 )
 
 func (h *SiteHandler) handleOverrides(w http.ResponseWriter, r *http.Request, idStr string) {
@@ -42,9 +43,29 @@ func (h *SiteHandler) handleListOverrides(w http.ResponseWriter, r *http.Request
 		Error(w, http.StatusInternalServerError, 50000, "获取站点配置覆盖失败")
 		return
 	}
+	// §59.646 V-4: 敏感 fieldPath 脱敏（cookie/passkey/api_key 等凭据类
+	// ——原 GORM 解密后明文直出·对齐站点详情 CookieMasked 先例：脱敏串
+	// 不可重建真值零泄露。编辑语义走「重新输入」——脱敏串含 ****·真值
+	// 不含（settings github_token 哨兵先例同款安全论证）。
+	items := make([]map[string]interface{}, 0, len(overrides))
+	for _, o := range overrides {
+		item := map[string]interface{}{
+			"id":        o.ID,
+			"siteName":  o.SiteName,
+			"fieldPath": o.FieldPath,
+			"source":    o.Source,
+		}
+		if site.OverrideFieldSensitive(o.FieldPath) {
+			item["hasValue"] = o.FieldValue != ""
+			item["valueMasked"] = maskSensitiveValue(o.FieldValue)
+		} else {
+			item["fieldValue"] = o.FieldValue
+		}
+		items = append(items, item)
+	}
 	Success(w, map[string]interface{}{
-		"items": overrides,
-		"total": len(overrides),
+		"items": items,
+		"total": len(items),
 	})
 }
 
@@ -58,6 +79,13 @@ func (h *SiteHandler) handleUpsertOverride(w http.ResponseWriter, r *http.Reques
 	}
 	if req.FieldPath == "" {
 		Error(w, http.StatusBadRequest, 40001, "fieldPath 为必填项")
+		return
+	}
+	// §59.646 V-7: fieldPath 白名单（Provider applyOverrides 消费键全集
+	// ——原任意键静默入库=配置墓地：未来 Provider 新增消费逻辑时历史
+	// 脏数据突然生效）
+	if !site.OverrideFieldAllowed(req.FieldPath) {
+		Error(w, http.StatusBadRequest, 40002, "fieldPath 不在支持的覆盖字段白名单内: "+req.FieldPath)
 		return
 	}
 

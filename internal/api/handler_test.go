@@ -1483,7 +1483,7 @@ func TestSiteOverrides_CRUD(t *testing.T) {
 	}
 
 	overrideBody := map[string]interface{}{
-		"fieldPath":  "rss.free_scrape",
+		"fieldPath":  "download_url_template",
 		"fieldValue": "true",
 	}
 	w = env.doRequest("PUT", fmt.Sprintf("/api/v1/sites/%d/overrides", int(siteID)), overrideBody)
@@ -1502,7 +1502,7 @@ func TestSiteOverrides_CRUD(t *testing.T) {
 	}
 
 	overrideBody2 := map[string]interface{}{
-		"fieldPath":  "rss.free_scrape",
+		"fieldPath":  "download_url_template",
 		"fieldValue": "false",
 	}
 	w = env.doRequest("PUT", fmt.Sprintf("/api/v1/sites/%d/overrides", int(siteID)), overrideBody2)
@@ -1517,7 +1517,7 @@ func TestSiteOverrides_CRUD(t *testing.T) {
 		t.Errorf("expected still 1 override after update, got %v", listData["total"])
 	}
 
-	w = env.doRequest("DELETE", fmt.Sprintf("/api/v1/sites/%d/overrides?fieldPath=rss.free_scrape", int(siteID)), nil)
+	w = env.doRequest("DELETE", fmt.Sprintf("/api/v1/sites/%d/overrides?fieldPath=download_url_template", int(siteID)), nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("delete override: expected 200, got %d: %s", w.Code, w.Body.String())
 	}
@@ -3928,7 +3928,7 @@ func TestSite_Overrides_CRUD(t *testing.T) {
 	siteID := createTestSite(t, env, "OvrCRUDSite", "ovrcrud.com")
 
 	w := env.doRequest("PUT", fmt.Sprintf("/api/v1/sites/%d/overrides", siteID), map[string]interface{}{
-		"fieldPath":  "downloadMode",
+		"fieldPath":  "download_url_template",
 		"fieldValue": "page",
 	})
 	if w.Code != http.StatusOK {
@@ -3940,7 +3940,7 @@ func TestSite_Overrides_CRUD(t *testing.T) {
 		t.Fatalf("list overrides: expected 200, got %d: %s", w.Code, w.Body.String())
 	}
 
-	w = env.doRequest("DELETE", fmt.Sprintf("/api/v1/sites/%d/overrides?fieldPath=downloadMode", siteID), nil)
+	w = env.doRequest("DELETE", fmt.Sprintf("/api/v1/sites/%d/overrides?fieldPath=download_url_template", siteID), nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("delete override: expected 200, got %d: %s", w.Code, w.Body.String())
 	}
@@ -6423,7 +6423,7 @@ func TestSiteV2_OverridesUpsertAndList(t *testing.T) {
 	env := setupTestEnv(t)
 	id := createSiteWithCookie(t, env, "OvUpV2", "ovupv2.example.com")
 	w := env.doRequest("PUT", fmt.Sprintf("/api/v1/sites/%d/overrides", id), map[string]interface{}{
-		"fieldPath": "downloadMode", "fieldValue": "rss",
+		"fieldPath": "download_url_template", "fieldValue": "rss",
 	})
 	if w.Code != http.StatusOK {
 		t.Fatalf("upsert: expected 200, got %d", w.Code)
@@ -6440,10 +6440,10 @@ func TestSiteV2_OverridesUpsertUpdate(t *testing.T) {
 	env := setupTestEnv(t)
 	id := createSiteWithCookie(t, env, "OvUpdV2", "ovupdv2.example.com")
 	env.doRequest("PUT", fmt.Sprintf("/api/v1/sites/%d/overrides", id), map[string]interface{}{
-		"fieldPath": "dm", "fieldValue": "rss",
+		"fieldPath": "download_url_template", "fieldValue": "rss",
 	})
 	w := env.doRequest("PUT", fmt.Sprintf("/api/v1/sites/%d/overrides", id), map[string]interface{}{
-		"fieldPath": "dm", "fieldValue": "template",
+		"fieldPath": "download_url_template", "fieldValue": "template",
 	})
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", w.Code)
@@ -6468,9 +6468,9 @@ func TestSiteV2_OverridesDelete(t *testing.T) {
 	env := setupTestEnv(t)
 	id := createSiteWithCookie(t, env, "OvDelV2", "ovdelv2.example.com")
 	env.doRequest("PUT", fmt.Sprintf("/api/v1/sites/%d/overrides", id), map[string]interface{}{
-		"fieldPath": "dm", "fieldValue": "rss",
+		"fieldPath": "download_url_template", "fieldValue": "rss",
 	})
-	w := env.doRequest("DELETE", fmt.Sprintf("/api/v1/sites/%d/overrides?fieldPath=dm", id), nil)
+	w := env.doRequest("DELETE", fmt.Sprintf("/api/v1/sites/%d/overrides?fieldPath=download_url_template", id), nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", w.Code)
 	}
@@ -6484,8 +6484,8 @@ func TestSiteV2_OverridesDelete(t *testing.T) {
 func TestSiteV2_OverridesDeleteAll(t *testing.T) {
 	env := setupTestEnv(t)
 	id := createSiteWithCookie(t, env, "OvDelAllV2", "ovdelallv2.example.com")
-	env.doRequest("PUT", fmt.Sprintf("/api/v1/sites/%d/overrides", id), map[string]interface{}{"fieldPath": "x", "fieldValue": "1"})
-	env.doRequest("PUT", fmt.Sprintf("/api/v1/sites/%d/overrides", id), map[string]interface{}{"fieldPath": "y", "fieldValue": "2"})
+	env.doRequest("PUT", fmt.Sprintf("/api/v1/sites/%d/overrides", id), map[string]interface{}{"fieldPath": "download_url_template", "fieldValue": "1"})
+	env.doRequest("PUT", fmt.Sprintf("/api/v1/sites/%d/overrides", id), map[string]interface{}{"fieldPath": "hash_strategy", "fieldValue": "2"})
 	w := env.doRequest("DELETE", fmt.Sprintf("/api/v1/sites/%d/overrides", id), nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", w.Code)

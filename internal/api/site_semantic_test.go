@@ -107,8 +107,13 @@ func TestSiteImportDegradeWarning(t *testing.T) {
 	const plainPasskey = "0123456789abcdef0123456789abcdef"
 	w := env.doRequest("POST", "/api/v1/sites/import", map[string]interface{}{
 		"sites": []map[string]interface{}{
-			{"domain": "piggo.me", "is_target": true, "passkey": plainPasskey},
-			{"domain": "xdypt.vip", "is_target": true},
+			// §59.646 V-2: 携带有效 form_config（is_target=true 一致性形态——
+			// 原不带配置形态正是审计 63 V-2 定性的「is_target=true+无有效
+			// form_config 不一致态」·V-2 修复后该形态降级+warning）
+			{"domain": "piggo.me", "is_target": true, "passkey": plainPasskey,
+				"publish_form_config": `{"enabled":true,"form_fields":{"a":"b"}}`},
+			{"domain": "xdypt.vip", "is_target": true,
+				"publish_form_config": `{"enabled":true,"form_fields":{"a":"b"}}`},
 		},
 	})
 	if w.Code != http.StatusOK {

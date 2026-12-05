@@ -110,6 +110,11 @@ func (h *SiteHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// §59.646 V-3: 更新前记录旧键（name/domain/BaseURL——后续
+	// InvalidateAdapter 需失效旧+新双键·原实现失效传新值致旧键 adapter
+	// 残留驻内存）
+	oldName, oldDomain, oldBaseURL := s.Name, s.Domain, s.BaseURL
+
 	if req.Name != nil && *req.Name != "" {
 		exists, _ := h.repo.ExistsByName(r.Context(), *req.Name, id)
 		if exists {
@@ -128,6 +133,14 @@ func (h *SiteHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.BaseURL != nil && *req.BaseURL != "" {
 		if err := middleware.ValidatePublicURL(*req.BaseURL); err != nil {
+			Error(w, http.StatusBadRequest, 40001, "baseUrl 不合法: "+err.Error())
+			return
+		}
+		// §59.646 V-1: 官方域名族校验（用户定案：不支持自建反代场景——
+		// BaseURL host ∈ {seed base_url host·seed domain·本站 domain
+		// 〔白名单背书〕}·导入/更新双入口同锁。私网检查为第一道·本族
+		// 检查拦外网假地址）
+		if err := validateBaseURLInOfficialFamily(s.Domain, *req.BaseURL); err != nil {
 			Error(w, http.StatusBadRequest, 40001, "baseUrl 不合法: "+err.Error())
 			return
 		}
@@ -336,7 +349,10 @@ func (h *SiteHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	// 配置变更需重启才生效（§59.333 附同款）。双键失效：GetAdapter 的
 	// 缓存键可能是站名（RSS detect 链）或域名（其它链）——同站双副本。
 	if h.provider != nil {
-		h.provider.InvalidateAdapter(s.Name, s.Domain)
+		// §59.646 V-3: 六键失效（旧/新 name+domain+BaseURL——
+		// BatchLoadSiteResources 按 base_url 查缓存·审计 63 §3.3 点名
+		// BaseURL 键失效缺失）
+		h.provider.InvalidateAdapter(oldName, oldDomain, oldBaseURL, s.Name, s.Domain, s.BaseURL)
 	}
 
 	h.logger.Info("site updated", zap.String("name", s.Name))

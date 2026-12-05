@@ -660,3 +660,51 @@ func ResolveSiteProxy(db *gorm.DB, ctx context.Context, site *model.Site) string
 	}
 	return ""
 }
+
+// overrideFieldWhitelist §59.646 V-7: override fieldPath 白名单=Provider
+// applyOverrides 消费键全集（provider 加新 case 时同步本表——同包近
+// 消费面漂移防线）。未知键 upsert 拒绝（脏数据/配置墓地防线——历史
+// 未知键静默入库·未来 Provider 新增消费逻辑时突然生效的隐患）。
+var overrideFieldWhitelist = map[string]bool{
+	"cookie": true, "passkey": true, "api_key": true, "auth_key": true,
+	"auth_hash": true, "rss_key": true, "bearer_token": true,
+	"user_id": true, "download_url_template": true,
+	"hash_strategy": true, "size_strategy": true, "id_strategy": true, "id_pattern": true,
+	"paths.browse": true, "paths.detail": true, "paths.search_param": true,
+	"paths.takeupload": true, "paths.upload": true,
+}
+
+// overrideSensitiveFields §59.646 V-4: override 凭据类键集（脱敏判定——
+// 列表回显 masked+hasValue·对齐站点详情 CookieMasked/PasskeyMasked 先例）。
+var overrideSensitiveFields = map[string]bool{
+	"cookie": true, "passkey": true, "api_key": true, "auth_key": true,
+	"auth_hash": true, "rss_key": true, "bearer_token": true,
+}
+
+// OverrideFieldAllowed §59.646 V-7: fieldPath 白名单判定（api 层消费）。
+// 白名单=Provider applyOverrides 消费键全集+前缀族（publish.form_fields.*
+// 任意域键——provider :159/:344 HasPrefix 通配消费·家园/天空 douban 域
+// 29 实证在用）。
+func OverrideFieldAllowed(fieldPath string) bool {
+	if overrideFieldWhitelist[fieldPath] {
+		return true
+	}
+	return strings.HasPrefix(fieldPath, "publish.form_fields.")
+}
+
+// OverrideFieldSensitive §59.646 V-4: fieldPath 敏感判定（api 层消费）。
+func OverrideFieldSensitive(fieldPath string) bool {
+	return overrideSensitiveFields[fieldPath]
+}
+
+// GetSeedBaseURL §59.646 V-1: seed 官方 BaseURL（data/sites.json 权威载体
+// ——SupportedSite 无 BaseURL 字段·supported_sites.json 不含此数据）。
+// 空串=seed 无该站或 base_url 为空（调用方回落用户值/合法集 domain 兜底）。
+func GetSeedBaseURL(domain string) string {
+	for _, s := range seedSites() {
+		if s.Domain == domain {
+			return s.BaseURL
+		}
+	}
+	return ""
+}

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ranfish/pt-forward/internal/httpclient"
+	"github.com/ranfish/pt-forward/internal/middleware"
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/ranfish/pt-forward/internal/site"
 	"go.uber.org/zap"
@@ -551,11 +552,19 @@ type siteExportImport struct {
 	IYUULimitCount      int `json:"iyuu_limit_count"`
 	IYUULimitInterval   int `json:"iyuu_limit_interval"`
 
-	AlternativeDomains    string `json:"alternative_domains"`
+	// §59.646 V-1: AlternativeDomains 移出（本机字段——用户自填跨设备
+	// 不迁移·新机手工重填或等 OTA·用户定案）；旧版导出文件含该字段时
+	// 新版导入自然忽略（JSON 未知字段跳过）·新版文件进旧版=旧 33 列
+	// 强制写清零（版本向前惯例·披露接受）。
 	TrackerDomains        string `json:"tracker_domains"`
 	SupportsPiecesHashAPI bool   `json:"supports_pieces_hash_api"`
 	APIDomain             string `json:"api_domain"`
 	PublishFormConfig     string `json:"publish_form_config,omitempty"`
+	// §59.646 V-1 附: 字段漂移修正——siteImportFields 含
+	// upload_auth/publish_interval_seconds 但导出结构体缺失（导出丢
+	// 字段·导入无法恢复——审计 63 V-1 点名）
+	UploadAuth             string `json:"upload_auth,omitempty"`
+	PublishIntervalSeconds *int   `json:"publish_interval_seconds,omitempty"`
 }
 
 var siteImportFields = []string{
@@ -568,7 +577,7 @@ var siteImportFields = []string{
 	"assume_free",
 	"proxy_url", "use_global_proxy", "skip_ssl_verify", "max_concurrent", "publish_interval_seconds", "download_hourly_limit",
 	"reseed_limit_count", "reseed_limit_interval", "iyuu_limit_count", "iyuu_limit_interval", "publish_form_config",
-	"alternative_domains", "tracker_domains", "supports_pieces_hash_api", "api_domain",
+	"tracker_domains", "supports_pieces_hash_api", "api_domain",
 }
 
 type siteImportResult struct {
@@ -593,6 +602,13 @@ func (h *SiteHandler) handleExport(w http.ResponseWriter, r *http.Request) {
 		if _, ok := site.GetSupportedSite(s.Domain); !ok {
 			continue
 		}
+		// §59.646 V-1: BaseURL 导出权威化——取 seed 内置官方值（用户
+		// 自改值不迁移——导出文件纯权威·导入校验天然全过）·seed 空则
+		// 回落用户值（migration 时代站的边界·如修道院）
+		exportBaseURL := s.BaseURL
+		if seedBase := site.GetSeedBaseURL(s.Domain); seedBase != "" {
+			exportBaseURL = seedBase
+		}
 		out = append(out, siteExportImport{
 			Domain: s.Domain, Name: s.Name,
 			Passkey:                s.Passkey,
@@ -602,7 +618,7 @@ func (h *SiteHandler) handleExport(w http.ResponseWriter, r *http.Request) {
 			AuthHash:               s.AuthHash,
 			UserID:                 s.UserID,
 			RSSKey:                 s.RSSKey,
-			BaseURL:                s.BaseURL,
+			BaseURL:                exportBaseURL,
 			AuthType:               s.AuthType,
 			Enabled:                s.Enabled,
 			CookieCloudSync:        s.CookieCloudSync,
@@ -624,15 +640,21 @@ func (h *SiteHandler) handleExport(w http.ResponseWriter, r *http.Request) {
 			ReseedLimitInterval:    s.ReseedLimitInterval,
 			IYUULimitCount:         s.IYUULimitCount,
 			IYUULimitInterval:      s.IYUULimitInterval,
-			AlternativeDomains:     s.AlternativeDomains,
-			TrackerDomains:         s.TrackerDomains,
-			SupportsPiecesHashAPI:  s.SupportsPiecesHashAPI,
-			APIDomain:              s.APIDomain,
+			// §59.646 V-1: AlternativeDomains 不导出（本机字段——见结构体注释）
+			TrackerDomains:        s.TrackerDomains,
+			SupportsPiecesHashAPI: s.SupportsPiecesHashAPI,
+			APIDomain:             s.APIDomain,
 
 			PublishFormConfig: s.PublishFormConfig,
+			// §59.646 V-1 附: 字段漂移修正（原导出丢两字段）
+			UploadAuth:             s.UploadAuth,
+			PublishIntervalSeconds: intervalPtrOf(s.PublishIntervalSeconds),
 		})
 	}
 	w.Header().Set("Content-Disposition", `attachment; filename="pt-forward-sites-export.json"`)
+	// §59.646 V-5 先行: 明文导出补审计（口令加密导出单独立项——本行
+	// 为明文路径的可观测性最低成本先行·settings delete 的 auditLog 先例）
+	auditLog(r, "site", "export", "sites", "", fmt.Sprintf("count=%d 明文凭据导出", len(out)), "success")
 	Success(w, map[string]interface{}{
 		"version":     1,
 		"exported_at": time.Now().Format(time.RFC3339),
@@ -670,12 +692,60 @@ func (h *SiteHandler) handleImport(w http.ResponseWriter, r *http.Request) {
 			result.Skipped = append(result.Skipped, in.Domain)
 			continue
 		}
+		// §59.646 V-1 校验层（第三道门·站级原子性）：值安检——域名过了
+		// 白名单但值坏（导入/更新双入口同锁·update 路径同款校验器）
+		// ① BaseURL：私网检查（ValidatePublicURL）+官方域名族
+		// ② AuthType 枚举 ③ 数值范围（publish_interval 1-60/正数族）
+		// 失败=整站跳过（DB 保留原样·不落库）+errors 报告——非字段级
+		// 部分写入（§59.318 整行替换铁律边界内）
+		if in.BaseURL != "" {
+			if verr := middleware.ValidatePublicURL(in.BaseURL); verr != nil {
+				result.Errors = append(result.Errors, fmt.Sprintf("%s: BaseURL 非法（%v）——已跳过", in.Domain, verr))
+				continue
+			}
+			if ferr := validateBaseURLInOfficialFamily(in.Domain, in.BaseURL); ferr != nil {
+				result.Errors = append(result.Errors, fmt.Sprintf("%s: BaseURL 非官方域名族（%v）——已跳过", in.Domain, ferr))
+				continue
+			}
+		}
+		if in.AuthType != "" && !model.ValidAuthType(in.AuthType) {
+			result.Errors = append(result.Errors, fmt.Sprintf("%s: AuthType 非法（%s）——已跳过", in.Domain, in.AuthType))
+			continue
+		}
+		if in.PublishIntervalSeconds != nil && (*in.PublishIntervalSeconds < 1 || *in.PublishIntervalSeconds > 60) {
+			result.Errors = append(result.Errors, fmt.Sprintf("%s: publish_interval_seconds 超范围（%d·1-60）——已跳过", in.Domain, *in.PublishIntervalSeconds))
+			continue
+		}
+		if in.MaxConcurrent < 0 || in.DownloadHourlyLimit < 0 || in.ReseedLimitCount < 0 || in.ReseedLimitInterval < 0 || in.IYUULimitCount < 0 || in.IYUULimitInterval < 0 {
+			result.Errors = append(result.Errors, fmt.Sprintf("%s: 数值字段为负——已跳过", in.Domain))
+			continue
+		}
+
 		// §59.318 D7: 导入降级——未适配发布站携带 is_target=true 时降为 false
 		// 记警告（§59.318 附四：预期内降级归 warnings，不硬拒也不算失败）
 		if in.IsTarget && !site.IsPublishSupported(existing.Domain) {
 			in.IsTarget = false
 			result.Warnings = append(result.Warnings, fmt.Sprintf("%s: 未适配发布，is_target 已降级为 false", in.Domain))
 		}
+		// §59.646 V-2: 语义耦合同步（对齐 handleUpdate 三重约束——导入
+		// 容错形态=降级+warning〔非 crud 硬拒·§59.318 D7 先例〕）：
+		// ①is_target=true 但无有效 form_config→降级+warning
+		// ②is_target=false 时同步 form_config.enabled=false（原导入
+		// 不同步——is_target=false+enabled=true 的不一致态）
+		if in.IsTarget && site.IsPublishSupported(existing.Domain) && !hasFormConfig(in.PublishFormConfig) {
+			in.IsTarget = false
+			result.Warnings = append(result.Warnings, fmt.Sprintf("%s: is_target=true 但 form_config 无效——已降级为 false", in.Domain))
+		}
+		if !in.IsTarget && in.PublishFormConfig != "" {
+			if cfg := model.ParseFormConfig(in.PublishFormConfig); cfg != nil && cfg.Enabled {
+				cfg.Enabled = false
+				in.PublishFormConfig = cfg.Serialize()
+			}
+		}
+		// §59.646 V-3: 导入路径失效收编（原导入零失效——配置变更后
+		// adapter 缓存持旧 doer 需重启才生效·§59.367 附二同款）。
+		// 记录旧键（copy 前的三键——含 BaseURL〔BatchLoadSiteResources 键〕）
+		impOldName, impOldDomain, impOldBaseURL := existing.Name, existing.Domain, existing.BaseURL
 		// §59.318 附六: 值先并入 existing 再 Updates(&existing)（指针）——GORM
 		// 加密 callback 只加密 Statement.Model 的 encrypted 字段：Updates(in)
 		// 的 SET 取自无 tag 的 siteExportImport（明文直落库）；Updates(existing)
@@ -710,7 +780,6 @@ func (h *SiteHandler) handleImport(w http.ResponseWriter, r *http.Request) {
 		existing.IYUULimitCount = in.IYUULimitCount
 		existing.IYUULimitInterval = in.IYUULimitInterval
 		existing.PublishFormConfig = in.PublishFormConfig
-		existing.AlternativeDomains = in.AlternativeDomains
 		existing.TrackerDomains = in.TrackerDomains
 		existing.SupportsPiecesHashAPI = in.SupportsPiecesHashAPI
 		existing.APIDomain = in.APIDomain
@@ -718,9 +787,21 @@ func (h *SiteHandler) handleImport(w http.ResponseWriter, r *http.Request) {
 			result.Errors = append(result.Errors, fmt.Sprintf("%s: %v", in.Domain, err))
 			continue
 		}
+		// §59.646 V-3: 导入路径失效收编（§59.367 附二同款——六键：
+		// 旧/新 name+domain+BaseURL）
+		if h.provider != nil {
+			h.provider.InvalidateAdapter(impOldName, impOldDomain, impOldBaseURL, existing.Name, existing.Domain, existing.BaseURL)
+		}
 		result.Updated++
 	}
 	auditLog(r, "site", "import", "sites", "", fmt.Sprintf("total=%d updated=%d skipped=%d", result.Total, result.Updated, len(result.Skipped)), "success")
 	h.logger.Info("sites imported", zap.Int("total", result.Total), zap.Int("updated", result.Updated), zap.Int("skipped", len(result.Skipped)))
 	Success(w, result)
+}
+
+// intervalPtrOf §59.646 V-1 附: int→*int（导出结构体 omitempty 语义——
+// 零值不导出·导入缺字段时保留本机值〔字段不在 siteImportFields 则不写·
+// / 在则按全量覆盖语义〕）。
+func intervalPtrOf(v int) *int {
+	return &v
 }
