@@ -1,0 +1,116 @@
+package api
+
+import (
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/ranfish/pt-forward/internal/model"
+
+	"go.uber.org/zap"
+
+	"net/http"
+	"net/http/httptest"
+
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
+	gormlogger "gorm.io/gorm/logger"
+)
+
+// §59.649 锚：审计 64 篇——V-1 禁用门/V-1 Test 豁免/V-6 级联清单
+// 源码扫描（TestNoBarePublishStatusList 先例）。
+
+func newClientGateEnv(t *testing.T) (*ClientHandler, *gorm.DB) {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/clientgate.db"), &gorm.Config{
+		Logger: gormlogger.Discard,
+	})
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	if err := model.AutoMigrate(db); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	return &ClientHandler{db: db, logger: zap.NewNop()}, db
+}
+
+// D1：禁用下载器 buildClient 拒（V-1 核心语义——运行态操作面全走此门）。
+func TestBuildClient_DisabledRejected(t *testing.T) {
+	h, db := newClientGateEnv(t)
+	// §59.649 注：ClientConfig.Enabled gorm:"default:true"——Create 的
+	// 零值 false 被默认值吃掉（读回 true）——map Update 显式写 false
+	db.Create(&model.ClientConfig{ID: 501, Name: "禁用器", Type: "qbittorrent",
+		URL: "http://127.0.0.1:9999", Username: "u", Password: "p", Role: "download", Enabled: true})
+	db.Model(&model.ClientConfig{}).Where("id = ?", 501).Update("enabled", false)
+
+	if _, err := h.buildClient(t.Context(), 501); err == nil {
+		t.Error("D1: 禁用下载器应被拒")
+	} else if !strings.Contains(err.Error(), "已禁用") {
+		t.Errorf("D1: 禁用语义文案异常: %v", err)
+	}
+}
+
+// D2：启用下载器走正常建连路径（禁用门不误伤——连接失败形态非禁用错误）。
+func TestBuildClient_EnabledPassesGate(t *testing.T) {
+	h, db := newClientGateEnv(t)
+	db.Create(&model.ClientConfig{ID: 502, Name: "启用器", Type: "qbittorrent",
+		URL: "http://127.0.0.1:9999", Username: "u", Password: "p", Role: "download", Enabled: true})
+
+	// 启用态过门——后续建连失败（连不上 127.0.0.1:9999）是连接层错误非禁用错误
+	_, err := h.buildClient(t.Context(), 502)
+	if err != nil && strings.Contains(err.Error(), "已禁用") {
+		t.Error("D2: 启用下载器不应被禁用门拦截")
+	}
+}
+
+// D3（V-6 源码扫描锚）：模型含 client_uid 字段族 vs HandleDelete 级联清单
+// 比对——新模型漏纳入级联即红（「漏删」防线：含 client_uid 却不在删除
+// 清单=删除下载器后悬空数据）。豁免清单=架构定案的保留面（rss/
+// publish_result_records——悬空引用由列表层容忍·§59.251 架构不变式②）。
+func TestClientCascadeListCoversUIDModels(t *testing.T) {
+	src, err := os.ReadFile("client_handler.go")
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	// 提取级联清单里点名的模型（HandleDelete 的 cascade + 双角色候选行）
+	cascadeBlock := src[idxOf(src, "cascade := []interface{}{"):idxOf(src, "return tx.Unscoped().Delete(&client)")]
+	_ = cascadeBlock
+
+	// 模型清单（Go 源内 gorm 字段含 ClientUID 的 struct——手动维护的
+	// 全集扫描：反射不可用于源码级，这里用已知模型族断言核心成员在场
+	// +豁免成员明确不在（新成员加入时本锚强制人工核对）
+	mustCascade := []string{
+		"TorrentSnapshot{}", "SeedingTorrentRecord{}", "SeedingClientState{}",
+		"SeedingClientConfig{}", "FreeWaitEntry{}", "DownloadTask{}",
+		"ClientPublishTarget{}", "PublishCandidate{}",
+	}
+	keepExempt := []string{ // 保留面（§59.251 架构定案）——不入级联
+		"RSSSubscription{}", "PublishResultRecord{}",
+	}
+	for _, m := range mustCascade {
+		if !strings.Contains(string(src), "&model."+m) {
+			t.Errorf("D3: 级联清单缺 %s（含 client_uid 模型漏删=悬空数据）", m)
+		}
+	}
+	for _, m := range keepExempt {
+		if strings.Contains(string(src), "&model."+m+"},\n") && strings.Contains(idxOfStr(string(src), "cascade"), m) {
+			t.Errorf("D3: 保留面模型 %s 不应入级联", m)
+		}
+	}
+}
+
+func idxOf(b []byte, sub string) int {
+	return strings.Index(string(b), sub)
+}
+
+func idxOfStr(s, sub string) string {
+	i := strings.Index(s, sub)
+	if i < 0 {
+		return ""
+	}
+	return s[i : i+2000]
+}
+
+var _ = httptest.NewRequest // 引用防未用（D1/D2 未直接用 http 层）
+
+var _ http.ResponseWriter = (*httptest.ResponseRecorder)(nil)

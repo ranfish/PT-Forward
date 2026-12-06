@@ -2654,6 +2654,9 @@ func TestPublishTargets_GetEmpty(t *testing.T) {
 
 func TestPublishTargets_CreateAndGet(t *testing.T) {
 	env := setupTestEnv(t)
+	// §59.649 V-3: 预置站行（存在性校验——原 fixture 缺站行〔孤儿配置
+	// 正是 V-3 要防的形态·对齐生产形态补站〕）
+	env.db.Create(&model.Site{Domain: "crtsite.com", Name: "CRT站", BaseURL: "https://crtsite.com", Framework: "nexusphp", AuthType: "cookie"})
 
 	w := env.doRequest("POST", "/api/v1/downloaders", map[string]interface{}{
 		"name": "PTCrtDL", "type": "qbittorrent", "url": "http://localhost:8080",
@@ -2669,7 +2672,7 @@ func TestPublishTargets_CreateAndGet(t *testing.T) {
 
 	w = env.doRequest("POST", "/api/v1/downloaders/publish-targets", map[string]interface{}{
 		"client_uid": dlID, "site_name": "crtsite.com",
-		"category_mapping": "movies", "auto_publish": true, "notify_on_publish": true, "enabled": true,
+		"category_mapping": `{"401":"movies"}`, "auto_publish": true, "notify_on_publish": true, "enabled": true,
 	})
 	if w.Code != http.StatusOK {
 		t.Fatalf("create: expected 200, got %d: %s", w.Code, w.Body.String())
@@ -2703,6 +2706,8 @@ func TestPublishTargets_CreateAndGet(t *testing.T) {
 
 func TestPublishTargets_Update(t *testing.T) {
 	env := setupTestEnv(t)
+	// §59.649 V-3: 预置站行（存在性校验对齐生产形态）
+	env.db.Create(&model.Site{Domain: "updtsite.com", Name: "updtsite.com", BaseURL: "https://updtsite.com", Framework: "nexusphp", AuthType: "cookie"})
 
 	w := env.doRequest("POST", "/api/v1/downloaders", map[string]interface{}{
 		"name": "PTUpdDL", "type": "qbittorrent", "url": "http://localhost:8080",
@@ -2748,6 +2753,8 @@ func TestPublishTargets_Update(t *testing.T) {
 
 func TestPublishTargets_Delete(t *testing.T) {
 	env := setupTestEnv(t)
+	// §59.649 V-3: 预置站行（存在性校验对齐生产形态）
+	env.db.Create(&model.Site{Domain: "delsite.com", Name: "delsite.com", BaseURL: "https://delsite.com", Framework: "nexusphp", AuthType: "cookie"})
 
 	w := env.doRequest("POST", "/api/v1/downloaders", map[string]interface{}{
 		"name": "PTDelDL", "type": "qbittorrent", "url": "http://localhost:8080",

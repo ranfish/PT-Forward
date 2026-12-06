@@ -80,8 +80,11 @@ type downloaderResponse struct {
 	FreeSpace         int64                `json:"freeSpace"`
 	TotalDiskSpace    int64                `json:"totalDiskSpace"`
 	Connected         bool                 `json:"connected"`
-	CreatedAt         time.Time            `json:"createdAt"`
-	UpdatedAt         time.Time            `json:"updatedAt"`
+	// RuntimeSynced §59.649 V-2: reload 失败信号（nil=reload 成功或无
+	// manager〔省略形态〕·false=DB 已变更而运行态未同步——调用方可观测）
+	RuntimeSynced *bool     `json:"runtimeSynced,omitempty"`
+	CreatedAt     time.Time `json:"createdAt"`
+	UpdatedAt     time.Time `json:"updatedAt"`
 }
 
 func (h *ClientHandler) toResponse(c *model.ClientConfig, mappings []model.ClientPathMapping) downloaderResponse {
@@ -329,10 +332,14 @@ func (h *ClientHandler) HandleCreate(w http.ResponseWriter, r *http.Request) {
 
 	auditLog(r, "client", "create", "client", fmt.Sprintf("%d", client.ID), client.Name, "success")
 
+	// §59.649 V-2: reload 失败响应可见（runtimeSynced 字段——DB 已变更
+	// 而运行态未刷新的调用方可观测信号·A 方案用户裁决）
+	runtimeSynced := true
 	if h.clientMgr != nil {
 		// §59.562 刀1: reload 失败不再静默——界面/DB 已变更而运行态未刷新的
 		// 隐性不一致必须留日志证据（审计 01 §3.3）
 		if err := h.clientMgr.Reload(context.Background()); err != nil {
+			runtimeSynced = false
 			h.logger.Warn("client reload after create failed",
 				zap.String("op", "create"), zap.Uint("client_id", client.ID),
 				zap.String("client_name", client.Name), zap.Error(err))
@@ -343,7 +350,9 @@ func (h *ClientHandler) HandleCreate(w http.ResponseWriter, r *http.Request) {
 	if err := h.db.WithContext(r.Context()).Where("source_client_id = ?", client.ID).Find(&mappings).Error; err != nil {
 		h.logger.Error("query path mappings failed", zap.Uint("clientID", client.ID), zap.Error(err))
 	}
-	Success(w, h.toResponse(&client, mappings))
+	resp := h.toResponse(&client, mappings)
+	resp.RuntimeSynced = &runtimeSynced
+	Success(w, resp)
 }
 
 func (h *ClientHandler) HandleUpdate(w http.ResponseWriter, r *http.Request) {
@@ -489,9 +498,12 @@ func (h *ClientHandler) HandleUpdate(w http.ResponseWriter, r *http.Request) {
 
 	auditLog(r, "client", "update", "client", fmt.Sprintf("%d", id), client.Name, "success")
 
+	// §59.649 V-2: reload 失败响应可见（runtimeSynced 字段）
+	runtimeSynced := true
 	if h.clientMgr != nil {
 		// §59.562 刀1: reload 失败不再静默（审计 01 §3.3）
 		if err := h.clientMgr.ReloadClient(context.Background(), client.ID); err != nil {
+			runtimeSynced = false
 			h.logger.Warn("client reload after update failed",
 				zap.String("op", "update"), zap.Uint("client_id", client.ID),
 				zap.String("client_name", client.Name), zap.Error(err))
@@ -502,7 +514,9 @@ func (h *ClientHandler) HandleUpdate(w http.ResponseWriter, r *http.Request) {
 	if err := h.db.WithContext(r.Context()).Where("source_client_id = ?", client.ID).Find(&mappings).Error; err != nil {
 		h.logger.Error("query path mappings failed", zap.Uint("clientID", client.ID), zap.Error(err))
 	}
-	Success(w, h.toResponse(&client, mappings))
+	resp := h.toResponse(&client, mappings)
+	resp.RuntimeSynced = &runtimeSynced
+	Success(w, resp)
 }
 
 func (h *ClientHandler) HandleDelete(w http.ResponseWriter, r *http.Request) {
@@ -559,16 +573,19 @@ func (h *ClientHandler) HandleDelete(w http.ResponseWriter, r *http.Request) {
 	h.logger.Info("downloader deleted", zap.String("name", client.Name))
 	auditLog(r, "client", "delete", "client", fmt.Sprintf("%d", id), client.Name, "success")
 
+	// §59.649 V-2: reload 失败响应可见（runtimeSynced 字段）
+	runtimeSynced := true
 	if h.clientMgr != nil {
 		// §59.562 刀1: reload 失败不再静默（审计 01 §3.3）
 		if err := h.clientMgr.Reload(context.Background()); err != nil {
+			runtimeSynced = false
 			h.logger.Warn("client reload after delete failed",
 				zap.String("op", "delete"), zap.Uint("client_id", client.ID),
 				zap.String("client_name", client.Name), zap.Error(err))
 		}
 	}
 
-	Success(w, nil)
+	Success(w, map[string]interface{}{"runtimeSynced": runtimeSynced})
 }
 
 func (h *ClientHandler) HandleTest(w http.ResponseWriter, r *http.Request) {
@@ -707,6 +724,13 @@ func (h *ClientHandler) buildClient(ctx context.Context, id uint) (model.Downloa
 			return nil, &model.AppError{Code: 11001, Message: "下载器不存在"}
 		}
 		return nil, &model.AppError{Code: 11002, Message: "查询下载器失败"}
+	}
+
+	// §59.649 V-1: 禁用语义门——禁用下载器不再被运行态操作（torrents/
+	// free-space/maindata/pause/resume/delete/info 全走此路）。HandleTest
+	// （:574 独立诊断路径）天然豁免——「先建后测」流不受影响。
+	if !cfg.Enabled {
+		return nil, &model.AppError{Code: 11004, Message: "下载器已禁用，无法执行此操作（如需诊断请用连接测试）"}
 	}
 
 	if h.clientMgr != nil {
@@ -968,6 +992,36 @@ func (h *ClientHandler) handlePublishTargets(w http.ResponseWriter, r *http.Requ
 		if req.ClientUID == 0 || req.SiteName == "" {
 			Error(w, http.StatusBadRequest, 40001, "client_id and site_name are required")
 			return
+		}
+		// §59.649 V-3: 存在性与 mapping 校验（原仅非空——可写孤儿配置
+		// 〔不存在的下载器/站点〕+非法 JSON mapping 脏数据）
+		var clientCount int64
+		if err := h.db.WithContext(r.Context()).Model(&model.ClientConfig{}).
+			Where("id = ?", req.ClientUID).Count(&clientCount).Error; err != nil || clientCount == 0 {
+			Error(w, http.StatusBadRequest, 40002, "下载器不存在")
+			return
+		}
+		// §59.649 V-3: 双查（name OR domain——GetByDBID 同款语义·
+		// site_name 字段两种形态并存〔发布链中文名/部分场景 domain〕）
+		var siteCount int64
+		if err := h.db.WithContext(r.Context()).Model(&model.Site{}).
+			Where("name = ? OR domain = ?", req.SiteName, req.SiteName).Count(&siteCount).Error; err != nil || siteCount == 0 {
+			Error(w, http.StatusBadRequest, 40003, "站点不存在: "+req.SiteName)
+			return
+		}
+		for label, m := range map[string]string{
+			"category_mapping": req.CategoryMapping,
+			"source_mapping":   req.SourceMapping,
+			"codec_mapping":    req.CodecMapping,
+		} {
+			if m == "" {
+				continue
+			}
+			var probe map[string]interface{}
+			if err := json.Unmarshal([]byte(m), &probe); err != nil {
+				Error(w, http.StatusBadRequest, 40004, label+" 非合法 JSON: "+err.Error())
+				return
+			}
 		}
 		target := model.ClientPublishTarget{
 			ClientUID:       req.ClientUID,

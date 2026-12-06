@@ -24,7 +24,7 @@ import (
 
 func error23DB(t *testing.T) *gorm.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open("file:" + t.Name() + "?mode=memory&cache=shared"), &gorm.Config{Logger: logger.Discard})
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{Logger: logger.Discard})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestAPIError23_StaticErrErrorAllowance(t *testing.T) {
 	}{
 		{"form_config_handler.go", 0, "全收敛"},
 		{"debug_handler.go", 0, "全收敛"},
-		{"client_handler.go", 1, "仅 :983 内部判别"},
+		{"client_handler.go", 2, "仅 :983 内部判别+§59.649 V-3 mapping JSON 校验错误透传"},
 		{"delete_rule_handler.go", 2, "仅 dryrun 保留"},
 	}
 	for _, c := range cases {
