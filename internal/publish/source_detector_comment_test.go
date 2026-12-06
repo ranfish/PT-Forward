@@ -15,7 +15,7 @@ import (
 // §59.61 层选①c: 簇 comment tid 嵌入组映射层——J1(自指)/J1b(溯源) 在 coverage_tid 之前
 func setupDetector(t *testing.T) (*SourceSiteDetector, *gorm.DB) {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open("file::memory:"), &gorm.Config{Logger: logger.Discard})
+	db, err := gorm.Open(sqlite.Open("file:" + t.Name() + "?mode=memory&cache=shared"), &gorm.Config{Logger: logger.Discard})
 	if err != nil {
 		t.Fatal(err)
 	}

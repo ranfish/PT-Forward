@@ -23,7 +23,7 @@ import (
 // 阴性对照：删 bannedSites 过滤分支 → 锚 FAIL（banned_group 状态
 // 消失·走 executor 空壳报错）。
 func TestExecutePublishBatch_BannedGroupSiteFiltered(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open("file::memory:"), &gorm.Config{Logger: logger.Discard})
+	db, err := gorm.Open(sqlite.Open("file:" + t.Name() + "?mode=memory&cache=shared"), &gorm.Config{Logger: logger.Discard})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func stringContains(s, sub string) bool {
 // §59.580 回归审核补：单发入口黑名单锚（原实施漏点——批量两入口
 // 已过滤而单发零过滤）。
 func TestExecutePublish_SingleSite_BannedGroupBlocked(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open("file::memory:"), &gorm.Config{Logger: logger.Discard})
+	db, err := gorm.Open(sqlite.Open("file:" + t.Name() + "?mode=memory&cache=shared"), &gorm.Config{Logger: logger.Discard})
 	if err != nil {
 		t.Fatal(err)
 	}

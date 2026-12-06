@@ -183,9 +183,13 @@ func TestPropagateClusterReviewed_SameHashCrossSite(t *testing.T) {
 // 不被误删——音乐种判定字段全同步落库·物化一次算准·零补钩依赖此分流）。
 func TestRunFetchPostArtifacts_MusicSkipsScreenshotStrategy(t *testing.T) {
 	db := clusterTestDB(t)
+	// §59.647 追记一: 幂等前置清理（cache=shared 修复后 count>1 的首轮
+	// 行残留撞 UNIQUE 显性化——原「池连接彩票」间歇失败的真身）
+	const mHash = "musichash00000000000000000000000000000000"
+	db.Where("hash = ?", mHash).Delete(&model.TorrentSnapshot{})
+	db.Where("info_hash = ?", mHash).Delete(&model.TorrentMetadata{})
 	mock := &mockShotStrategy{result: []string{"https://pixhost/M.jpg"}}
 	h := &PublishTorrentsHandler{db: db, logger: zap.NewNop(), shotStrategy: mock}
-	const mHash = "musichash00000000000000000000000000000000"
 	db.Create(&model.TorrentSnapshot{Hash: mHash, ClientUID: 1, Name: "M", SavePath: "/m"})
 	db.Create(&model.TorrentMetadata{
 		InfoHash: mHash, SiteName: "皇后", Title: "Album X",
@@ -193,7 +197,12 @@ func TestRunFetchPostArtifacts_MusicSkipsScreenshotStrategy(t *testing.T) {
 		FetchSource:      "rss_detail",
 	})
 
-	meta := &model.TorrentMetadata{InfoHash: mHash, SiteName: "皇后"}
+	// §59.647 追记一: 参数 meta 必须携带 music 字段——音乐守卫读参数
+	// （seed_fetch :300 HasMusic(meta.DetailSourceJSON)）·原测试构造缺该
+	// 字段=守卫恒不命中→靠「裸 file::memory: 连接隔离下 goroutine DB
+	// 重查 miss」的假绿（cache=shared 修复揭穿——called=1 显性化）
+	meta := &model.TorrentMetadata{InfoHash: mHash, SiteName: "皇后",
+		DetailSourceJSON: `{"music":{"artist":"A","album":"B"}}`}
 	h.runFetchPostArtifacts(context.Background(), meta, 1, "/m", "M", false, false, "")
 
 	if mock.called != 0 {
