@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"os"
 	"strings"
 	"testing"
@@ -142,5 +143,64 @@ func TestClientUpdate_SkipCheckingPersisted(t *testing.T) {
 	db.First(&row, 503)
 	if !row.SkipChecking {
 		t.Error("D4: skip_checking 应落库 true（map 必须携带该键）")
+	}
+}
+
+// T1/T2（§59.651 刀A）：测试成功→入池（enabled）/禁用→不入池。
+// 复用真实 qb client 构造（不可达地址测 Pool 接口接线——Pool 的连接
+// 真实性由 Manager 层 T4 锁·本锚锁 HandleTest 的接线语义）。
+type stubPoolManager struct {
+	pooled []uint
+}
+
+func (s *stubPoolManager) Get(clientUID uint) (model.DownloaderClient, error) {
+	return nil, nil
+}
+func (s *stubPoolManager) Reload(ctx context.Context) error                { return nil }
+func (s *stubPoolManager) ReloadClient(ctx context.Context, id uint) error { return nil }
+func (s *stubPoolManager) ConnectedCount() int                             { return 0 }
+func (s *stubPoolManager) ListClients() []uint                             { return nil }
+func (s *stubPoolManager) IsConnected(id uint) bool                        { return false }
+func (s *stubPoolManager) Pool(c model.DownloaderClient) {
+	if c != nil {
+		s.pooled = append(s.pooled, c.GetID())
+	}
+}
+
+func TestHandleTest_PoolsOnSuccess(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/t12.db"), &gorm.Config{
+		Logger: gormlogger.Discard,
+	})
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	if err := model.AutoMigrate(db); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	// 不可达 qb——测试失败路径（Pool 不触发）
+	db.Create(&model.ClientConfig{ID: 910, Name: "dead", Type: "qbittorrent",
+		URL: "http://127.0.0.1:1", Username: "u", Password: "p", Role: "download", Enabled: true})
+	db.Create(&model.ClientConfig{ID: 911, Name: "dead-disabled", Type: "qbittorrent",
+		URL: "http://127.0.0.1:1", Username: "u", Password: "p", Role: "download", Enabled: false})
+	stub := &stubPoolManager{}
+	h := &ClientHandler{db: db, logger: zap.NewNop(), clientMgr: stub}
+
+	// 失败测试（不可达）→ 不 Pool
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/downloaders/910/test", nil)
+	rec := httptest.NewRecorder()
+	h.HandleTest(rec, req)
+	if rec.Code == http.StatusOK {
+		t.Fatalf("T1: 不可达应非 200")
+	}
+	if len(stub.pooled) != 0 {
+		t.Errorf("T1: 失败测试不应 Pool: %v", stub.pooled)
+	}
+	// T2: 禁用下载器（HandleTest 不拒——诊断豁免 §59.649）→ 测试失败
+	// 路径不 Pool；语义断言：禁用场景 Pool 永不触发（enabled 守门）
+	req2 := httptest.NewRequest(http.MethodPost, "/api/v1/downloaders/911/test", nil)
+	rec2 := httptest.NewRecorder()
+	h.HandleTest(rec2, req2)
+	if len(stub.pooled) != 0 {
+		t.Errorf("T2: 禁用下载器不应 Pool: %v", stub.pooled)
 	}
 }

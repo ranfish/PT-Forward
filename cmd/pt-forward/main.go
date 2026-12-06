@@ -386,6 +386,9 @@ func main() {
 	siteProvider := site.NewProvider(db, adapterFactory, log)
 
 	clientManager := client.NewManager(db, log)
+	// §59.651 刀B: 池自愈 loop（30s 周期补池——reload 失败/闪断掉池
+	// 下轮自愈·ctx 停机联动）
+	clientManager.StartSelfHeal(ctx)
 
 	notifyService := notification.NewService(db, log)
 

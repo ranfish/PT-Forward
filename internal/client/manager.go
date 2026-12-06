@@ -333,3 +333,83 @@ func (m *Manager) GetTorrentInfo(ctx context.Context, clientID uint, infoHash st
 	}
 	return dl.GetTorrentByHash(ctx, infoHash)
 }
+
+// Pool §59.651 刀A: 测试成功后入池（幂等覆盖——同 ID 旧实例 Close 后
+// 替换）。语义：测试=诊断+激活——「测过即用」符合直觉（242 案：
+// 测试成功页面恒断开的孤岛打通）。调用方守门：仅 enabled=true 的
+// 下载器可入池（§59.649 V-1 禁用语义镜像——禁用下载器测试成功
+// 不入池·池消费者不会取到禁用实例）。
+func (m *Manager) Pool(client model.DownloaderClient) {
+	if client == nil {
+		return
+	}
+	m.mu.Lock()
+	if old, ok := m.clients[client.GetID()]; ok {
+		old.Close()
+	}
+	m.clients[client.GetID()] = client
+	m.mu.Unlock()
+	m.logger.Info("client pooled after test", zap.Uint("id", client.GetID()), zap.String("type", fmt.Sprintf("%T", client)))
+}
+
+// startSelfHealLoop §59.651 刀B: 池自愈——对 DB enabled=true 且不在
+// 池的下载器周期补池（30s 间隔·单轮串行·10s 连接窗——轻探测不抢
+// CPU）。任何原因的掉池（reload 超时/连接闪断后的残余状态）在下轮
+// 自愈补入。挂 Manager 构造后的 Start（ctx 停机联动）。
+func (m *Manager) startSelfHealLoop(ctx context.Context) {
+	go func() {
+		ticker := time.NewTicker(30 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				m.selfHealOnce(ctx)
+			}
+		}
+	}()
+}
+
+// selfHealOnce §59.651 刀B: 单轮自愈（幂等——已在池跳过·建连失败
+// 下轮再试·单轮串行防 CPU 峰）。
+func (m *Manager) selfHealOnce(ctx context.Context) {
+	var cfgs []model.ClientConfig
+	if err := m.db.WithContext(ctx).Where("enabled = ?", true).Find(&cfgs).Error; err != nil {
+		return
+	}
+	for _, cfg := range cfgs {
+		m.mu.RLock()
+		_, inPool := m.clients[cfg.ID]
+		m.mu.RUnlock()
+		if inPool {
+			continue // 幂等——已在池
+		}
+		paths := m.loadPaths(cfg.ID)
+		client, err := m.createClient(&cfg, paths)
+		if err != nil {
+			continue
+		}
+		connectCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		connected, _ := m.connectClient(connectCtx, client)
+		cancel()
+		if !connected {
+			if client != nil {
+				client.Close()
+			}
+			continue // 下轮再试
+		}
+		m.mu.Lock()
+		if old, ok := m.clients[cfg.ID]; ok {
+			old.Close() // 双轮竞态防御（test Pool 与自愈同窗）
+		}
+		m.clients[cfg.ID] = client
+		m.mu.Unlock()
+		m.logger.Info("client self-healed into pool", zap.Uint("id", cfg.ID), zap.String("name", cfg.Name))
+	}
+}
+
+// StartSelfHeal §59.651 刀B: 启动池自愈 loop（main 构造后挂·ctx 停机联动）。
+func (m *Manager) StartSelfHeal(ctx context.Context) {
+	m.startSelfHealLoop(ctx)
+}

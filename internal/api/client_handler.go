@@ -32,6 +32,8 @@ type ClientManager interface {
 	ConnectedCount() int
 	ListClients() []uint
 	IsConnected(id uint) bool
+	// Pool §59.651 刀A: 测试成功后入池（HandleTest 消费——Manager 实现）
+	Pool(client model.DownloaderClient)
 }
 
 func NewClientHandler(db *gorm.DB, logger *zap.Logger, clientMgr ClientManager) *ClientHandler {
@@ -622,10 +624,17 @@ func (h *ClientHandler) HandleTest(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 
-	ok, message, version := h.testConnection(ctx, &client)
+	ok, message, version, tested := h.testConnection(ctx, &client)
 	if !ok {
 		Error(w, http.StatusBadGateway, 11003, message)
 		return
+	}
+	// §59.651 刀A: 测试成功→入池（诊断+激活——「测过即用」）。仅
+	// enabled=true（§59.649 V-1 禁用语义镜像：禁用下载器测试是纯诊断
+	// 不入池）。testConnection 透出的已建连实例直接入池（测试的连接
+	// 即池的连接·不重建）。
+	if h.clientMgr != nil && client.Enabled && tested != nil {
+		h.clientMgr.Pool(tested)
 	}
 	Success(w, map[string]interface{}{
 		"ok":      ok,
@@ -699,7 +708,7 @@ func (h *ClientHandler) HandleFreeSpace(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
-func (h *ClientHandler) testConnection(ctx context.Context, cfg *model.ClientConfig) (bool, string, string) {
+func (h *ClientHandler) testConnection(ctx context.Context, cfg *model.ClientConfig) (bool, string, string, model.DownloaderClient) {
 	// §59.607 案A: 四分支 err.Error() 收敛稳定文案（原作 message 经 handleTest
 	// 的 502/11003 回显——下载器构造/连接细节不外泄·原始 err 只入服务端日志）
 	switch cfg.Type {
@@ -707,26 +716,26 @@ func (h *ClientHandler) testConnection(ctx context.Context, cfg *model.ClientCon
 		c, err := qbittorrent.NewQBClient(cfg, nil, h.logger)
 		if err != nil {
 			h.logger.Error("test connection create client failed", zap.String("op", "client_test_qb"), zap.Uint("id", cfg.ID), zap.Error(err))
-			return false, "创建 qBittorrent 客户端失败，请查看服务端日志", ""
+			return false, "创建 qBittorrent 客户端失败，请查看服务端日志", "", nil
 		}
 		if err := c.Connect(ctx); err != nil {
 			h.logger.Error("test connection connect failed", zap.String("op", "client_test_qb"), zap.Uint("id", cfg.ID), zap.Error(err))
-			return false, "连接下载器失败，请查看服务端日志", ""
+			return false, "连接下载器失败，请查看服务端日志", "", nil
 		}
-		return true, "连接成功", c.Version()
+		return true, "连接成功", c.Version(), c
 	case "transmission":
 		c, err := transmission.NewTRClient(cfg, nil, h.logger)
 		if err != nil {
 			h.logger.Error("test connection create client failed", zap.String("op", "client_test_tr"), zap.Uint("id", cfg.ID), zap.Error(err))
-			return false, "创建 Transmission 客户端失败，请查看服务端日志", ""
+			return false, "创建 Transmission 客户端失败，请查看服务端日志", "", nil
 		}
 		if err := c.Connect(ctx); err != nil {
 			h.logger.Error("test connection connect failed", zap.String("op", "client_test_tr"), zap.Uint("id", cfg.ID), zap.Error(err))
-			return false, "连接下载器失败，请查看服务端日志", ""
+			return false, "连接下载器失败，请查看服务端日志", "", nil
 		}
-		return true, "连接成功", ""
+		return true, "连接成功", "", c
 	default:
-		return false, "不支持的下载器类型: " + cfg.Type, ""
+		return false, "不支持的下载器类型: " + cfg.Type, "", nil
 	}
 }
 
