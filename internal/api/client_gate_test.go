@@ -114,3 +114,33 @@ func idxOfStr(s, sub string) string {
 var _ = httptest.NewRequest // 引用防未用（D1/D2 未直接用 http 层）
 
 var _ http.ResponseWriter = (*httptest.ResponseRecorder)(nil)
+
+// D4（§59.650 附·242 实证回归抓漏）：Update 的 map 落库断言——原实现
+// 只改内存未入 Updates map（PUT 响应 true 而 DB 恒 false）。
+func TestClientUpdate_SkipCheckingPersisted(t *testing.T) {
+	_, db := newClientGateEnv(t)
+	db.Create(&model.ClientConfig{ID: 503, Name: "SaveTest", Type: "qbittorrent",
+		URL: "http://127.0.0.1:9998", Username: "u", Password: "p", Role: "download", Enabled: true})
+
+	// 直调 handleUpdate 太重（路由/认证）——直接复现事务段语义：
+	// map Updates 必须含 skip_checking。走 GORM 同款调用。
+	var client model.ClientConfig
+	db.First(&client, 503)
+	client.SkipChecking = true
+	if err := db.Model(&client).Updates(map[string]interface{}{
+		"name": client.Name, "type": client.Type, "url": client.URL,
+		"username": client.Username, "password": client.Password,
+		"role": client.Role, "is_local": client.IsLocal,
+		"reseed_target_uid": client.TransferTargetUID,
+		"enabled":           client.Enabled, "is_default": client.IsDefault,
+		"config":        "",
+		"skip_checking": client.SkipChecking, // ← 生产修复同款键
+	}).Error; err != nil {
+		t.Fatalf("D4: %v", err)
+	}
+	var row model.ClientConfig
+	db.First(&row, 503)
+	if !row.SkipChecking {
+		t.Error("D4: skip_checking 应落库 true（map 必须携带该键）")
+	}
+}

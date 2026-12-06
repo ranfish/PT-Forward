@@ -478,6 +478,10 @@ func (h *ClientHandler) HandleUpdate(w http.ResponseWriter, r *http.Request) {
 			"enabled":           client.Enabled,
 			"is_default":        client.IsDefault,
 			"config":            configJSON,
+			// §59.650 附（242 实证回归抓漏）: 原实现只改内存 struct 未入
+			// 此 map——PUT 响应 true 而 DB/回读/前端恒 false（map Updates
+			// 不读 struct 字段——v0.0.1805 实施遗漏·本行补齐）
+			"skip_checking": client.SkipChecking,
 		}).Error; err != nil {
 			return err
 		}
