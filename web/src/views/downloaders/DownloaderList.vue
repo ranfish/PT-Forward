@@ -237,9 +237,12 @@ async function handleSubmit() {
       // §59.508 附: transferTargetUid 清空时显式提交 0（区分"未传=不
       // 覆盖"与"清空"——后端指针化配套；undefined 序列化省略字段会
       // 被后端 nil 守卫跳过导致无法主动清空）
+      // §59.650: skipChecking tr 防残留（与 create 同款——运行时
+      // 天然忽略·此处防数据脏）
       await downloadersApi.update(editingRecord.value.id, {
         ...form,
         transferTargetUid: form.transferTargetUid ?? 0,
+        skipChecking: form.type === 'qbittorrent' && form.skipChecking,
       })
     } else {
       // §59.650: tr 强制 false（天然忽略——防 qb→tr 切换后残留）
