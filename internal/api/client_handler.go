@@ -50,11 +50,13 @@ type createDownloaderRequest struct {
 	// 清空陷阱（65 实测实锤：不带 transferTargetUid 的 PUT 清空转移
 	// 目标；Enabled 省略=静默禁用更严重）。nil=不覆盖；显式零值=主动
 	// 清空/关闭（前端配合：清空下拉时显式提交 0）。
-	TransferTargetUID *uint                `json:"transferTargetUid"`
-	Enabled           *bool                `json:"enabled"`
-	IsDefault         *bool                `json:"isDefault"`
-	TorrentDir        string               `json:"torrentDir"`
-	PathMappings      []pathMappingRequest `json:"pathMappings"`
+	TransferTargetUID *uint `json:"transferTargetUid"`
+	Enabled           *bool `json:"enabled"`
+	IsDefault         *bool `json:"isDefault"`
+	// §59.650: qb 跳过校验开关（指针语义——nil=不覆盖·显式 false=关）
+	SkipChecking *bool                `json:"skipChecking,omitempty"`
+	TorrentDir   string               `json:"torrentDir"`
+	PathMappings []pathMappingRequest `json:"pathMappings"`
 }
 
 type pathMappingRequest struct {
@@ -80,6 +82,7 @@ type downloaderResponse struct {
 	FreeSpace         int64                `json:"freeSpace"`
 	TotalDiskSpace    int64                `json:"totalDiskSpace"`
 	Connected         bool                 `json:"connected"`
+	SkipChecking      bool                 `json:"skipChecking"` // §59.650: qb 跳过校验开关（tr 忽略）
 	// RuntimeSynced §59.649 V-2: reload 失败信号（nil=reload 成功或无
 	// manager〔省略形态〕·false=DB 已变更而运行态未同步——调用方可观测）
 	RuntimeSynced *bool     `json:"runtimeSynced,omitempty"`
@@ -96,6 +99,7 @@ func (h *ClientHandler) toResponse(c *model.ClientConfig, mappings []model.Clien
 		Username:          c.Username,
 		Role:              c.Role,
 		IsLocal:           c.IsLocal,
+		SkipChecking:      c.SkipChecking, // §59.650
 		TransferTargetUID: c.TransferTargetUID,
 		Enabled:           c.Enabled,
 		IsDefault:         c.IsDefault,
@@ -297,6 +301,7 @@ func (h *ClientHandler) HandleCreate(w http.ResponseWriter, r *http.Request) {
 		IsDefault:         req.IsDefault != nil && *req.IsDefault,
 		Role:              req.Role,
 		IsLocal:           req.IsLocal != nil && *req.IsLocal,
+		SkipChecking:      req.SkipChecking != nil && *req.SkipChecking, // §59.650
 		TransferTargetUID: reqTTUID,
 	}
 	if req.TorrentDir != "" {
@@ -428,6 +433,10 @@ func (h *ClientHandler) HandleUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.IsLocal != nil {
 		client.IsLocal = *req.IsLocal
+	}
+	// §59.650: qb 跳过校验开关（§59.508 指针语义——省略不改）
+	if req.SkipChecking != nil {
+		client.SkipChecking = *req.SkipChecking
 	}
 
 	if client.TransferTargetUID != 0 && client.Type != "qbittorrent" {

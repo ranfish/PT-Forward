@@ -165,6 +165,10 @@ func (e *Engine) injectMatch(ctx context.Context, match *model.ReseedMatch, task
 
 	var sourceSize int64
 	var sourceName string
+	// §59.650: 锚定种状态（源种做种态=资源完整硬证据——辅种随资源走
+	// 〔用户定案·match.ClientUID=资源所在下载器〕·本查询=本机资源判定）
+	anchorState := ""
+	anchorFound := false
 	if match.SourceInfoHash != "" {
 		sourceTorrent, serr := dlClient.GetTorrentByHash(ctx, match.SourceInfoHash)
 		if serr == nil && sourceTorrent != nil {
@@ -173,8 +177,14 @@ func (e *Engine) injectMatch(ctx context.Context, match *model.ReseedMatch, task
 			}
 			sourceSize = sourceTorrent.TotalSize
 			sourceName = sourceTorrent.Name
+			anchorState = sourceTorrent.State
+			anchorFound = true
 		}
 	}
+	// §59.650: 辅种 skip_checking 接线——开关（ClientConfig）+state 门
+	// （锚定种四态判定）·不过降级（qb 校验=现状路径）·piece 兼容柱=
+	// 辅种匹配判据（pieces_hash=piece 布局相同）
+	opts.SkipChecking = e.resolveInjectSkipChecking(ctx, match.ClientUID, match.SourceInfoHash, anchorFound, anchorState)
 
 	if len(torrentData) == 0 {
 		return e.failMatch(ctx, match, "种子数据为空")
@@ -757,4 +767,35 @@ func (e *Engine) QueryBatchCoverage(ctx context.Context, infoHashes []string, cl
 	}
 
 	return result
+}
+
+// resolveInjectSkipChecking §59.650: 辅种加种 skip_checking 决策。
+// 与 pusher.resolveSkipChecking 同款语义（state 门防线）——差异：
+// 锚定种查询复用 inject 现有 GetTorrentByHash(:168) 结果（零新查询）。
+func (e *Engine) resolveInjectSkipChecking(ctx context.Context, clientUID uint, anchorHash string, anchorFound bool, anchorState string) bool {
+	if e.db == nil || clientUID == 0 {
+		return false
+	}
+	var cfg model.ClientConfig
+	if err := e.db.WithContext(ctx).First(&cfg, clientUID).Error; err != nil {
+		return false
+	}
+	if !cfg.SkipChecking || cfg.Type != "qbittorrent" {
+		return false
+	}
+	if !anchorFound || anchorHash == "" {
+		e.logger.Info("skip_checking: anchor not found, fallback to verify",
+			zap.Uint("client_uid", clientUID), zap.String("anchor", anchorHash))
+		return false
+	}
+	if !model.SeedReadyState(anchorState) {
+		e.logger.Info("skip_checking: anchor not seed-ready, fallback to verify",
+			zap.Uint("client_uid", clientUID), zap.String("anchor", anchorHash),
+			zap.String("state", anchorState))
+		return false
+	}
+	e.logger.Info("skip_checking applied (anchor seed-ready)",
+		zap.Uint("client_uid", clientUID), zap.String("anchor", anchorHash),
+		zap.String("state", anchorState))
+	return true
 }

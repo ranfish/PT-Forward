@@ -106,6 +106,16 @@
         <a-form-item :label="t('common.enable')" name="enabled">
           <a-switch v-model:checked="form.enabled" />
         </a-form-item>
+        <!-- §59.650: qb 跳过校验开关（qb 条件渲染——tr 4.x 内建快校验无需） -->
+        <a-form-item v-if="form.type === 'qbittorrent'">
+          <template #label>
+            <span>{{ t('downloader.skipChecking') }}</span>
+            <a-tooltip :title="t('downloader.skipCheckingHint')">
+              <QuestionCircleOutlined style="margin-left: 4px; cursor: help" />
+            </a-tooltip>
+          </template>
+          <a-switch v-model:checked="form.skipChecking" />
+        </a-form-item>
         <a-row :gutter="16">
           <a-col :span="12">
             <a-form-item :label="t('downloader.isDefault')">
@@ -160,7 +170,7 @@
 import { ref, reactive, watch, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { message } from 'ant-design-vue'
-import { PlusOutlined, ArrowDownOutlined, ArrowUpOutlined, DatabaseOutlined } from '@ant-design/icons-vue'
+import { PlusOutlined, ArrowDownOutlined, ArrowUpOutlined, DatabaseOutlined, QuestionCircleOutlined } from '@ant-design/icons-vue'
 import { downloadersApi } from '@/api/downloaders'
 import { usePagination } from '@/composables/usePagination'
 import { formatBytes, formatSpeed } from '@/utils/format'
@@ -185,6 +195,7 @@ const form = reactive({
   transferTargetUid: undefined as number | undefined,
   torrentDir: '',
   isLocal: null as boolean | null,
+  skipChecking: false,
   pathMappings: [] as { sourcePath: string; reseedPath: string }[],
 })
 
@@ -212,9 +223,9 @@ const pagination = usePagination((page, size) => downloadersApi.list(page, size)
 function openModal(record?: ClientConfig) {
   editingRecord.value = record || null
   if (record) {
-    Object.assign(form, { name: record.name, type: record.type, url: record.url, username: record.username || '', password: '', role: record.role || 'download', enabled: record.enabled ?? true, isDefault: record.isDefault || false, transferTargetUid: record.transferTargetUid || undefined, torrentDir: record.torrentDir || '', isLocal: record.isLocal ?? null, pathMappings: (record.pathMappings || []).map((p: { sourcePath: string; reseedPath: string }) => ({ sourcePath: p.sourcePath || '', reseedPath: p.reseedPath || '' })) })
+    Object.assign(form, { name: record.name, type: record.type, url: record.url, username: record.username || '', password: '', role: record.role || 'download', enabled: record.enabled ?? true, isDefault: record.isDefault || false, transferTargetUid: record.transferTargetUid || undefined, torrentDir: record.torrentDir || '', isLocal: record.isLocal ?? null, skipChecking: record.skipChecking || false, pathMappings: (record.pathMappings || []).map((p: { sourcePath: string; reseedPath: string }) => ({ sourcePath: p.sourcePath || '', reseedPath: p.reseedPath || '' })) })
   } else {
-    Object.assign(form, { name: '', type: 'qbittorrent', url: '', username: '', password: '', role: 'download', enabled: true, isDefault: false, transferTargetUid: undefined, torrentDir: '', isLocal: null, pathMappings: [] })
+    Object.assign(form, { name: '', type: 'qbittorrent', url: '', username: '', password: '', role: 'download', enabled: true, isDefault: false, transferTargetUid: undefined, torrentDir: '', isLocal: null, skipChecking: false, pathMappings: [] })
   }
   modalVisible.value = true
 }
@@ -231,7 +242,8 @@ async function handleSubmit() {
         transferTargetUid: form.transferTargetUid ?? 0,
       })
     } else {
-      await downloadersApi.create(form)
+      // §59.650: tr 强制 false（天然忽略——防 qb→tr 切换后残留）
+      await downloadersApi.create({ ...form, skipChecking: form.type === 'qbittorrent' && form.skipChecking })
     }
     message.success(t('common.operationSuccess'))
     modalVisible.value = false

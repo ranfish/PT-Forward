@@ -181,6 +181,8 @@ export interface ClientConfig {
   username: string
   role: string
   isLocal?: boolean | null // §59.21
+  /** §59.650: qb 跳过校验开关（tr 忽略——4.x 内建快校验） */
+  skipChecking?: boolean
   transferTargetUid?: number
   enabled: boolean
   isDefault: boolean

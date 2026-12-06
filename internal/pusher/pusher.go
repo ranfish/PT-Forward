@@ -236,6 +236,13 @@ func (p *Pusher) Push(ctx context.Context, req *PushRequest) *PushResult {
 		Paused:   req.AddPaused,
 		AutoTMM:  req.AutoTMM,
 	}
+	// §59.650: qb 跳过校验接线——开关（ClientConfig.SkipChecking）开 →
+	// state 门判定（锚定种做种态=资源完整硬证据）→ 过则带 skip_checking；
+	// 不过（非做种态/不存在/查询失败）安全降级（qb 自己校验=现状路径）。
+	// 虚假做种防线：qb skip_checking→lt seed_mode（qb 源码「Skip checking
+	// and directly start seeding」——无文件也做种）；state 门保证「资源
+	// 完整已验证」前提下才 skip。tr 天然忽略（opts 零消费+4.x 内建嗅探）。
+	opts.SkipChecking = p.resolveSkipChecking(ctx, req, dlClient)
 	if req.Tags != "" {
 		opts.Tags = strings.Split(req.Tags, ",")
 	}
@@ -330,3 +337,56 @@ func parseUint(s string) (uint, error) {
 	return v, nil
 }
 
+// resolveSkipChecking §59.650: 推种 skip_checking 决策（state 门防线）。
+// 依据双柱：①锚定种（源种）做种态=qb 完整校验过的硬证据 ②piece 兼容
+// （辅种 pieces_hash 匹配=piece 布局相同·发布站方种=改 announce 不改
+// piece）。锚定种=源种 hash（发布/自动发布=req.InfoHash——发布前提=
+// 源种在下载器；辅种链的 opts 由 inject 侧独立接线〔复用 :168 查询〕
+// ——本函数覆盖 pusher 直连场景）。
+// anchorQuerier §59.650: 锚定种查询最小接口（依赖收窄——测试 fake 零
+// mock 负担〔Go 隐式接口〕）。
+type anchorQuerier interface {
+	GetTorrentByHash(ctx context.Context, hash string) (*model.TorrentInfo, error)
+}
+
+func (p *Pusher) resolveSkipChecking(ctx context.Context, req *PushRequest, dlClient anchorQuerier) bool {
+	// 开关层：ClientConfig.SkipChecking（§59.251 id 查询铁律）
+	var cfg model.ClientConfig
+	if p.db == nil || req.ClientUID == 0 {
+		return false
+	}
+	if err := p.db.WithContext(ctx).First(&cfg, req.ClientUID).Error; err != nil {
+		p.logger.Warn("skip_checking: read client config failed, fallback to verify",
+			zap.Uint("client_uid", req.ClientUID), zap.Error(err))
+		return false
+	}
+	if !cfg.SkipChecking {
+		return false // 开关关——零影响（现状路径）
+	}
+	// 也不是 qb 时零操作（tr 天然忽略——防御双保险）
+	if cfg.Type != "qbittorrent" {
+		return false
+	}
+	// state 门：锚定种（源种）做种态判定
+	if req.InfoHash == "" {
+		p.logger.Warn("skip_checking: no anchor hash, fallback to verify",
+			zap.Uint("client_uid", req.ClientUID))
+		return false
+	}
+	anchor, err := dlClient.GetTorrentByHash(ctx, req.InfoHash)
+	if err != nil || anchor == nil {
+		p.logger.Info("skip_checking: anchor torrent not found, fallback to verify",
+			zap.Uint("client_uid", req.ClientUID), zap.String("anchor", req.InfoHash))
+		return false
+	}
+	if !model.SeedReadyState(anchor.State) {
+		p.logger.Info("skip_checking: anchor not in seed-ready state, fallback to verify",
+			zap.Uint("client_uid", req.ClientUID), zap.String("anchor", req.InfoHash),
+			zap.String("state", anchor.State))
+		return false
+	}
+	p.logger.Info("skip_checking applied (anchor seed-ready)",
+		zap.Uint("client_uid", req.ClientUID), zap.String("anchor", req.InfoHash),
+		zap.String("state", anchor.State))
+	return true
+}

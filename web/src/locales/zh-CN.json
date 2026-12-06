@@ -447,7 +447,9 @@
     "typeQbittorrent": "qBittorrent",
     "typeTransmission": "Transmission",
     "transferTargetId": "转移目标",
-    "transferTargetIdPlaceholder": "选择转移目标下载器"
+    "transferTargetIdPlaceholder": "选择转移目标下载器",
+    "skipChecking": "跳过校验",
+    "skipCheckingHint": "推种时跳过 qb 全量校验（加速加种）。系统带 state 门防线：仅当源种处于做种态（资源已校验完整）才跳过，否则自动回退校验——不会虚假做种。tr 4.x 内建快校验无需此开关。"
   },
   "subscription": {
     "title": "标题",

@@ -445,7 +445,9 @@
     "reseedPathPlaceholder": "Reseed Path",
     "addPathMapping": "Add Path Mapping",
     "typeQbittorrent": "qBittorrent",
-    "typeTransmission": "Transmission"
+    "typeTransmission": "Transmission",
+    "skipChecking": "Skip Checking",
+    "skipCheckingHint": "Skip full verification on push (faster seeding). Built-in state gate: only skips when the anchor torrent is in a seeding state (verified complete); otherwise falls back to verification — no fake seeding. Transmission 4.x has built-in fast checking."
   },
   "subscription": {
     "title": "Title",

@@ -8,17 +8,22 @@ import (
 
 // §33.1.41 — ClientConfig: 下载器配置（Sprint 78 DB-2）
 type ClientConfig struct {
-	ID                uint           `json:"id" gorm:"primaryKey;autoIncrement"`
-	Name              string         `json:"name" gorm:"size:100;not null;uniqueIndex"`
-	Type              string         `json:"type" gorm:"size:50;not null"`
-	URL               string         `json:"url" gorm:"size:500;not null"`
-	Username          string         `json:"username" gorm:"size:100"`
-	Password          string         `json:"password" gorm:"size:100" encrypted:"true"`
-	Config            string         `json:"config" gorm:"type:text"`
-	Enabled           bool           `json:"enabled" gorm:"default:true"`
-	IsDefault         bool           `json:"is_default" gorm:"default:false"`
-	Role              string         `json:"role" gorm:"size:20;default:'seeding'"`
-	IsLocal           bool           `json:"is_local" gorm:"default:false"`                                 // §59.21: 媒体文件是否在本机可访问（本地发布 vs 转种上盒）
+	ID        uint   `json:"id" gorm:"primaryKey;autoIncrement"`
+	Name      string `json:"name" gorm:"size:100;not null;uniqueIndex"`
+	Type      string `json:"type" gorm:"size:50;not null"`
+	URL       string `json:"url" gorm:"size:500;not null"`
+	Username  string `json:"username" gorm:"size:100"`
+	Password  string `json:"password" gorm:"size:100" encrypted:"true"`
+	Config    string `json:"config" gorm:"type:text"`
+	Enabled   bool   `json:"enabled" gorm:"default:true"`
+	IsDefault bool   `json:"is_default" gorm:"default:false"`
+	Role      string `json:"role" gorm:"size:20;default:'seeding'"`
+	IsLocal   bool   `json:"is_local" gorm:"default:false"` // §59.21: 媒体文件是否在本机可访问（本地发布 vs 转种上盒）
+	// §59.650: qb 跳过校验开关（qb 专属——qb 每次推种全量校验 IO 极重；
+	// 开启后推种带 skip_checking〔lt seed_mode〕·配 state 门防线防虚假
+	// 做种〔锚定种做种态=资源完整硬证据〕·tr 天然忽略〔4.x 内建嗅探
+	// is_new_torrent_a_seed 快校验〕）
+	SkipChecking      bool           `json:"skip_checking" gorm:"default:false"`
 	TransferTargetUID uint           `json:"transfer_target_uid,omitempty" gorm:"column:reseed_target_uid"` // §59.251: 目标下载器恒定 ID（名字废弃）
 	LastPingAt        *time.Time     `json:"last_ping_at"`
 	CreatedAt         time.Time      `json:"created_at"`
@@ -60,9 +65,9 @@ func (ClientPublishTarget) TableName() string { return "client_publish_targets" 
 
 // §33.1.34 — TorrentInfo: 下载器种子信息
 type TorrentInfo struct {
-	Hash          string    `json:"hash"`
-	Name          string    `json:"name"`
-	IsFinished    bool      `json:"is_finished"`
+	Hash       string `json:"hash"`
+	Name       string `json:"name"`
+	IsFinished bool   `json:"is_finished"`
 	// §59.635: qb content_path（实际文件位置——移动期间=缓存路径·
 	// 移动完成=save+name。空=tr/旧版（客户端不提供）——qb IsStorageMoving 主门判据）
 	ContentPath   string    `json:"content_path"`
@@ -143,4 +148,20 @@ type ServerState struct {
 type SharedPathMapping struct {
 	SourcePath string `json:"source_path"`
 	ReseedPath string `json:"reseed_path"`
+}
+
+// seedReadyStates §59.650: 锚定种「资源完整」态族（qb 校验过才能到达
+// 的态——做种/暂停做种均含〔暂停≠文件损坏〕；排除 checkingUP〔校验中
+// 结果未知〕/error/missingFiles/moving〔§59.635 竞态〕/全下载态）。
+var seedReadyStates = map[string]bool{
+	"uploading":    true, // 做种
+	"stalledUP":    true, // 做种停滞（无 peer·资源完整）
+	"forcedUP":     true, // 强制做种
+	"pausedUpload": true, // 暂停做种（完整资源暂停）
+}
+
+// SeedReadyState §59.650: 锚定种状态判定（pusher/reseed 双消费——
+// model 公共层收敛零依赖方向问题）。
+func SeedReadyState(state string) bool {
+	return seedReadyStates[state]
 }
