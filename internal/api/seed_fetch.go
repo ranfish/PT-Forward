@@ -321,6 +321,13 @@ func (h *PublishTorrentsHandler) runFetchPostArtifacts(ctx context.Context, meta
 			// （推理产出+inferFinalTags 尾部物化重算一并获得；现状该链
 			// 无任何钩——钩①重算跑在 MI 落库之前·物化过期）
 			h.inferFinalTags(ctx, clientUID, meta.InfoHash, meta.SiteName)
+			// §59.648: MI 迟到规格物化重跑（242 案种实证：finalize 在
+			// fetch 收尾时 MI 未到→三源全空物化产出空/UPDATE 未生效
+			// 〔rows:0 锁竞态〕；MI 迟到落库后无重算→规格列恒空→
+			// Tab1 缺失字段。「MI 到达=完整性到达者」语义补完整：tags
+			// 推理〔上方〕+规格物化〔本钩〕。幂等：map updates 直写·
+			// 值相同 RowsAffected 0 无害。
+			h.finalizeFetchProfile(ctx, meta, clientUID, savePath, name, true)
 		}
 	}
 	// §59.236 ①/§59.286: 主链 PTGen 单点单责
