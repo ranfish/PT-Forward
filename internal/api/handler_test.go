@@ -13,6 +13,7 @@ import (
 
 	"github.com/ranfish/pt-forward/internal/auth"
 	"github.com/ranfish/pt-forward/internal/client"
+	"github.com/ranfish/pt-forward/internal/crypto"
 	"github.com/ranfish/pt-forward/internal/model"
 	notificationPkg "github.com/ranfish/pt-forward/internal/notification"
 	"github.com/ranfish/pt-forward/internal/publish"
@@ -38,6 +39,15 @@ type testEnv struct {
 	stopCh       chan struct{}
 }
 
+// testUserHash §59.647 追记: 测试用户哈希包级预生成——race 模式下
+// bcrypt 慢化（~10x）×每 env 构造一次×大量测试=full-race 超时
+// （72939361 schedule CI 红实证·本刀 62/63 测试增量压垮边际）。
+// 固定 hash 全测试共享：同一密码的合法 bcrypt 串·Verify 语义不变。
+var testUserHash = func() string {
+	h, _ := bcrypt.GenerateFromPassword([]byte("TestP@ss1"), 10)
+	return string(h)
+}()
+
 func setupTestEnv(t *testing.T) *testEnv {
 	t.Helper()
 
@@ -61,6 +71,16 @@ func setupTestEnv(t *testing.T) *testEnv {
 	// §59.645 V-1: 带 setting store 构造（对齐生产——HandlePassword 换锁
 	// 需要持久化 jwt_signing_key；旧 NewAuthManager 无 store·换锁降级路径
 	// 与生产形态不符）
+	// §59.647 追记: 加密 callbacks 统一前置注册（原 site_semantic_test 两处
+	// 后置注册与后台 goroutine 的 DB 操作竞态——GORM processor.compile
+	// 非并发安全·full-race CI 红实证。注册先于一切 DB 使用·固定测试 key）
+	enc, encErr := crypto.NewCredentialEncryptor("test-encryption-key-0123456789")
+	if encErr != nil {
+		t.Fatalf("encryptor: %v", encErr)
+	}
+	if regErr := crypto.RegisterCallbacks(db, enc, logger); regErr != nil {
+		t.Fatalf("crypto callbacks: %v", regErr)
+	}
 	settingsRepo := setting.NewRepository(db)
 	authManager, err := auth.NewAuthManagerWithSettings(authRepo, settingsRepo, logger)
 	if err != nil {
@@ -87,11 +107,10 @@ func setupTestEnv(t *testing.T) *testEnv {
 	}
 	go router.Hub().Run(env.stopCh)
 
-	hash, _ := bcrypt.GenerateFromPassword([]byte("TestP@ss1"), 10)
 	db.Create(&model.User{
 		Username:     "admin",
 		DisplayName:  "Admin",
-		PasswordHash: string(hash),
+		PasswordHash: testUserHash,
 	})
 
 	pair, err := authManager.IssueTokenPair()
@@ -4810,6 +4829,16 @@ func setupTestEnvWithClientMgr(t *testing.T) *testEnv {
 	// §59.645 V-1: 带 setting store 构造（对齐生产——HandlePassword 换锁
 	// 需要持久化 jwt_signing_key；旧 NewAuthManager 无 store·换锁降级路径
 	// 与生产形态不符）
+	// §59.647 追记: 加密 callbacks 统一前置注册（原 site_semantic_test 两处
+	// 后置注册与后台 goroutine 的 DB 操作竞态——GORM processor.compile
+	// 非并发安全·full-race CI 红实证。注册先于一切 DB 使用·固定测试 key）
+	enc, encErr := crypto.NewCredentialEncryptor("test-encryption-key-0123456789")
+	if encErr != nil {
+		t.Fatalf("encryptor: %v", encErr)
+	}
+	if regErr := crypto.RegisterCallbacks(db, enc, logger); regErr != nil {
+		t.Fatalf("crypto callbacks: %v", regErr)
+	}
 	settingsRepo := setting.NewRepository(db)
 	authManager, err := auth.NewAuthManagerWithSettings(authRepo, settingsRepo, logger)
 	if err != nil {
@@ -4834,11 +4863,10 @@ func setupTestEnvWithClientMgr(t *testing.T) *testEnv {
 		stopCh:       make(chan struct{}),
 	}
 	go router.Hub().Run(env.stopCh)
-	hash, _ := bcrypt.GenerateFromPassword([]byte("TestP@ss1"), 10)
 	db.Create(&model.User{
 		Username:     "admin",
 		DisplayName:  "Admin",
-		PasswordHash: string(hash),
+		PasswordHash: testUserHash,
 	})
 	pair, err := authManager.IssueTokenPair()
 	if err != nil {

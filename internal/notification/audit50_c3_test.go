@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 
 	"github.com/ranfish/pt-forward/internal/model"
@@ -17,9 +18,11 @@ import (
 func TestAudit50_C3_Dedup(t *testing.T) {
 	svc, db := newAudit50Service(t)
 
-	var calls int
+	// §59.647 追记: 并发 webhook 回调计数 atomic 化（race 检测下
+	// calls++ 闭包竞态——full-race CI 红实证〔schedule run 72939361〕）
+	var calls int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls++
+		atomic.AddInt64(&calls, 1)
 	}))
 	defer srv.Close()
 	svc.client = srv.Client()
@@ -40,20 +43,20 @@ func TestAudit50_C3_Dedup(t *testing.T) {
 	if err := svc.Dispatch(ctx, "publish.success", msg); err != nil {
 		t.Fatalf("C1: 首次 Dispatch 应成功: %v", err)
 	}
-	if calls != 2 {
+	if atomic.LoadInt64(&calls) != 2 {
 		t.Errorf("C1: 首次应 2 通道全收·got %d", calls)
 	}
 	// 第二次同 event:Title：dedup 跳过
 	if err := svc.Dispatch(ctx, "publish.success", msg); err != nil {
 		t.Fatalf("C1: dedup 跳过应返回 nil: %v", err)
 	}
-	if calls != 2 {
+	if atomic.LoadInt64(&calls) != 2 {
 		t.Errorf("C1: dedup 后不应再投·got %d", calls)
 	}
 	// 不同 Title：不 dedup
 	msg2 := model.FormattedMessage{Title: "另一事件", Message: "m", Level: "error"}
 	svc.Dispatch(ctx, "publish.success", msg2)
-	if calls != 4 {
+	if atomic.LoadInt64(&calls) != 4 {
 		t.Errorf("C1: 不同资源应放行（+2 通道）·got %d", calls)
 	}
 	// 空标题：不 dedup（防御——resourceID 空跳过）
@@ -88,9 +91,11 @@ func TestAudit50_C3_Priority(t *testing.T) {
 func TestAudit50_C3_PriorityDispatch(t *testing.T) {
 	svc, db := newAudit50Service(t)
 
-	var calls int
+	// §59.647 追记: 并发 webhook 回调计数 atomic 化（race 检测下
+	// calls++ 闭包竞态——full-race CI 红实证〔schedule run 72939361〕）
+	var calls int64
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls++
+		atomic.AddInt64(&calls, 1)
 	}))
 	defer srv.Close()
 	svc.client = srv.Client()
@@ -104,17 +109,17 @@ func TestAudit50_C3_PriorityDispatch(t *testing.T) {
 	ctx := context.Background()
 	// error→1 ≤ 2：投
 	svc.Dispatch(ctx, "e1", model.FormattedMessage{Title: "t1", Message: "m", Level: "error"})
-	if calls != 1 {
+	if atomic.LoadInt64(&calls) != 1 {
 		t.Fatalf("C2b: error 应投·got %d", calls)
 	}
 	// info→3 > 2：拒
 	svc.Dispatch(ctx, "e2", model.FormattedMessage{Title: "t2", Message: "m", Level: "info"})
-	if calls != 1 {
+	if atomic.LoadInt64(&calls) != 1 {
 		t.Errorf("C2b: info 应被 MinPriority 拒·got %d", calls)
 	}
 	// 显式 Priority=1 的 info：投（显式优先）
 	svc.Dispatch(ctx, "e3", model.FormattedMessage{Title: "t3", Message: "m", Level: "info", Priority: 1})
-	if calls != 2 {
+	if atomic.LoadInt64(&calls) != 2 {
 		t.Errorf("C2b: 显式 priority=1 应投·got %d", calls)
 	}
 }

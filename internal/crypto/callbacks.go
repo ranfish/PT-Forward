@@ -4,12 +4,21 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+	"sync"
 
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
 
+// registerCallbacksMu §59.647 追记: 注册串行化——GORM callback 注册
+// （processor.compile）非并发安全：测试多 env 并发 Register 与 DB
+// 操作竞态（full-race CI 红实证·72939361 schedule run）。生产形态
+// 注册只发生在启动单线程——本锁为测试并发形态防御·零生产开销。
+var registerCallbacksMu sync.Mutex
+
 func RegisterCallbacks(db *gorm.DB, enc *CredentialEncryptor, logger *zap.Logger) error {
+	registerCallbacksMu.Lock()
+	defer registerCallbacksMu.Unlock()
 	if err := db.Callback().Create().Before("gorm:create").Register("crypto:encrypt", func(d *gorm.DB) {
 		encryptFields(d, enc, logger)
 	}); err != nil {

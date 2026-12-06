@@ -83,13 +83,6 @@ func TestSiteIsTargetGate(t *testing.T) {
 // GORM 加密 callback 的回归锚。
 func TestSiteImportDegradeWarning(t *testing.T) {
 	env := setupTestEnv(t)
-	enc, err := crypto.NewCredentialEncryptor("test-encryption-key-0123456789")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := crypto.RegisterCallbacks(env.db, enc, zap.NewNop()); err != nil {
-		t.Fatal(err)
-	}
 	mk := func(name, domain, cfg string) *model.Site {
 		s := &model.Site{Name: name, Domain: domain, BaseURL: "https://" + domain,
 			Framework: "nexusphp", AuthType: "cookie", Enabled: true, PublishFormConfig: cfg}
@@ -152,6 +145,9 @@ func TestSiteImportDegradeWarning(t *testing.T) {
 	if !strings.HasPrefix(rawPasskey, "enc2:") {
 		t.Errorf("passkey 应加密落库, got %q", rawPasskey)
 	}
+	// §59.647 追记: env 统一前置注册后·测试本地重建同 key encryptor
+	// （加密 key 相同→可解密验证）
+	enc, _ := crypto.NewCredentialEncryptor("test-encryption-key-0123456789")
 	if got, err := enc.Decrypt(rawPasskey); err != nil || got != plainPasskey {
 		t.Errorf("passkey 密文应解密回明文, err=%v match=%v", err, got == plainPasskey)
 	}
@@ -162,13 +158,6 @@ func TestSiteImportDegradeWarning(t *testing.T) {
 // 拒入（当前版本支持集为唯一权威·文件声称无效）+DB 行不被续命。
 func TestSiteImportGhostFilter(t *testing.T) {
 	env := setupTestEnv(t)
-	enc, err := crypto.NewCredentialEncryptor("test-encryption-key-0123456789")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := crypto.RegisterCallbacks(env.db, enc, zap.NewNop()); err != nil {
-		t.Fatal(err)
-	}
 	// DB 潜伏幽灵行（历史窗口期 seed 重建形态·enabled=0 不可见潜伏）
 	ghost := &model.Site{Name: "传道院", Domain: "pt.cdy.skin", BaseURL: "https://pt.cdy.skin",
 		Framework: "nexusphp", AuthType: "cookie"}
