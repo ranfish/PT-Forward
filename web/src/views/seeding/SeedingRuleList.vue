@@ -145,9 +145,10 @@
             <a-select-option value="super_seeding">超级做种</a-select-option>
             <a-select-option value="set_category">设置分类</a-select-option>
             <a-select-option value="set_tags">设置标签</a-select-option>
-            <a-select-option value="set_save_path">迁移保存路径</a-select-option>
+            <!-- §59.652 收缩：set_save_path/recheck 移出下拉（手动专用动作
+                 ——IO 风暴/数据移动风险·由用户自行执行）。存量规则回显靠
+                 select value 原文显示+保存时配置层 400 校验显性拦截 -->
             <a-select-option value="reannounce">重新宣告</a-select-option>
-            <a-select-option value="recheck">重新校验</a-select-option>
           </a-select>
         </a-form-item>
         <a-form-item v-if="actionMode === 'limit_speed'" :label="t('seeding.speedLimitLabel')">
@@ -363,6 +364,10 @@ const form = reactive({
   delete_companions: true,
 })
 
+// §59.652 手动专用收缩：set_save_path/recheck 不再提供下拉选项（新建/
+// 改选不可达）——但类型与 validActions 保留全十（存量规则编辑回显
+// 兼容：错显 delete→保存静默改动作=§59.631 刀3 回归审核②同坑不二踩；
+// 存量保存被配置层校验 400 显性拦截——提示改配置）。
 const actionMode = ref<'delete' | 'pause' | 'limit_speed' | 'resume' | 'super_seeding' | 'set_category' | 'set_tags' | 'set_save_path' | 'reannounce' | 'recheck'>('delete')
 
 interface ConditionItem { field: string; operator: string; value: string; unit?: string }

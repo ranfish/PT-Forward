@@ -162,7 +162,7 @@ func TestAPIError23_StaticErrErrorAllowance(t *testing.T) {
 		{"form_config_handler.go", 0, "全收敛"},
 		{"debug_handler.go", 0, "全收敛"},
 		{"client_handler.go", 2, "仅 :983 内部判别+§59.649 V-3 mapping JSON 校验错误透传"},
-		{"delete_rule_handler.go", 2, "仅 dryrun 保留"},
+		{"delete_rule_handler.go", 4, "dryrun 两处+§59.652 动作校验两处（受控文案 Error 通道）"},
 	}
 	for _, c := range cases {
 		data, err := os.ReadFile(c.file)

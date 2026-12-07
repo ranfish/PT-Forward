@@ -15,9 +15,15 @@ package rule
 //	super_seeding 新（ActionParams.enable bool）
 //	set_category 新（ActionParams.category string）
 //	set_tags     新（ActionParams.tags []string）
-//	set_save_path 新（ActionParams.save_path string）
 //	reannounce   新（独立动作化——旧形态是 delete 前的 ReannounceBefore）
-//	recheck      新（Recheck）
+//
+// §59.652 变更（幂等门+手动专用收缩）：
+//	· 幂等门（律一恒命中族三动作）：pause/set_category/set_tags——
+//	  Execute 入口统一判「目标态已达成」（当轮 AllTorrents 实态）→
+//	  跳过不执行不落记录；参数无效旁路到 dispatch fail（显性提醒）
+//	· recheck/set_save_path 收缩为手动专用（IO 风暴/数据物理移动
+//	  风险）——配置层拒绝+此处兜底拦截·不再自动执行
+//	· 其余动作不设门（三律定性·见 §59.652）
 //
 // 执行记录：每执行一行 rule_executions（含失败——0d 周期自愈多行重试轨迹）。
 // 两域接入：下载域（syncer）替换内联执行（缺口①修复）；刷流域（seeding）
@@ -97,9 +103,65 @@ func (e *ActionExecutor) Execute(ctx context.Context, in ActionInput) (bool, str
 	if in.Client == nil || in.Rule == nil || in.InfoHash == "" {
 		return false, "invalid action input"
 	}
+	// §59.652 幂等门（律一恒命中族）：目标态已达成 → 不执行不落记录
+	// （每轮重查判据=当轮 AllTorrents 实态·跳过=无事发生）。判据缺失
+	// （AllTorrents nil / hash 不在列表）→ 放行执行（有判据才拦·防门
+	// 自身引入假阴性）。参数无效时旁路到 dispatch fail（「未配」显性
+	// 可见·不被门吞——用户定案：配置好才执行）。
+	if skipped := e.targetStateReached(in); skipped {
+		if e.logger != nil {
+			e.logger.Debug("rule action skipped: target state already reached",
+				zap.String("action", in.Rule.Action),
+				zap.String("info_hash", in.InfoHash),
+				zap.Uint("rule_id", in.Rule.ID))
+		}
+		return true, "skip: target state already reached"
+	}
 	ok, reason := e.dispatch(ctx, in)
 	e.recordExecution(ctx, in, ok, reason)
 	return ok, reason
+}
+
+// targetStateReached §59.652 幂等门判定（单点覆盖两个调用方：
+// syncer 评估轮+worker 任务级评估）。仅律一族动作（pause/
+// set_category/set_tags）——其余动作按三律定性不设门（resume
+// 无实证/limit_speed 律二自收敛/reannounce 律三瞬态/
+// super_seeding 重设同值无风险/delete 评估层天然幂等）。
+// set_tags 判定用集合全等（SetTorrentTags 为 removeTags+addTags
+// 替换语义——⊆ 判定会把「该移除多余标签」误判跳过）。
+func (e *ActionExecutor) targetStateReached(in ActionInput) bool {
+	ti := findTorrent(in.AllTorrents, in.InfoHash)
+	if ti == nil {
+		return false // 无判据放行
+	}
+	p := parseActionParams(in.Rule.ActionParams)
+	switch in.Rule.Action {
+	case "pause":
+		return ti.IsPaused
+	case "set_category":
+		// 参数有效性前置：空参旁路到 dispatch fail（配置错误显性提醒）
+		return p.Category != "" && ti.Category == p.Category
+	case "set_tags":
+		return len(p.Tags) > 0 && tagsEqual(ti.Tags, p.Tags)
+	}
+	return false
+}
+
+// tagsEqual 集合全等判定（替换语义的幂等判据——顺序无关·成员一致）。
+func tagsEqual(current, target []string) bool {
+	if len(current) != len(target) {
+		return false
+	}
+	set := make(map[string]struct{}, len(current))
+	for _, t := range current {
+		set[t] = struct{}{}
+	}
+	for _, t := range target {
+		if _, ok := set[t]; !ok {
+			return false
+		}
+	}
+	return true
 }
 
 func (e *ActionExecutor) dispatch(ctx context.Context, in ActionInput) (bool, string) {
@@ -163,13 +225,9 @@ func (e *ActionExecutor) dispatch(ctx context.Context, in ActionInput) (bool, st
 		return true, ""
 
 	case "set_save_path":
-		if p.SavePath == "" {
-			return false, "set_save_path: 参数 save_path 未配"
-		}
-		if err := c.SetSavePath(ctx, hash, p.SavePath); err != nil {
-			return false, fmt.Sprintf("set_save_path: %v", err)
-		}
-		return true, ""
+		// §59.652 手动专用收缩：数据物理移动（§59.635 竞态域）不自动
+		// 执行——配置层已拒绝新规则·此处为存量/API 直造兜底拦截。
+		return false, "set_save_path: 该动作已收缩为手动专用（迁移保存路径由用户自行执行）"
 
 	case "reannounce":
 		if err := c.Reannounce(ctx, hash); err != nil {
@@ -178,10 +236,9 @@ func (e *ActionExecutor) dispatch(ctx context.Context, in ActionInput) (bool, st
 		return true, ""
 
 	case "recheck":
-		if err := c.Recheck(ctx, hash); err != nil {
-			return false, fmt.Sprintf("recheck: %v", err)
-		}
-		return true, ""
+		// §59.652 手动专用收缩：全量读盘 IO（242 重载实证+串行循环
+		// 无解）不自动执行——同 set_save_path 兜底拦截。
+		return false, "recheck: 该动作已收缩为手动专用（重新校验由用户自行执行）"
 
 	default:
 		return false, fmt.Sprintf("unknown action: %s", r.Action)

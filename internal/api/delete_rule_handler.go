@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -109,6 +110,38 @@ func (h *DeleteRuleHandler) handleGet(w http.ResponseWriter, r *http.Request, id
 	Success(w, rule)
 }
 
+// validateRuleActionConfig §59.652 配置层动作校验：
+// ① recheck/set_save_path 已收缩为手动专用（IO 风暴/数据物理移动
+//    风险——创建即拒绝·存量与 API 直造由执行层兜底拦截）
+// ② set_category/set_tags 参数必填（「选了动作忘填参数」在创建层
+//    显性提醒——早于执行层 fail·防静默破坏）
+func validateRuleActionConfig(action, actionParams string) error {
+	switch action {
+	case "recheck", "set_save_path":
+		return fmt.Errorf("动作 %s 已收缩为手动专用（由用户自行执行·不支持规则自动执行）", action)
+	case "set_category", "set_tags":
+		if actionParams == "" {
+			return fmt.Errorf("动作 %s 需在动作参数中配置目标值（当前为空——配置好才执行）", action)
+		}
+		var p struct {
+			Category string   `json:"category"`
+			Tags     []string `json:"tags"`
+		}
+		if err := json.Unmarshal([]byte(actionParams), &p); err != nil {
+			// §59.607 稳定文案：解析细节不外泄（err 只入调用方日志——与
+			// conditions/expr 校验同款 pattern）
+			return fmt.Errorf("动作参数格式错误（JSON 解析失败）")
+		}
+		if action == "set_category" && p.Category == "" {
+			return fmt.Errorf("动作 set_category 的 category 参数为必填（当前为空——配置好才执行）")
+		}
+		if action == "set_tags" && len(p.Tags) == 0 {
+			return fmt.Errorf("动作 set_tags 的 tags 参数为必填（当前为空——配置好才执行）")
+		}
+	}
+	return nil
+}
+
 func (h *DeleteRuleHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Alias      string `json:"alias"`
@@ -162,6 +195,13 @@ func (h *DeleteRuleHandler) handleCreate(w http.ResponseWriter, r *http.Request)
 			Error(w, http.StatusBadRequest, 14004, "条件校验失败，请查看服务端日志")
 			return
 		}
+	}
+
+	// §59.652 配置层校验：手动专用动作拒绝+必填参数提醒（显性失败——
+	// 「配置好才执行」用户定案·创建层拦截早于执行层 fail）。
+	if err := validateRuleActionConfig(req.Action, req.ActionParams); err != nil {
+		Error(w, http.StatusBadRequest, 14005, err.Error())
+		return
 	}
 
 	rule := model.DeleteRule{
@@ -289,6 +329,20 @@ func (h *DeleteRuleHandler) handleUpdate(w http.ResponseWriter, r *http.Request,
 				return
 			}
 		}
+	}
+	// §59.652 配置层校验（与 create 对称——update 的 action/action_params
+	// 可能只传其一·合并原值后校验有效组合）。
+	effectiveAction, _ := req["action"].(string)
+	if effectiveAction == "" {
+		effectiveAction = rule.Action
+	}
+	effectiveParams, _ := req["action_params"].(string)
+	if effectiveParams == "" {
+		effectiveParams = rule.ActionParams
+	}
+	if err := validateRuleActionConfig(effectiveAction, effectiveParams); err != nil {
+		Error(w, http.StatusBadRequest, 14005, err.Error())
+		return
 	}
 	updates["updated_at"] = time.Now()
 

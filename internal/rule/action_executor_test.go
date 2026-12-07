@@ -125,9 +125,9 @@ func TestActionExecutor_Dispatch(t *testing.T) {
 		{"super_seeding", `{"enable":true}`, func(m *mockClient) bool { return m.superSeeding["h1"] }},
 		{"set_category", `{"category":"catA"}`, func(m *mockClient) bool { return m.categories["h1"] == "catA" }},
 		{"set_tags", `{"tags":["t1","t2"]}`, func(m *mockClient) bool { return len(m.tags["h1"]) == 2 }},
-		{"set_save_path", `{"save_path":"/new"}`, func(m *mockClient) bool { return m.savePaths["h1"] == "/new" }},
+		{"set_save_path", `{"save_path":"/new"}`, func(m *mockClient) bool { return len(m.savePaths) == 0 }}, // §59.652 手动专用拦截（不执行）
 		{"reannounce", "", func(m *mockClient) bool { return m.reannounceC == 1 }},
-		{"recheck", "", func(m *mockClient) bool { return m.recheckC == 1 }},
+		{"recheck", "", func(m *mockClient) bool { return m.recheckC == 0 }}, // §59.652 手动专用拦截（不执行）
 	}
 	for _, tc := range cases {
 		m := &mockClient{}
@@ -136,9 +136,15 @@ func TestActionExecutor_Dispatch(t *testing.T) {
 			r.LimitSpeedBytes = 2097152 // 散字段兜底路径
 			tc.verify = func(m *mockClient) bool { return m.uploadLimits["h1"] == 2097152 }
 		}
+		// §59.652：手动专用动作（recheck/set_save_path）预期 false=拦截正确
+		manualOnly := tc.action == "recheck" || tc.action == "set_save_path"
 		ok, _ := e.Execute(ctx, ActionInput{Client: m, ClientUID: 5, InfoHash: "h1", Name: "n", SavePath: "/p", Rule: r})
-		if !ok && tc.action != "limit_speed" {
+		if !ok && tc.action != "limit_speed" && !manualOnly {
 			t.Errorf("B1: %s 执行失败", tc.action)
+			continue
+		}
+		if manualOnly && ok {
+			t.Errorf("B1: %s 应被手动专用拦截（返回 false）", tc.action)
 			continue
 		}
 		if tc.action == "limit_speed" && !ok {
@@ -274,5 +280,105 @@ func TestActionExecutor_SingleDeleteDataProtection(t *testing.T) {
 	}
 	if _, deleted := rec.deleteFilesSeen["h2"]; deleted {
 		t.Error("B5: 不连带模式下同伴 h2 不应被删")
+	}
+}
+
+// §59.652 幂等门五态矩阵：门跳过/门执行/参数旁路/手动专用拦截/无判据放行。
+// 外加 set_tags 全等判定（替换语义——非 ⊆）。
+func TestActionExecutor_IdempotencyGate(t *testing.T) {
+	db := newActionTestDB(t)
+	e := NewActionExecutor(db, zap.NewNop())
+	ctx := context.Background()
+	pausedTi := func(hash string, paused bool) *model.TorrentInfo {
+		return &model.TorrentInfo{Hash: hash, IsPaused: paused}
+	}
+	countExecs := func(ruleID uint) int64 {
+		var n int64
+		db.Model(&model.RuleExecution{}).Where("rule_id = ?", ruleID).Count(&n)
+		return n
+	}
+
+	// ① 门跳过：pause 且 IsPaused=true → 不执行不落记录
+	m := &mockClient{}
+	r := &model.DeleteRule{ID: 101, Alias: "g1", Action: "pause"}
+	ok, reason := e.Execute(ctx, ActionInput{Client: m, InfoHash: "h1", Rule: r,
+		AllTorrents: []*model.TorrentInfo{pausedTi("h1", true)}})
+	if !ok || len(m.pauseHashes) != 0 || countExecs(101) != 0 {
+		t.Errorf("① 门跳过失败: ok=%v reason=%s pause=%d execs=%d", ok, reason, len(m.pauseHashes), countExecs(101))
+	}
+
+	// ② 门执行：IsPaused=false → 执行+记录
+	m = &mockClient{}
+	r = &model.DeleteRule{ID: 102, Alias: "g2", Action: "pause"}
+	ok, _ = e.Execute(ctx, ActionInput{Client: m, InfoHash: "h1", Rule: r,
+		AllTorrents: []*model.TorrentInfo{pausedTi("h1", false)}})
+	if !ok || len(m.pauseHashes) != 1 || countExecs(102) != 1 {
+		t.Errorf("② 门执行失败: pause=%d execs=%d", len(m.pauseHashes), countExecs(102))
+	}
+
+	// ③ 参数旁路：set_category 参数空 → 门不跳过 → dispatch fail 显性可见
+	m = &mockClient{}
+	r = &model.DeleteRule{ID: 103, Alias: "g3", Action: "set_category", ActionParams: ""}
+	ti := &model.TorrentInfo{Hash: "h1", Category: ""} // 种子恰好无分类——门不得吞参数错误
+	ok, reason = e.Execute(ctx, ActionInput{Client: m, InfoHash: "h1", Rule: r,
+		AllTorrents: []*model.TorrentInfo{ti}})
+	if ok || len(m.categories) != 0 || countExecs(103) != 1 {
+		t.Errorf("③ 参数旁路失败: ok=%v（应 false）reason=%s execs=%d", ok, reason, countExecs(103))
+	}
+
+	// ④ 手动专用拦截：recheck/set_save_path → false+reason+fail 记录
+	for _, tc := range []struct {
+		action string
+		params string
+		ruleID uint
+	}{{"recheck", "", 104}, {"set_save_path", `{"save_path":"/x"}`, 105}} {
+		m = &mockClient{}
+		r = &model.DeleteRule{ID: tc.ruleID, Alias: "g4", Action: tc.action, ActionParams: tc.params}
+		ok, reason = e.Execute(ctx, ActionInput{Client: m, InfoHash: "h1", Rule: r})
+		if ok || m.recheckC != 0 || len(m.savePaths) != 0 || countExecs(tc.ruleID) != 1 {
+			t.Errorf("④ 拦截失败 %s: ok=%v recheck=%d savePath=%d execs=%d", tc.action, ok, m.recheckC, len(m.savePaths), countExecs(tc.ruleID))
+		}
+	}
+
+	// ⑤ 无判据放行：AllTorrents=nil → 门放行（有判据才拦）
+	m = &mockClient{}
+	r = &model.DeleteRule{ID: 106, Alias: "g5", Action: "pause"}
+	ok, _ = e.Execute(ctx, ActionInput{Client: m, InfoHash: "h1", Rule: r, AllTorrents: nil})
+	if !ok || len(m.pauseHashes) != 1 || countExecs(106) != 1 {
+		t.Errorf("⑤ 无判据放行失败: pause=%d execs=%d", len(m.pauseHashes), countExecs(106))
+	}
+
+	// ⑥ set_tags 全等判定（替换语义——非 ⊆）：
+	//    a. 种子有额外标签 {a,b,c} vs 目标 {a,b} → 不等 → 执行（该移除多余）
+	//    b. 集合相等（顺序无关）→ 跳过
+	//    c. 完全不同 → 执行
+	m = &mockClient{}
+	r = &model.DeleteRule{ID: 107, Alias: "g6", Action: "set_tags", ActionParams: `{"tags":["a","b"]}`}
+	ti = &model.TorrentInfo{Hash: "h1", Tags: []string{"a", "b", "c"}} // ⊆ 误判形态——必须执行
+	ok, _ = e.Execute(ctx, ActionInput{Client: m, InfoHash: "h1", Rule: r, AllTorrents: []*model.TorrentInfo{ti}})
+	if !ok || len(m.tags["h1"]) != 2 || countExecs(107) != 1 {
+		t.Errorf("⑥a 全等判定失败: 执行=%v tags=%v", ok, m.tags["h1"])
+	}
+	m = &mockClient{}
+	ti = &model.TorrentInfo{Hash: "h1", Tags: []string{"b", "a"}} // 顺序无关相等 → 跳过
+	ok, reason = e.Execute(ctx, ActionInput{Client: m, InfoHash: "h1", Rule: r, AllTorrents: []*model.TorrentInfo{ti}})
+	if !ok || len(m.tags) != 0 || countExecs(107) != 1 { // execs 仍=1（⑥a 那行·⑥b 零新增）
+		t.Errorf("⑥b 相等跳过失败: reason=%s tags=%v execs=%d", reason, m.tags, countExecs(107))
+	}
+
+	// ⑦ set_category 门执行：配置 catA vs 种子 catB → 执行
+	m = &mockClient{}
+	r = &model.DeleteRule{ID: 108, Alias: "g7", Action: "set_category", ActionParams: `{"category":"catA"}`}
+	ti = &model.TorrentInfo{Hash: "h1", Category: "catB"}
+	ok, _ = e.Execute(ctx, ActionInput{Client: m, InfoHash: "h1", Rule: r, AllTorrents: []*model.TorrentInfo{ti}})
+	if !ok || m.categories["h1"] != "catA" || countExecs(108) != 1 {
+		t.Errorf("⑦ category 门执行失败: cats=%v", m.categories)
+	}
+	// ⑧ set_category 门跳过：相等 → 跳过
+	m = &mockClient{}
+	ti = &model.TorrentInfo{Hash: "h1", Category: "catA"}
+	ok, reason = e.Execute(ctx, ActionInput{Client: m, InfoHash: "h1", Rule: r, AllTorrents: []*model.TorrentInfo{ti}})
+	if !ok || len(m.categories) != 0 || countExecs(108) != 1 {
+		t.Errorf("⑧ category 跳过失败: reason=%s cats=%v execs=%d", reason, m.categories, countExecs(108))
 	}
 }
