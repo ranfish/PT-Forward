@@ -1,6 +1,7 @@
 package metadata
 
 import (
+	"strings"
 	"context"
 	"github.com/ranfish/pt-forward/internal/util"
 	"testing"
@@ -78,25 +79,29 @@ func TestIsSourceScreenshotExcluded(t *testing.T) {
 	}
 }
 
-// TestBuildMetadata_BDInfoLocalDiscGate §59.348 C 互斥门：
-// localMI 非空（本地已判非原盘——isLocal&&!isDisc&&分析成功三合一）时
-// detail.BDInfo 拒收（水手服案：压制种详情页伪 BDInfo 占列翻转 is_disc）；
-// localMI 空（远程/未知）照收（§59.319 附四远程原盘场景零破坏）。
+// TestBuildMetadata_BDInfoLocalDiscGate §59.653 追记四语义反转：
+// 原互斥门（§59.348 C）退役——bd_info 列收紧为「本地铁证唯一存储」
+// （源站 BDI 不进列·DetailSourceJSON 已持久化——TechTextOf L3 回退）。
+// 两分支统一断言：源站 BDI 恒不进 bd_info 列（localMI 空与非空同款）。
 func TestBuildMetadata_BDInfoLocalDiscGate(t *testing.T) {
 	f := &Fetcher{logger: zap.NewNop()}
 	detail := &model.TorrentDetail{
 		Title:  "Some.Movie.2020.BluRay.1080p.x265-GROUP",
 		BDInfo: "DISC INFO:\n\nDisc Title: MOVIE_BD\nDisc Label: MOVIE.2020.COMPLETE.BLURAY-GRP\nDisc Size: 25,000,000,000 bytes\nProtection: AACS\n\nPLAYLIST REPORT:\n\nName: 00000.MPLS\nLength: 1:26:21.217\n\nVIDEO:\n\nCodec: AVC\n\nAUDIO:\n\nCodec: DTS-HD\n\nFILES:\n01: M2TS 12345",
 	}
-	// localMI 空 → 照收
+	// localMI 空 → 源站 BDI 不进 bd_info（JSON 兜底——L3 回退承接）
 	m := f.buildMetadata(context.Background(), "hash", "site", "123", detail, extract.Meta{}, "")
-	if m.BDInfo == "" {
-		t.Error("localMI 空（远程场景）应照收 detail.BDInfo")
+	if m.BDInfo != "" {
+		t.Errorf("§59.653 案 B'：源站 BDI 应不进 bd_info 列（铁证位保护），got %d bytes", len(m.BDInfo))
 	}
-	// localMI 非空 → 拒收
+	// localMI 非空 → 同上（原互斥门退役——两分支统一）
 	m2 := f.buildMetadata(context.Background(), "hash", "site", "123", detail, extract.Meta{}, "General\nComplete name : movie.mkv")
 	if m2.BDInfo != "" {
-		t.Errorf("localMI 非空（本地已判非原盘）应拒收 detail.BDInfo，got %d bytes", len(m2.BDInfo))
+		t.Errorf("localMI 非空同款：源站 BDI 恒不进 bd_info（门退役后统一语义），got %d bytes", len(m2.BDInfo))
+	}
+	// detail.BDInfo 应持久化在 DetailSourceJSON（L3 回退的数据基础）
+	if m.DetailSourceJSON == "" || !strings.Contains(m.DetailSourceJSON, "MOVIE_BD") {
+		t.Error("detail.BDInfo 应在 DetailSourceJSON 持久化（JSON=源站快照·L3 回退基础）")
 	}
 }
 

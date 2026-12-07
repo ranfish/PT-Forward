@@ -527,7 +527,10 @@ func (h *PublishTorrentsHandler) buildSeedListItems(r *http.Request, sc *seedLis
 				item["episode_block_reason"] = reason
 			}
 			item["has_mediainfo"] = meta.MediaInfo != "" || meta.SourceMediaInfo != "" || meta.BDInfo != ""
-			item["is_disc"] = meta.BDInfo != ""
+			// §59.653 追记四（案 B'）：is_disc 双源 OR——bd_info（本地）OR
+			// JSON.bdinfo（源站·LIKE 预判防列表页逐行 Unmarshal 性能冲击）
+			item["is_disc"] = meta.BDInfo != "" ||
+				strings.Contains(meta.DetailSourceJSON, `"bdinfo":"`) && !strings.Contains(meta.DetailSourceJSON, `"bdinfo":""`)
 			discOnDisk := h.bdinfoScanner != nil &&
 				h.bdinfoScanner.DetectDiscPath(snap.SavePath, snap.Name) != ""
 			item["disc_scan_failed"] = meta.BDScanFailedAt != nil && meta.BDInfo == ""

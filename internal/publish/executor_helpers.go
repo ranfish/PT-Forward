@@ -49,16 +49,35 @@ func joinNotes(a, b string) string {
 func TechTextOf(meta *model.TorrentMetadata) string {
 	raw := ""
 	if meta.BDInfo != "" {
-		raw = meta.BDInfo
-	} else {
-		raw = meta.MediaInfo
+		raw = meta.BDInfo // L1 本地铁证（onBDInfoScanDone 唯一写入者）
+	} else if meta.MediaInfo != "" {
+		raw = meta.MediaInfo // L2 本地 MI（AnalyzeLocalArtifacts）
+	} else if bdi := sourceBDInfoOf(meta); bdi != "" {
+		raw = bdi // L3 源站 BDI（DetailSourceJSON 提取——JSON=纯源站快照）
 	}
+	// L4 source_media_info——§59.653 追记四 A 定案：保守门·预留不接线
+	// （43 行受众〔mi空+smi有=本地分析失败的压制种〕行为变更搁置——
+	// 观察 L3 上线后发布效果再定。接线条件：这类行的标题虚标实证
+	// 高频出现。else if meta.SourceMediaInfo != "" { raw = meta.SourceMediaInfo }
 	if strings.Contains(raw, "[code]") || strings.Contains(raw, "[/code]") {
 		raw = strings.ReplaceAll(raw, "[code]", "")
 		raw = strings.ReplaceAll(raw, "[/code]", "")
 	}
 	return raw
 }
+
+// sourceBDInfoOf L3 提取：DetailSourceJSON 的 bdinfo 字段（源站快照）。
+func sourceBDInfoOf(meta *model.TorrentMetadata) string {
+	if meta == nil || meta.DetailSourceJSON == "" {
+		return ""
+	}
+	src, err := metadata.UnmarshalDetailSource(meta.DetailSourceJSON)
+	if err != nil || src == nil {
+		return ""
+	}
+	return src.BDInfo
+}
+
 
 // parseScreenshotsCol screenshots 列解析（§59.47 四消费点同款）。
 // §59.159 修复：列存储形态为 JSON 数组（["url1","url2"]）——FieldsFunc 硬拆

@@ -223,3 +223,17 @@ func titleForRecord(meta *model.TorrentMetadata) string {
 	}
 	return meta.Title
 }
+
+// isDiscResource §59.653 追记四（案 B'）：原盘资源判定（发布门用）。
+// 双源 OR：bd_info（本地铁证）非空 OR DetailSourceJSON.bdinfo（源站
+// 快照）非空——形态判定不看来源（源站贴了 BDI=站方判定的原盘）。
+// isLocal 维度由调用方（in.ClientUID>0）外判——远程放行。
+func isDiscResource(meta *model.TorrentMetadata) bool {
+	if meta == nil {
+		return false
+	}
+	if meta.BDInfo != "" {
+		return true
+	}
+	return sourceBDInfoOf(meta) != ""
+}

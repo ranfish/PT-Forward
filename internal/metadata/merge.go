@@ -95,10 +95,9 @@ func Merge(detail *DetailSourceJSON, ptgen *PTGenSourceJSON, local *LocalSourceJ
 		local != nil, func() string { return local.MediaInfo }, SourceLocal,
 		detail != nil, func() string { return detail.MediaInfo }, SourceDetail,
 	)
-	m.BDInfo = pickWithSource(&m.SourceOf, "bdinfo",
-		local != nil, func() string { return local.BDInfo }, SourceLocal,
-		detail != nil, func() string { return detail.BDInfo }, SourceDetail,
-	)
+	// §59.653 追记四：BDInfo merge 分支退役（ArtifactToSource 零调用方
+	// ——本地 BDI 进 LocalSourceJSON 的链路从未建成·死代码；预览改读
+	// bd_info 列——本地铁证唯一存储）
 
 	// Screenshots：Local 优先 > Detail
 	var screenshots []string

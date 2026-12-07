@@ -262,6 +262,10 @@ func (h *PublishTorrentsHandler) onBDInfoScanDone(task publish.BDInfoScanTask, r
 		zap.Int("cluster_rows", len(hashes)),
 		zap.Int64("rows_affected", res.RowsAffected))
 
+	// §59.653 追记四（案 B'）：铁证簇传播——兄弟行补空（重获场景
+	// 新行自动恢复铁证——独立函数·补空+cluster·rss_detail 独立行不动）
+	propagateClusterBDInfoDB(h.db, h.logger, ctx, task.ClientUID, task.SavePath, task.Name, rep.InfoHash, report)
+
 	// §59.319 附十七: 扫描落库后标签重推——清除重获场景 fetch 期推断时
 	// BDInfo 空（高码/高帧数值判据缺失）；NFO 通道现在有数据。InferFull
 	// 算一次（簇内输入同构），MergeTags 逐行（各行 existing 可能不同），

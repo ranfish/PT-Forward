@@ -823,29 +823,15 @@ func (f *Fetcher) buildMetadata(ctx context.Context, infoHash, siteName, torrent
 	//   列，不落 SourceMediaInfo（否则同文本双列冗余）
 	// 统一过 FormatBDInfoReport（源站形态带 [code]——与本地扫描同形态）。
 	// 远程原盘经此 is_disc=true（前端 BDInfo 框/文案/发布链全对齐）。
-	// §59.348 C 互斥门：localMI 非空=本地已判定非原盘（isLocal&&!isDisc&&
-	// MI 分析成功三合一）——infohash 同一性（本地文件结构=种子结构）背书，
-	// 源站 BDInfo 拒收（水手服案：压制种详情页制作声明伪 BDInfo 占列翻转
-	// is_disc）。空=远程/未知，采集照收（远程原盘场景零破坏）。
-	if detail.BDInfo != "" {
-		if localMI == "" {
-			meta.BDInfo = titleparser.FormatBDInfoReport(detail.BDInfo)
-		} else {
-			f.logger.Info("source bdinfo rejected by local disc check",
-				zap.String("site", siteName),
-				zap.String("info_hash", infoHash),
-				zap.Int("bdinfo_bytes", len(detail.BDInfo)))
-		}
-	}
-	if detail.MediaInfo != "" {
-		if extract.IsLikelyBDInfoText(detail.MediaInfo) {
-			if meta.BDInfo == "" && localMI == "" {
-				meta.BDInfo = titleparser.FormatBDInfoReport(detail.MediaInfo)
-			}
-		} else {
-			meta.SourceMediaInfo = detail.MediaInfo
-			meta.MediaInfoSource = "source_site"
-		}
+	// §59.653 追记四（案 B'）：源站 BDI 不进 bd_info 列——列语义收紧
+	// 为「本地铁证唯一存储」（onBDInfoScanDone 唯一写入者）。源站 BDI
+	// 已在 DetailSourceJSON.BDInfo 持久化（JSON=纯源站快照）·TechTextOf
+	// 的 L3 回退从 JSON 提取（§59.348 C 互斥门随之退役——列纯后源站
+	// 想进也进不来）。原 :826-836 的 detail.BDInfo→meta.BDInfo 写入
+	// 与 :838-842 的 BDI 形态转投全部删除。
+	if detail.MediaInfo != "" && !extract.IsLikelyBDInfoText(detail.MediaInfo) {
+		meta.SourceMediaInfo = detail.MediaInfo
+		meta.MediaInfoSource = "source_site"
 	}
 
 	// §56.13 + §56.14 方案 B: 构建 detail_source_json。

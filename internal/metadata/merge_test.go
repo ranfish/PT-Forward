@@ -118,8 +118,10 @@ func TestMerge_MediaInfo_LocalOverDetail(t *testing.T) {
 	if m.SourceOf["mediainfo"] != SourceLocal {
 		t.Errorf("mediainfo source should be local, got %q", m.SourceOf["mediainfo"])
 	}
-	if m.BDInfo != "local-bd" {
-		t.Errorf("BDInfo should come from Local, got %q", m.BDInfo)
+	// §59.653 追记四：BDInfo merge 分支退役（ArtifactToSource 零调用方
+	// ——死代码清·预览改读 bd_info 列）——MergedMetadata.BDInfo 恒空
+	if m.BDInfo != "" {
+		t.Errorf("§59.653 案 B'：merge 的 BDInfo 分支已退役（恒空——预览改读列），got %q", m.BDInfo)
 	}
 }
 

@@ -336,7 +336,7 @@ var clusterInferredFields = []string{
 	"IMDbURL", "DoubanURL", "TMDbURL",
 	"ChineseTitle", "EnglishTitle", "Genre",
 	"DetailSourceJSON", "PTGenSourceJSON", "LocalSourceJSON",
-	"MergedJSON", "LastMergeMode", "Statement", "BDInfo",
+	"MergedJSON", "LastMergeMode", "Statement",
 	"Category", "Form", "Resolution", "VideoCodec", "AudioCodec",
 	"AudioChannels", "AudioTech", "AudioTracks", "HDR", "BitDepth",
 	"SourceType", "Specification", "SourcePlatform", "EditionInfo",
@@ -543,6 +543,38 @@ func (h *PublishTorrentsHandler) propagateClusterPosters(ctx context.Context, cl
 	}
 	if res.RowsAffected > 0 {
 		h.logger.Info("cluster posters propagated",
+			zap.String("hash", selfHash[:min(10, len(selfHash))]),
+			zap.Int64("rows", res.RowsAffected))
+	}
+}
+
+// propagateClusterBDInfo §59.653 追记四（案 B'）：BDI 铁证簇传播
+// （对齐 propagateClusterMediainfo 同款语义——补空+cluster 行·
+// rss_detail 独立获取行不动）。传播方恒为本地铁证（bd_info 列
+// 唯一写入者=onBDInfoScanDone）——无等级门必要。
+// 挂点：onBDInfoScanDone 的簇级 Updates 之后（本铁证落列→
+// 兄弟行补空——重获场景新行自动恢复铁证）。
+func propagateClusterBDInfoDB(db *gorm.DB, logger *zap.Logger, ctx context.Context, clientUID uint, savePath, name, selfHash, bdinfo string) {
+	if db == nil || bdinfo == "" || clientUID == 0 || savePath == "" || name == "" {
+		return
+	}
+	var siblingHashes []string
+	db.WithContext(ctx).Model(&model.TorrentSnapshot{}).
+		Where("client_uid = ? AND save_path = ? AND name = ? AND is_hidden = 0 AND hash != ?",
+			clientUID, savePath, name, selfHash).
+		Pluck("hash", &siblingHashes)
+	if len(siblingHashes) == 0 {
+		return
+	}
+	res := db.WithContext(ctx).Model(&model.TorrentMetadata{}).
+		Where("info_hash IN ? AND bd_info = ''", siblingHashes).
+		Update("bd_info", bdinfo)
+	if res.Error != nil {
+		logger.Warn("cluster bdinfo propagate failed", zap.Error(res.Error))
+		return
+	}
+	if res.RowsAffected > 0 {
+		logger.Info("cluster bdinfo propagated",
 			zap.String("hash", selfHash[:min(10, len(selfHash))]),
 			zap.Int64("rows", res.RowsAffected))
 	}

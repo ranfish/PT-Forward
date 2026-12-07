@@ -170,6 +170,20 @@ func (e *PublishExecutor) buildExecuteForm(ctx context.Context, in ExecuteInput,
 	if publishTitle == "" {
 		return nil, "failed", "重组标题列未刷新——请重新获取数据（单点刷列）后再发布", false
 	}
+	// §59.653 追记四（案 B'）发布门——BDI 铁证就绪门（B 定案：永久拦）
+	// isLocal（rv.ClientUID>0=本地资源在场）+isDisc（JSON 双源 OR 判定）
+	// +bd_info 空：
+	//   未扫描 → 暂时拦（30min 自愈·§59.568 刀1）
+	//   扫描失败 → 永久拦（宁缺毋滥——BDScanFailedAt 区分两态）
+	//   远程（rv.ClientUID=0）→ 放行（转存合法场景——JSON 源站版兜底）
+	if rv != nil && rv.ClientUID > 0 && meta.BDInfo == "" {
+		if isDiscResource(meta) {
+			if meta.BDScanFailedAt != nil {
+				return nil, "failed", "BDInfo 扫描失败（本地铁证缺失）——检查磁盘/权限后重试扫描·铁证就绪后方可发布", false
+			}
+			return nil, "failed", "BDInfo 扫描未完成（本地铁证待就绪）——等待扫描完成后重试发布", false
+		}
+	}
 	jobs := []domainJob{
 		{model.FieldDomainType, e.typeMappingOf(cfg, in.TargetSite, meta, tp)},
 		{model.FieldDomainStandard, e.lookupByStdKey(cfg, model.FieldDomainStandard, extract.LookupStandardKey("resolution", tp.Resolution))},
