@@ -105,9 +105,12 @@ func (p *PublicExtractor) extractFlags(title, subtitle, tags, descrBBCode string
 			continue
 		}
 		// 长词（禁止转载/谢绝转载/严禁转载/谢绝搬运/独占/限时禁转/分集）
-		// 语义自足，直接命中。
+		// 语义自足——但定向禁转变体同漏（§59.653 案外附·优堡 368602 实证：
+		// 「禁止转载到PTTime。其余转载请注明出处！」=定向禁转〔只禁 PTTime·
+		// 其余可转〕——长词直命中=误拦。修：长词也走 hasGenuineHit 上下文
+		// 检查〔isFalsePositiveHit 的后缀定向排除〕——短词长词统一口径。
 		// 注意："限时禁转" 含 "禁转" 子串，先于 "禁转" 判定（defaultForbiddenTransferKeywords 顺序）。
-		if kw == "禁转" || kw == "限转" {
+		if kw == "禁转" || kw == "限转" || kw == "禁止转载" || kw == "严禁转载" || kw == "谢绝转载" {
 			if !hasGenuineHit(ownText, kw) {
 				continue
 			}
@@ -156,8 +159,9 @@ func isFalsePositiveHit(runes []rune, i, n int) bool {
 			}
 		}
 	}
-	// 后缀检查：target + 站点名（允许中间空格/冒号）→ 定向禁转
-	rest := strings.TrimLeft(string(runes[i+n:]), " 　:：")
+	// 后缀检查：target + 站点名（允许中间空格/冒号/中文介词到/至/去——
+	// §59.653 案外附·优堡 368602 实证：「禁止转载到PTTime」的定向形态）→ 定向禁转
+	rest := strings.TrimLeft(string(runes[i+n:]), " 　:：到至去往")
 	for _, site := range directedNoTransferSites {
 		siteTrim := strings.TrimSpace(site)
 		if siteTrim != "" && strings.HasPrefix(rest, siteTrim) {
