@@ -19,8 +19,15 @@ import (
 func ExtractBDInfo(text string) MediaInfoTech {
 	var result MediaInfoTech
 	summary := extractQuickSummaryBlock(text)
-	if summary == "" {
+	if summary == "" && !strings.Contains(text, "AUDIO:") {
 		return result
+	}
+	// §59.653 追记三：精简版 BDI 兜底——源站详情抓的 BDI（115 行形态）
+	// QUICK SUMMARY 在尾部且空（无 Video:/Audio: 行式汇总）·音频数据在
+	// 「AUDIO:」表段（列式：Codec/Language/Bitrate/Description）。完整版
+	// （本地扫描 2760 行）QUICK 块含行式汇总——优先行式·空则表段兜底。
+	if summary == "" {
+		summary = extractAudioTableFallback(text)
 	}
 	result.Encoded = false // BD 结构=原盘铁证（无重编码概念）
 
@@ -294,4 +301,67 @@ func containsHDRTokenLower(fields []string, token string, lower func(string) str
 		}
 	}
 	return false
+}
+
+// extractAudioTableFallback §59.653 追记三：精简版 BDI 的 AUDIO 表段
+// → 行式形态转写（供主解析循环消费——精简版表段数据行：
+// 'DTS-HD Master Audio  English  3417 kbps  5.1 / 48 kHz / ...'
+// 转成 'Audio: English / DTS-HD Master Audio / 5.1 / 48 kHz / ...'）。
+// 表头锚（Codec...Language...Bitrate）后的非空行（到段尾/下一大写段）。
+func extractAudioTableFallback(text string) string {
+	lines := strings.Split(text, "\n")
+	var out []string
+	inAudio := false
+	for _, raw := range lines {
+		trimmed := strings.TrimSpace(raw)
+		if trimmed == "" {
+			continue
+		}
+		// AUDIO: 段头
+		if trimmed == "AUDIO:" {
+			inAudio = true
+			continue
+		}
+		if inAudio {
+			// 表头（Codec...Language...）与分隔线（-----）跳过
+			if strings.HasPrefix(trimmed, "Codec") || strings.HasPrefix(trimmed, "-----") {
+				continue
+			}
+			// 段尾（下一大写段头——SUBTITLES/CHAPTERS 等）
+			if trimmed == "SUBTITLES:" || trimmed == "CHAPTERS:" ||
+				trimmed == "STREAM DIAGNOSTICS:" || trimmed == "QUICK SUMMARY:" {
+				break
+			}
+			// 数据行：列式字段（§59.653 追记三——列式两个坑：①多空格
+			// →strings.Fields ②codec 本身含空格（'DTS-HD Master
+			// Audio'）·语言列是分界锚。转写契约定为
+			// "Audio: <lang> / <codec串> / <rest>"——主循环的
+			// splitBDFields 再切回：fields[1]=codec 完整串（pattern
+			// 跨词命中）·rest 里的 '5.1' 独立 token（isChannelToken）。
+			fields := strings.Fields(trimmed)
+			langIdx := bdLangIndex(fields)
+			if langIdx > 0 && langIdx+1 < len(fields) {
+				lang := fields[langIdx]
+				codec := strings.Join(fields[:langIdx], " ")
+				rest := strings.Join(fields[langIdx+1:], " / ")
+				out = append(out, "Audio: "+lang+" / "+codec+" / "+rest)
+			}
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+// bdLangIndex §59.653 追记三：列式音频行的语言词索引（语言列是
+// codec 与 bitrate 的分界锚——codec 含空格〔'DTS-HD Master Audio'〕
+// 无固定列数·语言词表锚定分界）。
+func bdLangIndex(fields []string) int {
+	for i, f := range fields {
+		switch strings.ToLower(f) {
+		case "english", "spanish", "french", "german", "italian", "japanese",
+			"chinese", "korean", "russian", "portuguese", "thai", "hindi",
+			"eng", "spa", "fre", "ger", "ita", "jpn", "chi", "kor", "rus", "por", "tha":
+			return i
+		}
+	}
+	return -1
 }

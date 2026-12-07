@@ -26,3 +26,22 @@ func TestExtractGroupFullQualifierForms(t *testing.T) {
 		}
 	}
 }
+
+// §59.653 追记三：精简版 BDI 兜底锚——AUDIO 表段（列式）解析。
+// 完整版（QUICK SUMMARY 行式）+ 精简版（表段列式）双形态。
+func TestExtractBDInfoTableFallback(t *testing.T) {
+	full := "QUICK SUMMARY:\n\nDisc Title: X\nVideo: MPEG-4 AVC Video / 25009 kbps / 1080p\nAudio: English / DTS-HD Master Audio / 5.1 / 48 kHz / 3417 kbps\nAudio: Spanish / DTS-HD Master Audio / 5.1 / 48 kHz / 3727 kbps\n"
+	mi := ExtractBDInfo(full)
+	if mi.AudioCodec != "DTS-HD MA" || mi.AudioChannels != "5.1" {
+		t.Errorf("完整版回归失败: codec=%q channels=%q", mi.AudioCodec, mi.AudioChannels)
+	}
+
+	compact := "DISC INFO:\n\nDisc Title: X\n\nAUDIO:\n\nCodec Language Bitrate Description\n----- ------- ------- -----------\nDTS-HD Master Audio English 3417 kbps 5.1 / 48 kHz / 24-bit\nDTS-HD Master Audio Spanish 3727 kbps 5.1 / 48 kHz / 24-bit\n\nSUBTITLES:\n"
+	mi2 := ExtractBDInfo(compact)
+	if mi2.AudioCodec != "DTS-HD MA" || mi2.AudioChannels != "5.1" {
+		t.Errorf("精简版兜底失败: codec=%q channels=%q（§59.653 追记三·重获虚标案）", mi2.AudioCodec, mi2.AudioChannels)
+	}
+	if mi2.AudioTracks != 2 {
+		t.Errorf("精简版轨数: %d want=2", mi2.AudioTracks)
+	}
+}
