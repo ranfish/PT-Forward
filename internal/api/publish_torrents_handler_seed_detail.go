@@ -13,6 +13,7 @@ import (
 	"github.com/ranfish/pt-forward/internal/fingerprint"
 	"github.com/ranfish/pt-forward/internal/metadata"
 	"github.com/ranfish/pt-forward/internal/model"
+	"github.com/ranfish/pt-forward/internal/publish"
 	"github.com/ranfish/pt-forward/internal/titleparser"
 	"github.com/ranfish/pt-forward/internal/util"
 	"go.uber.org/zap"
@@ -595,7 +596,11 @@ func (h *PublishTorrentsHandler) handlePutSeed(w http.ResponseWriter, r *http.Re
 				}
 			}
 		}
-		derived, profile := h.executor.RefreshDerivedColumns(r.Context(), &updated, td)
+		// §59.653 刀2：注意用 = 赋值（非 :=）——profile 是块外声明
+		// （块内 := 会 shadow 导致块外恒 nil→下游 *profile panic——
+		// CI lint 揪出的真 bug·不只 lint 级）
+		var derived publish.DerivedColumnUpdates
+		derived, profile = h.executor.RefreshDerivedColumns(r.Context(), &updated, td)
 		if derived != nil && profile != nil {
 			updates := map[string]interface{}{}
 			derived.MergeInto(updates)
