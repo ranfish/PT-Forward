@@ -279,8 +279,6 @@ func (h *PublishTorrentsHandler) handleGetSeed(w http.ResponseWriter, r *http.Re
 	// §59.28 D1: DOM 源接入（与 fetchSingleTorrent 同一套三源合并）
 	domMedium, domRes, domVideo, domAudio := titleparser.DOMFieldsFromDetailSource(meta.DetailSourceJSON)
 	profile := titleparser.BuildTechProfile(meta.Title, miForProfile, domMedium, domRes, domVideo, domAudio)
-	components := titleparser.TechProfileToComponents(profile)
-	inferredCategory := titleparser.InferCategory(components, meta.SourceCategory, "", "")
 
 	// §59.34: Encode 派生（基于最终展示组合值：DB 优先 fallback profile）
 	displayProfile := titleparser.TechProfile{
@@ -349,8 +347,9 @@ func (h *PublishTorrentsHandler) handleGetSeed(w http.ResponseWriter, r *http.Re
 		"fetched_at":      meta.FetchedAt,
 		"fetch_source":    meta.FetchSource,
 
-		// 14 DB 平铺字段（DB 为空 → profile fallback）
-		"category": pickNonEmpty(meta.Category, inferredCategory),
+		// 14 DB 平铺字段（§59.653 刀3：category 兜底退役——单点恒产 category 列〔刀2〕
+		// 纯读列·inferredCategory 现算不再消费）
+		"category": meta.Category,
 		"form":     meta.Form,
 		// §59.108: 编辑表单媒介输入框数据源（titleComponents.medium 曾恒空——
 		// GET 无 medium 键, source_type+specification 合成 TitleComponents.Medium 形态）
@@ -703,10 +702,8 @@ func (h *PublishTorrentsHandler) handlePutSeed(w http.ResponseWriter, r *http.Re
 		// §59.90: 对齐 Tab1——剧名/制作组/类型(InferCategory)
 		"main_title":    profile.MainTitle,
 		"release_group": profile.ReleaseGroup,
-		"category": func() string {
-			comps := titleparser.TechProfileToComponents(*profile)
-			return titleparser.InferCategory(comps, updated.SourceCategory, "", "")
-		}(),
+		// §59.653 刀3：category 现算退役（单点列恒新鲜——纯读列）
+		"category": updated.Category,
 
 		// §59.28 C（方案A ②④）：标准化重组标题 + 渲染后完整描述（预览）
 		"reassembled_title":    reassembledTitle,

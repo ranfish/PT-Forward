@@ -42,11 +42,12 @@ func TestPreAuditTitleReadsColumn(t *testing.T) {
 	if !ok || got != "Column Title S01 2020 1080p BluRay x264-GRP" {
 		t.Errorf("preAuditTitle 应优先列: got=%q ok=%v", got, ok)
 	}
-	// 列空降级
+	// §59.653 刀3：列空=预检不通过（兜底现算退役——与主线「列空拒发」
+	// 语义对齐·引导重新获取〔单点刷列〕）
 	meta2 := &model.TorrentMetadata{Title: "Show S01 2020 1080p BluRay x264-GRP"}
 	got2, ok2 := e.preAuditTitle(meta2)
-	if !ok2 || got2 == "" {
-		t.Errorf("列空降级现算: got=%q", got2)
+	if ok2 || got2 != "" {
+		t.Errorf("列空应预检不通过（纯读列·无兜底）: got=%q ok=%v", got2, ok2)
 	}
 }
 

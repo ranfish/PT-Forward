@@ -412,7 +412,7 @@ func (e *PublishExecutor) recordResultFullWithLogs(ctx context.Context, in Execu
 		Logs:           logs,
 		Trigger:        "manual",
 		BatchGroupID:   in.BatchGroupID,
-		Title:          meta.Title,
+		Title:          titleForRecord(meta), // §59.653 刀3：记实投值（列=实投·列空回源名——「日志=发出的」）
 		DownloaderID:   rv.ClientUID,
 		Seeded:         seeded,
 		SeedError:      seedErr,
@@ -449,7 +449,7 @@ func (e *PublishExecutor) recordResultFull(ctx context.Context, in ExecuteInput,
 		PublishURL:     url,
 		Trigger:        "manual",
 		BatchGroupID:   in.BatchGroupID,
-		Title:          meta.Title,
+		Title:          titleForRecord(meta), // §59.653 刀3：记实投值（列=实投·列空回源名——「日志=发出的」）
 		DownloaderID:   rv.ClientUID,
 		Seeded:         seeded,
 		SeedError:      seedErr,

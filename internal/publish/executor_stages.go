@@ -17,7 +17,6 @@ import (
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/ranfish/pt-forward/internal/pusher"
 	"github.com/ranfish/pt-forward/internal/titleparser"
-	"go.uber.org/zap"
 )
 
 // executePushOnly §59.159 PushOnly 补推通道（原 Execute :236-280 整段抽取）：
@@ -125,21 +124,15 @@ func (e *PublishExecutor) buildExecuteForm(ctx context.Context, in ExecuteInput,
 	setForm(model.FieldDomainIMDbID, extractIMDbID(meta.IMDbURL))
 	setForm(model.FieldDomainDoubanID, extractDoubanID(meta.DoubanURL))
 
-	// §59.166 A 层同源化：表单四域（standard/codec/audiocodec/medium）改消费
-	// BuildTechProfile（标题+MI+DOM 三源合并——种配页重组器同款，MI 纠错终态），
-	// 替代 meta 原始列。五案根治：From S04(WEBRip 媒介跟标题)/宽幅 2K(高度
-	// 1080 归一)/天空之城(audio)/Arco(MI 纠错 DDP)。type/team 域保持原源。
+	// §59.166 A 层同源化（§59.653 刀3 终态）：tp 构造=transient 字段现算
+	// （季集/年份/主标——§59.103 不落列·标题+MI 是唯一源）+技术值列覆盖
+	// （列=单点终态〔刀2 后恒新鲜〕——消费=读列）。BuildTechProfile 现算的
+	// 技术值是粗版（无仲裁/PTGen 终态化）——列覆盖后与生产侧一致。
 	domMedium, domRes, domVideo, domAudio := titleparser.DOMFieldsFromDetailSource(meta.DetailSourceJSON)
 	tp := titleparser.BuildTechProfile(meta.Title, TechTextOf(meta), domMedium, domRes, domVideo, domAudio)
-	// §59.514 附八: tp 终态化走 FinalizeTitle 共享单点（PTGen+仲裁+归一+
-	// 重组——t0/recompute/发布三链结构性同源·原 :349-357 三段收编）
-	finalTitle, arbNotes := e.FinalizeTitle(ctx, meta, &tp, torrentData)
-	if len(arbNotes) > 0 && e.logger != nil {
-		e.logger.Info("torrent-arbitration", zap.String("info_hash", meta.InfoHash), zap.Strings("notes", arbNotes))
-	}
+	OverrideProfileFromColumns(&tp, meta)
 	// §59.613: 文件树事实二次解析（v2 拦截独立信号——发布链非热路径毫秒
-	// 级·不动 FinalizeTitle 三链同源签名；arbitrateWithTorrent 内部解析
-	// 为局部变量不出域·此处独立取一次）。
+	// 级·arbitrateWithTorrent 已退役·此处独立取）。
 	var episodeGateFileTree map[string]int64
 	if tm, terr := fingerprint.ComputeFromTorrent(torrentData); terr == nil && tm != nil {
 		episodeGateFileTree = tm.FileTree
@@ -168,31 +161,14 @@ func (e *PublishExecutor) buildExecuteForm(ctx context.Context, in ExecuteInput,
 			return nil, "ineligible", reason, true
 		}
 	}
-	// §59.166 B2：发布标题重组同源——ReassembleFromTechProfile(tp) 为权威（MI 纭错
-	// 终态，Arco 案 DTS-HD MA→DDP 发布时自动纠对存量错标题）。
-	// §59.254 项4 D 终案：重组空=四层全灭（三源+PTGen 兜底后仍缺损）——拒发+精准引导
-	// （预览链展示且警示不拒——预览本身即发布前检查工具）。
-	// §59.514 附八（用户定案）: 标题锚定列——列在场时以列为准（列=发布·
-	// 用户 Tab1 看到的=发出的·结构性一致）；列空（存量/降级场景）fallback
-	// FinalizeTitle 现算产物。逻辑升级后 recompute 刷列（§59.500 刀4 运维
-	// 模式配套）——升级窗口内列=旧逻辑产物·发布随列（用户定案接受）。
-	publishTitle := ""
-	if finalTitle != "" {
-		publishTitle = finalTitle
-	} else {
-		if !tp.MIHasVideo {
-			return nil, "failed", "标题重组失败：MI 缺失或视频不可读——检查下载器文件可访问性后重新获取数据", false
-		}
-		return nil, "failed", "标题重组失败：标题不可解析且 PTGen 无英文名——重新获取数据后再发布", false
-	}
-	if meta.ReassembledTitle != "" {
-		if meta.ReassembledTitle != publishTitle && e.logger != nil {
-			e.logger.Info("publish title anchored to stored column (diff with live finalize)",
-				zap.String("info_hash", meta.InfoHash),
-				zap.String("column", meta.ReassembledTitle),
-				zap.String("live", publishTitle))
-		}
-		publishTitle = meta.ReassembledTitle
+	// §59.653 刀3：发布标题=纯读列（列/算两源退役——FinalizeTitle 现算+
+	// 锚定覆盖+diff 日志全部下线）。列空=拒发+精准引导（§59.254 项4 D
+	// 语义承接：重新获取数据→单点刷列→再发）。
+	// （§59.166 B2/§59.514 附八的实现描述随本刀终结——纠对语义〔MI 纬错
+	// 终态〕与锚定哲学〔列=发布〕不变·实现升级为「生产时算+发布纯读」）
+	publishTitle := meta.ReassembledTitle
+	if publishTitle == "" {
+		return nil, "failed", "重组标题列未刷新——请重新获取数据（单点刷列）后再发布", false
 	}
 	jobs := []domainJob{
 		{model.FieldDomainType, e.typeMappingOf(cfg, in.TargetSite, meta, tp)},
@@ -361,7 +337,7 @@ func (e *PublishExecutor) buildExecuteForm(ctx context.Context, in ExecuteInput,
 
 	// DryRun 检查点：组装+渲染+预检之后、上传之前（§59.156——完整表单形态验证，
 	// 预检未通过不阻断 dry_run：预检修正循环数据源）
-	return &executeFormBuild{form: form, tp: tp, publishTitle: publishTitle, arbNotes: arbNotes,
+	return &executeFormBuild{form: form, tp: tp, publishTitle: publishTitle, arbNotes: ArbNotesFromColumn(meta),
 		jobs: jobs, tags: tags, tagArrayFields: tagArrayFields, applied: applied,
 		gpwExtra: gpwExtra, gpwArtists: gpwArtists, gpwSubs: gpwSubs}, "", "", false
 }

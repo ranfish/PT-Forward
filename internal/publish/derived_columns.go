@@ -165,3 +165,60 @@ func (u DerivedColumnUpdates) MergeInto(target map[string]interface{}) {
 		target[k] = v
 	}
 }
+
+// OverrideProfileFromColumns 列值覆盖 profile 技术字段（§59.653 刀3
+// 消费形态）：列=单点终态（刀2 后恒新鲜）——BuildTechProfile 现算值
+// 仅作 transient 字段源（季集/年份/主标——§59.103 不落列），技术字段
+// 以列覆盖（消费=读列·粗版现算值退位）。列空字段保留现算值（防御
+// ——列意外缺失时不断链）。
+func OverrideProfileFromColumns(tp *titleparser.TechProfile, m *model.TorrentMetadata) {
+	if tp == nil || m == nil {
+		return
+	}
+	override := func(dst *string, col string) {
+		if col != "" {
+			*dst = col
+		}
+	}
+	override(&tp.Resolution, m.Resolution)
+	override(&tp.VideoCodec, m.VideoCodec)
+	override(&tp.AudioCodec, m.AudioCodec)
+	override(&tp.AudioChannels, m.AudioChannels)
+	override(&tp.AudioTechnology, m.AudioTech)
+	if m.AudioTracks > 0 {
+		tp.AudioTracks = m.AudioTracks
+	}
+	override(&tp.HDR, m.HDR)
+	override(&tp.BitDepth, m.BitDepth)
+	override(&tp.SourceType, m.SourceType)
+	override(&tp.Specification, m.Specification)
+	override(&tp.SourcePlatform, m.SourcePlatform)
+	override(&tp.EditionInfo, m.EditionInfo)
+}
+
+// ArbNotesFromColumn 列 notes 拆分（§59.653 刀3：DryRun 仲裁备注透出
+// 改读列——仲裁轨迹在生产时已落 reassembled_notes 列〔单点产出〕·
+// 消费=读列）。
+func ArbNotesFromColumn(m *model.TorrentMetadata) []string {
+	if m == nil || m.ReassembledNotes == "" {
+		return nil
+	}
+	parts := strings.Split(m.ReassembledNotes, "；")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// titleForRecord 发布记录的 Title 值（§59.653 刀3：记实投值——列=实投
+// 〔发布纯读列后两者恒等〕·列空回源名〔拒发/拦截场景的上下文名〕）。
+// 「日志=发出的」——用户在发布日志页看到的标题=实际投递给站方的标题。
+func titleForRecord(meta *model.TorrentMetadata) string {
+	if meta.ReassembledTitle != "" {
+		return meta.ReassembledTitle
+	}
+	return meta.Title
+}

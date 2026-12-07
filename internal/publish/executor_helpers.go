@@ -179,16 +179,11 @@ func detailURLOf(cfg *model.SiteConfig, tid string) string {
 // ——Arco 案预检层旧标题与表单 DDP 对照错位残留）。
 // §59.254 项4：重组空返回 ok=false（DryRun 同拒——预检正是发现问题的工具）。
 func (e *PublishExecutor) preAuditTitle(meta *model.TorrentMetadata) (string, bool) {
-	// §59.514 附八: 优先消费重组标题资产列（§59.304 双链分叉防——主管线
-	// 锚定列·兜底链同锚定·列空才降级现算）
+	// §59.653 刀3：预检标题=纯读列（原列空兜底现算退役——与主线
+	// 「列空拒发」语义对齐：预检就是发布前检查·列空=预检不通过+
+	// 引导重新获取〔单点刷列〕·兜底现算「帮通过」与主线拒发矛盾）
 	if meta.ReassembledTitle != "" {
 		return meta.ReassembledTitle, true
-	}
-	domMedium, domRes, domVideo, domAudio := titleparser.DOMFieldsFromDetailSource(meta.DetailSourceJSON)
-	tp := titleparser.BuildTechProfile(meta.Title, TechTextOf(meta), domMedium, domRes, domVideo, domAudio)
-	e.normalizeSeasonPackOf(meta, &tp) // §59.308: 预检 name 与上传标题同归一（双链分叉防）
-	if rt := titleparser.ReassembleFromTechProfile(tp, titleparser.V105TitleFormat()); strings.TrimSpace(rt) != "" {
-		return rt, true
 	}
 	return "", false
 }
