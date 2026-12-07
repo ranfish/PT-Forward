@@ -158,8 +158,8 @@ func (e *PublishExecutor) deriveEnglishTitle(ctx context.Context, meta *model.To
 	return "" // 列已有值时调用方不覆盖（updates 条件加入）
 }
 
-// MergeDerivedInto 调用方辅助：单点产出 merge 进调用方 updates
-// （覆盖式——计算列是唯一权威）。
+// MergeInto 将单点产出合并进调用方 updates map（覆盖式——
+// 计算列是唯一权威·源列由调用方自带职责写入）。
 func (u DerivedColumnUpdates) MergeInto(target map[string]interface{}) {
 	for k, v := range u {
 		target[k] = v
