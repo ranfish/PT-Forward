@@ -334,7 +334,7 @@ func TestActionExecutor_IdempotencyGate(t *testing.T) {
 	}{{"recheck", "", 104}, {"set_save_path", `{"save_path":"/x"}`, 105}} {
 		m = &mockClient{}
 		r = &model.DeleteRule{ID: tc.ruleID, Alias: "g4", Action: tc.action, ActionParams: tc.params}
-		ok, reason = e.Execute(ctx, ActionInput{Client: m, InfoHash: "h1", Rule: r})
+		ok, _ = e.Execute(ctx, ActionInput{Client: m, InfoHash: "h1", Rule: r})
 		if ok || m.recheckC != 0 || len(m.savePaths) != 0 || countExecs(tc.ruleID) != 1 {
 			t.Errorf("④ 拦截失败 %s: ok=%v recheck=%d savePath=%d execs=%d", tc.action, ok, m.recheckC, len(m.savePaths), countExecs(tc.ruleID))
 		}
