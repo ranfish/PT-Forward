@@ -608,9 +608,15 @@ func (h *PublishTorrentsHandler) handlePutSeed(w http.ResponseWriter, r *http.Re
 				// D1（§59.653 二轮）：编辑链簇级联——素材变化的全列刷新
 				// 同步簇内兄弟行（info_hash 维度——与 BDI 回调簇级写同款·
 				// 防 WEB-DL 种〔无 BDI 事件〕兄弟行停在复制值）
-				_ = h.db.WithContext(r.Context()).Model(&model.TorrentMetadata{}).
+				// §59.653 联合回归复验修：原 _ = 吞错——242 实证「database
+				// is locked」全天高发（高并发写锁饥饿）·静默失败掩盖单点
+				// 落库断链（PUT 响应新值+DB 旧值的裂缝根因）——错误显性化
+				if uerr := h.db.WithContext(r.Context()).Model(&model.TorrentMetadata{}).
 					Where("info_hash = ?", updated.InfoHash).
-					Updates(updates).Error
+					Updates(updates).Error; uerr != nil {
+					h.logger.Warn("§59.653 编辑链单点刷列失败（分叉风险——列停在旧值）",
+						zap.String("info_hash", updated.InfoHash), zap.Error(uerr))
+				}
 				_ = h.db.WithContext(r.Context()).Model(&model.TorrentMetadata{}).
 					Where("info_hash = ?", updated.InfoHash).
 					Update("updated_at", time.Now()).Error
