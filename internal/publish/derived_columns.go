@@ -194,6 +194,7 @@ func OverrideProfileFromColumns(tp *titleparser.TechProfile, m *model.TorrentMet
 	override(&tp.Specification, m.Specification)
 	override(&tp.SourcePlatform, m.SourcePlatform)
 	override(&tp.EditionInfo, m.EditionInfo)
+	override(&tp.RegionCode, m.RegionCode) // 联合回归补齐：TechProfile 有此字段（发布链现无消费·防御性完整）
 }
 
 // ArbNotesFromColumn 列 notes 拆分（§59.653 刀3：DryRun 仲裁备注透出
