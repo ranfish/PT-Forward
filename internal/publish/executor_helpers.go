@@ -298,20 +298,12 @@ func (e *PublishExecutor) mergePTGenSource(ctx context.Context, tp *titleparser.
 	if ptgen.NeedsIMDbFallback(tp.MainTitle, englishName) && e.pipe != nil && e.pipe.ptgen != nil && meta.DoubanURL != "" {
 		if en, _ := e.pipe.ptgen.QueryIMDbForEnglish(ctx, meta.DoubanURL); en != "" {
 			englishName = en
-			// 权威值覆盖落库（EnglishTitle 资产）
-			if err := e.db.WithContext(ctx).Model(&model.TorrentMetadata{}).
-				Where("info_hash = ?", meta.InfoHash).
-				Update("english_title", en).Error; err != nil {
-				e.logger.Warn("english_title persist failed", zap.Error(err))
-			}
+			// §59.653 刀2：发布侧落列移除（english_title 归单点产出——
+			// DerivedColumnUpdates 随事件落库·消费者身份不写表）
 		}
 	}
-	// 常规 EnglishTitle 尽力落库（aka 启发式——未触发二连时）
-	if englishName != "" && meta.EnglishTitle == "" {
-		_ = e.db.WithContext(ctx).Model(&model.TorrentMetadata{}).
-			Where("info_hash = ?", meta.InfoHash).
-			Update("english_title", englishName).Error
-	}
+	// §59.653 刀2：常规落列同上移除（单点 RefreshDerivedColumns 的
+	// deriveEnglishTitle 统一产出——本函数只做 tp 合并不落库）
 	titleparser.MergePTGenInto(tp, titleparser.PTGenMergeInput{
 		EnglishName: englishName,
 		Year:        src.Year,

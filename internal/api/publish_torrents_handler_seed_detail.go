@@ -575,20 +575,12 @@ func (h *PublishTorrentsHandler) handlePutSeed(w http.ResponseWriter, r *http.Re
 		}
 	}
 
-	// §59.28 C（方案A ②）：ReassembleFromTechProfile 标准化重组标题（预览用，不落库——
-	// 发布时按目标站 title_format 重组，这里用 v1.05 默认模板展示标准化效果）
 	// §59.28 C（方案A ④）：Renderer.Render 生成完整描述（声明+致谢+海报+正文+截图）
-	miForProfile := updated.MediaInfo
-	if miForProfile == "" {
-		miForProfile = updated.SourceMediaInfo
-	}
-	domMedium, domRes, domVideo, domAudio := titleparser.DOMFieldsFromDetailSource(updated.DetailSourceJSON)
-	profile := titleparser.BuildTechProfile(updated.Title, miForProfile, domMedium, domRes, domVideo, domAudio)
-	// §59.514 附八: PUT 保存后编辑素材可能变化——FinalizeTitle 共享单点
-	// 重算刷列（第四消费方·与发布/t0/recompute 同源）。torrentData 尽力
-	// 拉（无 clientUID 上下文→快照定位·同 recompute 模式）；空列降级
-	// 弱版现算（titleIncomplete 判定用终值）。
+	// §59.653 刀2：单点填表人统一（原③号生产点的两缺陷修——缺 BDInfo
+	// 输入分支+仅刷重组列不刷技术列→单点全列+统一输入链+D1 编辑簇级联）
+	// torrentData 尽力拉（无 clientUID 上下文→快照定位·同 recompute 模式）。
 	reassembledTitle := ""
+	var profile *titleparser.TechProfile
 	{
 		var td []byte
 		if h.clientMgr != nil && updated.InfoHash != "" {
@@ -603,19 +595,36 @@ func (h *PublishTorrentsHandler) handlePutSeed(w http.ResponseWriter, r *http.Re
 				}
 			}
 		}
-		rt, notes := h.executor.FinalizeTitle(r.Context(), &updated, &profile, td)
-		if rt != "" {
-			reassembledTitle = rt
-			_ = h.db.WithContext(r.Context()).Model(&model.TorrentMetadata{}).
-				Where("info_hash = ?", updated.InfoHash).
-				Updates(map[string]interface{}{
-					"reassembled_title": rt,
-					"reassembled_notes": strings.Join(notes, "；"),
-				}).Error
+		derived, profile := h.executor.RefreshDerivedColumns(r.Context(), &updated, td)
+		if derived != nil && profile != nil {
+			updates := map[string]interface{}{}
+			derived.MergeInto(updates)
+			if rt, ok := updates["reassembled_title"].(string); ok && rt != "" {
+				reassembledTitle = rt
+				// D1（§59.653 二轮）：编辑链簇级联——素材变化的全列刷新
+				// 同步簇内兄弟行（info_hash 维度——与 BDI 回调簇级写同款·
+				// 防 WEB-DL 种〔无 BDI 事件〕兄弟行停在复制值）
+				_ = h.db.WithContext(r.Context()).Model(&model.TorrentMetadata{}).
+					Where("info_hash = ?", updated.InfoHash).
+					Updates(updates).Error
+				_ = h.db.WithContext(r.Context()).Model(&model.TorrentMetadata{}).
+					Where("info_hash = ?", updated.InfoHash).
+					Update("updated_at", time.Now()).Error
+			}
+		}
+		if profile == nil {
+			// 单点失败兜底（DB 无行等极端态）——弱版构造保下游展示
+			miForProfile := updated.MediaInfo
+			if miForProfile == "" {
+				miForProfile = updated.SourceMediaInfo
+			}
+			dm, dr, dv, da := titleparser.DOMFieldsFromDetailSource(updated.DetailSourceJSON)
+			p := titleparser.BuildTechProfile(updated.Title, miForProfile, dm, dr, dv, da)
+			profile = &p
 		}
 	}
 	if reassembledTitle == "" {
-		reassembledTitle = titleparser.ReassembleFromTechProfile(profile, titleparser.V105TitleFormat())
+		reassembledTitle = titleparser.ReassembleFromTechProfile(*profile, titleparser.V105TitleFormat())
 	}
 	// §59.254 项4 D：预览展示且警示不拒（预览本身即发布前检查工具）——
 	// 重组空=数据不完整（发布链将拒发），此处展示原形态+警示标记
@@ -627,7 +636,7 @@ func (h *PublishTorrentsHandler) handlePutSeed(w http.ResponseWriter, r *http.Re
 		Statement:     updated.Statement,
 		PosterURL:     updated.Poster,
 		PTGenBody:     updated.Description,
-		MediaInfoText: miForProfile,
+		MediaInfoText: miForProfileText(updated),
 		BDInfoText:    updated.BDInfo,
 		Screenshots:   screenshots,
 		SourceSite:    updated.SiteName,
@@ -685,12 +694,12 @@ func (h *PublishTorrentsHandler) handlePutSeed(w http.ResponseWriter, r *http.Re
 		"edition_info":    pickNonEmpty(updated.EditionInfo, profile.EditionInfo),
 		"region_code":     pickNonEmpty(updated.RegionCode, profile.RegionCode),
 		"chinese_prefix":  pickNonEmpty(profile.ChinesePrefix, extractChineseFromSubtitle(updated.Subtitle)),
-		"encode":          titleparser.IsEncode(profile),
+		"encode":          titleparser.IsEncode(*profile),
 		// §59.90: 对齐 Tab1——剧名/制作组/类型(InferCategory)
 		"main_title":    profile.MainTitle,
 		"release_group": profile.ReleaseGroup,
 		"category": func() string {
-			comps := titleparser.TechProfileToComponents(profile)
+			comps := titleparser.TechProfileToComponents(*profile)
 			return titleparser.InferCategory(comps, updated.SourceCategory, "", "")
 		}(),
 
@@ -943,4 +952,16 @@ type putSeedRequest struct {
 	Tags        []string `json:"tags"`
 	SiteName    string   `json:"siteName"`
 	Reviewed    bool     `json:"reviewed"` // §59.247: 显式审核通道（确认完成——带 9 字段门槛）
+}
+
+// miForProfileText §59.653 刀2：描述渲染的 MI 文本（统一三段链
+// BDInfo>MediaInfo>SourceMediaInfo——原③号生产点两段链的补全）。
+func miForProfileText(m model.TorrentMetadata) string {
+	if m.BDInfo != "" {
+		return m.BDInfo
+	}
+	if m.MediaInfo != "" {
+		return m.MediaInfo
+	}
+	return m.SourceMediaInfo
 }

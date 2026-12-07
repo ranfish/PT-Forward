@@ -10,7 +10,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/ranfish/pt-forward/internal/comment"
@@ -18,7 +17,6 @@ import (
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/ranfish/pt-forward/internal/publish"
 	"github.com/ranfish/pt-forward/internal/site"
-	"github.com/ranfish/pt-forward/internal/titleparser"
 	"go.uber.org/zap"
 )
 
@@ -352,17 +350,9 @@ func (h *PublishTorrentsHandler) finalizeFetchProfile(ctx context.Context, meta 
 		return
 	}
 	// §59.26 三源合并：MI 优先 local·fallback 源站；§59.319 P1 原盘优先 BDInfo
-	miForProfile := finalMeta.BDInfo
-	if miForProfile == "" {
-		miForProfile = finalMeta.MediaInfo
-	}
-	if miForProfile == "" {
-		miForProfile = finalMeta.SourceMediaInfo
-	}
-	domMedium, domRes, domVideo, domAudio := titleparser.DOMFieldsFromDetailSource(finalMeta.DetailSourceJSON)
-	profile := titleparser.BuildTechProfile(finalMeta.Title, miForProfile, domMedium, domRes, domVideo, domAudio)
-	profile.AudioTracks = titleparser.AdjustCommentaryTracks(profile.AudioTracks, finalMeta.Subtitle, miForProfile)
-	// §59.514 附八: 重组标题资产化（ExportTorrent 顺路拉·isLocal 场景毫秒级）
+	// §59.653 刀2：单点填表人统一（RefreshDerivedColumns——E1a 读时
+	// 最新守卫+统一输入链+FinalizeTitle 完整逻辑+全派生列产出）。
+	// ExportTorrent 顺路拉（isLocal 场景毫秒级——仲裁尽力语义）。
 	var torrentData []byte
 	if isLocal && h.clientMgr != nil {
 		if cl, clErr := h.clientMgr.Get(clientUID); clErr == nil && cl != nil {
@@ -373,32 +363,10 @@ func (h *PublishTorrentsHandler) finalizeFetchProfile(ctx context.Context, meta 
 			fetchCancel()
 		}
 	}
-	reassembledTitle, reassembledNotes := h.executor.FinalizeTitle(ctx, &finalMeta, &profile, torrentData)
-	components := titleparser.TechProfileToComponents(profile)
-	ptgGenre, ptgEpi := "", ""
-	if src, pErr := metadata.UnmarshalPTGenSource(finalMeta.PTGenSourceJSON); pErr == nil && src != nil {
-		ptgGenre = strings.Join(src.Genre, " ")
-		ptgEpi = src.Episodes
-	}
-	category := titleparser.InferCategory(components, finalMeta.SourceCategory, ptgGenre, ptgEpi)
-
-	updates := map[string]interface{}{
-		"reassembled_title": reassembledTitle,
-		"reassembled_notes": strings.Join(reassembledNotes, "；"),
-		"category":          category,
-		"resolution":        profile.Resolution,
-		"video_codec":       profile.VideoCodec,
-		"audio_codec":       profile.AudioCodec,
-		"audio_channels":    profile.AudioChannels,
-		"audio_tech":        profile.AudioTechnology,
-		"audio_tracks":      profile.AudioTracks,
-		"hdr":               profile.HDR,
-		"bit_depth":         profile.BitDepth,
-		"source_type":       profile.SourceType,
-		"specification":     profile.Specification,
-		"source_platform":   profile.SourcePlatform,
-		"edition_info":      profile.EditionInfo,
-		"region_code":       profile.RegionCode,
+	derived, profile := h.executor.RefreshDerivedColumns(ctx, &finalMeta, torrentData)
+	updates := map[string]interface{}{}
+	if derived != nil {
+		derived.MergeInto(updates)
 	}
 	// §59.265 附: statement 列同步过滤（先滤后接致谢基线）
 	if h.declFilter != nil {
@@ -431,14 +399,14 @@ func (h *PublishTorrentsHandler) finalizeFetchProfile(ctx context.Context, meta 
 	if newFlags, err := json.Marshal(detailFlags); err == nil {
 		updates["flags"] = string(newFlags)
 	}
-	_ = profile
 	h.db.WithContext(ctx).Model(&model.TorrentMetadata{}).
 		Where("info_hash = ? AND site_name = ?", meta.InfoHash, meta.SiteName).
 		Updates(updates)
 	// §59.514 附八: 重组标题簇传播 + §59.500 刀1: inferFinalTags 单点
-	if reassembledTitle != "" {
-		propagateClusterTitleDB(h.db, h.logger, ctx, clientUID, savePath, name, meta.InfoHash,
-			reassembledTitle, strings.Join(reassembledNotes, "；"))
+	if rt, ok := updates["reassembled_title"].(string); ok && rt != "" {
+		if notes, ok2 := updates["reassembled_notes"].(string); ok2 {
+			propagateClusterTitleDB(h.db, h.logger, ctx, clientUID, savePath, name, meta.InfoHash, rt, notes)
+		}
 	}
 	h.inferFinalTags(ctx, clientUID, meta.InfoHash, meta.SiteName)
 }

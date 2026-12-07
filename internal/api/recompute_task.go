@@ -2,14 +2,13 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/ranfish/pt-forward/internal/model"
-	"github.com/ranfish/pt-forward/internal/titleparser"
 	"go.uber.org/zap"
 )
 
@@ -42,7 +41,11 @@ func (h *PublishTorrentsHandler) handleRecomputeProfilesTask(w http.ResponseWrit
 	site := r.URL.Query().Get("site")
 
 	var rows []model.TorrentMetadata
-	q := h.db.WithContext(r.Context()).Where("media_info != ''")
+	// §59.653 刀2：跳过解除——mi 链补 BDInfo（原「media_info != ''」
+	// 筛选排除 BDI 盘〔本案形态：MI 空+BDI 有——recompute 修不了〕
+	// → 三源任一在场即入选：bd_info OR media_info OR source_media_info）
+	q := h.db.WithContext(r.Context()).
+		Where("bd_info != '' OR media_info != '' OR source_media_info != ''")
 	if site != "" {
 		q = q.Where("site_name = ?", site)
 	}
@@ -105,11 +108,15 @@ func (h *PublishTorrentsHandler) runRecomputeTask(rows []model.TorrentMetadata) 
 			h.recompute.mu.Unlock()
 			return
 		}
+		// §59.653 刀2：跳过解除——三源任一在场即算（原「mi 空→跳过」
+		// 排除 BDI 盘〔MediaInfo/SourceMI 双空但 BDInfo 有——本案形态〕
+		// → mi 空也进 recomputeRow〔单点内部统一链读 BDInfo〕）
 		mi := m.MediaInfo
 		if mi == "" {
 			mi = m.SourceMediaInfo
 		}
-		if mi == "" {
+		if mi == "" && m.BDInfo == "" {
+			// 真三源全空（无任何技术依据）——跳过语义保留
 			h.recompute.mu.Lock()
 			h.recompute.done++
 			h.recompute.mu.Unlock()
@@ -136,9 +143,9 @@ func (h *PublishTorrentsHandler) recomputeRow(ctx context.Context, m model.Torre
 			h.recompute.mu.Unlock()
 		}
 	}()
-	domMedium, domRes, domVideo, domAudio := titleparser.DOMFieldsFromDetailSource(m.DetailSourceJSON)
-	profile := titleparser.BuildTechProfile(m.Title, mi, domMedium, domRes, domVideo, domAudio)
-	profile.AudioTracks = titleparser.AdjustCommentaryTracks(profile.AudioTracks, m.Subtitle, mi)
+	// §59.653 刀2：单点填表人统一（mi 参数保留兼容签名——单点内部
+	// 用统一输入链〔BDInfo>MediaInfo>SourceMediaInfo〕+E1a 守卫——
+	// 原「mi 参数/DOM」的碎片输入链废弃）
 	var torrentData []byte
 	if h.clientMgr != nil && m.InfoHash != "" {
 		var snap model.TorrentSnapshot
@@ -152,26 +159,17 @@ func (h *PublishTorrentsHandler) recomputeRow(ctx context.Context, m model.Torre
 			}
 		}
 	}
-	reassembledTitle, reassembledNotes := h.executor.FinalizeTitle(ctx, &m, &profile, torrentData)
-	components := titleparser.TechProfileToComponents(profile)
-	category := titleparser.InferCategory(components, m.SourceCategory, "", "")
-	updates := map[string]interface{}{
-		"reassembled_title": reassembledTitle,
-		"reassembled_notes": strings.Join(reassembledNotes, "；"),
-		"category":          category,
-		"resolution":        profile.Resolution,
-		"video_codec":       profile.VideoCodec,
-		"audio_codec":       profile.AudioCodec,
-		"audio_channels":    profile.AudioChannels,
-		"audio_tech":        profile.AudioTechnology,
-		"audio_tracks":      profile.AudioTracks,
-		"hdr":               profile.HDR,
-		"bit_depth":         profile.BitDepth,
-		"source_type":       profile.SourceType,
-		"specification":     profile.Specification,
-		"source_platform":   profile.SourcePlatform,
-		"edition_info":      profile.EditionInfo,
-		"region_code":       profile.RegionCode,
+	derived, _ := h.executor.RefreshDerivedColumns(ctx, &m, torrentData)
+	updates := map[string]interface{}{}
+	if derived != nil {
+		derived.MergeInto(updates)
+	}
+	// D4（§59.653 五轮）：recompute 覆盖可观测——notes 列附记刷新
+	// 轨迹（「这行的派生列何时被运维重算刷新」——用户手工编辑若被
+	// 覆盖·DB 可查·不靠日志级别）
+	if _, ok := updates["reassembled_notes"]; ok {
+		updates["reassembled_notes"] = fmt.Sprintf("%s [recompute 刷新 %s]",
+			updates["reassembled_notes"], time.Now().Format("01-02 15:04"))
 	}
 	if err := h.db.WithContext(ctx).Model(&model.TorrentMetadata{}).
 		Where("info_hash = ? AND site_name = ?", m.InfoHash, m.SiteName).

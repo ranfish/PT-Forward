@@ -130,18 +130,18 @@ func TestRawnamePersist_StaticAnchor(t *testing.T) {
 	}
 }
 
-// S3 正例：english_title :285-289 接收 err+Warn（常绿防误改）。
+// S3（§59.653 刀2 语义反转）：english_title 落列已迁单点
+// （RefreshDerivedColumns 的 deriveEnglishTitle 产出）——发布侧
+// mergePTGenSource 零 Update（岗位红线预演：消费者不写表）。
+// 原正例形态（:285-289 接收 err+Warn）随落列删除而退役。
 func TestRawnamePersist_S3_EnglishTitlePositive(t *testing.T) {
 	src, err := os.ReadFile("executor_helpers.go")
 	if err != nil {
 		t.Fatalf("读源码失败: %v", err)
 	}
 	body := string(src)
-	if !strings.Contains(body, "Update(\"english_title\", en).Error; err != nil {") {
-		t.Error("S3: english_title 正例（接收 err）被误改")
-	}
-	if !strings.Contains(body, "e.logger.Warn(\"english_title persist failed\"") {
-		t.Error("S3: english_title 正例 Warn 被误改")
+	if strings.Contains(body, "Update(\"english_title\"") {
+		t.Error("S3: 发布侧 english_title Update 残留（§59.653 刀2 归单点——mergePTGenSource 零落列）")
 	}
 }
 

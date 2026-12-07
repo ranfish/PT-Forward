@@ -13,7 +13,6 @@ import (
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/ranfish/pt-forward/internal/publish"
 	"github.com/ranfish/pt-forward/internal/reseed"
-	"github.com/ranfish/pt-forward/internal/titleparser"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
@@ -228,21 +227,26 @@ func (h *PublishTorrentsHandler) onBDInfoScanDone(task publish.BDInfoScanTask, r
 		"bd_scan_error":     "",
 	}
 
-	// 规格列重算：代表行取 title/DOM 源（簇行同名同标题——一次计算全簇复用）
+	// §59.653 刀2：单点填表人（原④号生产点的级联断裂修——BuildTechProfile
+	// 算 16 列只落 9 技术列+不刷重组列〔本案根因〕→ 单点全产出级联：
+	// 技术列+重组列+category/edition/region/platform 一次全列一致落库。
+	// rep 行为簇代表（簇行同名同标题——一次计算全簇复用·E1a 守卫内
+	// 读最新）。torrentData 尽力（仲裁语义）。
 	var rep model.TorrentMetadata
 	if err := h.db.WithContext(ctx).Where("info_hash IN ?", hashes).First(&rep).Error; err == nil && rep.Title != "" {
-		domMedium, domRes, domVideo, domAudio := titleparser.DOMFieldsFromDetailSource(rep.DetailSourceJSON)
-		profile := titleparser.BuildTechProfile(rep.Title, report, domMedium, domRes, domVideo, domAudio)
-		updates["resolution"] = profile.Resolution
-		updates["video_codec"] = profile.VideoCodec
-		updates["audio_codec"] = profile.AudioCodec
-		updates["audio_channels"] = profile.AudioChannels
-		updates["audio_tech"] = profile.AudioTechnology
-		updates["audio_tracks"] = profile.AudioTracks
-		updates["hdr"] = profile.HDR
-		updates["bit_depth"] = profile.BitDepth
-		updates["source_type"] = profile.SourceType
-		updates["specification"] = profile.Specification
+		var td []byte
+		if h.clientMgr != nil {
+			if cl, clErr := h.clientMgr.Get(task.ClientUID); clErr == nil && cl != nil {
+				fCtx, fCancel := context.WithTimeout(ctx, 15*time.Second)
+				if b, bErr := cl.ExportTorrent(fCtx, rep.InfoHash); bErr == nil {
+					td = b
+				}
+				fCancel()
+			}
+		}
+		if derived, _ := h.executor.RefreshDerivedColumns(ctx, &rep, td); derived != nil {
+			derived.MergeInto(updates)
+		}
 	}
 
 	res := h.db.WithContext(ctx).Model(&model.TorrentMetadata{}).
