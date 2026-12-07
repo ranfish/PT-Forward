@@ -12,6 +12,11 @@
    "token": "mUHD",
    "meaning": "压制源 UHD Blu-ray",
    "origin": "朋友站"
+  },
+  {
+   "token": "DiY",
+   "meaning": "自制混流盘（DIY 分支组名前缀——非官方结构/换轨警示）",
+   "origin": "HDHome 242 实证（§59.653：'DiY@HDHome' 前缀被剥致重组丢失）"
   }
  ]
 }

@@ -672,13 +672,15 @@ func groupQualifierList() []string {
 // extractGroupFull §59.303 组名源限定全段——标题尾部 qualifier 分隔符 纯组名
 // 命中时返回**原标题原样片段**（大小写忠实：mUHD-FRDS 保持小写 m）；无限定
 // 前缀时与纯组名相等（@FRDS 成员署名 extractGroup @ 锚本返全段，两值一致）。
+// §59.653 刀1：分隔符集扩 @（'DiY@HDHome' 的 DIY 盘命名形态——@FRDS
+// 署名形态不受影响：@ 开头无 qualifier 前缀不匹配本正则）。
 func extractGroupFull(title, group string) string {
 	if group == "" {
 		return group
 	}
 	escapedGroup := regexp.QuoteMeta(group)
 	for _, q := range groupQualifierList() {
-		re, err := regexp.Compile(`(?i)\b` + regexp.QuoteMeta(q) + `[-_.]` + escapedGroup + `\b`)
+		re, err := regexp.Compile(`(?i)\b` + regexp.QuoteMeta(q) + `[-_.@]` + escapedGroup + `\b`)
 		if err != nil {
 			continue
 		}
