@@ -45,3 +45,20 @@ func TestExtractBDInfoTableFallback(t *testing.T) {
 		t.Errorf("精简版轨数: %d want=2", mi2.AudioTracks)
 	}
 }
+
+// §59.653 追记三补：分流锚扩展（ExtractMediaInfo 的精简版 BDI 判定——
+// DISC INFO+AUDIO 双锚）——BuildTechProfile 三源合并的正确分派。
+func TestExtractMediaInfoCompactBDIRouting(t *testing.T) {
+	// 精简版 BDI（无 QUICK SUMMARY——源站详情转述形态）
+	compact := "DISC INFO:\n\nDisc Title: X\n\nAUDIO:\n\nDTS-HD Master Audio English 3417 kbps 5.1 / 48 kHz\n"
+	mi := ExtractMediaInfo(compact)
+	if mi.AudioCodec != "DTS-HD MA" {
+		t.Errorf("精简版分流失败: codec=%q（应走 ExtractBDInfo 表段兜底）", mi.AudioCodec)
+	}
+	// MI 格式回归（不误分流）
+	miText := "General\nFormat: Matroska\n\nAudio\nFormat: TrueHD\nChannels: 8"
+	mi2 := ExtractMediaInfo(miText)
+	if mi2.ContainerFormat != "Matroska" {
+		t.Errorf("MI 格式误分流: container=%q（应走 MI 解析）", mi2.ContainerFormat)
+	}
+}

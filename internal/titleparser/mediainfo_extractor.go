@@ -72,7 +72,12 @@ func ExtractMediaInfo(text string) MediaInfoTech {
 	// §59.319 P1: 格式单点分流——BDInfo 完整报告（QUICK SUMMARY 锚是
 	// BDInfo 特有标记，MI 格式无此串）走 BDInfo 解析器；全部消费方
 	// （BuildTechProfile/列表 tech/发布链/reseed）零改动自动获得 BD 能力
-	if strings.Contains(text, "QUICK SUMMARY:") {
+	// §59.653 追记三补：精简版 BDI（源站详情转述·无 QUICK SUMMARY）——
+	// DISC INFO（BD 报告标志）+AUDIO: 表段双锚判定·走同款 BDInfo 解析
+	// （ExtractBDInfo 内部 fallback 表段兜底）。锚序：QUICK SUMMARY 优先
+	// （完整版）·后双锚（精简版）——两者都非 MI 格式串。
+	if strings.Contains(text, "QUICK SUMMARY:") ||
+		(strings.Contains(text, "DISC INFO:") && strings.Contains(text, "AUDIO:")) {
 		return ExtractBDInfo(text)
 	}
 
