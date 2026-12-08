@@ -198,54 +198,103 @@
       </a-form>
     </a-modal>
 
-    <a-modal v-model:open="configModalVisible" :title="t('downloads.configTitle')" :confirm-loading="configSubmitting" width="600px" @ok="handleConfigSubmit">
+    <a-modal v-model:open="configModalVisible" :title="t('downloads.configTitle')" :confirm-loading="configSubmitting" width="680px" @ok="handleConfigSubmit">
       <a-form layout="vertical">
+        <a-divider orientation="left" plain>下载器全局</a-divider>
         <a-form-item label="下载器" required>
-          <a-select v-model:value="configForm.client_uid" :disabled="!!editingConfig" :placeholder="t('downloads.selectClient')">
+          <a-select v-model:value="configForm.client_uid" :disabled="!!editingConfig" :placeholder="t('downloads.selectClient')" @change="onConfigClientChange">
             <a-select-option v-for="c in clientOptions" :key="c.id" :value="c.id">{{ c.name }}</a-select-option>
           </a-select>
         </a-form-item>
-        <a-form-item label="删种规则">
-          <a-select v-model:value="configForm.deleteRuleIds" mode="multiple" :placeholder="t('downloads.selectRules')">
+        <a-row :gutter="16">
+          <a-col :span="8">
+            <a-form-item label="启用（域总开关）">
+              <a-switch v-model:checked="configForm.enabled" />
+            </a-form-item>
+          </a-col>
+          <a-col :span="8">
+            <a-form-item label="数据同步周期">
+              <a-input v-model:value="configForm.maindata_cron" placeholder="*/20 * * * *" />
+            </a-form-item>
+          </a-col>
+          <a-col :span="8">
+            <a-form-item label="磁盘保护">
+              <a-switch v-model:checked="configForm.disk_protect_enabled" />
+            </a-form-item>
+          </a-col>
+        </a-row>
+        <a-row :gutter="16">
+          <a-col :span="12">
+            <a-form-item label="最小剩余空间 GB">
+              <a-input-number v-model:value="configForm.min_disk_space_gb" :min="0" style="width: 100%" />
+            </a-form-item>
+          </a-col>
+        </a-row>
+
+        <a-divider orientation="left" plain>规则任务（同一下载器可建多个·各绑各的规则与节奏）</a-divider>
+        <div style="margin-bottom: 12px">
+          <a-button type="primary" size="small" :disabled="!configForm.client_uid" @click="openTaskModal()">
+            <PlusOutlined /> 新建任务
+          </a-button>
+        </div>
+        <a-table
+          :data-source="configTasks"
+          :columns="taskColumns"
+          :pagination="false"
+          size="small"
+          :loading="configTasksLoading"
+          row-key="id"
+        >
+          <template #bodyCell="{ column, record }">
+            <template v-if="column.key === 'enabled'">
+              <a-switch :checked="record.enabled" size="small" @change="(v: boolean) => toggleTask(record as RuleTask, v)" />
+            </template>
+            <template v-else-if="column.key === 'actions'">
+              <a-button type="link" size="small" @click="openTaskModal(record as RuleTask)">编辑</a-button>
+              <a-popconfirm title="删除该任务？" @confirm="removeTask(record as RuleTask)">
+                <a-button type="link" size="small" danger>删除</a-button>
+              </a-popconfirm>
+            </template>
+          </template>
+        </a-table>
+      </a-form>
+    </a-modal>
+
+    <!-- §59.655 刀2：任务子表单（嵌套 Modal） -->
+    <a-modal v-model:open="taskModalVisible" :title="editingTask ? '编辑规则任务' : '新建规则任务'" :confirm-loading="taskSubmitting" width="560px" @ok="handleTaskSubmit">
+      <a-form layout="vertical">
+        <a-form-item label="任务名" required>
+          <a-input v-model:value="taskForm.name" placeholder="如：限速管理 / 删除管理" />
+        </a-form-item>
+        <a-form-item label="下载规则">
+          <a-select v-model:value="taskForm.ruleIds" mode="multiple" :placeholder="t('downloads.selectRules')">
             <a-select-option v-for="r in allRules" :key="r.id" :value="r.id">{{ r.alias }}</a-select-option>
           </a-select>
         </a-form-item>
         <a-row :gutter="16">
           <a-col :span="12">
-            <a-form-item label="启用">
-              <a-switch v-model:checked="configForm.enabled" />
+            <a-form-item label="下载规则评估周期">
+              <a-input v-model:value="taskForm.eval_cron" placeholder="*/30 * * * *" />
             </a-form-item>
           </a-col>
           <a-col :span="12">
+            <a-form-item label="启用">
+              <a-switch v-model:checked="taskForm.enabled" />
+            </a-form-item>
+          </a-col>
+        </a-row>
+        <a-row :gutter="16">
+          <a-col :span="12">
             <a-form-item label="管理范围">
-              <a-select v-model:value="configForm.scope">
+              <a-select v-model:value="taskForm.scope">
                 <a-select-option value="managed">仅 PT-Forward 推送</a-select-option>
                 <a-select-option value="all">全部种子</a-select-option>
               </a-select>
             </a-form-item>
           </a-col>
-        </a-row>
-        <a-row :gutter="16">
           <a-col :span="12">
-            <a-form-item label="数据同步周期">
-              <a-input v-model:value="configForm.maindata_cron" placeholder="*/20 * * * *" />
-            </a-form-item>
-          </a-col>
-          <a-col :span="12">
-            <a-form-item label="下载规则评估周期">
-              <a-input v-model:value="configForm.auto_delete_cron" placeholder="*/30 * * * *" />
-            </a-form-item>
-          </a-col>
-        </a-row>
-        <a-row :gutter="16">
-          <a-col :span="12">
-            <a-form-item label="磁盘保护">
-              <a-switch v-model:checked="configForm.disk_protect_enabled" />
-            </a-form-item>
-          </a-col>
-          <a-col :span="12">
-            <a-form-item label="最小剩余空间 GB">
-              <a-input-number v-model:value="configForm.min_disk_space_gb" :min="0" style="width: 100%" />
+            <a-form-item label="路径过滤（可选·空=全部）">
+              <a-input v-model:value="taskForm.save_path" placeholder="/downloads/xxx" />
             </a-form-item>
           </a-col>
         </a-row>
@@ -259,7 +308,7 @@ import { ref, reactive, computed, onMounted, onUnmounted, h } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { message } from 'ant-design-vue'
 import { ReloadOutlined, ArrowUpOutlined, ArrowDownOutlined, PlusOutlined, UploadOutlined } from '@ant-design/icons-vue'
-import { downloadsApi, type DownloadTask, type DownloadClientConfig, type SpaceStat } from '@/api/downloads'
+import { downloadsApi, type DownloadTask, type DownloadClientConfig, type SpaceStat, type RuleTask } from '@/api/downloads'
 import { downloadersApi } from '@/api/downloaders'
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 import { seedingApi, deleteRulesApi } from '@/api/seeding'
@@ -296,10 +345,142 @@ const configForm = reactive({
   scope: 'managed',
 })
 
+// §59.655 刀2：规则任务（1:N·弹窗任务区）
+const configTasks = ref<RuleTask[]>([])
+const configTasksLoading = ref(false)
+const taskModalVisible = ref(false)
+const taskSubmitting = ref(false)
+const editingTask = ref<RuleTask | null>(null)
+const taskForm = reactive({
+  name: '',
+  ruleIds: [] as number[],
+  eval_cron: '*/30 * * * *',
+  enabled: true,
+  scope: 'managed',
+  save_path: '',
+})
+const taskColumns = [
+  { title: '任务名', dataIndex: 'name', key: 'name', width: 130 },
+  { title: '下载规则', key: 'rule_ids', customRender: ({ text }: { text: string }) => ruleIdsText(text) },
+  { title: '评估周期', dataIndex: 'eval_cron', key: 'eval_cron', width: 110 },
+  { title: '范围', key: 'scope', width: 100, customRender: ({ text }: { text: string }) => (text === 'all' ? '全部' : '仅推送') },
+  { title: '路径', dataIndex: 'save_path', key: 'save_path', width: 120, customRender: ({ text }: { text: string }) => text || '全部' },
+  { title: '启用', key: 'enabled', width: 70 },
+  { title: '操作', key: 'actions', width: 110 },
+]
+
+function ruleIdsText(raw: string): string {
+  if (!raw) return '-'
+  try {
+    const ids = JSON.parse(raw) as number[]
+    if (!ids.length) return '-'
+    return ids.map(id => ruleMap.value.get(id) || `#${id}`).join('、')
+  } catch {
+    return raw
+  }
+}
+
+function onConfigClientChange() {
+  fetchConfigTasks()
+}
+
+async function fetchConfigTasks() {
+  if (!configForm.client_uid) { configTasks.value = []; return }
+  configTasksLoading.value = true
+  try {
+    const resp = await downloadsApi.listRuleTasks({ role: 'download', client_uid: configForm.client_uid })
+    configTasks.value = (resp.data?.data as RuleTask[]) || []
+  } catch {
+    configTasks.value = []
+  } finally {
+    configTasksLoading.value = false
+  }
+}
+
+function parseRuleIds(raw: string): number[] {
+  if (!raw) return []
+  try {
+    return JSON.parse(raw) as number[]
+  } catch {
+    return []
+  }
+}
+
+function openTaskModal(record?: RuleTask) {
+  editingTask.value = record || null
+  if (record) {
+    Object.assign(taskForm, {
+      name: record.name,
+      ruleIds: parseRuleIds(record.rule_ids),
+      eval_cron: record.eval_cron || '*/30 * * * *',
+      enabled: record.enabled,
+      scope: record.scope || 'managed',
+      save_path: record.save_path || '',
+    })
+  } else {
+    Object.assign(taskForm, {
+      name: '', ruleIds: [], eval_cron: '*/30 * * * *',
+      enabled: true, scope: 'managed', save_path: '',
+    })
+  }
+  taskModalVisible.value = true
+}
+
+async function handleTaskSubmit() {
+  if (!configForm.client_uid) return
+  if (!taskForm.name.trim()) { message.warning('任务名不能为空'); return }
+  taskSubmitting.value = true
+  try {
+    const payload = {
+      client_uid: configForm.client_uid,
+      role: 'download',
+      name: taskForm.name.trim(),
+      rule_ids: JSON.stringify(taskForm.ruleIds),
+      eval_cron: taskForm.eval_cron,
+      enabled: taskForm.enabled,
+      scope: taskForm.scope,
+      save_path: taskForm.save_path.trim(),
+    }
+    if (editingTask.value?.id) {
+      await downloadsApi.updateRuleTask(editingTask.value.id, payload)
+    } else {
+      await downloadsApi.createRuleTask(payload)
+    }
+    message.success(t('common.operationSuccess'))
+    taskModalVisible.value = false
+    fetchConfigTasks()
+  } catch (e: unknown) {
+    message.error((e as Error).message)
+  } finally {
+    taskSubmitting.value = false
+  }
+}
+
+async function toggleTask(record: RuleTask, v: boolean) {
+  if (!record.id) return
+  try {
+    await downloadsApi.updateRuleTask(record.id, { ...record, enabled: v })
+    record.enabled = v
+  } catch (e: unknown) {
+    message.error((e as Error).message)
+  }
+}
+
+async function removeTask(record: RuleTask) {
+  if (!record.id) return
+  try {
+    await downloadsApi.deleteRuleTask(record.id)
+    message.success(t('common.operationSuccess'))
+    fetchConfigTasks()
+  } catch (e: unknown) {
+    message.error((e as Error).message)
+  }
+}
+
 const configColumns = computed(() => [
   { title: '下载器', dataIndex: 'client_uid', key: 'client_uid', width: 120, customRender: ({ text }: { text: number }) => clientName(text) },
   { title: '启用', key: 'enabled', width: 70 },
-  { title: '删种规则', key: 'delete_rule_ids' },
+  { title: '下载规则', key: 'delete_rule_ids' },
   { title: '范围', dataIndex: 'scope', key: 'scope', width: 180, customRender: ({ text }: { text: string }) => (text === 'all' ? '全部种子' : '仅 PT-Forward 推送') },
   { title: '操作', key: 'actions', width: 120 },
 ])
@@ -536,6 +717,7 @@ function openConfigModal(record?: DownloadClientConfig) {
     })
   }
   configModalVisible.value = true
+  fetchConfigTasks() // §59.655 刀2：弹窗打开即拉该下载器任务（编辑态/新建选完 client 后）
 }
 
 async function handleConfigSubmit() {

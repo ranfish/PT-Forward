@@ -20,6 +20,12 @@ type RuleExecution struct {
 	Action      string `json:"action" gorm:"size:30;not null"`    // 执行动作
 	ActionParams string `json:"action_params" gorm:"type:text"`   // 执行时参数快照
 
+	// §59.655 刀2：任务维度（可观测「哪个任务执行的」——下载域任务化
+	// 评估写入；刷流域/发布任务侧零值——任务删除后悬空容忍〔§59.251
+	// 同族·RuleID 先例〕）。
+	TaskID   uint   `json:"task_id" gorm:"index"`
+	TaskName string `json:"task_name" gorm:"size:100"`
+
 	// Result：ok=成功 / fail=失败（error 内容在 Reason）——每轮执行一行
 	//（自动重试=周期自愈·多行可见重试轨迹·0d 定案）。
 	Result string `json:"result" gorm:"size:10;not null;index"`

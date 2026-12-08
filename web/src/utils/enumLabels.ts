@@ -100,7 +100,7 @@ const publishTypeMap: Record<string, string> = {
 
 const auditModuleMap: Record<string, string> = {
   auth: '认证', rss: 'RSS', site: '站点', seeding: '刷流',
-  delete_rule: '删种规则', client: '下载器', system: '系统',
+  delete_rule: '下载规则', client: '下载器', system: '系统',
   settings: '设置', cookiecloud: 'CookieCloud', notification: '通知',
 }
 

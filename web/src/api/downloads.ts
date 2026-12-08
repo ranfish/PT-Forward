@@ -40,6 +40,21 @@ export interface DownloadTaskListResponse {
   size: number
 }
 
+// §59.655 刀2：下载规则任务（1:N·「任务绑下载器绑下载规则」）
+export interface RuleTask {
+  id?: number
+  created_at?: string
+  updated_at?: string
+  client_uid: number
+  role: string
+  name: string
+  rule_ids: string // JSON 数组字符串（如 [3,7,13]）
+  enabled: boolean
+  eval_cron: string
+  scope: string // managed | all
+  save_path: string // 可选过滤·空=全下载器
+}
+
 export const downloadsApi = {
   list(params?: { page?: number; size?: number; client_id?: number; status?: string }) {
     const query = new URLSearchParams()
@@ -94,6 +109,20 @@ export const downloadsApi = {
 
   deleteConfig(id: number) {
     return client.delete<ApiResponse<unknown>>(`/downloads/configs/${id}`)
+  },
+
+  // §59.655 刀2：下载规则任务（1:N 任务级绑定——rule_tasks）
+  listRuleTasks(params?: { role?: string; client_uid?: number }) {
+    return client.get<ApiResponse<RuleTask[]>>('/rule-tasks', { params })
+  },
+  createRuleTask(data: Partial<RuleTask>) {
+    return client.post<ApiResponse<RuleTask>>('/rule-tasks', data)
+  },
+  updateRuleTask(id: number, data: Partial<RuleTask>) {
+    return client.put<ApiResponse<RuleTask>>(`/rule-tasks/${id}`, data)
+  },
+  deleteRuleTask(id: number) {
+    return client.delete<ApiResponse<unknown>>(`/rule-tasks/${id}`)
   },
 
   spaceStats() {

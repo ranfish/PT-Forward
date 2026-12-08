@@ -78,6 +78,10 @@ type ActionInput struct {
 	// AllTorrents 簇同伴判定源（delete 的 DeleteCompanions/PlanDelete 需要——
 	// 调用方传入该客户端当前种子集；非 delete 动作可 nil）。
 	AllTorrents []*model.TorrentInfo
+	// §59.655 刀2：任务维度（rule_executions 可观测「哪个任务执行的」；
+	// 刷流域/发布任务侧调用不传=零值——历史兼容）。
+	TaskID   uint
+	TaskName string
 }
 
 // actionParams 解析后的新动作参数。
@@ -318,6 +322,8 @@ func (e *ActionExecutor) recordExecution(ctx context.Context, in ActionInput, ok
 		Action:      in.Rule.Action,
 		Result:      result,
 		Reason:      reason,
+		TaskID:      in.TaskID,
+		TaskName:    in.TaskName,
 	}
 	if err := e.db.WithContext(ctx).Create(rec).Error; err != nil {
 		if e.logger != nil {

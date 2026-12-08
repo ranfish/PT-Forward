@@ -1,6 +1,7 @@
 package download
 
 import (
+	"encoding/json"
 	"context"
 	"fmt"
 	"net/url"
@@ -33,6 +34,9 @@ type Syncer struct {
 	onHiddenReclassify func(ctx context.Context, hashes []string)
 	// §59.631 刀2：统一动作分派引擎（lazy 构造）
 	actionExecutor *rule.ActionExecutor
+	// §59.655 刀2：任务级评估水位（task ID → lastEval——单 goroutine 循环
+	// 免锁〔Run 单协程实证〕；任务删除后的孤儿键在 evaluateDueTasks 顺清）
+	taskScheds map[uint]time.Time
 }
 
 // SetOnHiddenReclassify §59.603 刀3: hidden 化重算回调注入（nil 容忍）。
@@ -42,8 +46,8 @@ func (s *Syncer) SetOnHiddenReclassify(f func(ctx context.Context, hashes []stri
 
 type clientSchedule struct {
 	lastSync     time.Time
-	lastEval     time.Time
 	lastTransfer time.Time
+	// §59.655 刀2：lastEval 退役（评估节奏 per-任务——taskScheds 承载）
 }
 
 func NewSyncer(db *gorm.DB, clientMgr *client.Manager, runtimeCfg *setting.RuntimeConfig, logger *zap.Logger) *Syncer {
@@ -101,16 +105,14 @@ func (s *Syncer) runOnce(ctx context.Context) {
 		hasCfg := s.db.WithContext(ctx).Where("client_uid = ? AND role = ?", clientUID, "download").First(&cfg).Error == nil
 
 		syncInterval := 20 * time.Second
-		evalInterval := 30 * time.Second
 		transferInterval := 20 * time.Second
 
 		if hasCfg {
 			if d := cronToInterval(cfg.MainDataCron); d > 0 {
 				syncInterval = d
 			}
-			if d := cronToInterval(cfg.AutoDeleteCron); d > 0 {
-				evalInterval = d
-			}
+			// §59.655 刀2：AutoDeleteCron（配置行）下载域退役——评估节奏
+			// per-任务（rule_tasks.eval_cron 承载·双轨期旧列仅刷流域读）
 		}
 
 		if sched.lastSync.IsZero() || now.Sub(sched.lastSync) >= syncInterval {
@@ -118,9 +120,11 @@ func (s *Syncer) runOnce(ctx context.Context) {
 			sched.lastSync = now
 		}
 
-		if hasCfg && cfg.Enabled && (sched.lastEval.IsZero() || now.Sub(sched.lastEval) >= evalInterval) {
-			s.evaluateClientRules(ctx, c, &cfg)
-			sched.lastEval = now
+		// §59.655 刀2：评估 per-任务（全局行 Enabled=域级总开关——紧急
+		// 刹车位；任务 Enabled=单任务开关——双层）。任务发现+到期判定在
+		// evaluateDueTasks 内（含聚合拉种与孤儿键顺清）。
+		if hasCfg && cfg.Enabled {
+			s.evaluateDueTasks(ctx, c, now)
 		}
 
 		if sched.lastTransfer.IsZero() || now.Sub(sched.lastTransfer) >= transferInterval {
@@ -625,48 +629,61 @@ func (s *Syncer) processTransfer(ctx context.Context, task *model.DownloadTask) 
 		zap.Uint("target", targetUID))
 }
 
-func (s *Syncer) evaluateClientRules(ctx context.Context, c model.DownloaderClient, cfg *model.SeedingClientConfig) {
-	name := c.GetName()
-	now := time.Now()
-
-	ruleIDs := splitRuleIDs(cfg.DeleteRuleIDs)
-	if len(ruleIDs) == 0 {
+// evaluateDueTasks §59.655 刀2：下载域任务化评估入口。
+//
+// 到期判定 per-任务（taskScheds 水位·任务自带 eval_cron）+同轮聚合
+// （一次拉种/一次 siteName+PublishedTime enrich/一次 managed 集合——
+// 25k 种背景防 N 倍拉种）+各任务独立过滤链与规则匹配（跨任务后达
+// 终态=0b 继承·组内首中即停保留）。任务删除后的孤儿水位键顺清。
+func (s *Syncer) evaluateDueTasks(ctx context.Context, c model.DownloaderClient, now time.Time) {
+	var tasks []model.RuleTask
+	if err := s.db.WithContext(ctx).
+		Where("client_uid = ? AND role = ?", c.GetID(), model.RuleTaskRoleDownload).
+		Find(&tasks).Error; err != nil {
 		return
 	}
 
-	rules, err := s.ruleModule.ListRulesByIDs(ctx, ruleIDs)
-	if err != nil || len(rules) == 0 {
+	var due []*model.RuleTask
+	live := make(map[uint]bool, len(tasks))
+	for i := range tasks {
+		t := &tasks[i]
+		live[t.ID] = true
+		if !t.Enabled {
+			continue
+		}
+		interval := cronToInterval(t.EvalCron)
+		if interval <= 0 {
+			interval = 30 * time.Second
+		}
+		last, ok := s.taskScheds[t.ID]
+		if !ok || last.IsZero() || now.Sub(last) >= interval {
+			s.taskScheds[t.ID] = now
+			due = append(due, t)
+		}
+	}
+	// 孤儿水位键顺清（任务已删——AUTOINCREMENT 不复用·防 map 无界增长）
+	for id := range s.taskScheds {
+		if !live[id] {
+			delete(s.taskScheds, id)
+		}
+	}
+	if len(due) == 0 {
 		return
 	}
 
+	// 聚合层：一次拉种（N 任务共享——25k 种背景防 N 倍拉种）
 	torrents, err := c.GetAllTorrents(ctx)
 	if err != nil {
 		return
 	}
 
-	var rulePtrs []*model.DeleteRule
-	for i := range rules {
-		rulePtrs = append(rulePtrs, &rules[i])
-	}
-
-	// §59.631 刀4：下载域 Context 补齐——缺口② siteName（tracker 归一 TrackerMatcher）
-	// +缺口③ scope（managed=DownloadTask 存在性判据·对齐刷流任务表模式）+
-	// PublishedTime enrich（批量查 ResultRecord 最早成功发布时刻）。
+	// 聚合层：siteName enrich + PublishedTime enrich + Context 全量构造
+	// （§59.631 刀4 缺口②③——一轮一次·各任务共享）
 	trackerMatcher := site.NewTrackerMatcher(s.db)
-	// scope=managed：只评估 DownloadTask 在管的种子（「仅 PT-Forward 推送」语义
-	// 落地——原配置存 UI/API 但评估零消费〔缺口③断链〕）。
-	scopedTorrents := torrents
-	if cfg.Scope == "managed" {
-		scopedTorrents = s.filterManagedTorrents(ctx, torrents)
-		s.logger.Debug("scope=managed filtered", zap.Int("total", len(torrents)), zap.Int("managed", len(scopedTorrents)))
-	}
-	// PublishedTime enrich（一轮一次批量查——⑳ 语义）
-	pubTime := s.loadEarliestPublishTime(ctx, scopedTorrents)
-
-	var contexts []*rule.Context
-	for _, ti := range scopedTorrents {
+	pubTime := s.loadEarliestPublishTime(ctx, torrents)
+	contexts := make([]*rule.Context, 0, len(torrents))
+	for _, ti := range torrents {
 		rc := rule.ContextFromTorrentInfo(ti, "", 0, now)
-		// 缺口②：siteName=tracker 域归一（下载域规则 site_name 条件从此可判定）
 		if rc.SiteName == "" && ti.TrackerURL != "" && trackerMatcher != nil {
 			if name := trackerMatcher.Match(ti.TrackerURL); name != "" {
 				rc.SiteName = name
@@ -676,9 +693,53 @@ func (s *Syncer) evaluateClientRules(ctx context.Context, c model.DownloaderClie
 		contexts = append(contexts, rc)
 	}
 
+	// 聚合层：managed 集合一次（scope=managed 的任务共享——
+	// DownloadTask 在管判据：「仅 PT-Forward 推送」语义）
+	managedHashes := s.loadManagedHashes(ctx, torrents)
+
+	for i := range due {
+		s.evaluateTaskRules(ctx, c, due[i], torrents, contexts, managedHashes, now)
+	}
+}
+
+// evaluateTaskRules 单任务评估：过滤链（便宜在前：save_path 内存等值
+// →managed 共享集合）→规则匹配（首中即停·priority DESC）→FitTime →
+// 分派执行（ActionInput 带 TaskID/TaskName——rule_executions 任务维度）。
+func (s *Syncer) evaluateTaskRules(ctx context.Context, c model.DownloaderClient, task *model.RuleTask,
+	torrents []*model.TorrentInfo, contexts []*rule.Context, managedHashes map[string]bool, now time.Time) {
+	name := c.GetName()
+
+	ruleIDs := parseJSONRuleIDs(task.RuleIDs)
+	if len(ruleIDs) == 0 {
+		return
+	}
+
+	rules, err := s.ruleModule.ListRulesByIDs(ctx, ruleIDs)
+	if err != nil || len(rules) == 0 {
+		return
+	}
+
+	var rulePtrs []*model.DeleteRule
+	for i := range rules {
+		rulePtrs = append(rulePtrs, &rules[i])
+	}
+
+	// 过滤链①：save_path（可选·空=全下载器——精确等值+尾斜杠归一：
+	// AutoPublishTask save_path 同款语义）
+	scopedCtx := contexts
+	if task.SavePath != "" {
+		scopedCtx = filterContextsByPath(scopedCtx, task.SavePath)
+	}
+	// 过滤链②：scope=managed（共享集合）
+	if task.Scope == "managed" {
+		scopedCtx = filterContextsBySet(scopedCtx, managedHashes)
+		s.logger.Debug("scope=managed filtered",
+			zap.Uint("task", task.ID), zap.Int("total", len(contexts)), zap.Int("managed", len(scopedCtx)))
+	}
+
 	activeHashes := make(map[string]bool)
 	matchedSet := make(map[string]*model.DeleteRule)
-	for _, rc := range contexts {
+	for _, rc := range scopedCtx {
 		for _, r := range rulePtrs {
 			if rule.MatchRule(rc, r) {
 				activeHashes[rc.InfoHash] = true
@@ -735,6 +796,9 @@ func (s *Syncer) evaluateClientRules(ctx context.Context, c model.DownloaderClie
 			SavePath:    ti.SavePath,
 			Rule:        r,
 			AllTorrents: torrents,
+			// §59.655 刀2：任务维度（rule_executions 可观测「哪个任务执行的」）
+			TaskID:   task.ID,
+			TaskName: task.Name,
 		})
 		if !ok {
 			s.logger.Warn("rule action failed",
@@ -769,19 +833,6 @@ func (s *Syncer) evaluateClientRules(ctx context.Context, c model.DownloaderClie
 				Update("first_matched_at", nil)
 		}
 	}
-}
-
-func splitRuleIDs(s string) []uint {
-	if s == "" {
-		return nil
-	}
-	var result []uint
-	for _, part := range splitCSV(s) {
-		if id, err := parseUint(part); err == nil && id > 0 {
-			result = append(result, id)
-		}
-	}
-	return result
 }
 
 func splitCSV(s string) []string {
@@ -848,6 +899,81 @@ func trackerHostOf(u string) string {
 // （DownloadTask 存在性判据——「仅 PT-Forward 推送」语义：订阅链+转移+发布
 // 加种的 hash 并集。DownloadTask 现覆盖 RSS 订阅链——多源 hash 并集实施
 // 时对齐〔㉗ 标注〕）。
+// loadManagedHashes §59.655 刀2：managed 集合版（聚合层一次——
+// scope=managed 的任务共享；filterManagedTorrents 的集合形态）。
+func (s *Syncer) loadManagedHashes(ctx context.Context, torrents []*model.TorrentInfo) map[string]bool {
+	if s.db == nil {
+		return nil
+	}
+	var hashes []string
+	for _, t := range torrents {
+		if t != nil && t.Hash != "" {
+			hashes = append(hashes, t.Hash)
+		}
+	}
+	if len(hashes) == 0 {
+		return map[string]bool{}
+	}
+	var rows []string
+	s.db.WithContext(ctx).Model(&model.DownloadTask{}).
+		Where("info_hash IN ? AND status != ?", hashes, model.DownloadStatusDeleted).
+		Pluck("info_hash", &rows)
+	managed := make(map[string]bool, len(rows))
+	for _, h := range rows {
+		managed[h] = true
+	}
+	return managed
+}
+
+// parseJSONRuleIDs §59.655 刀2：rule_tasks.rule_ids JSON 数组解析
+// （[3,7,13] → [3 7 13]·解析失败返回 nil 保守跳过）。
+func parseJSONRuleIDs(raw string) []uint {
+	if raw == "" {
+		return nil
+	}
+	var ids []uint
+	if err := json.Unmarshal([]byte(raw), &ids); err != nil {
+		return nil
+	}
+	var out []uint
+	for _, id := range ids {
+		if id > 0 {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// filterContextsByPath 过滤链①：save_path 精确等值（尾斜杠归一——
+// AutoPublishTask save_path 同款语义·防误配前缀）。
+func filterContextsByPath(contexts []*rule.Context, savePath string) []*rule.Context {
+	norm := strings.TrimRight(savePath, "/")
+	if norm == "" {
+		return contexts
+	}
+	out := make([]*rule.Context, 0, len(contexts))
+	for _, rc := range contexts {
+		if strings.TrimRight(rc.SavePath, "/") == norm {
+			out = append(out, rc)
+		}
+	}
+	return out
+}
+
+// filterContextsBySet 过滤链②：hash 集合过滤（managed 共享集合）。
+func filterContextsBySet(contexts []*rule.Context, set map[string]bool) []*rule.Context {
+	if set == nil {
+		return nil
+	}
+	out := make([]*rule.Context, 0, len(contexts))
+	for _, rc := range contexts {
+		if set[rc.InfoHash] {
+			out = append(out, rc)
+		}
+	}
+	return out
+}
+
 func (s *Syncer) filterManagedTorrents(ctx context.Context, torrents []*model.TorrentInfo) []*model.TorrentInfo {
 	if s.db == nil {
 		return torrents
