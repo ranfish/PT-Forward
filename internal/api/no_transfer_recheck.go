@@ -350,6 +350,30 @@ func (h *PublishTorrentsHandler) applyNoTransferResult(ctx context.Context, meta
 			zap.String("site", meta.SiteName), zap.String("hash", safeHashPrefix(meta.InfoHash)),
 			zap.Strings("old", oldForbidden), zap.Strings("new", newForbidden))
 	}
+
+	// §59.653 案外附二（方案 A-1a·异步重置）：cleared 联动复活——禁转
+	// 标记消失=可以发布了 → skipped(forbidden) 登记行重置为
+	// waiting_artifacts（runOnce A 段 reviewWaiting 消费 → 30s 内
+	// worker 接管 → fetchAndRoute → classify → pending → 盖章 → 发布）。
+	// 精确匹配 detail LIKE '%forbidden%'（防非禁转 skipped 行误复活）；
+	// pending_human/unsupported 等其它终态不碰（跨域单向流——数据层
+	// 变更·worker 异步消费=§59.631 eval 轮同款惯例）。
+	if action == "cleared" {
+		res := h.db.WithContext(ctx).Model(&model.AutoPublishRecord{}).
+			Where("info_hash = ? AND status = 'skipped' AND detail LIKE ?", meta.InfoHash, "%forbidden%").
+			Updates(map[string]interface{}{
+				"status":     "waiting_artifacts",
+				"updated_at": time.Now(),
+			})
+		if res.Error != nil {
+			h.logger.Warn("no-transfer recheck: revive update failed",
+				zap.String("hash", safeHashPrefix(meta.InfoHash)), zap.Error(res.Error))
+		} else if res.RowsAffected > 0 {
+			h.logger.Info("no-transfer recheck: revived auto-publish record to waiting",
+				zap.String("hash", safeHashPrefix(meta.InfoHash)),
+				zap.Int64("rows", res.RowsAffected))
+		}
+	}
 	return action
 }
 
