@@ -2,6 +2,7 @@ package download
 
 import (
 	"context"
+	"go.uber.org/zap"
 	"testing"
 	"time"
 
@@ -80,7 +81,9 @@ func TestEvaluateDueTasksAggregation(t *testing.T) {
 	}
 	s := &Syncer{
 		db:         db,
-		taskScheds: make(map[uint]time.Time),
+		logger:     zap.NewNop(),
+		fitTimer:   rule.NewFitTimer(),
+		taskScheds: make(map[uint]taskEvalMark),
 	}
 
 	now := time.Now()
@@ -116,15 +119,16 @@ func TestEvaluateDueTasksAggregation(t *testing.T) {
 
 	// ③b 未到期判定（需先有水位——首次无水位=立即首评的语义前提下）：
 	// 第一轮已写水位（now）。回拨 A 水位到远古（到期）·B 保持 now（未到）。
-	s.taskScheds[taskA.ID] = now.Add(-time.Hour)
-	s.taskScheds[taskB.ID] = now
+	s.taskScheds[taskA.ID] = taskEvalMark{clientUID: 7, lastEval: now.Add(-time.Hour)}
+	s.taskScheds[taskB.ID] = taskEvalMark{clientUID: 7, lastEval: now}
 	pullsBefore := mc.pulls
 	s.evaluateDueTasks(context.Background(), mc, now)
 	if mc.pulls != pullsBefore+1 {
 		t.Errorf("第二轮仅 A 到期应拉种一次·实得增量 %d", mc.pulls-pullsBefore)
 	}
-	if s.taskScheds[taskB.ID] != now {
-		t.Error("未到期任务 B 水位不应刷新")
+	if m, ok := s.taskScheds[taskB.ID]; !ok || m.lastEval.Equal(now) == false {
+		// B 保持首轮写入的 now（第二轮未到期不刷新——mark.lastEval 仍是首轮值）
+		t.Errorf("未到期任务 B 水位不应刷新: %v", s.taskScheds[taskB.ID])
 	}
 
 	// ④ 孤儿清理：删掉 A 行后重跑——A 的水位键应被清
@@ -147,7 +151,7 @@ func TestEvaluateDueTasksTwoDueOnePull(t *testing.T) {
 	if err := db.AutoMigrate(&model.RuleTask{}, &model.DownloadTask{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
-	s := &Syncer{db: db, taskScheds: make(map[uint]time.Time)}
+	s := &Syncer{db: db, logger: zap.NewNop(), fitTimer: rule.NewFitTimer(), taskScheds: make(map[uint]taskEvalMark)}
 	now := time.Now()
 
 	db.Create(&model.RuleTask{ClientUID: 7, Role: "download", Name: "A", RuleIDs: "[]", EvalCron: "* * * * * *"})
@@ -160,6 +164,47 @@ func TestEvaluateDueTasksTwoDueOnePull(t *testing.T) {
 	}
 	if len(s.taskScheds) != 2 {
 		t.Errorf("两任务水位都应写入·实得 %d 键", len(s.taskScheds))
+	}
+}
+
+// TestEvaluateDueTasksMultiClientIsolation §59.655 刀2 回归锚：
+// 多 client 水位隔离——client A 的孤儿清理【不得误清】client B 的
+// 任务水位（live 集只含本 client 任务——242 双下载器场景：B 的
+// cron 节奏被 A 每轮清掉=每轮全到期）。
+func TestEvaluateDueTasksMultiClientIsolation(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/multi.db"), &gorm.Config{
+		Logger: logger.Default.LogMode(logger.Silent),
+	})
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	if err := db.AutoMigrate(&model.RuleTask{}, &model.DownloadTask{}); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	s := &Syncer{db: db, logger: zap.NewNop(), fitTimer: rule.NewFitTimer(), taskScheds: make(map[uint]taskEvalMark)}
+	now := time.Now()
+
+	// 两 client 各一个任务（B 的 cron 永不到期）
+	db.Create(&model.RuleTask{ClientUID: 7, Role: "download", Name: "A", RuleIDs: "[]", EvalCron: "* * * * * *"})
+	var taskA model.RuleTask
+	db.Where("name = ? AND client_uid = ?", "A", 7).First(&taskA)
+	db.Create(&model.RuleTask{ClientUID: 9, Role: "download", Name: "B", RuleIDs: "[]", EvalCron: "0 0 1 1 * 9999"})
+	var taskB model.RuleTask
+	db.Where("name = ? AND client_uid = ?", "B", 9).First(&taskB)
+
+	// 第一轮：两 client 都评估（首评写水位）
+	mc7 := &mockEvalClient{id: 7}
+	mc9 := &mockEvalClient{id: 9}
+	s.evaluateDueTasks(context.Background(), mc7, now)
+	s.evaluateDueTasks(context.Background(), mc9, now)
+	if _, ok := s.taskScheds[taskB.ID]; !ok {
+		t.Fatalf("首轮 B 水位应写入")
+	}
+
+	// 第二轮：只有 client 7 评估（B 没轮到——模拟时序差）
+	s.evaluateDueTasks(context.Background(), mc7, now.Add(time.Second))
+	if _, ok := s.taskScheds[taskB.ID]; !ok {
+		t.Fatal("★ 缺陷实锤：client 7 的评估误清了 client 9 的任务水位（多 client 隔离缺失）")
 	}
 }
 

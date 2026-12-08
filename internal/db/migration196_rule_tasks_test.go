@@ -101,10 +101,5 @@ func TestMigration196_RuleTasksSeed(t *testing.T) {
 
 // runMigration196 直调注册的迁移（测试用——绕过 schema_migrations 记账）。
 func runMigration196(gormDB *gorm.DB) error {
-	for _, m := range registeredMigrations {
-		if m.Version == 196 {
-			return m.Up(gormDB)
-		}
-	}
-	return nil
+	return runMigration(gormDB, 196)
 }

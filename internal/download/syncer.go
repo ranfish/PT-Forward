@@ -34,9 +34,18 @@ type Syncer struct {
 	onHiddenReclassify func(ctx context.Context, hashes []string)
 	// §59.631 刀2：统一动作分派引擎（lazy 构造）
 	actionExecutor *rule.ActionExecutor
-	// §59.655 刀2：任务级评估水位（task ID → lastEval——单 goroutine 循环
-	// 免锁〔Run 单协程实证〕；任务删除后的孤儿键在 evaluateDueTasks 顺清）
-	taskScheds map[uint]time.Time
+	// §59.655 刀2：任务级评估水位（task ID → mark——单 goroutine 循环
+	// 免锁〔Run 单协程实证〕；mark 带 client 归属：孤儿清理只清【本
+	// client】的键——多 client 误清缺陷修复（刀2 回归抓出：live 集只含
+	// 本 client 任务·双 download 客户端环境 B 的 cron 被 A 每轮清掉）
+	taskScheds map[uint]taskEvalMark
+}
+
+// taskEvalMark §59.655 刀2 回归补丁：任务评估水位（client 归属+lastEval
+// ——孤儿清理的隔离判据）。
+type taskEvalMark struct {
+	clientUID uint
+	lastEval  time.Time
 }
 
 // SetOnHiddenReclassify §59.603 刀3: hidden 化重算回调注入（nil 容忍）。
@@ -60,6 +69,10 @@ func NewSyncer(db *gorm.DB, clientMgr *client.Manager, runtimeCfg *setting.Runti
 		runtimeCfg: runtimeCfg,
 		logger:     logger,
 		schedules:  make(map[uint]*clientSchedule),
+		// §59.655 刀2 回归补丁：任务水位 map 初始化（刀2 首发遗漏——
+		// 测试自建 make 掩盖了生产构造缺口〔§59.651 教训同款：测试构造
+		// ≠生产构造〕——nil map 写入即 panic）
+		taskScheds: make(map[uint]taskEvalMark),
 	}
 }
 
@@ -640,6 +653,10 @@ func (s *Syncer) evaluateDueTasks(ctx context.Context, c model.DownloaderClient,
 	if err := s.db.WithContext(ctx).
 		Where("client_uid = ? AND role = ?", c.GetID(), model.RuleTaskRoleDownload).
 		Find(&tasks).Error; err != nil {
+		// §59.655 刀2 回归补丁：评估静默停不合规（附录A 副作用错误
+		// 不静默）——Warn 显性化
+		s.logger.Warn("rule_tasks: query failed, skip this round",
+			zap.Uint("client_uid", c.GetID()), zap.Error(err))
 		return
 	}
 
@@ -655,15 +672,18 @@ func (s *Syncer) evaluateDueTasks(ctx context.Context, c model.DownloaderClient,
 		if interval <= 0 {
 			interval = 30 * time.Second
 		}
-		last, ok := s.taskScheds[t.ID]
-		if !ok || last.IsZero() || now.Sub(last) >= interval {
-			s.taskScheds[t.ID] = now
+		mark, ok := s.taskScheds[t.ID]
+		// 首次无水位=立即首评语义（任务新建即首评·不等 cron）
+		if !ok || mark.lastEval.IsZero() || now.Sub(mark.lastEval) >= interval {
+			s.taskScheds[t.ID] = taskEvalMark{clientUID: c.GetID(), lastEval: now}
 			due = append(due, t)
 		}
 	}
-	// 孤儿水位键顺清（任务已删——AUTOINCREMENT 不复用·防 map 无界增长）
-	for id := range s.taskScheds {
-		if !live[id] {
+	// 孤儿水位键顺清（任务已删——AUTOINCREMENT 不复用·防 map 无界
+	// 增长）——【只清本 client 的键】（刀2 回归缺陷修复：无归属判定
+	// 时多 client 互清）
+	for id, mark := range s.taskScheds {
+		if mark.clientUID == c.GetID() && !live[id] {
 			delete(s.taskScheds, id)
 		}
 	}
@@ -697,26 +717,55 @@ func (s *Syncer) evaluateDueTasks(ctx context.Context, c model.DownloaderClient,
 	// DownloadTask 在管判据：「仅 PT-Forward 推送」语义）
 	managedHashes := s.loadManagedHashes(ctx, torrents)
 
+	// 聚合清除（刀2 回归 a7 修复）：per-rule 匹配并集一轮一次
+	// ClearUnmatched——原 per-task 调用时任务 A 的 Clear(R, A集) 会误清
+	// 任务 B 匹配的 R 计时（跨任务互踩·fitTimer 键=rule×hash 共享）
+	ruleActiveUnion := make(map[uint]map[string]bool)
 	for i := range due {
-		s.evaluateTaskRules(ctx, c, due[i], torrents, contexts, managedHashes, now)
+		outcome := s.evaluateTaskRules(ctx, c, due[i], torrents, contexts, managedHashes, now)
+		if outcome == nil {
+			continue
+		}
+		for ruleID, hashes := range outcome.ruleActive {
+			if ruleActiveUnion[ruleID] == nil {
+				ruleActiveUnion[ruleID] = make(map[string]bool, len(hashes))
+			}
+			for h := range hashes {
+				ruleActiveUnion[ruleID][h] = true
+			}
+		}
 	}
+	for ruleID, union := range ruleActiveUnion {
+		s.fitTimer.ClearUnmatched(ruleID, union)
+	}
+}
+
+// taskEvalOutcome §59.655 刀2 回归补丁：单任务评估产出（per-rule 匹配
+// 集——聚合层合并后统一 ClearUnmatched·防跨任务互踩）。
+type taskEvalOutcome struct {
+	ruleActive map[uint]map[string]bool // ruleID → 本任务本轮匹配 hash 集（FitTime 前）
 }
 
 // evaluateTaskRules 单任务评估：过滤链（便宜在前：save_path 内存等值
 // →managed 共享集合）→规则匹配（首中即停·priority DESC）→FitTime →
 // 分派执行（ActionInput 带 TaskID/TaskName——rule_executions 任务维度）。
 func (s *Syncer) evaluateTaskRules(ctx context.Context, c model.DownloaderClient, task *model.RuleTask,
-	torrents []*model.TorrentInfo, contexts []*rule.Context, managedHashes map[string]bool, now time.Time) {
+	torrents []*model.TorrentInfo, contexts []*rule.Context, managedHashes map[string]bool, now time.Time) *taskEvalOutcome {
 	name := c.GetName()
 
 	ruleIDs := parseJSONRuleIDs(task.RuleIDs)
 	if len(ruleIDs) == 0 {
-		return
+		if task.RuleIDs != "" {
+			// §59.655 刀2 回归补丁：脏 rule_ids 静默跳过不合规——Warn
+			s.logger.Warn("rule_tasks: rule_ids parse failed, task skipped",
+				zap.Uint("task", task.ID), zap.String("rule_ids", task.RuleIDs))
+		}
+		return nil
 	}
 
 	rules, err := s.ruleModule.ListRulesByIDs(ctx, ruleIDs)
 	if err != nil || len(rules) == 0 {
-		return
+		return nil
 	}
 
 	var rulePtrs []*model.DeleteRule
@@ -748,11 +797,17 @@ func (s *Syncer) evaluateTaskRules(ctx context.Context, c model.DownloaderClient
 			}
 		}
 	}
-
+	// outcome：per-rule 匹配集（聚合层合并用）
+	outcome := &taskEvalOutcome{ruleActive: make(map[uint]map[string]bool, len(rulePtrs))}
 	for _, r := range rulePtrs {
-		s.fitTimer.ClearUnmatched(r.ID, activeHashes)
+		outcome.ruleActive[r.ID] = make(map[string]bool)
+	}
+	for hash, r := range matchedSet {
+		outcome.ruleActive[r.ID][hash] = true
 	}
 
+	// ClearUnmatched 已上提聚合层（a7：per-rule 并集一轮一次——防跨
+	// 任务互踩）·本函数只产出 outcome
 	torrentMap := make(map[string]*model.TorrentInfo, len(torrents))
 	for _, ti := range torrents {
 		torrentMap[ti.Hash] = ti
@@ -826,6 +881,8 @@ func (s *Syncer) evaluateTaskRules(ctx context.Context, c model.DownloaderClient
 		}
 	}
 
+	// 挂账标注：本段为 §59.631 历史死代码（activeHashes 与 matchedSet
+	// 同轮同写恒等·差集恒空）——刀2 回归发现·不扩范围不动
 	for hash := range activeHashes {
 		if _, matched := matchedSet[hash]; !matched {
 			s.db.WithContext(ctx).Model(&model.DownloadTask{}).
@@ -833,6 +890,7 @@ func (s *Syncer) evaluateTaskRules(ctx context.Context, c model.DownloaderClient
 				Update("first_matched_at", nil)
 		}
 	}
+	return outcome
 }
 
 func splitCSV(s string) []string {

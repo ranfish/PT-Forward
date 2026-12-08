@@ -480,8 +480,9 @@ async function removeTask(record: RuleTask) {
 const configColumns = computed(() => [
   { title: '下载器', dataIndex: 'client_uid', key: 'client_uid', width: 120, customRender: ({ text }: { text: number }) => clientName(text) },
   { title: '启用', key: 'enabled', width: 70 },
-  { title: '下载规则', key: 'delete_rule_ids' },
-  { title: '范围', dataIndex: 'scope', key: 'scope', width: 180, customRender: ({ text }: { text: string }) => (text === 'all' ? '全部种子' : '仅 PT-Forward 推送') },
+  // §59.655 刀2 回归补丁：删「下载规则/范围」两死列——配置行的
+  // delete_rule_ids/scope 已迁 rule_tasks（双轨期透传·引擎只读任务
+  // 表）·列表展示死数据误导
   { title: '操作', key: 'actions', width: 120 },
 ])
 
