@@ -232,7 +232,7 @@
             </a-form-item>
           </a-col>
           <a-col :span="12">
-            <a-form-item label="删种评估周期">
+            <a-form-item label="下载规则评估周期">
               <a-input v-model:value="configForm.auto_delete_cron" placeholder="*/30 * * * *" />
             </a-form-item>
           </a-col>
