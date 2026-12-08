@@ -139,6 +139,11 @@ func (h *RuleTaskHandler) handleUpdate(w http.ResponseWriter, r *http.Request, i
 			"scope":     req.Scope,
 			"save_path": req.SavePath,
 		}).Error; err != nil {
+		if strings.Contains(err.Error(), "UNIQUE") {
+			// 改名撞唯一约束（Create 同款语义·防呆提示而非 500）
+			Error(w, http.StatusBadRequest, 40002, "同名任务已存在（同一下载器任务名唯一）")
+			return
+		}
 		h.logger.Warn("rule-task update failed", zap.Error(err))
 		Error(w, http.StatusInternalServerError, 50001, "更新失败")
 		return
