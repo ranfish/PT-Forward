@@ -456,10 +456,10 @@ func TestNoTransferClearedRevivesSkippedRecords(t *testing.T) {
 	rows := []model.AutoPublishRecord{
 		{TaskID: 1, ClientUID: 1, SavePath: "/p", Name: "n", InfoHash: ih,
 			Status: "skipped", Detail: `[{"site":"","status":"skipped","reason":"forbidden"}]`}, // ★ 禁转行
-		{TaskID: 2, ClientUID: 1, SavePath: "/p", Name: "n2", InfoHash: ih + "x",
-			Status: "skipped", Detail: `[{"site":"","status":"waiting_artifacts","reason":"L2"}]`}, // 非禁转行
-		{TaskID: 3, ClientUID: 1, SavePath: "/p", Name: "n3", InfoHash: ih + "y",
-			Status: "pending_human", Detail: `[{"site":"","status":"skipped","reason":"forbidden"}]`}, // 非终态语义
+		{TaskID: 2, ClientUID: 1, SavePath: "/p", Name: "n2", InfoHash: ih,
+			Status: "skipped", Detail: `[{"site":"","status":"waiting_artifacts","reason":"L2"}]`}, // 同 hash 非禁转行
+		{TaskID: 3, ClientUID: 1, SavePath: "/p", Name: "n3", InfoHash: ih + "z",
+			Status: "pending_human", Detail: `[{"site":"","status":"skipped","reason":"forbidden"}]`}, // 非 skipped 终态
 	}
 	for i := range rows {
 		db.Create(&rows[i])
@@ -472,17 +472,17 @@ func TestNoTransferClearedRevivesSkippedRecords(t *testing.T) {
 	if act != "cleared" {
 		t.Fatalf("action: %q want cleared", act)
 	}
-	// 验证（A-1a UPDATE 语义）：禁转行重置为 waiting_artifacts·
-	// 非禁转 skipped 行不动·pending_human 不碰
+	// 验证（A 宽松版二态）：skipped 行全部重置 waiting·
+	// pending_human 不碰（非 skipped 终态）
 	var rec1, rec2, rec3 model.AutoPublishRecord
-	db.Where("info_hash = ?", ih).First(&rec1)
-	db.Where("info_hash = ?", ih+"x").First(&rec2)
-	db.Where("info_hash = ?", ih+"y").First(&rec3)
+	db.Where("info_hash = ? AND task_id = ?", ih, 1).First(&rec1)
+	db.Where("info_hash = ? AND task_id = ?", ih, 2).First(&rec2)
+	db.Where("info_hash = ?", ih+"z").First(&rec3)
 	if rec1.Status != "waiting_artifacts" {
-		t.Errorf("cleared 应重置 skipped(forbidden) 为 waiting_artifacts: got %q", rec1.Status)
+		t.Errorf("cleared 应重置 skipped(forbidden) 为 waiting: got %q", rec1.Status)
 	}
-	if rec2.Status != "skipped" {
-		t.Errorf("非禁转 skipped 行不应动: got %q", rec2.Status)
+	if rec2.Status != "waiting_artifacts" {
+		t.Errorf("A 宽松版：非禁转 skipped 也应重置（classify 幂等重判兜底）: got %q", rec2.Status)
 	}
 	if rec3.Status != "pending_human" {
 		t.Errorf("pending_human 不应碰: got %q", rec3.Status)

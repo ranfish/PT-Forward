@@ -351,16 +351,16 @@ func (h *PublishTorrentsHandler) applyNoTransferResult(ctx context.Context, meta
 			zap.Strings("old", oldForbidden), zap.Strings("new", newForbidden))
 	}
 
-	// §59.653 案外附二（方案 A-1a·异步重置）：cleared 联动复活——禁转
-	// 标记消失=可以发布了 → skipped(forbidden) 登记行重置为
-	// waiting_artifacts（runOnce A 段 reviewWaiting 消费 → 30s 内
-	// worker 接管 → fetchAndRoute → classify → pending → 盖章 → 发布）。
-	// 精确匹配 detail LIKE '%forbidden%'（防非禁转 skipped 行误复活）；
-	// pending_human/unsupported 等其它终态不碰（跨域单向流——数据层
-	// 变更·worker 异步消费=§59.631 eval 轮同款惯例）。
+	// §59.653 案外附二（A-1a 宽松版·回归二次修正终案）：cleared 联动
+	// 复活——标记消失=叫 worker 再看一眼。宽松匹配（hash+skipped·
+	// 不带 detail LIKE——原精确匹配被回归审核抓失效：updateStatus
+	// 只在 detail 空时写第一项·forbidden 原因不进 detail→LIKE 捞不到
+	// 本案形态）。安全性=classify 六出口全幂等重判（用户架构论证）：
+	// 分类是 classify 的事·复检层只管标记——跨域单向流（§59.631
+	// eval 轮同款惯例·worker 30s reviewWaiting 接管）。
 	if action == "cleared" {
 		res := h.db.WithContext(ctx).Model(&model.AutoPublishRecord{}).
-			Where("info_hash = ? AND status = 'skipped' AND detail LIKE ?", meta.InfoHash, "%forbidden%").
+			Where("info_hash = ? AND status = 'skipped'", meta.InfoHash).
 			Updates(map[string]interface{}{
 				"status":     "waiting_artifacts",
 				"updated_at": time.Now(),

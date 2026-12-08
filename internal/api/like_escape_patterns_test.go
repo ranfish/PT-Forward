@@ -27,7 +27,6 @@ type likeWhitelistEntry struct {
 var likeLiteralWhitelist = []likeWhitelistEntry{
 	{"callbacks.go", "NOT LIKE ?", "字面量模式：密文前缀探针（ciphertextPrefix+%·内部常量）"},
 	{"no_transfer_recheck.go", "flags LIKE ?", "字面量模式：禁转词表 JSON 探针（8 固定串）"},
-	{"no_transfer_recheck.go", "detail LIKE ?", "字面量模式：forbidden 复活探针（%forbidden% 固定串·§59.653 案外附二）"},
 	{"fix_stale_dolby.go", "tags LIKE ?", "字面量模式：dolby_atmos/dolby_vision JSON 探针"},
 	{"migration62_subtitle_shell_cleanup.go", "subtitle LIKE ?", "字面量模式：一次性迁移固定模式"},
 	{"migration.go", "subtitle LIKE ?", "字面量模式：方括号残留清理固定模式"},
