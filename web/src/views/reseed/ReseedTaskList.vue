@@ -298,19 +298,23 @@ const matchLayers = computed({
 })
 
 const clientIdsModel = computed({
-  get(): string | string[] {
+  // §59.654：单选侧 '' 归一为 undefined——ant-design-vue 把 '' 当有效值
+  // 渲染成空白孤儿选中（placeholder 只认 undefined/null）；多选侧早有
+  // ''→[] 归一，单选侧漏——两侧对称补齐。
+  get(): string | string[] | undefined {
     if (form.engineMode === 'iyuu_cloud') {
       if (Array.isArray(form.clientIds)) return form.clientIds
       return form.clientIds ? [form.clientIds] : []
     }
-    if (Array.isArray(form.clientIds)) return form.clientIds[0] || ''
-    return form.clientIds
+    if (Array.isArray(form.clientIds)) return form.clientIds[0] || undefined
+    return form.clientIds || undefined
   },
   set(val: string | string[]) {
     if (form.engineMode === 'iyuu_cloud') {
       form.clientIds = Array.isArray(val) ? val : []
     } else {
-      form.clientIds = val as string
+      // allow-clear 清空时 ant 传 undefined——归一 '' 防 undefined 落 form
+      form.clientIds = typeof val === 'string' ? val : ''
     }
   },
 })
