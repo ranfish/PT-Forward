@@ -156,23 +156,10 @@ func (e *Engine) checkDiskGuard(ctx context.Context, sub *model.RSSSubscription)
 		return rssError(ErrRSSDisk, "磁盘守卫：获取下载器空间信息失败", err)
 	}
 
-	// §59.655 刀4 接线（A 定案）+ 刀4 回归修复：下载器级守卫双闸门——
-	// 配置行磁盘字段（原下载域死字段复活）与订阅级阈值取 max。
-	// 【参数收窄】EmergencyBuffer 不进守卫（刷流应急语义·大总量下
-	// 0.2 默认值会被乘成 TB 级阈值——243 PT0〔240TB 盘〕剩 87GB 被
-	// 48TB 阈值拦死的实证）·守卫只用 min_gb+percent（绝对值+百分比
-	// 的保守形态）。
-	if e.db != nil {
-		var cfg model.SeedingClientConfig
-		if err := e.db.WithContext(ctx).
-			Where("client_uid = ? AND role = ?", sub.ClientUID, "download").
-			First(&cfg).Error; err == nil && cfg.DiskProtectEnabled {
-			if dlThreshold := model.CalcDiskMinBytes(
-				cfg.MinDiskSpaceGB, cfg.MinDiskSpacePercent, 0, md.TotalDiskSpace); dlThreshold > threshold {
-				threshold = dlThreshold
-			}
-		}
-	}
+	// §59.655 刀4 终案（甲·用户裁决）：磁盘守卫唯一入口=订阅级——
+	// 原「下载器级双闸」判定为冗余（正交性缺失：磁盘紧张是全盘
+	// 事实·订阅细分无独立价值；243 实证两处同值 50GB 纯重复；双
+	// default true 互压的假绿形态）。下载器级接线整撤（A 定案修正）。
 
 	if md.FreeSpace < threshold {
 		return rssError(ErrRSSDisk, fmt.Sprintf("磁盘守卫拦截: 剩余 %d 字节 < 阈值 %d 字节 (%.2f GB)", md.FreeSpace, threshold, float64(threshold)/1073741824), nil)

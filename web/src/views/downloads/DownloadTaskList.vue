@@ -47,7 +47,7 @@
           <template v-if="column.key === 'enabled'">
             <a-switch :checked="record.enabled" @change="(v: boolean) => toggleConfig(record, v)" />
           </template>
-            <template v-if="column.key === 'actions'">
+          <template v-if="column.key === 'actions'">
             <a-space size="small">
               <a-button type="link" size="small" @click="openConfigModal(record)">{{ t('common.edit') }}</a-button>
               <a-popconfirm @confirm="handleDeleteConfig(record.id)">
@@ -199,29 +199,18 @@
           </a-select>
         </a-form-item>
         <a-row :gutter="16">
-          <a-col :span="8">
+          <a-col :span="12">
             <a-form-item label="启用（域总开关）">
               <a-switch v-model:checked="configForm.enabled" />
             </a-form-item>
           </a-col>
-          <a-col :span="8">
+          <a-col :span="12">
             <a-form-item label="数据同步周期">
               <a-input v-model:value="configForm.maindata_cron" placeholder="*/20 * * * *" />
             </a-form-item>
           </a-col>
-          <a-col :span="8">
-            <a-form-item label="磁盘保护">
-              <a-switch v-model:checked="configForm.disk_protect_enabled" />
-            </a-form-item>
-          </a-col>
         </a-row>
-        <a-row :gutter="16">
-          <a-col :span="12">
-            <a-form-item label="最小剩余空间 GB">
-              <a-input-number v-model:value="configForm.min_disk_space_gb" :min="0" style="width: 100%" />
-            </a-form-item>
-          </a-col>
-        </a-row>
+        <!-- §59.655 刀4 终案（甲）：磁盘字段撤——守卫唯一入口=RSS 订阅级（冗余判定·A 定案修正） -->
 
         <a-divider orientation="left" plain>规则任务（同一下载器可建多个·各绑各的规则与节奏）</a-divider>
         <div style="margin-bottom: 12px">
@@ -330,8 +319,6 @@ const configForm = reactive({
   client_uid: undefined as number | undefined,
   enabled: true,
   maindata_cron: '*/20 * * * *',
-  disk_protect_enabled: true,
-  min_disk_space_gb: 50,
   scope: 'managed',
 })
 
@@ -692,14 +679,11 @@ function openConfigModal(record?: DownloadClientConfig) {
       client_uid: record.client_uid,
       enabled: record.enabled,
       maindata_cron: record.maindata_cron || '*/20 * * * *',
-      disk_protect_enabled: record.disk_protect_enabled,
-      min_disk_space_gb: record.min_disk_space_gb || 50,
       scope: record.scope || 'managed',
     })
   } else {
     Object.assign(configForm, {
-      client_uid: undefined, enabled: true, maindata_cron: '*/20 * * * *',
-      disk_protect_enabled: true, min_disk_space_gb: 50, scope: 'managed',
+      client_uid: undefined, enabled: true, maindata_cron: '*/20 * * * *', min_disk_space_gb: 50, scope: 'managed',
     })
   }
   configModalVisible.value = true
@@ -717,8 +701,6 @@ async function handleConfigSubmit() {
       client_uid: configForm.client_uid,
       enabled: configForm.enabled,
       maindata_cron: configForm.maindata_cron,
-      disk_protect_enabled: configForm.disk_protect_enabled,
-      min_disk_space_gb: configForm.min_disk_space_gb,
       scope: configForm.scope,
     }
     if (editingConfig.value) {
