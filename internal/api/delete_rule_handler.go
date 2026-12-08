@@ -371,6 +371,18 @@ func (h *DeleteRuleHandler) handleDelete(w http.ResponseWriter, r *http.Request,
 		h.logger.Warn("strip deleted rule id from bindings failed",
 			zap.Uint("rule_id", id), zap.Error(berr))
 	}
+	// §59.655 刀1：新绑定面剥离（JSON 数组）——rule_tasks（任务级
+	// 绑定新表）+ AutoPublishTask（§59.652 漏网的既有缺口：任务级
+	// 绑定建列〔§59.630 刀1〕后剥离未跟上——悬空 id 有 IN 查询兜底·
+	// 本刀顺手补齐三处统一）。
+	if berr := h.stripRuleIDFromRuleTasks(r.Context(), id); berr != nil {
+		h.logger.Warn("strip deleted rule id from rule_tasks failed",
+			zap.Uint("rule_id", id), zap.Error(berr))
+	}
+	if berr := h.stripRuleIDFromAutoPublishTasks(r.Context(), id); berr != nil {
+		h.logger.Warn("strip deleted rule id from auto_publish_tasks failed",
+			zap.Uint("rule_id", id), zap.Error(berr))
+	}
 	auditLog(r, "delete_rule", "delete", "rule", fmt.Sprintf("%d", id), "", "success")
 	Success(w, nil)
 }
@@ -665,4 +677,84 @@ func testRuleContext(rec *model.SeedingTorrentRecord, ti *model.TorrentInfo, now
 		ctx.AddedAt = ti.AddedAt
 	}
 	return ctx
+}
+
+// stripRuleIDFromRuleTasks §59.655 刀1：从 rule_tasks 全部的 rule_ids
+// JSON 数组中剥离指定 ruleID（数值精确匹配·解析失败行保守跳过——
+// 对齐 removeRuleIDFromCSV 保守惯例）。剥离后为空数组的任务保留
+// （绑定归零而非删行——对齐配置行语义）。
+func (h *DeleteRuleHandler) stripRuleIDFromRuleTasks(ctx context.Context, ruleID uint) error {
+	var tasks []model.RuleTask
+	if err := h.db.WithContext(ctx).Find(&tasks).Error; err != nil {
+		return err
+	}
+	for i := range tasks {
+		t := &tasks[i]
+		if t.RuleIDs == "" {
+			continue
+		}
+		kept, hit := removeRuleIDFromJSON(t.RuleIDs, ruleID)
+		if !hit {
+			continue
+		}
+		if err := h.db.WithContext(ctx).Model(&model.RuleTask{}).
+			Where("id = ?", t.ID).
+			Update("rule_ids", kept).Error; err != nil {
+			return fmt.Errorf("update rule_task %d: %w", t.ID, err)
+		}
+	}
+	return nil
+}
+
+// stripRuleIDFromAutoPublishTasks §59.655 刀1：从 AutoPublishTask 全部
+// rule_ids JSON 数组中剥离——补 §59.652 漏网的既有缺口（任务级绑定
+// 建列〔§59.630 刀1〕后剥离未跟上·悬空 id 此前仅靠 ListRulesByIDs
+// IN 查询兜底容忍）。
+func (h *DeleteRuleHandler) stripRuleIDFromAutoPublishTasks(ctx context.Context, ruleID uint) error {
+	var tasks []model.AutoPublishTask
+	if err := h.db.WithContext(ctx).Find(&tasks).Error; err != nil {
+		return err
+	}
+	for i := range tasks {
+		t := &tasks[i]
+		if t.RuleIDs == "" {
+			continue
+		}
+		kept, hit := removeRuleIDFromJSON(t.RuleIDs, ruleID)
+		if !hit {
+			continue
+		}
+		if err := h.db.WithContext(ctx).Model(&model.AutoPublishTask{}).
+			Where("id = ?", t.ID).
+			Update("rule_ids", kept).Error; err != nil {
+			return fmt.Errorf("update auto_publish_task %d: %w", t.ID, err)
+		}
+	}
+	return nil
+}
+
+// removeRuleIDFromJSON JSON 数组数值精确剥离：返回（新 JSON·是否命中）。
+// 解析失败保守返回原文（脏数据不扩损——CSV 版同款惯例）。
+func removeRuleIDFromJSON(raw string, ruleID uint) (string, bool) {
+	var ids []int
+	if err := json.Unmarshal([]byte(raw), &ids); err != nil {
+		return raw, false
+	}
+	kept := make([]int, 0, len(ids))
+	hit := false
+	for _, id := range ids {
+		if uint(id) == ruleID {
+			hit = true
+			continue
+		}
+		kept = append(kept, id)
+	}
+	if !hit {
+		return raw, false
+	}
+	b, err := json.Marshal(kept)
+	if err != nil {
+		return raw, false
+	}
+	return string(b), true
 }

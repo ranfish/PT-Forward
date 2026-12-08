@@ -76,6 +76,7 @@ func AllModels() []any {
 		&AutoPublishTask{},
 		&AutoPublishRecord{},
 		&RuleExecution{},
+		&RuleTask{},
 	}
 }
 

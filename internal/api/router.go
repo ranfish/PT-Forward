@@ -38,6 +38,7 @@ type Router struct {
 	settingsHandler        *SettingsHandler
 	seedingHandler         *SeedingHandler
 	deleteRuleHandler      *DeleteRuleHandler
+	ruleTaskHandler        *RuleTaskHandler
 	autoPublishHandler     *AutoPublishHandler
 	reseedHandler          *ReseedHandler
 	publishHandler         *PublishHandler
@@ -125,6 +126,7 @@ func NewRouter(ctx context.Context, authManager *auth.AuthManager, db *gorm.DB, 
 		settingsHandler:        NewSettingsHandler(settingsRepo, logger),
 		seedingHandler:         NewSeedingHandler(db, logger, seedingEngine),
 		deleteRuleHandler:      NewDeleteRuleHandler(db, logger, clientMgrIface),
+		ruleTaskHandler:        NewRuleTaskHandler(db, logger),
 		autoPublishHandler:     NewAutoPublishHandler(db, logger),
 		reseedHandler:          NewReseedHandler(reseedEngine, logger),
 		publishHandler:         NewPublishHandler(publishPipeline, logger, db),
@@ -462,6 +464,10 @@ func (rt *Router) RegisterWithEndpointLimits(mux *http.ServeMux, corsOrigins []s
 	mux.Handle("/api/v1/publish/auto-publish/records/", autoPublishAPI)
 	mux.Handle("/api/v1/seeding/rules", deleteRuleHandler)
 	mux.Handle("/api/v1/seeding/rules/", deleteRuleHandler)
+
+	ruleTaskAPI := rt.chain(rt.rateLimitMW, rt.ruleTaskHandler.ServeHTTP)
+	mux.Handle("/api/v1/rule-tasks", ruleTaskAPI)
+	mux.Handle("/api/v1/rule-tasks/", ruleTaskAPI)
 
 	reseedHandler := rt.chain(rt.rateLimitMW, rt.reseedHandler.ServeHTTP)
 	mux.Handle("/api/v1/reseed/tasks", reseedHandler)
