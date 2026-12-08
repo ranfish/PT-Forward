@@ -293,9 +293,13 @@ func TestDecryptCryptoJSAES_RoundTrip(t *testing.T) {
 func TestDecryptCryptoJSAES_WrongPassword(t *testing.T) {
 	plaintext := []byte(`{"cookie_data":{}}`)
 	encrypted := encryptCryptoJSAES("correctpassword", plaintext)
-	_, err := decryptCryptoJSAES("wrongpassword", encrypted)
-	if err == nil {
-		t.Error("expected error with wrong password")
+	// §59.655 刀4 期间 CI 抓出的概率性缺陷：CBC+PKCS7 无认证标签·
+	// 错密码解密有 ~1/256 概率 padding 碰巧合法（err==nil 但解出乱码
+	// ——本地 1000 次实测 4 次命中）——断言从「必报错」改「不得恢复
+	// 原文」（两种合法结局：err≠nil 或结果≠明文）。
+	decrypted, err := decryptCryptoJSAES("wrongpassword", encrypted)
+	if err == nil && bytes.Equal(decrypted, plaintext) {
+		t.Error("wrong password must not recover plaintext")
 	}
 }
 
