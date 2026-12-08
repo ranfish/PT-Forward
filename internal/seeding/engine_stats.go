@@ -297,9 +297,15 @@ func (e *Engine) OnTorrents(ctx context.Context, events []model.TorrentEvent) er
 	return nil
 }
 
+// ListConfigs §59.655 刀3：刷流域配置列表（role=seeding——含空值兜底）。
+// 原「enabled 全量不分 role」致 download 域配置行被刷流引擎遍历空转
+// （main.go cron/engine_sync/scoring 三调用方全为刷流域语义——刀3
+// 顺修：评估/同步/手动入口不再空跑 download 行）。调用方零改动。
 func (e *Engine) ListConfigs(ctx context.Context) ([]*model.SeedingClientConfig, error) {
 	var configs []*model.SeedingClientConfig
-	if err := e.db.WithContext(ctx).Where("enabled = ?", true).Find(&configs).Error; err != nil {
+	if err := e.db.WithContext(ctx).
+		Where("enabled = ? AND (role = ? OR role = ?)", true, "seeding", "").
+		Find(&configs).Error; err != nil {
 		return nil, err
 	}
 	for _, c := range configs {

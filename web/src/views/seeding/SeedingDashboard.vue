@@ -105,9 +105,8 @@
         <a-form-item :label="t('common.enable')">
           <a-switch v-model:checked="configForm.enabled" />
         </a-form-item>
-        <a-form-item :label="t('seeding.autoDeleteCron')">
-          <a-input v-model:value="configForm.autoDeleteCron" placeholder="*/30 * * * *" />
-        </a-form-item>
+        <!-- §59.655 刀3：autoDeleteCron 输入删除（③甲：刷流域评估节奏跟
+             全局 30min·配置行该字段零消费实证——防「设了不生效」假绿） -->
         <a-form-item :label="t('seeding.mainDataCron')">
           <a-input v-model:value="configForm.mainDataCron" placeholder="*/10 * * * *" />
         </a-form-item>
@@ -126,9 +125,9 @@
         </a-form-item>
         <a-collapse :bordered="false" style="margin-top: 8px; background: transparent">
           <a-collapse-panel key="advanced" header="高级选项">
-            <a-form-item label="删种规则全局生效" :label-col="{ span: 4 }">
+            <a-form-item label="下载规则全局生效" :label-col="{ span: 4 }">
               <a-switch v-model:checked="deleteRulesGlobal" @change="onDeleteRulesGlobalChange" />
-              <span style="margin-left: 8px; color: #999; font-size: 12px;">开启后所有启用的删种规则自动对所有刷流下载器生效，无需逐个配置</span>
+              <span style="margin-left: 8px; color: #999; font-size: 12px;">开启后所有启用的下载规则自动对所有刷流下载器生效，无需逐个配置</span>
             </a-form-item>
             <a-row :gutter="16">
               <a-col :span="12">
@@ -137,18 +136,10 @@
                 </a-form-item>
               </a-col>
               <a-col :span="12">
-                <a-form-item label="删种规则">
+                <a-form-item label="下载规则">
                   <div style="display: flex; align-items: center; gap: 8px;">
-                    <a-select
-                      v-if="!deleteRulesGlobal"
-                      v-model:value="configForm.deleteRuleIds"
-                      mode="multiple"
-                      :options="deleteRuleOptions"
-                      placeholder="选择绑定的删种规则"
-                      allow-clear
-                      style="flex: 1"
-                    />
-                    <span v-else style="color: #52c41a; font-size: 12px;">全局模式：所有启用的删种规则自动生效</span>
+                    <span v-if="deleteRulesGlobal" style="color: #52c41a; font-size: 12px;">全局模式：所有启用的下载规则自动生效</span>
+                    <span v-else style="color: #999; font-size: 12px;">规则绑定已迁「规则任务」区（同一下载器可建多任务各绑各的规则）</span>
                   </div>
                 </a-form-item>
               </a-col>
@@ -257,6 +248,49 @@
             </a-form-item>
           </a-collapse-panel>
         </a-collapse>
+
+        <a-divider orientation="left" plain>规则任务（同一下载器可建多个·各绑各的规则）</a-divider>
+        <div style="margin-bottom: 12px">
+          <a-button type="primary" size="small" :disabled="!configForm.clientId" @click="openTaskModal()">
+            新建任务
+          </a-button>
+        </div>
+        <a-table
+          :data-source="configTasks"
+          :columns="seedingTaskColumns"
+          :pagination="false"
+          size="small"
+          :loading="configTasksLoading"
+          row-key="id"
+        >
+          <template #bodyCell="{ column, record }">
+            <template v-if="column.key === 'enabled'">
+              <a-switch :checked="record.enabled" size="small" @change="(v: boolean) => toggleSeedingTask(record as RuleTask, v)" />
+            </template>
+            <template v-else-if="column.key === 'actions'">
+              <a-button type="link" size="small" @click="openTaskModal(record as RuleTask)">编辑</a-button>
+              <a-popconfirm title="删除该任务？" @confirm="removeSeedingTask(record as RuleTask)">
+                <a-button type="link" size="small" danger>删除</a-button>
+              </a-popconfirm>
+            </template>
+          </template>
+        </a-table>
+      </a-form>
+    </a-modal>
+
+    <!-- §59.655 刀3：刷流域任务子表单（防呆：eval_cron/scope/save_path
+         不渲染——刷域引擎未消费〔③甲·任务化最小集〕·防「设了不生效」假绿） -->
+    <a-modal v-model:open="seedingTaskModalVisible" :title="editingSeedingTask ? '编辑规则任务' : '新建规则任务'" :confirm-loading="seedingTaskSubmitting" width="480px" @ok="handleSeedingTaskSubmit">
+      <a-form layout="vertical">
+        <a-form-item label="任务名" required>
+          <a-input v-model:value="seedingTaskForm.name" placeholder="如：低分清理 / HR 到期删" />
+        </a-form-item>
+        <a-form-item label="下载规则">
+          <a-select v-model:value="seedingTaskForm.ruleIds" mode="multiple" :options="deleteRuleOptions" placeholder="选择绑定的下载规则" allow-clear />
+        </a-form-item>
+        <a-form-item label="启用">
+          <a-switch v-model:checked="seedingTaskForm.enabled" />
+        </a-form-item>
       </a-form>
     </a-modal>
   </div>
@@ -275,6 +309,7 @@ import {
 } from '@ant-design/icons-vue'
 import { seedingApi, deleteRulesApi } from '@/api/seeding'
 import { settingsApi } from '@/api/settings'
+import { downloadsApi, type RuleTask } from '@/api/downloads'
 import DurationInput from '@/components/DurationInput.vue'
 import { durationStoreValue, durationDisplayValue, smartDurationUnit } from '@/utils/duration'
 import type { DurationUnit } from '@/utils/duration'
@@ -318,6 +353,118 @@ function uidLabel(uid: number): string {
 }
 const deleteRuleOptions = ref<{label: string, value: number}[]>([])
 const deleteRulesGlobal = ref(false)
+
+// §59.655 刀3：刷流域规则任务（1:N·配置弹窗任务区）
+const configTasks = ref<RuleTask[]>([])
+const configTasksLoading = ref(false)
+const seedingTaskModalVisible = ref(false)
+const seedingTaskSubmitting = ref(false)
+const editingSeedingTask = ref<RuleTask | null>(null)
+const seedingTaskForm = reactive({
+  name: '',
+  ruleIds: [] as number[],
+  enabled: true,
+})
+const seedingTaskColumns = [
+  { title: '任务名', dataIndex: 'name', key: 'name', width: 140 },
+  { title: '下载规则', key: 'rule_ids', customRender: ({ text }: { text: string }) => seedingRuleIdsText(text) },
+  { title: '启用', key: 'enabled', width: 70 },
+  { title: '操作', key: 'actions', width: 110 },
+]
+
+function parseSeedingRuleIds(raw: string): number[] {
+  if (!raw) return []
+  try {
+    return JSON.parse(raw) as number[]
+  } catch {
+    return []
+  }
+}
+
+function seedingRuleIdsText(raw: string): string {
+  if (!raw) return '-'
+  try {
+    const ids = JSON.parse(raw) as number[]
+    if (!ids.length) return '-'
+    return ids.map(id => deleteRuleOptions.value.find(o => o.value === id)?.label || `#${id}`).join('、')
+  } catch {
+    return raw
+  }
+}
+
+async function fetchConfigTasks() {
+  if (!configForm.clientId) { configTasks.value = []; return }
+  configTasksLoading.value = true
+  try {
+    const resp = await downloadsApi.listRuleTasks({ role: 'seeding', client_uid: configForm.clientId })
+    configTasks.value = (resp.data?.data as RuleTask[]) || []
+  } catch {
+    configTasks.value = []
+  } finally {
+    configTasksLoading.value = false
+  }
+}
+
+function openTaskModal(record?: RuleTask) {
+  editingSeedingTask.value = record || null
+  if (record) {
+    Object.assign(seedingTaskForm, { name: record.name, ruleIds: parseSeedingRuleIds(record.rule_ids), enabled: record.enabled })
+  } else {
+    Object.assign(seedingTaskForm, { name: '', ruleIds: [], enabled: true })
+  }
+  seedingTaskModalVisible.value = true
+}
+
+async function handleSeedingTaskSubmit() {
+  if (!configForm.clientId) return
+  if (!seedingTaskForm.name.trim()) { message.warning('任务名不能为空'); return }
+  seedingTaskSubmitting.value = true
+  try {
+    const payload = {
+      client_uid: configForm.clientId,
+      role: 'seeding',
+      name: seedingTaskForm.name.trim(),
+      rule_ids: JSON.stringify(seedingTaskForm.ruleIds),
+      eval_cron: '*/30 * * * *', // ③甲：刷域不消费（表单不渲染·后端默认值兜底）
+      enabled: seedingTaskForm.enabled,
+      scope: 'managed',
+      save_path: '',
+    }
+    if (editingSeedingTask.value?.id) {
+      await downloadsApi.updateRuleTask(editingSeedingTask.value.id, payload)
+    } else {
+      await downloadsApi.createRuleTask(payload)
+    }
+    message.success('操作成功')
+    seedingTaskModalVisible.value = false
+    fetchConfigTasks()
+  } catch (e: unknown) {
+    message.error((e as Error).message)
+  } finally {
+    seedingTaskSubmitting.value = false
+  }
+}
+
+async function toggleSeedingTask(record: RuleTask, v: boolean) {
+  if (!record.id) return
+  try {
+    await downloadsApi.updateRuleTask(record.id, { ...record, enabled: v })
+    record.enabled = v
+  } catch (e: unknown) {
+    message.error((e as Error).message)
+  }
+}
+
+async function removeSeedingTask(record: RuleTask) {
+  if (!record.id) return
+  try {
+    await downloadsApi.deleteRuleTask(record.id)
+    message.success('操作成功')
+    fetchConfigTasks()
+  } catch (e: unknown) {
+    message.error((e as Error).message)
+  }
+}
 
 const deleteRuleMap = computed(() => {
   const m = new Map<number, string>()
@@ -379,7 +526,7 @@ const { columns } = useTorrentColumns({
 
 const configColumns = [
   { title: t('seeding.downloaderId'), dataIndex: 'client_uid', key: 'client_uid', width: 120, customRender: ({ text }: { text: number }) => uidLabel(text) },
-  { title: t('seeding.autoDeleteCronShort'), dataIndex: 'auto_delete_cron', key: 'auto_delete_cron', width: 120 },
+  // §59.655 刀3：删 autoDeleteCronShort 摆设列（字段零消费·防误导）
   { title: t('seeding.mainDataCronShort'), dataIndex: 'maindata_cron', key: 'maindata_cron', width: 100 },
   { title: t('seeding.diskProtectShort'), key: 'disk_protect_enabled', width: 100 },
   { title: t('seeding.minDiskSpaceGB'), dataIndex: 'min_disk_space_gb', key: 'min_disk_space_gb', width: 120 },
@@ -487,6 +634,7 @@ function openConfigModal(record?: SeedingClientConfig) {
     cleanupAgeDisplay.value = 0
   }
   configModalVisible.value = true
+  fetchConfigTasks() // §59.655 刀3：弹窗打开即拉任务
 }
 
 async function handleConfigSubmit() {

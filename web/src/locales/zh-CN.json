@@ -617,8 +617,6 @@
     "addConfig": "新建刷流配置",
     "editConfig": "编辑刷流配置",
     "downloaderId": "下载器 ID",
-    "autoDeleteCron": "自动删种 Cron",
-    "autoDeleteCronShort": "定时自动删种",
     "mainDataCron": "主数据刷新 Cron",
     "mainDataCronShort": "主数据刷新",
     "maxActiveUploads": "最大活跃上传",

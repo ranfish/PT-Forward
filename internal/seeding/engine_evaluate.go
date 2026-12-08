@@ -2,6 +2,7 @@ package seeding
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -135,7 +136,16 @@ type evaluateContext struct {
 	minScore    float64
 	minAge      float64
 	cfg         *model.SeedingClientConfig
-	deleteRules []model.DeleteRule
+	// §59.655 刀3：任务化规则分组（每任务一份规则集——按任务分组评估
+	// 〔每任务独立 rules phase·跨任务后达终态=0b 继承·组内首中即停保留〕）
+	taskRules []*taskRuleGroup
+}
+
+// taskRuleGroup §59.655 刀3：单任务规则组（task=nil 表示 global 广播
+// 模式——全规则无任务归属·执行记录 task_id 零值）。
+type taskRuleGroup struct {
+	task  *model.RuleTask
+	rules []model.DeleteRule
 }
 
 func (e *Engine) prepareEvaluateContext(ctx context.Context, clientUID uint, cfg *model.SeedingClientConfig) (*evaluateContext, error) {
@@ -194,26 +204,62 @@ func (e *Engine) prepareEvaluateContext(ctx context.Context, clientUID uint, cfg
 		e.updateEMA(ctx, clientUID, md, torrentMap)
 	}
 
-	var deleteRules []model.DeleteRule
+	var taskRuleGroups []*taskRuleGroup
 
-	// Check global switch: when enabled, all DeleteRules apply to all seeding clients
+	// §59.655 刀3：global 开关原地保留（刷流域历史行为·广播模式：全部
+	// 启用规则·无任务归属——执行记录 task_id 零值）；关时走任务化绑定
+	// （rule_tasks role=seeding·JSON rule_ids·per-task 分组）。
 	var globalDeleteRules string
 	e.db.Raw("SELECT value FROM system_settings WHERE key = 'seeding_delete_rules_global' LIMIT 1").Scan(&globalDeleteRules)
 
 	if globalDeleteRules == "true" {
+		var deleteRules []model.DeleteRule
 		if dbErr := e.db.WithContext(ctx).
 			Where("enabled = ?", true).
 			Order("priority DESC").
 			Find(&deleteRules).Error; dbErr != nil {
 			e.logger.Warn("load delete rules (global) failed", zap.Uint("client_uid", clientUID), zap.Error(dbErr))
 		}
-	} else if cfg != nil && cfg.DeleteRuleIDs != "" {
-		ruleIDs := splitRuleIDs(cfg.DeleteRuleIDs)
+		if len(deleteRules) > 0 {
+			taskRuleGroups = append(taskRuleGroups, &taskRuleGroup{task: nil, rules: deleteRules})
+		}
+	} else {
+		// 任务化：该 client 的 role=seeding 任务行（enabled）
+		var tasks []model.RuleTask
 		if dbErr := e.db.WithContext(ctx).
-			Where("id IN (?) AND enabled = ?", ruleIDs, true).
-			Order("priority DESC").
-			Find(&deleteRules).Error; dbErr != nil {
-			e.logger.Warn("load delete rules failed", zap.Uint("client_uid", clientUID), zap.Error(dbErr))
+			Where("client_uid = ? AND role = ? AND enabled = ?", clientUID, model.RuleTaskRoleSeeding, true).
+			Find(&tasks).Error; dbErr != nil {
+			e.logger.Warn("load rule_tasks (seeding) failed", zap.Uint("client_uid", clientUID), zap.Error(dbErr))
+		}
+		for i := range tasks {
+			t := &tasks[i]
+			ruleIDs := parseTaskRuleIDs(t.RuleIDs)
+			if len(ruleIDs) == 0 {
+				continue
+			}
+			var rules []model.DeleteRule
+			if dbErr := e.db.WithContext(ctx).
+				Where("id IN (?) AND enabled = ?", ruleIDs, true).
+				Order("priority DESC").
+				Find(&rules).Error; dbErr != nil {
+				e.logger.Warn("load delete rules failed", zap.Uint("client_uid", clientUID), zap.Uint("task", t.ID), zap.Error(dbErr))
+				continue
+			}
+			if len(rules) > 0 {
+				taskRuleGroups = append(taskRuleGroups, &taskRuleGroup{task: t, rules: rules})
+			}
+		}
+		// §59.655 刀3 兼容窗：任务行为空时回退旧绑定（cfg.DeleteRuleIDs
+		// CSV·双轨期——用户尚未建任务的老环境行为不断·刀4 退役列时删）
+		if len(taskRuleGroups) == 0 && cfg != nil && cfg.DeleteRuleIDs != "" {
+			ruleIDs := splitRuleIDs(cfg.DeleteRuleIDs)
+			var rules []model.DeleteRule
+			if dbErr := e.db.WithContext(ctx).
+				Where("id IN (?) AND enabled = ?", ruleIDs, true).
+				Order("priority DESC").
+				Find(&rules).Error; dbErr == nil && len(rules) > 0 {
+				taskRuleGroups = append(taskRuleGroups, &taskRuleGroup{task: nil, rules: rules})
+			}
 		}
 	}
 
@@ -229,9 +275,28 @@ func (e *Engine) prepareEvaluateContext(ctx context.Context, clientUID uint, cfg
 		weights:     weights,
 		minScore:    minScore,
 		minAge:      minAgeHours,
-		cfg:         cfg,
-		deleteRules: deleteRules,
+		cfg:       cfg,
+		taskRules: taskRuleGroups,
 	}, nil
+}
+
+// parseTaskRuleIDs §59.655 刀3：rule_tasks.rule_ids JSON 数组解析
+// （解析失败返回 nil 保守——对齐 download 域同名先例）。
+func parseTaskRuleIDs(raw string) []uint {
+	if raw == "" {
+		return nil
+	}
+	var ids []uint
+	if err := json.Unmarshal([]byte(raw), &ids); err != nil {
+		return nil
+	}
+	var out []uint
+	for _, id := range ids {
+		if id > 0 {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // §59.566 刀3 定性：状态推进多步写无事务=周期自愈型（evaluate 循环每轮
@@ -640,7 +705,16 @@ func (e *Engine) evaluate(ctx context.Context, clientUID uint, cfg *model.Seedin
 		e.refreshDiscountStatus(ctx, ec.records)
 	}
 
-	handledHashes := e.evaluateRulesPhase(ctx, ec, dryRun, result)
+	// §59.655 刀3：按任务分组规则阶段——每任务独立 rules phase（组内
+	// 首中即停·跨任务后达终态=0b 继承）；handled 合并（任一任务处理过
+	// →主循环评分清理跳过·外层语义不变）
+	handledHashes := make(map[string]bool)
+	for _, tr := range ec.taskRules {
+		taskHandled := e.evaluateRulesPhase(ctx, ec, tr, dryRun, result)
+		for h := range taskHandled {
+			handledHashes[h] = true
+		}
+	}
 
 	for i := range ec.records {
 		rec := &ec.records[i]
@@ -727,9 +801,9 @@ func (e *Engine) evaluate(ctx context.Context, clientUID uint, cfg *model.Seedin
 	return result, nil
 }
 
-func (e *Engine) evaluateRulesPhase(ctx context.Context, ec *evaluateContext, dryRun bool, result *EvaluateResult) map[string]bool {
+func (e *Engine) evaluateRulesPhase(ctx context.Context, ec *evaluateContext, tr *taskRuleGroup, dryRun bool, result *EvaluateResult) map[string]bool {
 	handled := make(map[string]bool)
-	if len(ec.deleteRules) == 0 {
+	if tr == nil || len(tr.rules) == 0 {
 		return handled
 	}
 
@@ -763,7 +837,7 @@ func (e *Engine) evaluateRulesPhase(ctx context.Context, ec *evaluateContext, dr
 	}
 
 	evaluator := NewRuleEvaluator(e.db, e.logger)
-	matches := evaluator.MatchRules(ctx, ec.deleteRules, seedingRecords, ec.torrentMap, ec.freeSpace, ec.totalSpace)
+	matches := evaluator.MatchRules(ctx, tr.rules, seedingRecords, ec.torrentMap, ec.freeSpace, ec.totalSpace)
 
 	for _, match := range matches {
 		rule := match.Rule
@@ -825,7 +899,7 @@ func (e *Engine) evaluateRulesPhase(ctx context.Context, ec *evaluateContext, dr
 			}
 
 			ti := ec.torrentMap[rec.InfoHash]
-			e.executeRuleAction(ctx, rec, ti, ec, &rule, result)
+			e.executeRuleAction(ctx, rec, ti, ec, &rule, tr.task, result)
 			handled[rec.InfoHash] = true
 		}
 	}
@@ -833,7 +907,7 @@ func (e *Engine) evaluateRulesPhase(ctx context.Context, ec *evaluateContext, dr
 	return handled
 }
 
-func (e *Engine) executeRuleAction(ctx context.Context, rec *model.SeedingTorrentRecord, ti *model.TorrentInfo, ec *evaluateContext, rule *model.DeleteRule, result *EvaluateResult) {
+func (e *Engine) executeRuleAction(ctx context.Context, rec *model.SeedingTorrentRecord, ti *model.TorrentInfo, ec *evaluateContext, rule *model.DeleteRule, task *model.RuleTask, result *EvaluateResult) {
 	switch rule.Action {
 	case "delete", "pause", "limit_speed":
 		// §59.631 刀2：旧三动作保留域副作用形态（行为等价——域状态机在域侧）
@@ -849,7 +923,7 @@ func (e *Engine) executeRuleAction(ctx context.Context, rec *model.SeedingTorren
 		case "limit_speed":
 			e.executeRuleLimitSpeed(ctx, rec, ec, rule, result)
 		}
-		e.recordRuleExec(ctx, rec, ti, rule, result, prevErr, prevDel, prevPause, prevLimit)
+		e.recordRuleExec(ctx, rec, ti, rule, task, result, prevErr, prevDel, prevPause, prevLimit)
 	default:
 		// §59.631 刀2：七新动作族走统一分派引擎（resume/upload_limit/super_seeding/
 		// set_category/set_tags/set_save_path/reannounce/recheck——种子级指令+执行记录）
@@ -865,6 +939,12 @@ func (e *Engine) executeRuleAction(ctx context.Context, rec *model.SeedingTorren
 		for _, t := range ec.torrents {
 			allTorrents = append(allTorrents, t)
 		}
+		var taskID uint
+		var taskName string
+		if task != nil {
+			taskID = task.ID
+			taskName = task.Name
+		}
 		ok, reason := e.actionExecutor.Execute(ctx, rul.ActionInput{
 			Client:      client,
 			ClientUID:   rec.ClientUID,
@@ -873,6 +953,9 @@ func (e *Engine) executeRuleAction(ctx context.Context, rec *model.SeedingTorren
 			SavePath:    ti.SavePath,
 			Rule:        rule,
 			AllTorrents: allTorrents,
+			// §59.655 刀3：任务维度（rule_executions 可观测）
+			TaskID:   taskID,
+			TaskName: taskName,
 		})
 		if ok {
 			result.Evaluated++
@@ -1028,7 +1111,7 @@ func (e *Engine) reannounceRuleBeforeDelete(ctx context.Context, client model.Do
 
 // recordRuleExec §59.631 刀2 回归审核 B 修：旧三动作的执行记录（rule_executions
 // 跨域历史覆盖面——七新动作走引擎自带记录·旧三域副作用形态此处补齐）。
-func (e *Engine) recordRuleExec(ctx context.Context, rec *model.SeedingTorrentRecord, ti *model.TorrentInfo, rule *model.DeleteRule, result *EvaluateResult, prevErr int, prevDel, prevPause, prevLimit int) {
+func (e *Engine) recordRuleExec(ctx context.Context, rec *model.SeedingTorrentRecord, ti *model.TorrentInfo, rule *model.DeleteRule, task *model.RuleTask, result *EvaluateResult, prevErr int, prevDel, prevPause, prevLimit int) {
 	if e.db == nil || rule == nil || rec == nil {
 		return
 	}
@@ -1057,7 +1140,15 @@ func (e *Engine) recordRuleExec(ctx context.Context, rec *model.SeedingTorrentRe
 	if ti != nil {
 		name = ti.Name
 	}
+	var taskID uint
+	var taskName string
+	if task != nil {
+		taskID = task.ID
+		taskName = task.Name
+	}
 	exec := &model.RuleExecution{
+		TaskID:      taskID,
+		TaskName:    taskName,
 		RuleID:      rule.ID,
 		RuleAlias:   rule.Alias,
 		ClientUID:   rec.ClientUID,
