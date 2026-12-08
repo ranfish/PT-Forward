@@ -61,11 +61,8 @@ export interface SeedingClientConfig {
   created_at: string
   updated_at: string
   enabled: boolean
-  delete_rule_ids: string
   reject_rule_ids: string
-  auto_delete_cron: string
   maindata_cron: string
-  fit_time_check_ms: number
   disk_protect_enabled: boolean
   min_disk_space_gb: number
   emergency_buffer: number
@@ -75,7 +72,6 @@ export interface SeedingClientConfig {
   max_active_uploads: number
   max_active_downloads: number
   max_active_seeding: number
-  super_seeding_default: boolean
   scope: string
   pre_filter_enabled: boolean
   enhancement_batch_size: number
