@@ -649,9 +649,7 @@ func (h *DownloadHandler) handleConfigs(w http.ResponseWriter, r *http.Request, 
 			}
 		}
 		req.Role = "download"
-		if req.AutoDeleteCron == "" {
-			req.AutoDeleteCron = "*/30 * * * *"
-		}
+		// §59.655 刀4：auto_delete_cron 退役（节奏迁任务·此处默认值段删）
 		if req.MainDataCron == "" {
 			req.MainDataCron = "*/20 * * * *"
 		}

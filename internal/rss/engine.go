@@ -156,6 +156,21 @@ func (e *Engine) checkDiskGuard(ctx context.Context, sub *model.RSSSubscription)
 		return rssError(ErrRSSDisk, "磁盘守卫：获取下载器空间信息失败", err)
 	}
 
+	// §59.655 刀4 接线（A 定案）：下载器级守卫双闸门——配置行磁盘字段
+	// （原下载域死字段复活）与订阅级阈值取 max（下载器级兜底+订阅级
+	// 细分）。calcDiskMinBytes 公共单点（三参数合成：GB/百分比/缓冲）。
+	if e.db != nil {
+		var cfg model.SeedingClientConfig
+		if err := e.db.WithContext(ctx).
+			Where("client_uid = ? AND role = ?", sub.ClientUID, "download").
+			First(&cfg).Error; err == nil && cfg.DiskProtectEnabled {
+			if dlThreshold := model.CalcDiskMinBytes(
+				cfg.MinDiskSpaceGB, cfg.MinDiskSpacePercent, cfg.EmergencyBuffer, md.TotalDiskSpace); dlThreshold > threshold {
+				threshold = dlThreshold
+			}
+		}
+	}
+
 	if md.FreeSpace < threshold {
 		return rssError(ErrRSSDisk, fmt.Sprintf("磁盘守卫拦截: 剩余 %d 字节 < 阈值 %d 字节 (%.2f GB)", md.FreeSpace, threshold, float64(threshold)/1073741824), nil)
 	}

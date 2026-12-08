@@ -48,6 +48,15 @@ func init() {
 			return fmt.Errorf("rule_tasks uid index: %w", err)
 		}
 
+		// §59.655 刀4 守卫：新装库形态——AutoMigrate 按 model 建表后
+		// delete_rule_ids/auto_delete_cron 列已不存在（刀4 退役）——
+		// 零存量可收编·直接空表跳过（列存在=旧库升级形态才收编）
+		var colCnt int
+		gormDB.Raw("SELECT COUNT(*) FROM pragma_table_info('seeding_client_configs') WHERE name = 'delete_rule_ids'").Scan(&colCnt)
+		if colCnt == 0 {
+			return nil // 新装：无旧绑定可迁
+		}
+
 		// 存量收编：配置行 → 默认任务
 		rows, err := gormDB.Raw(`SELECT client_uid, role, delete_rule_ids,
 			auto_delete_cron, enabled, scope FROM seeding_client_configs`).Rows()

@@ -53,14 +53,6 @@
           <template v-if="column.key === 'disk_protect_enabled'">
             <a-tag :color="record.disk_protect_enabled ? 'green' : 'default'">{{ record.disk_protect_enabled ? t('common.on') : t('common.off') }}</a-tag>
           </template>
-          <template v-if="column.key === 'delete_rule_ids'">
-            <template v-if="record.delete_rule_ids">
-              <div v-for="id in record.delete_rule_ids.split(',').map(Number).filter((n: number) => !isNaN(n))" :key="id" style="line-height: 22px">
-                <a-tag size="small">{{ deleteRuleMap.get(id) || ('#' + id) }}</a-tag>
-              </div>
-            </template>
-            <span v-else style="color: #999">-</span>
-          </template>
           <template v-if="column.key === 'actions'">
             <a-space>
               <a-button type="link" size="small" @click="openConfigModal(record)">{{ t('common.edit') }}</a-button>
@@ -120,9 +112,7 @@
           <a-input-number v-model:value="configForm.maxActiveSeeding" :min="-1" style="width: 100%" />
           <div style="font-size: 11px; color: #999; margin-top: 2px">{{ t('seeding.maxActiveSeedingHint') }}</div>
         </a-form-item>
-        <a-form-item :label="t('seeding.superSeedingDefault')">
-          <a-switch v-model:checked="configForm.superSeedingDefault" />
-        </a-form-item>
+<!-- §59.655 刀4：superSeedingDefault 表单删（双死列退役） -->
         <a-collapse :bordered="false" style="margin-top: 8px; background: transparent">
           <a-collapse-panel key="advanced" header="高级选项">
             <a-form-item label="下载规则全局生效" :label-col="{ span: 4 }">
@@ -157,9 +147,7 @@
             </a-row>
             <a-row :gutter="16">
               <a-col :span="12">
-                <a-form-item label="FitTime 检查间隔(ms)">
-                  <a-input-number v-model:value="configForm.fitTimeCheckMs" :min="0" style="width: 100%" />
-                </a-form-item>
+                <!-- §59.655 刀4：fitTimeCheckMs 表单删（双死列退役） -->
               </a-col>
               <a-col :span="12">
                 <a-form-item label="紧急缓冲比例">
@@ -491,10 +479,7 @@ const configForm = reactive({
   diskProtectEnabled: false,
   minDiskSpaceGB: 50,
   maxActiveSeeding: 100,
-  superSeedingDefault: false,
   rejectRuleIds: '',
-  deleteRuleIds: [] as number[],
-  fitTimeCheckMs: 2000,
   emergencyBuffer: 0.2,
   spaceAlarmEnabled: false,
   spaceAlarmGb: 10,
@@ -530,7 +515,7 @@ const configColumns = [
   { title: t('seeding.mainDataCronShort'), dataIndex: 'maindata_cron', key: 'maindata_cron', width: 100 },
   { title: t('seeding.diskProtectShort'), key: 'disk_protect_enabled', width: 100 },
   { title: t('seeding.minDiskSpaceGB'), dataIndex: 'min_disk_space_gb', key: 'min_disk_space_gb', width: 120 },
-  { title: t('seeding.deleteRules'), key: 'delete_rule_ids', width: 260 },
+  // §59.655 刀4：delete_rule_ids 列退役删（绑定迁 rule_tasks）
   { title: t('common.enable'), key: 'enabled', width: 70 },
   { title: t('common.actions'), key: 'actions', width: 140 },
 ]
@@ -570,15 +555,11 @@ function openConfigModal(record?: SeedingClientConfig) {
     Object.assign(configForm, {
       clientId: record.client_uid || undefined,
       enabled: record.enabled || false,
-      autoDeleteCron: record.auto_delete_cron || '*/30 * * * *',
       mainDataCron: record.maindata_cron || '*/10 * * * *',
       diskProtectEnabled: record.disk_protect_enabled || false,
       minDiskSpaceGB: record.min_disk_space_gb || 50,
       maxActiveSeeding: record.max_active_seeding || 100,
-      superSeedingDefault: record.super_seeding_default || false,
       rejectRuleIds: record.reject_rule_ids || '',
-      deleteRuleIds: record.delete_rule_ids ? record.delete_rule_ids.split(',').map(Number).filter(n => !isNaN(n)) : [],
-      fitTimeCheckMs: record.fit_time_check_ms ?? 2000,
       emergencyBuffer: record.emergency_buffer ?? 0.2,
       spaceAlarmEnabled: record.space_alarm_enabled || false,
       spaceAlarmGb: record.space_alarm_gb ?? 10,
@@ -610,11 +591,8 @@ function openConfigModal(record?: SeedingClientConfig) {
       diskProtectEnabled: false,
       minDiskSpaceGB: 50,
       maxActiveSeeding: 100,
-      superSeedingDefault: false,
-      rejectRuleIds: '',
-      deleteRuleIds: [] as number[],
-      fitTimeCheckMs: 2000,
-      emergencyBuffer: 0.2,
+          rejectRuleIds: '',
+              emergencyBuffer: 0.2,
       spaceAlarmEnabled: false,
       spaceAlarmGb: 10,
       minDiskSpacePercent: 0,
@@ -648,7 +626,6 @@ async function handleConfigSubmit() {
     const payload = {
       ...configForm,
       cleanupMinAgeHours: cleanupAgeStore,
-      deleteRuleIds: configForm.deleteRuleIds.length > 0 ? configForm.deleteRuleIds.join(',') : '',
     }
     if (editingConfig.value) {
       await seedingApi.updateConfig(editingConfig.value.id, payload)

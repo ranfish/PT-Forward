@@ -365,12 +365,8 @@ func (h *DeleteRuleHandler) handleDelete(w http.ResponseWriter, r *http.Request,
 	// 精确匹配：ParseUint 等值比较·'13'/'30' 不误伤；解析失败的项
 	// 保留——脏数据不扩损）。覆盖全部绑定行（seeding/download 两域
 	// role 均在同一张 seeding_client_configs）。
-	if berr := h.stripRuleIDFromBindings(r.Context(), id); berr != nil {
-		// 剥离失败不阻塞删除主流程（规则已删·残留仅数据卫生——
-		// 消费方 ListRulesByIDs 天然忽略悬空 id·风险零）
-		h.logger.Warn("strip deleted rule id from bindings failed",
-			zap.Uint("rule_id", id), zap.Error(berr))
-	}
+	// §59.655 刀4：CSV 剥离（SeedingClientConfig.delete_rule_ids）退役——
+	// 列已删·绑定统一 rule_tasks+AutoPublishTask（JSON 两处）
 	// §59.655 刀1：新绑定面剥离（JSON 数组）——rule_tasks（任务级
 	// 绑定新表）+ AutoPublishTask（§59.652 漏网的既有缺口：任务级
 	// 绑定建列〔§59.630 刀1〕后剥离未跟上——悬空 id 有 IN 查询兜底·
@@ -387,31 +383,6 @@ func (h *DeleteRuleHandler) handleDelete(w http.ResponseWriter, r *http.Request,
 	Success(w, nil)
 }
 
-// stripRuleIDFromBindings §59.652 附：从所有绑定行的 delete_rule_ids
-// CSV 中剥离指定 ruleID（数值精确匹配）。剥离后为空的绑定保持空串
-// （config 行本身保留——绑定关系归零而非删行）。
-func (h *DeleteRuleHandler) stripRuleIDFromBindings(ctx context.Context, ruleID uint) error {
-	var configs []model.SeedingClientConfig
-	if err := h.db.WithContext(ctx).Find(&configs).Error; err != nil {
-		return err
-	}
-	for i := range configs {
-		c := &configs[i]
-		if c.DeleteRuleIDs == "" {
-			continue
-		}
-		kept, hit := removeRuleIDFromCSV(c.DeleteRuleIDs, ruleID)
-		if !hit {
-			continue
-		}
-		if err := h.db.WithContext(ctx).Model(&model.SeedingClientConfig{}).
-			Where("id = ?", c.ID).
-			Update("delete_rule_ids", kept).Error; err != nil {
-			return fmt.Errorf("update config %d: %w", c.ID, err)
-		}
-	}
-	return nil
-}
 
 // removeRuleIDFromCSV CSV 数值精确剥离：返回（新 CSV·是否命中）。
 // 解析失败的项保留（保守——脏数据不扩损）；'13'/'30' 与目标 3 不等

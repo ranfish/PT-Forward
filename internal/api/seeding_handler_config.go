@@ -38,15 +38,11 @@ func (h *SeedingHandler) handleCreateConfig(w http.ResponseWriter, r *http.Reque
 	var req struct {
 		ClientUID                uint    `json:"clientId"`
 		Enabled                  bool    `json:"enabled"`
-		DeleteRuleIDs            string  `json:"deleteRuleIds"`
-		AutoDeleteCron           string  `json:"autoDeleteCron"`
 		MainDataCron             string  `json:"mainDataCron"`
 		DiskProtectEnabled       bool    `json:"diskProtectEnabled"`
 		MinDiskSpaceGB           float64 `json:"minDiskSpaceGB"`
 		MaxActiveUploads         int     `json:"maxActiveUploads"`
 		MaxActiveDownloads       int     `json:"maxActiveDownloads"`
-		SuperSeedingDefault      bool    `json:"superSeedingDefault"`
-		FitTimeCheckMs           int     `json:"fitTimeCheckMs"`
 		EmergencyBuffer          float64 `json:"emergencyBuffer"`
 		SpaceAlarmEnabled        bool    `json:"spaceAlarmEnabled"`
 		SpaceAlarmGB             float64 `json:"spaceAlarmGb"`
@@ -94,18 +90,16 @@ func (h *SeedingHandler) handleCreateConfig(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	// §59.655 刀4：delete_rule_ids/auto_delete_cron/super_seeding_default/
+	// fit_time_check_ms 四死列退役（消费面字段删）
 	config := model.SeedingClientConfig{
 		ClientUID:                req.ClientUID,
 		Enabled:                  req.Enabled,
-		DeleteRuleIDs:            req.DeleteRuleIDs,
-		AutoDeleteCron:           req.AutoDeleteCron,
 		MainDataCron:             req.MainDataCron,
 		DiskProtectEnabled:       req.DiskProtectEnabled,
 		MinDiskSpaceGB:           req.MinDiskSpaceGB,
 		MaxActiveUploads:         req.MaxActiveUploads,
 		MaxActiveDownloads:       req.MaxActiveDownloads,
-		SuperSeedingDefault:      req.SuperSeedingDefault,
-		FitTimeCheckMs:           req.FitTimeCheckMs,
 		EmergencyBuffer:          req.EmergencyBuffer,
 		SpaceAlarmEnabled:        req.SpaceAlarmEnabled,
 		SpaceAlarmGB:             req.SpaceAlarmGB,
@@ -126,9 +120,6 @@ func (h *SeedingHandler) handleCreateConfig(w http.ResponseWriter, r *http.Reque
 		ReannounceIntervalMs:     req.ReannounceIntervalMs,
 		ReannounceWaitMs:         req.ReannounceWaitMs,
 		MinSeedHoursBeforeDelete: req.MinSeedHoursBeforeDelete,
-	}
-	if config.AutoDeleteCron == "" {
-		config.AutoDeleteCron = "*/30 * * * *"
 	}
 	if config.MainDataCron == "" {
 		config.MainDataCron = "*/10 * * * *"
@@ -176,12 +167,7 @@ func (h *SeedingHandler) handleUpdateConfig(w http.ResponseWriter, r *http.Reque
 	if v, ok := req["enabled"]; ok {
 		updates["enabled"] = v
 	}
-	if v, ok := req["deleteRuleIds"]; ok {
-		updates["delete_rule_ids"] = normalizeRuleIDs(v)
-	}
-	if v, ok := req["autoDeleteCron"]; ok {
-		updates["auto_delete_cron"] = v
-	}
+	// §59.655 刀4：deleteRuleIds/autoDeleteCron 两键退役（列删·透传键忽略）
 	if v, ok := req["mainDataCron"]; ok {
 		updates["maindata_cron"] = v
 	}
@@ -200,12 +186,7 @@ func (h *SeedingHandler) handleUpdateConfig(w http.ResponseWriter, r *http.Reque
 	if v, ok := req["maxActiveSeeding"]; ok {
 		updates["max_active_seeding"] = v
 	}
-	if v, ok := req["superSeedingDefault"]; ok {
-		updates["super_seeding_default"] = v
-	}
-	if v, ok := req["fitTimeCheckMs"]; ok {
-		updates["fit_time_check_ms"] = v
-	}
+	// §59.655 刀4：superSeedingDefault/fitTimeCheckMs 两键退役（双死列删）
 	if v, ok := req["emergencyBuffer"]; ok {
 		updates["emergency_buffer"] = v
 	}

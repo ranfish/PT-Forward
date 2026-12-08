@@ -77,11 +77,12 @@ func TestMigrations_FullRun_OnAutoMigratedDB(t *testing.T) {
 			}
 		}
 	}
-	// migration 4 数据应已迁入
+	// §59.655 刀4：新 model 建表（无 delete_rule_ids 列）→migration4 守卫
+	// 跳过合并（cnt=0 为正确行为——死列退役后新库无历史可迁形态）
 	var cnt int64
 	gormDB.Table("seeding_client_configs").Where("client_uid = ?", 1).Count(&cnt)
-	if cnt != 1 {
-		t.Errorf("migration 4 数据未迁入（OTA 场景）: cnt=%d", cnt)
+	if cnt != 0 {
+		t.Errorf("migration 4 新库形态应跳过合并（刀4 列退役守卫）: cnt=%d", cnt)
 	}
 }
 

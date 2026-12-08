@@ -16,20 +16,9 @@ import (
 // calcDiskMinBytes 计算磁盘保护阈值（取 GB、百分比、紧急缓冲的最大值）。
 // §56.40: 修复 min_disk_space_percent 和 emergency_buffer 未生效的问题。
 func calcDiskMinBytes(cfg *model.SeedingClientConfig, totalSpace int64) int64 {
-	minBytes := int64(cfg.MinDiskSpaceGB * 1024 * 1024 * 1024)
-	if totalSpace > 0 {
-		if cfg.MinDiskSpacePercent > 0 {
-			if pct := int64(float64(totalSpace) * cfg.MinDiskSpacePercent / 100.0); pct > minBytes {
-				minBytes = pct
-			}
-		}
-		if cfg.EmergencyBuffer > 0 {
-			if buf := int64(float64(totalSpace) * cfg.EmergencyBuffer); buf > minBytes {
-				minBytes = buf
-			}
-		}
-	}
-	return minBytes
+	// §59.655 刀4：公共单点薄包装（公共 CalcDiskMinBytes 提升——
+	// RSS 下载器级守卫共用一份判定）
+	return model.CalcDiskMinBytes(cfg.MinDiskSpaceGB, cfg.MinDiskSpacePercent, cfg.EmergencyBuffer, totalSpace)
 }
 
 type flushContext struct {

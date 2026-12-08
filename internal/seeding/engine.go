@@ -3,7 +3,6 @@ package seeding
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -270,20 +269,20 @@ func (e *Engine) Start(ctx context.Context) error {
 		ruleMap[r.ID] = r
 	}
 
-	var configs []model.SeedingClientConfig
-	if err := e.db.WithContext(ctx).Where("enabled = ?", true).Find(&configs).Error; err != nil {
-		e.logger.Warn("failed to load seeding configs, continuing without", zap.Error(err))
+	// §59.655 刀4：数据源退役切换——CSV（SeedingClientConfig.DeleteRuleIDs
+	// 列退役）→ rule_tasks.rule_ids（JSON·两域任务并集 per client）
+	var ruleTasks []model.RuleTask
+	if err := e.db.WithContext(ctx).Where("enabled = ?", true).Find(&ruleTasks).Error; err != nil {
+		e.logger.Warn("failed to load rule_tasks, continuing without", zap.Error(err))
 	}
 	clientRuleIDs := make(map[uint]map[uint]bool)
-	for _, cfg := range configs {
-		ids := splitRuleIDs(cfg.DeleteRuleIDs)
-		ruleSet := make(map[uint]bool, len(ids))
-		for _, idStr := range ids {
-			if id, err := strconv.ParseUint(idStr, 10, 32); err == nil {
-				ruleSet[uint(id)] = true
-			}
+	for _, tk := range ruleTasks {
+		if clientRuleIDs[tk.ClientUID] == nil {
+			clientRuleIDs[tk.ClientUID] = make(map[uint]bool)
 		}
-		clientRuleIDs[cfg.ClientUID] = ruleSet
+		for _, id := range parseTaskRuleIDs(tk.RuleIDs) {
+			clientRuleIDs[tk.ClientUID][id] = true
+		}
 	}
 
 	for i := range records {

@@ -124,10 +124,9 @@ func TestTaskEmptyMeansStop_NoCSVFallback(t *testing.T) {
 	db := setupEngineTestDBFull(t)
 	_ = db.AutoMigrate(&model.RuleTask{}, &model.DeleteRule{})
 
-	// 场景：CSV 旧绑定存在（双轨列）+任务行【空】（用户删光）
-	db.Create(&model.SeedingClientConfig{
-		ClientUID: 5, Role: "seeding", Enabled: true, DeleteRuleIDs: "1,2",
-	})
+	// 场景（刀4 列退役后）：任务行【空】（用户删光）——引擎无 CSV 数据源
+	// （列已删）·任务行为空=零规则评估（停）·结构保证
+	db.Create(&model.SeedingClientConfig{ClientUID: 5, Role: "seeding", Enabled: true})
 	db.Create(&model.DeleteRule{Alias: "R1", Action: "pause", Enabled: true, Priority: 10})
 	// 任务行：零（用户删光默认任务）
 

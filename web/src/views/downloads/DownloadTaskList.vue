@@ -47,15 +47,7 @@
           <template v-if="column.key === 'enabled'">
             <a-switch :checked="record.enabled" @change="(v: boolean) => toggleConfig(record, v)" />
           </template>
-          <template v-if="column.key === 'delete_rule_ids'">
-            <template v-if="record.delete_rule_ids">
-              <a-tag v-for="id in record.delete_rule_ids.split(',').filter(Boolean)" :key="id" size="small">
-                {{ ruleMap.get(Number(id)) || '#' + id }}
-              </a-tag>
-            </template>
-            <span v-else style="color: #999">-</span>
-          </template>
-          <template v-if="column.key === 'actions'">
+            <template v-if="column.key === 'actions'">
             <a-space size="small">
               <a-button type="link" size="small" @click="openConfigModal(record)">{{ t('common.edit') }}</a-button>
               <a-popconfirm @confirm="handleDeleteConfig(record.id)">
@@ -337,8 +329,6 @@ const editingConfig = ref<DownloadClientConfig | null>(null)
 const configForm = reactive({
   client_uid: undefined as number | undefined,
   enabled: true,
-  deleteRuleIds: [] as number[],
-  auto_delete_cron: '*/30 * * * *',
   maindata_cron: '*/20 * * * *',
   disk_protect_enabled: true,
   min_disk_space_gb: 50,
@@ -480,9 +470,7 @@ async function removeTask(record: RuleTask) {
 const configColumns = computed(() => [
   { title: '下载器', dataIndex: 'client_uid', key: 'client_uid', width: 120, customRender: ({ text }: { text: number }) => clientName(text) },
   { title: '启用', key: 'enabled', width: 70 },
-  // §59.655 刀2 回归补丁：删「下载规则/范围」两死列——配置行的
-  // delete_rule_ids/scope 已迁 rule_tasks（双轨期透传·引擎只读任务
-  // 表）·列表展示死数据误导
+  // §59.655 刀4：死列退役完成（delete_rule_ids 列已删·透传键已清）
   { title: '操作', key: 'actions', width: 120 },
 ])
 
@@ -703,8 +691,6 @@ function openConfigModal(record?: DownloadClientConfig) {
     Object.assign(configForm, {
       client_uid: record.client_uid,
       enabled: record.enabled,
-      deleteRuleIds: record.delete_rule_ids ? record.delete_rule_ids.split(',').filter(Boolean).map(Number) : [],
-      auto_delete_cron: record.auto_delete_cron || '*/30 * * * *',
       maindata_cron: record.maindata_cron || '*/20 * * * *',
       disk_protect_enabled: record.disk_protect_enabled,
       min_disk_space_gb: record.min_disk_space_gb || 50,
@@ -712,8 +698,7 @@ function openConfigModal(record?: DownloadClientConfig) {
     })
   } else {
     Object.assign(configForm, {
-      client_uid: undefined, enabled: true, deleteRuleIds: [],
-      auto_delete_cron: '*/30 * * * *', maindata_cron: '*/20 * * * *',
+      client_uid: undefined, enabled: true, maindata_cron: '*/20 * * * *',
       disk_protect_enabled: true, min_disk_space_gb: 50, scope: 'managed',
     })
   }
@@ -731,8 +716,6 @@ async function handleConfigSubmit() {
     const payload = {
       client_uid: configForm.client_uid,
       enabled: configForm.enabled,
-      delete_rule_ids: configForm.deleteRuleIds.join(','),
-      auto_delete_cron: configForm.auto_delete_cron,
       maindata_cron: configForm.maindata_cron,
       disk_protect_enabled: configForm.disk_protect_enabled,
       min_disk_space_gb: configForm.min_disk_space_gb,

@@ -88,6 +88,14 @@ func init() {
 		if hasOldCol > 0 {
 			cronCol = "main_data_cron" // 老库（migration 8 改名前）形态
 		}
+		// §59.655 刀4 守卫：目标表无 delete_rule_ids 列（新 model 形态——
+		// 刀4 四死列退役后建的新库）→合并列单不匹配·无历史数据可合并
+		// （新库无源表历史）·跳过 INSERT
+		var hasRuleCol int64
+		gormDB.Raw(`SELECT COUNT(*) FROM pragma_table_info('seeding_client_configs') WHERE name = 'delete_rule_ids'`).Scan(&hasRuleCol)
+		if hasRuleCol == 0 {
+			return nil
+		}
 		ins := `INSERT INTO seeding_client_configs (
 			client_uid, created_at, updated_at, enabled, delete_rule_ids,
 			auto_delete_cron, ` + cronCol + `,

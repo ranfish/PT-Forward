@@ -65,12 +65,12 @@ type SeedingClientConfig struct {
 	UpdatedAt time.Time `json:"updated_at"`
 	Enabled   bool      `json:"enabled" gorm:"default:true"`
 
-	DeleteRuleIDs string `json:"delete_rule_ids" gorm:"type:text"`
+	// §59.655 刀4：delete_rule_ids 列退役（规则绑定迁 rule_tasks·双轨结束）
 	RejectRuleIDs string `json:"reject_rule_ids" gorm:"type:text"`
 
-	AutoDeleteCron string `json:"auto_delete_cron" gorm:"size:100;default:'*/30 * * * *'"`
-	MainDataCron   string `json:"maindata_cron" gorm:"column:maindata_cron;size:100;default:'*/10 * * * *'"`
-	FitTimeCheckMs int    `json:"fit_time_check_ms" gorm:"default:2000"`
+	// §59.655 刀4：auto_delete_cron 列退役（下载域节奏迁任务·刷流域零消费）
+	MainDataCron string `json:"maindata_cron" gorm:"column:maindata_cron;size:100;default:'*/10 * * * *'"`
+	// §59.655 刀4：fit_time_check_ms 列退役（两域引擎零消费·双死字段）
 
 	DiskProtectEnabled  bool    `json:"disk_protect_enabled" gorm:"default:true"`
 	MinDiskSpaceGB      float64 `json:"min_disk_space_gb" gorm:"default:50"`
@@ -82,7 +82,7 @@ type SeedingClientConfig struct {
 	MaxActiveUploads    int  `json:"max_active_uploads" gorm:"default:0"`
 	MaxActiveDownloads  int  `json:"max_active_downloads" gorm:"default:0"`
 	MaxActiveSeeding    int  `json:"max_active_seeding" gorm:"default:100"`
-	SuperSeedingDefault bool `json:"super_seeding_default" gorm:"default:false"`
+	// §59.655 刀4：super_seeding_default 列退役（两域引擎零消费·双死字段）
 
 	Scope string `json:"scope" gorm:"size:16;not null;default:'managed'"`
 

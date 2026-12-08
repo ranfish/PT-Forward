@@ -8905,8 +8905,9 @@ func TestSeeding_CreateConfig_DefaultCron(t *testing.T) {
 	}
 	resp := parseResponse(t, w)
 	data, _ := resp.Data.(map[string]interface{})
-	if data["auto_delete_cron"] != "*/30 * * * *" {
-		t.Errorf("expected default auto_delete_cron, got %v", data["auto_delete_cron"])
+	// §59.655 刀4：auto_delete_cron 列退役（字段不再返回·nil 为正确）
+	if data["auto_delete_cron"] != nil {
+		t.Errorf("auto_delete_cron 已退役应为 nil, got %v", data["auto_delete_cron"])
 	}
 	if data["maindata_cron"] != "*/10 * * * *" {
 		t.Errorf("expected default maindata_cron, got %v", data["maindata_cron"])

@@ -881,15 +881,8 @@ func (s *Syncer) evaluateTaskRules(ctx context.Context, c model.DownloaderClient
 		}
 	}
 
-	// 挂账标注：本段为 §59.631 历史死代码（activeHashes 与 matchedSet
-	// 同轮同写恒等·差集恒空）——刀2 回归发现·不扩范围不动
-	for hash := range activeHashes {
-		if _, matched := matchedSet[hash]; !matched {
-			s.db.WithContext(ctx).Model(&model.DownloadTask{}).
-				Where("client_uid = ? AND info_hash = ?", c.GetID(), hash).
-				Update("first_matched_at", nil)
-		}
-	}
+	// §59.631 历史死代码段已删（刀4 清场——activeHashes 与 matchedSet
+	// 同轮同写恒等·差集恒空·永不触发：刀2 回归发现·刀4 处理）
 	return outcome
 }
 
