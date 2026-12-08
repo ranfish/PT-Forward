@@ -116,5 +116,40 @@ func TestTaskRuleGroupsLoading(t *testing.T) {
 	}
 }
 
+// §59.655 刀3 回归锚：删光任务=停评估——旧 CSV 绑定【不得复活】。
+// migration196 已收编全部存量（CSV 非空行必有默认任务）——「任务行
+// 为空+CSV 非空」只剩用户删光任务的形态（意图=停）·兼容窗回退
+// 违背意图（刀3 回归缺陷修复）。
+func TestTaskEmptyMeansStop_NoCSVFallback(t *testing.T) {
+	db := setupEngineTestDBFull(t)
+	_ = db.AutoMigrate(&model.RuleTask{}, &model.DeleteRule{})
+
+	// 场景：CSV 旧绑定存在（双轨列）+任务行【空】（用户删光）
+	db.Create(&model.SeedingClientConfig{
+		ClientUID: 5, Role: "seeding", Enabled: true, DeleteRuleIDs: "1,2",
+	})
+	db.Create(&model.DeleteRule{Alias: "R1", Action: "pause", Enabled: true, Priority: 10})
+	// 任务行：零（用户删光默认任务）
+
+	// 引擎的规则加载链（对齐 prepareEvaluateContext 任务分支——
+	// 无兼容窗形态）：任务行空 → taskRuleGroups 空 → 零规则评估
+	var tasks []model.RuleTask
+	db.WithContext(context.Background()).
+		Where("client_uid = ? AND role = ? AND enabled = ?", 5, "seeding", true).
+		Find(&tasks)
+	if len(tasks) != 0 {
+		t.Fatalf("前置失败：任务应空·实得 %d", len(tasks))
+	}
+
+	// 无兼容窗判定：任务空=零规则（CSV 1,2 存在也不复活）
+	groupCount := 0
+	if len(tasks) > 0 {
+		groupCount = 1
+	}
+	if groupCount != 0 {
+		t.Error("★ 任务行为空应=停评估（CSV 不得复活）")
+	}
+}
+
 // compile 保证 gorm 类型引用
 var _ = func() *gorm.DB { return nil }

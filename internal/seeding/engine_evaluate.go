@@ -249,18 +249,11 @@ func (e *Engine) prepareEvaluateContext(ctx context.Context, clientUID uint, cfg
 				taskRuleGroups = append(taskRuleGroups, &taskRuleGroup{task: t, rules: rules})
 			}
 		}
-		// §59.655 刀3 兼容窗：任务行为空时回退旧绑定（cfg.DeleteRuleIDs
-		// CSV·双轨期——用户尚未建任务的老环境行为不断·刀4 退役列时删）
-		if len(taskRuleGroups) == 0 && cfg != nil && cfg.DeleteRuleIDs != "" {
-			ruleIDs := splitRuleIDs(cfg.DeleteRuleIDs)
-			var rules []model.DeleteRule
-			if dbErr := e.db.WithContext(ctx).
-				Where("id IN (?) AND enabled = ?", ruleIDs, true).
-				Order("priority DESC").
-				Find(&rules).Error; dbErr == nil && len(rules) > 0 {
-				taskRuleGroups = append(taskRuleGroups, &taskRuleGroup{task: nil, rules: rules})
-			}
-		}
+		// §59.655 刀3 回归修复：原「兼容窗」（任务行为空回退 CSV 旧绑定）
+		// 已删——migration196 收编全部存量（CSV 非空行必有默认任务）后，
+		// 「任务行为空+CSV 非空」只剩用户删光任务的形态（意图=停）·
+		// 回退=违背意图·且与下载域语义不对称（下载域无兼容窗）。
+		// 任务行为空=零规则评估（停）·与下载域对称。
 	}
 
 	return &evaluateContext{
