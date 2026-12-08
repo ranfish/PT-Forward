@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -384,26 +383,6 @@ func (h *DeleteRuleHandler) handleDelete(w http.ResponseWriter, r *http.Request,
 }
 
 
-// removeRuleIDFromCSV CSV 数值精确剥离：返回（新 CSV·是否命中）。
-// 解析失败的项保留（保守——脏数据不扩损）；'13'/'30' 与目标 3 不等
-// 值不误伤。
-func removeRuleIDFromCSV(csv string, ruleID uint) (string, bool) {
-	parts := strings.Split(csv, ",")
-	kept := make([]string, 0, len(parts))
-	hit := false
-	for _, p := range parts {
-		trimmed := strings.TrimSpace(p)
-		if trimmed == "" {
-			continue
-		}
-		if v, err := strconv.ParseUint(trimmed, 10, 32); err == nil && uint(v) == ruleID {
-			hit = true
-			continue
-		}
-		kept = append(kept, trimmed)
-	}
-	return strings.Join(kept, ","), hit
-}
 
 func (h *DeleteRuleHandler) handleTestRule(w http.ResponseWriter, r *http.Request, id uint) {
 	var dr model.DeleteRule
@@ -652,7 +631,7 @@ func testRuleContext(rec *model.SeedingTorrentRecord, ti *model.TorrentInfo, now
 
 // stripRuleIDFromRuleTasks §59.655 刀1：从 rule_tasks 全部的 rule_ids
 // JSON 数组中剥离指定 ruleID（数值精确匹配·解析失败行保守跳过——
-// 对齐 removeRuleIDFromCSV 保守惯例）。剥离后为空数组的任务保留
+// 对齐 CSV 剥离历史惯例〔removeRuleIDFromCSV 已退役〕）。剥离后为空数组的任务保留
 // （绑定归零而非删行——对齐配置行语义）。
 func (h *DeleteRuleHandler) stripRuleIDFromRuleTasks(ctx context.Context, ruleID uint) error {
 	var tasks []model.RuleTask
