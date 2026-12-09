@@ -1621,15 +1621,13 @@ func registerSchedulerTasks(
 			}
 		}
 		cutoff := time.Now().AddDate(0, 0, -days)
-		// coverage_cache：删 expires_at < cutoff 的行（读侧已判过期——这里只回收尸体）
-		tc := db.Where("expires_at < ?", cutoff).Delete(&model.SiteCoverageCache{})
+		// §59.656 刀2 回归修复：按 queried_at 清〔不是 expires_at〕
+		// —— expires_at=queried_at+365d·按 expires_at<now-Nd 只删 365+N 天前的
+		// 极老行——与「缓存 N 天保留」语义不符。改按 queried_at<now-Nd
+		// = 所有 N 天前的行都删——正确语义。
+		tc := db.Where("queried_at < ?", cutoff).Delete(&model.SiteCoverageCache{})
 		if tc.RowsAffected > 0 {
-			log.Info("coverage cache cleanup", zap.Int64("expired", tc.RowsAffected), zap.Int("days", days))
-		}
-		// query_state：删 created_at < cutoff 的行（轨迹语义）
-		qc := db.Where("created_at < ?", cutoff).Delete(&model.CoverageQueryState{})
-		if qc.RowsAffected > 0 {
-			log.Info("query state cleanup", zap.Int64("rows", qc.RowsAffected), zap.Int("days", days))
+			log.Info("coverage cache cleanup", zap.Int64("rows", tc.RowsAffected), zap.Int("days", days))
 		}
 		return nil
 	})
@@ -1648,6 +1646,19 @@ func registerSchedulerTasks(
 			}
 		}
 		cutoff := time.Now().AddDate(0, 0, -days)
+		// §59.656 刀2 回归修复：query_state 从 coverage 任务迁入
+		// 〔原与 coverage 共用 7 天键——归类 L3 轨迹 30 天〕
+		qsDays := 30
+		if v, err := settingsRepo.Get(ctx, setting.KeyDataCleanupQueryStateDays); err == nil && v != "" {
+			if d, pErr := strconv.Atoi(v); pErr == nil && d >= 1 {
+				qsDays = d
+			}
+		}
+		qsCutoff := time.Now().AddDate(0, 0, -qsDays)
+		qc := db.Where("created_at < ?", qsCutoff).Delete(&model.CoverageQueryState{})
+		if qc.RowsAffected > 0 {
+			log.Info("query state cleanup", zap.Int64("rows", qc.RowsAffected), zap.Int("days", qsDays))
+		}
 		// 分批 DELETE（scoring 先例模板——LIMIT 50000）
 		const batch = 50000
 		var totalDeleted int64
