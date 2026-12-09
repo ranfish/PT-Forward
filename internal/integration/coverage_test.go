@@ -27,7 +27,7 @@ func TestE2E_OnTorrents_NoMatchedRule(t *testing.T) {
 	require.NoError(t, db.Create(sub).Error)
 
 	seedingEng := seeding.NewEngine(db, nopLogger())
-	publishPipeline := publish.NewPipeline(db, nopLogger())
+	publishPipeline := publish.NewPipeline(db, nopLogger(), nil)
 
 	td := dispatcher.NewTorrentDispatcher(db, nil, nopLogger())
 	td.RegisterHandler(dispatcher.RoleSeeding, seedingEng)
@@ -115,7 +115,7 @@ func TestE2E_DuplicateSeedingRecord(t *testing.T) {
 	require.NoError(t, db.Create(sub).Error)
 
 	seedingEng := seeding.NewEngine(db, nopLogger())
-	publishPipeline := publish.NewPipeline(db, nopLogger())
+	publishPipeline := publish.NewPipeline(db, nopLogger(), nil)
 
 	mockSP := &mocks.SiteInfoProvider{
 		GetSiteInfoFn: func(ctx context.Context, sn string) (*model.SiteInfo, error) {
@@ -154,7 +154,7 @@ func TestE2E_DuplicateSeedingRecord(t *testing.T) {
 
 func TestE2E_PublishResult_Records(t *testing.T) {
 	db, ctx := setupTestEnv(t)
-	pipeline := publish.NewPipeline(db, nopLogger())
+	pipeline := publish.NewPipeline(db, nopLogger(), nil)
 
 	result1 := &model.PublishResultRecord{
 		CandidateID: 1, SourceSite: "source-site", TargetSite: "target-site",
@@ -183,7 +183,7 @@ func TestE2E_PublishResult_Records(t *testing.T) {
 
 func TestE2E_PublishTask_CRUD(t *testing.T) {
 	db, ctx := setupTestEnv(t)
-	pipeline := publish.NewPipeline(db, nopLogger())
+	pipeline := publish.NewPipeline(db, nopLogger(), nil)
 
 	task := &model.PublishTask{
 		Type:         model.PublishTaskTypeManual,

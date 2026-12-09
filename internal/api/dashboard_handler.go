@@ -37,7 +37,7 @@ type torrentCounter interface {
 	GetRealTorrentCounts() map[uint]*seeding.RealTorrentCounts
 }
 
-func NewDashboardHandler(db *gorm.DB, logger *zap.Logger, version string, checker clientOnlineChecker) *DashboardHandler {
+func NewDashboardHandler(db *gorm.DB, logger *zap.Logger, version string, checker clientOnlineChecker, settingsRepo SettingGetter) *DashboardHandler {
 	return &DashboardHandler{db: db, logger: logger, version: version, clientChecker: checker}
 }
 

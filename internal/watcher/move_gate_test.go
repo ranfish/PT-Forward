@@ -19,7 +19,7 @@ import (
 // W1：qb 形态 moving（IsStorageMovingFn=true）→ 不触发完成（watch 条目保留）。
 func TestWatcherMoveGate_Moving(t *testing.T) {
 	db := setupWatcherTestDB(t)
-	pipeline := publish.NewPipeline(db, zap.NewNop())
+	pipeline := publish.NewPipeline(db, zap.NewNop(), nil)
 	mgr := client.NewManager(db, zap.NewNop())
 	w := NewCompletionWatcher(db, mgr, pipeline, zap.NewNop())
 	dl := &mocks.DownloaderClient{
@@ -48,7 +48,7 @@ func TestWatcherMoveGate_Moving(t *testing.T) {
 // W2：探测错误（err）保守等——同 moving 拦（err≠放行——四轮攻击缺口⑤语义）。
 func TestWatcherMoveGate_ProbeErr(t *testing.T) {
 	db := setupWatcherTestDB(t)
-	pipeline := publish.NewPipeline(db, zap.NewNop())
+	pipeline := publish.NewPipeline(db, zap.NewNop(), nil)
 	mgr := client.NewManager(db, zap.NewNop())
 	w := NewCompletionWatcher(db, mgr, pipeline, zap.NewNop())
 	dl := &mocks.DownloaderClient{
@@ -72,7 +72,7 @@ func TestWatcherMoveGate_ProbeErr(t *testing.T) {
 // W3：就位（moving=false）→ 正常触发完成（门放行不破坏主链）。
 func TestWatcherMoveGate_Ready(t *testing.T) {
 	db := setupWatcherTestDB(t)
-	pipeline := publish.NewPipeline(db, zap.NewNop())
+	pipeline := publish.NewPipeline(db, zap.NewNop(), nil)
 	mgr := client.NewManager(db, zap.NewNop())
 	w := NewCompletionWatcher(db, mgr, pipeline, zap.NewNop())
 	dl := &mocks.DownloaderClient{
@@ -109,7 +109,7 @@ func TestWatcherMoveGate_Ready(t *testing.T) {
 // W4：moving 超时（movingSince 超 2h）→ orphan（无限顺延防泄漏——缺口⑤）。
 func TestWatcherMoveGate_MovingTimeout(t *testing.T) {
 	db := setupWatcherTestDB(t)
-	pipeline := publish.NewPipeline(db, zap.NewNop())
+	pipeline := publish.NewPipeline(db, zap.NewNop(), nil)
 	mgr := client.NewManager(db, zap.NewNop())
 	w := NewCompletionWatcher(db, mgr, pipeline, zap.NewNop())
 	dl := &mocks.DownloaderClient{

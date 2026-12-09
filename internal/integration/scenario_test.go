@@ -81,7 +81,7 @@ func TestScenario_F6_CompletionWatcherToPublish(t *testing.T) {
 	clientMgr := client.NewManager(db, nopLogger())
 	injectMockClient(t, clientMgr, sourceClientID, mockDL)
 
-	pipeline := publish.NewPipeline(db, nopLogger())
+	pipeline := publish.NewPipeline(db, nopLogger(), nil)
 	pipeline.SetSiteProvider(mockSiteProvider)
 
 	w := watcher.NewCompletionWatcher(db, clientMgr, pipeline, nopLogger())
@@ -200,7 +200,7 @@ func TestScenario_F6_TransferToReseed(t *testing.T) {
 	injectMockClient(t, clientMgr, sourceClientID, sourceMockDL)
 	injectMockClient(t, clientMgr, reseedClientID, reseedMockDL)
 
-	pipeline := publish.NewPipeline(db, nopLogger())
+	pipeline := publish.NewPipeline(db, nopLogger(), nil)
 	pipeline.SetSiteProvider(mockSiteProvider)
 
 	w := watcher.NewCompletionWatcher(db, clientMgr, pipeline, nopLogger())
@@ -268,7 +268,7 @@ func TestScenario_F6_WatchOrphanDetection(t *testing.T) {
 	clientMgr := client.NewManager(db, nopLogger())
 	injectMockClient(t, clientMgr, 1, mockDL)
 
-	pipeline := publish.NewPipeline(db, nopLogger())
+	pipeline := publish.NewPipeline(db, nopLogger(), nil)
 
 	w := watcher.NewCompletionWatcher(db, clientMgr, pipeline, nopLogger())
 	w.SetPollInterval(50 * time.Millisecond)
@@ -324,7 +324,7 @@ func TestScenario_F8_ManualForward(t *testing.T) {
 	clientMgr := client.NewManager(db, nopLogger())
 	injectMockClient(t, clientMgr, 1, mockDL)
 
-	pipeline := publish.NewPipeline(db, nopLogger())
+	pipeline := publish.NewPipeline(db, nopLogger(), nil)
 	w := watcher.NewCompletionWatcher(db, clientMgr, pipeline, nopLogger())
 
 	candidate := model.PublishCandidate{

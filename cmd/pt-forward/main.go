@@ -398,7 +398,7 @@ func main() {
 
 	reseedEngine := reseed.NewEngine(db, log)
 
-	publishPipeline := publish.NewPipeline(db, log)
+	publishPipeline := publish.NewPipeline(db, log, settingsRepo)
 
 	seedingEngine := seeding.NewEngine(db, log)
 

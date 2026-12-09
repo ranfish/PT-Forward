@@ -130,7 +130,7 @@ func TestBackfillCountFailureVisible(t *testing.T) {
 
 	core, logs := observer.New(zap.DebugLevel)
 	logger := zap.New(core)
-	h := NewPublishTorrentsHandler(context.Background(), db, logger, publish.NewPipeline(db, logger))
+	h := NewPublishTorrentsHandler(context.Background(), db, logger, publish.NewPipeline(db, logger, nil))
 
 	orig := backfillRetryInterval
 	backfillRetryInterval = time.Millisecond
@@ -177,7 +177,7 @@ func TestSelfHealCapAndGate(t *testing.T) {
 	// 闸门态：1001 空值行（>1000）→ 跳过自愈·零写入
 	gateRows := mkSnaps(1001, "gate", "/gate")
 	env.db.Create(&gateRows)
-	h := NewPublishTorrentsHandler(context.Background(), env.db, zap.NewNop(), publish.NewPipeline(env.db, zap.NewNop()))
+	h := NewPublishTorrentsHandler(context.Background(), env.db, zap.NewNop(), publish.NewPipeline(env.db, zap.NewNop(), nil))
 	if n := h.selfHealPending(context.Background(), listSeedsQuery{}); n != 0 {
 		t.Fatalf("锚B: 闸门态应跳过自愈（bulk 归 backfill）: n=%d", n)
 	}
@@ -233,7 +233,7 @@ func TestBackfillMultiBatchFullDrain(t *testing.T) {
 		t.Fatalf("锚E 前置: 应种 %d 行实 %d（虚锚防线——插入静默失败）", n, seeded)
 	}
 
-	h := NewPublishTorrentsHandler(context.Background(), env.db, zap.NewNop(), publish.NewPipeline(env.db, zap.NewNop()))
+	h := NewPublishTorrentsHandler(context.Background(), env.db, zap.NewNop(), publish.NewPipeline(env.db, zap.NewNop(), nil))
 	h.BackfillClassifyStatus(context.Background(), nil, zap.NewNop())
 
 	var remain int64
@@ -297,7 +297,7 @@ func TestReclassifyClusterAggregateSeedlings(t *testing.T) {
 		FetchSource: "batch_fetch", CreatedAt: now, UpdatedAt: now,
 	})
 	// 直调判定单点（种子行=旧行——扩簇须自动纳入幸存行）
-	h := NewPublishTorrentsHandler(context.Background(), env.db, zap.NewNop(), publish.NewPipeline(env.db, zap.NewNop()))
+	h := NewPublishTorrentsHandler(context.Background(), env.db, zap.NewNop(), publish.NewPipeline(env.db, zap.NewNop(), nil))
 	var seedRow model.TorrentSnapshot
 	env.db.Where("hash = ?", "clus004-a").First(&seedRow)
 	if err := h.reclassifyRows(context.Background(), []model.TorrentSnapshot{seedRow}); err != nil {
@@ -340,7 +340,7 @@ func TestReclassifySurvivorImprintDominates(t *testing.T) {
 		Reviewed: true, Description: "d", MediaInfo: "mi",
 		FetchSource: "batch_fetch", CreatedAt: now, UpdatedAt: now,
 	})
-	h := NewPublishTorrentsHandler(context.Background(), env.db, zap.NewNop(), publish.NewPipeline(env.db, zap.NewNop()))
+	h := NewPublishTorrentsHandler(context.Background(), env.db, zap.NewNop(), publish.NewPipeline(env.db, zap.NewNop(), nil))
 	var seedRow model.TorrentSnapshot
 	env.db.Where("hash = ?", "clus005-a").First(&seedRow)
 	if err := h.reclassifyRows(context.Background(), []model.TorrentSnapshot{seedRow}); err != nil {
@@ -376,7 +376,7 @@ func TestReclassifyHookPropagatesSurvivor(t *testing.T) {
 		FetchSource: "batch_fetch", CreatedAt: now, UpdatedAt: now,
 	})
 	// 预物化：pending（两行同值）
-	h := NewPublishTorrentsHandler(context.Background(), env.db, zap.NewNop(), publish.NewPipeline(env.db, zap.NewNop()))
+	h := NewPublishTorrentsHandler(context.Background(), env.db, zap.NewNop(), publish.NewPipeline(env.db, zap.NewNop(), nil))
 	var seedRow model.TorrentSnapshot
 	env.db.Where("hash = ?", "clus006-a").First(&seedRow)
 	if err := h.reclassifyRows(context.Background(), []model.TorrentSnapshot{seedRow}); err != nil {
@@ -425,7 +425,7 @@ func TestSweepMaterializationCorrectsStale(t *testing.T) {
 		Screenshots: `["https://a/1.jpg","https://a/2.jpg","https://a/3.jpg"]`,
 		FetchSource: "batch_fetch", CreatedAt: now, UpdatedAt: now,
 	})
-	h := NewPublishTorrentsHandler(context.Background(), env.db, zap.NewNop(), publish.NewPipeline(env.db, zap.NewNop()))
+	h := NewPublishTorrentsHandler(context.Background(), env.db, zap.NewNop(), publish.NewPipeline(env.db, zap.NewNop(), nil))
 	h.SetSourceDetector(nil)
 	// 跑 sweep（全量·不含预热——names warmup 依赖 DB 有行 ✓）
 	h.SweepMaterialization(context.Background(), nil, zap.NewNop())
@@ -484,7 +484,7 @@ func TestMetadataDeleteTriggersReclassify(t *testing.T) {
 		FetchSource: "batch_fetch", CreatedAt: now, UpdatedAt: now,
 	})
 	// 注入重算闭包（main 装配同款形态）
-	h := NewPublishTorrentsHandler(context.Background(), env.db, zap.NewNop(), publish.NewPipeline(env.db, zap.NewNop()))
+	h := NewPublishTorrentsHandler(context.Background(), env.db, zap.NewNop(), publish.NewPipeline(env.db, zap.NewNop(), nil))
 	// metadata DELETE 端点（带注入回调的 handler 直测）
 	mh := NewMetadataHandler(env.db, zap.NewNop())
 	mh.SetOnMetaChanged(func(ctx context.Context, hashes []string) {
@@ -526,7 +526,7 @@ func TestReclassifyHugeClusterChunked(t *testing.T) {
 	if seeded != n {
 		t.Fatalf("夹具前置断言失败: 应 %d 实 %d（虚锚防线）", n, seeded)
 	}
-	h := NewPublishTorrentsHandler(context.Background(), env.db, zap.NewNop(), publish.NewPipeline(env.db, zap.NewNop()))
+	h := NewPublishTorrentsHandler(context.Background(), env.db, zap.NewNop(), publish.NewPipeline(env.db, zap.NewNop(), nil))
 	h.SetSourceDetector(nil)
 	// 修前：批 1 扩簇 allHashes=33000 > 32766 → too many SQL variables
 	// → sweep 提前 return（幸存行无物化）。修后：分块 30000×2 → 全量通过。

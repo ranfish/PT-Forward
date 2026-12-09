@@ -106,7 +106,7 @@ func NewRouter(ctx context.Context, authManager *auth.AuthManager, db *gorm.DB, 
 	if clientMgr != nil {
 		clientMgrIface = clientMgr
 	}
-	dashHandler := NewDashboardHandler(db, logger, appVersion, dashChecker)
+	dashHandler := NewDashboardHandler(db, logger, appVersion, dashChecker, settingsRepo)
 	sysHandler := NewSystemHandler(appVersion, db, clientMgr, logger)
 	if seedingEngine != nil {
 		dashHandler.SetSeedingEngine(seedingEngine)
@@ -146,7 +146,7 @@ func NewRouter(ctx context.Context, authManager *auth.AuthManager, db *gorm.DB, 
 		fingerprintHandler:    NewFingerprintHandler(db, logger),
 		lifecycleHandler:      NewLifecycleHandler(db, logger),
 		cookiecloudHandler:    NewCookieCloudHandler(db, logger),
-		ptgenHandler:          NewPTGenHandler(db, logger),
+		ptgenHandler:          NewPTGenHandler(db, logger, settingsRepo),
 		schedulerHandler:      NewSchedulerHandler(taskRegistry, db, logger),
 		supportedSitesHandler: NewSupportedSitesHandler(logger),
 		downloadHandler:       NewDownloadHandler(db, clientMgr, logger),

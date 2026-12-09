@@ -253,7 +253,7 @@ func TestBatchRepushCriteriaAligned(t *testing.T) {
 	// 素材缺失失败，但本锚验证 WHERE 过滤集，outcome failed 不影响）
 	h := &PublishTorrentsHandler{
 		db: env.db, logger: zap.NewNop(),
-		executor: publish.NewPublishExecutor(publish.NewPipeline(env.db, zap.NewNop())),
+		executor: publish.NewPublishExecutor(publish.NewPipeline(env.db, zap.NewNop(), nil)),
 	}
 	ids := make([]uint, 0, len(rows))
 	for _, r := range rows {

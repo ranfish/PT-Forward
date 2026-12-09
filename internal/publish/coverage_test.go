@@ -470,7 +470,7 @@ func TestLifecycleManager_CheckGroup_DeletedMemberSkipped(t *testing.T) {
 
 func TestPipeline_OnTorrents_WithWatcherError(t *testing.T) {
 	db := setupCoverageDB(t)
-	p := NewPipeline(db, zap.NewNop())
+	p := NewPipeline(db, zap.NewNop(), nil)
 
 	p.SetCompletionWatcher(&mockCompletionWatcher{
 		submitFn: func(ctx context.Context, candidate model.PublishCandidate) error {
@@ -783,7 +783,7 @@ func TestSeedingConfirmation_ConfirmMember_InjectedStatus(t *testing.T) {
 
 func TestPipeline_mapFieldValues_ResolutionFallback(t *testing.T) {
 	db := setupCoverageDB(t)
-	p := NewPipeline(db, zap.NewNop())
+	p := NewPipeline(db, zap.NewNop(), nil)
 	ctx := context.Background()
 
 	mappings := []model.SiteFieldMapping{
@@ -807,7 +807,7 @@ func TestPipeline_mapFieldValues_ResolutionFallback(t *testing.T) {
 
 func TestPipeline_mapFieldValues_CodecFallback(t *testing.T) {
 	db := setupCoverageDB(t)
-	p := NewPipeline(db, zap.NewNop())
+	p := NewPipeline(db, zap.NewNop(), nil)
 	ctx := context.Background()
 
 	mappings := []model.SiteFieldMapping{
@@ -831,7 +831,7 @@ func TestPipeline_mapFieldValues_CodecFallback(t *testing.T) {
 
 func TestPipeline_mapFieldValues_SourceFallback(t *testing.T) {
 	db := setupCoverageDB(t)
-	p := NewPipeline(db, zap.NewNop())
+	p := NewPipeline(db, zap.NewNop(), nil)
 	ctx := context.Background()
 
 	mappings := []model.SiteFieldMapping{

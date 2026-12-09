@@ -90,7 +90,7 @@ func setupTestEnv(t *testing.T) *testEnv {
 	rssEngine := rss.NewEngine(db, logger)
 	notifyService := notificationPkg.NewService(db, logger)
 	reseedEngine := reseed.NewEngine(db, logger)
-	publishPipeline := publish.NewPipeline(db, logger)
+	publishPipeline := publish.NewPipeline(db, logger, nil)
 	seedingEngine := seeding.NewEngine(db, logger)
 	taskRegistry := scheduler.NewRegistry(logger)
 
@@ -4854,7 +4854,7 @@ func setupTestEnvWithClientMgr(t *testing.T) *testEnv {
 	rssEngine := rss.NewEngine(db, logger)
 	notifyService := notificationPkg.NewService(db, logger)
 	reseedEngine := reseed.NewEngine(db, logger)
-	publishPipeline := publish.NewPipeline(db, logger)
+	publishPipeline := publish.NewPipeline(db, logger, nil)
 	seedingEngine := seeding.NewEngine(db, logger)
 	taskRegistry := scheduler.NewRegistry(logger)
 	clientMgr := client.NewManager(db, logger)

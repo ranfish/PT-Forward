@@ -305,7 +305,7 @@ func injectMockClient(t *testing.T, mgr *client.Manager, id uint, dl model.Downl
 
 func TestWatcher_OnWatchCompleted_HappyPath(t *testing.T) {
 	db := setupWatcherTestDB(t)
-	pipeline := publish.NewPipeline(db, zap.NewNop())
+	pipeline := publish.NewPipeline(db, zap.NewNop(), nil)
 	w := NewCompletionWatcher(db, nil, pipeline, zap.NewNop())
 
 	candidate := model.PublishCandidate{
@@ -488,7 +488,7 @@ func TestWatcher_PollOnce_TorrentNotFound(t *testing.T) {
 func TestWatcher_PollOnce_DetectsCompletion(t *testing.T) {
 	db := setupWatcherTestDB(t)
 	mgr := client.NewManager(db, zap.NewNop())
-	pipeline := publish.NewPipeline(db, zap.NewNop())
+	pipeline := publish.NewPipeline(db, zap.NewNop(), nil)
 	w := NewCompletionWatcher(db, mgr, pipeline, zap.NewNop())
 
 	mockDL := &mocks.DownloaderClient{

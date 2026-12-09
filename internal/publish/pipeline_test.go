@@ -24,7 +24,7 @@ func setupPipelineTestDB(t *testing.T) *gorm.DB {
 }
 
 func TestPipeline_CreateAndGetTask(t *testing.T) {
-	p := NewPipeline(setupPipelineTestDB(t), zap.NewNop())
+	p := NewPipeline(setupPipelineTestDB(t), zap.NewNop(), nil)
 	ctx := context.Background()
 
 	task := &model.PublishTask{
@@ -49,7 +49,7 @@ func TestPipeline_CreateAndGetTask(t *testing.T) {
 }
 
 func TestPipeline_UpdateTaskStatus(t *testing.T) {
-	p := NewPipeline(setupPipelineTestDB(t), zap.NewNop())
+	p := NewPipeline(setupPipelineTestDB(t), zap.NewNop(), nil)
 	ctx := context.Background()
 
 	task := &model.PublishTask{Type: model.PublishTaskTypeManual, SourceSiteID: 1}
@@ -68,7 +68,7 @@ func TestPipeline_UpdateTaskStatus(t *testing.T) {
 }
 
 func TestPipeline_ListTasks(t *testing.T) {
-	p := NewPipeline(setupPipelineTestDB(t), zap.NewNop())
+	p := NewPipeline(setupPipelineTestDB(t), zap.NewNop(), nil)
 	ctx := context.Background()
 
 	if err := p.CreateTask(ctx, &model.PublishTask{Type: model.PublishTaskTypeManual, SourceSiteID: 1}); err != nil {
@@ -91,7 +91,7 @@ func TestPipeline_ListTasks(t *testing.T) {
 }
 
 func TestPipeline_CandidateCRUD(t *testing.T) {
-	p := NewPipeline(setupPipelineTestDB(t), zap.NewNop())
+	p := NewPipeline(setupPipelineTestDB(t), zap.NewNop(), nil)
 	ctx := context.Background()
 
 	candidate := &model.PublishCandidate{
@@ -128,7 +128,7 @@ func TestPipeline_CandidateCRUD(t *testing.T) {
 }
 
 func TestPipeline_CheckEligibility(t *testing.T) {
-	p := NewPipeline(setupPipelineTestDB(t), zap.NewNop())
+	p := NewPipeline(setupPipelineTestDB(t), zap.NewNop(), nil)
 
 	tests := []struct {
 		name    string
@@ -161,7 +161,7 @@ func TestPipeline_CheckEligibility(t *testing.T) {
 }
 
 func TestPipeline_CheckEligibility_HR(t *testing.T) {
-	p := NewPipeline(setupPipelineTestDB(t), zap.NewNop())
+	p := NewPipeline(setupPipelineTestDB(t), zap.NewNop(), nil)
 
 	normal := &model.PublishCandidate{TorrentName: "Movie.2024.1080p.BluRay", HasHR: false}
 	ok, _ := p.CheckPublishEligibility(context.Background(), normal, "target")
@@ -180,7 +180,7 @@ func TestPipeline_CheckEligibility_HR(t *testing.T) {
 }
 
 func TestPipeline_DeleteCandidate(t *testing.T) {
-	p := NewPipeline(setupPipelineTestDB(t), zap.NewNop())
+	p := NewPipeline(setupPipelineTestDB(t), zap.NewNop(), nil)
 	ctx := context.Background()
 
 	if err := p.CreateCandidate(ctx, &model.PublishCandidate{
@@ -201,7 +201,7 @@ func TestPipeline_DeleteCandidate(t *testing.T) {
 }
 
 func TestPipeline_ResultCRUD(t *testing.T) {
-	p := NewPipeline(setupPipelineTestDB(t), zap.NewNop())
+	p := NewPipeline(setupPipelineTestDB(t), zap.NewNop(), nil)
 	ctx := context.Background()
 
 	if err := p.CreateCandidate(ctx, &model.PublishCandidate{
@@ -227,7 +227,7 @@ func TestPipeline_ResultCRUD(t *testing.T) {
 }
 
 func TestPipeline_GetTask_NotFound(t *testing.T) {
-	p := NewPipeline(setupPipelineTestDB(t), zap.NewNop())
+	p := NewPipeline(setupPipelineTestDB(t), zap.NewNop(), nil)
 	_, err := p.GetTask(context.Background(), 999)
 	if err == nil {
 		t.Error("expected error for non-existent task")
@@ -235,7 +235,7 @@ func TestPipeline_GetTask_NotFound(t *testing.T) {
 }
 
 func TestPipeline_GetCandidate_NotFound(t *testing.T) {
-	p := NewPipeline(setupPipelineTestDB(t), zap.NewNop())
+	p := NewPipeline(setupPipelineTestDB(t), zap.NewNop(), nil)
 	_, err := p.GetCandidate(context.Background(), 999)
 	if err == nil {
 		t.Error("expected error for non-existent candidate")
@@ -243,7 +243,7 @@ func TestPipeline_GetCandidate_NotFound(t *testing.T) {
 }
 
 func TestPipeline_OnTorrents_Empty(t *testing.T) {
-	p := NewPipeline(setupPipelineTestDB(t), zap.NewNop())
+	p := NewPipeline(setupPipelineTestDB(t), zap.NewNop(), nil)
 	err := p.OnTorrents(context.Background(), []model.TorrentEvent{})
 	if err != nil {
 		t.Fatalf("empty events: %v", err)
@@ -251,7 +251,7 @@ func TestPipeline_OnTorrents_Empty(t *testing.T) {
 }
 
 func TestPipeline_ListTasks_Pagination(t *testing.T) {
-	p := NewPipeline(setupPipelineTestDB(t), zap.NewNop())
+	p := NewPipeline(setupPipelineTestDB(t), zap.NewNop(), nil)
 	ctx := context.Background()
 	for i := 0; i < 5; i++ {
 		if err := p.CreateTask(ctx, &model.PublishTask{Type: model.PublishTaskTypeAuto, SourceSiteID: uint(i + 1)}); err != nil {
@@ -271,7 +271,7 @@ func TestPipeline_ListTasks_Pagination(t *testing.T) {
 }
 
 func TestPipeline_DeleteTask(t *testing.T) {
-	p := NewPipeline(setupPipelineTestDB(t), zap.NewNop())
+	p := NewPipeline(setupPipelineTestDB(t), zap.NewNop(), nil)
 	ctx := context.Background()
 	if err := p.CreateTask(ctx, &model.PublishTask{Type: model.PublishTaskTypeManual, SourceSiteID: 1}); err != nil {
 		t.Fatalf("create task: %v", err)
@@ -284,7 +284,7 @@ func TestPipeline_DeleteTask(t *testing.T) {
 }
 
 func TestPipeline_MarkDownloadCompleted(t *testing.T) {
-	p := NewPipeline(setupPipelineTestDB(t), zap.NewNop())
+	p := NewPipeline(setupPipelineTestDB(t), zap.NewNop(), nil)
 	ctx := context.Background()
 	if err := p.CreateCandidate(ctx, &model.PublishCandidate{
 		SourceSite: "s1", SourceTorrentID: "t1", InfoHash: "ih1",
@@ -305,7 +305,7 @@ func TestPipeline_MarkDownloadCompleted(t *testing.T) {
 }
 
 func TestPipeline_UpdateCandidateStatus(t *testing.T) {
-	p := NewPipeline(setupPipelineTestDB(t), zap.NewNop())
+	p := NewPipeline(setupPipelineTestDB(t), zap.NewNop(), nil)
 	ctx := context.Background()
 
 	if err := p.CreateCandidate(ctx, &model.PublishCandidate{
@@ -367,7 +367,7 @@ func TestParseTargetSites(t *testing.T) {
 }
 
 func TestPipeline_ListResults_Empty(t *testing.T) {
-	p := NewPipeline(setupPipelineTestDBWithGroups(t), zap.NewNop())
+	p := NewPipeline(setupPipelineTestDBWithGroups(t), zap.NewNop(), nil)
 	ctx := context.Background()
 
 	results, err := p.ListResults(ctx, 999, 10)
@@ -381,7 +381,7 @@ func TestPipeline_ListResults_Empty(t *testing.T) {
 
 func TestPipeline_SetSiteProvider(t *testing.T) {
 	db := setupPipelineTestDBWithGroups(t)
-	p := NewPipeline(db, zap.NewNop())
+	p := NewPipeline(db, zap.NewNop(), nil)
 	p.SetSiteProvider(nil)
 	if p.siteProvider != nil {
 		t.Error("expected siteProvider to be nil")
@@ -399,7 +399,7 @@ func setupPipelineTestDBWithMappings(t *testing.T) *gorm.DB {
 
 func TestPipeline_mapFieldValues(t *testing.T) {
 	db := setupPipelineTestDBWithMappings(t)
-	p := NewPipeline(db, zap.NewNop())
+	p := NewPipeline(db, zap.NewNop(), nil)
 	ctx := context.Background()
 
 	mappings := []model.SiteFieldMapping{
@@ -439,7 +439,7 @@ func TestPipeline_mapFieldValues(t *testing.T) {
 
 func TestPipeline_mapFieldValues_NoMappings(t *testing.T) {
 	db := setupPipelineTestDBWithMappings(t)
-	p := NewPipeline(db, zap.NewNop())
+	p := NewPipeline(db, zap.NewNop(), nil)
 	ctx := context.Background()
 
 	fields := map[string]string{
@@ -478,7 +478,7 @@ func TestExtractTMDBID(t *testing.T) {
 
 func TestPipeline_SetCompletionWatcher(t *testing.T) {
 	db := setupPipelineTestDB(t)
-	p := NewPipeline(db, zap.NewNop())
+	p := NewPipeline(db, zap.NewNop(), nil)
 	p.SetCompletionWatcher(nil)
 	if p.completionWatcher != nil {
 		t.Error("expected completionWatcher to be nil")
@@ -487,7 +487,7 @@ func TestPipeline_SetCompletionWatcher(t *testing.T) {
 
 func TestPipeline_SetNotifyService(t *testing.T) {
 	db := setupPipelineTestDB(t)
-	p := NewPipeline(db, zap.NewNop())
+	p := NewPipeline(db, zap.NewNop(), nil)
 	p.SetNotifyService(nil)
 	if p.notifyService != nil {
 		t.Error("expected notifyService to be nil")
@@ -496,7 +496,7 @@ func TestPipeline_SetNotifyService(t *testing.T) {
 
 func TestPipeline_Update(t *testing.T) {
 	db := setupPipelineTestDB(t)
-	p := NewPipeline(db, zap.NewNop())
+	p := NewPipeline(db, zap.NewNop(), nil)
 	ctx := context.Background()
 
 	task := &model.PublishTask{Type: model.PublishTaskTypeManual, SourceSiteID: 1}

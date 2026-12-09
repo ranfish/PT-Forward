@@ -47,7 +47,7 @@ func newFinalizeProbeEnv(t *testing.T) *PublishTorrentsHandler {
 	if err := model.AutoMigrate(db); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
-	pipe := publish.NewPipeline(db, zap.NewNop())
+	pipe := publish.NewPipeline(db, zap.NewNop(), nil)
 	return &PublishTorrentsHandler{
 		db:       db,
 		logger:   zap.NewNop(),

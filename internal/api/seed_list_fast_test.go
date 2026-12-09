@@ -157,7 +157,7 @@ func itemProjection(items []map[string]interface{}) []string {
 func TestSeedListFastPathEquivalence(t *testing.T) {
 	env := setupTestEnv(t)
 	seedFastFixture(t, env)
-	h := NewPublishTorrentsHandler(context.Background(), env.db, zap.NewNop(), publish.NewPipeline(env.db, zap.NewNop()))
+	h := NewPublishTorrentsHandler(context.Background(), env.db, zap.NewNop(), publish.NewPipeline(env.db, zap.NewNop(), nil))
 
 	// §59.601 H 簇 heal 落库验证：辅种形态幸存空值行（fh0000·无 meta）
 	// +旧行 meta（fh0001·reviewed）→ heal 扩簇物化=簇状态 reviewed
@@ -216,7 +216,7 @@ func TestSeedListFastPathEquivalence(t *testing.T) {
 func TestSeedListFastPathPagination(t *testing.T) {
 	env := setupTestEnv(t)
 	seedFastFixture(t, env)
-	h := NewPublishTorrentsHandler(context.Background(), env.db, zap.NewNop(), publish.NewPipeline(env.db, zap.NewNop()))
+	h := NewPublishTorrentsHandler(context.Background(), env.db, zap.NewNop(), publish.NewPipeline(env.db, zap.NewNop(), nil))
 
 	// heal 先行（把 F0/G0 落库——分页面对 heal 后态·确定性）
 	if _, total := runSeedListPath(t, h, true, fastTestQ(nil)); total == 0 {
@@ -261,7 +261,7 @@ func TestSeedListFastPathPagination(t *testing.T) {
 func TestSeedListFastPathEmptyCountSemantics(t *testing.T) {
 	env := setupTestEnv(t)
 	seedFastFixture(t, env)
-	h := NewPublishTorrentsHandler(context.Background(), env.db, zap.NewNop(), publish.NewPipeline(env.db, zap.NewNop()))
+	h := NewPublishTorrentsHandler(context.Background(), env.db, zap.NewNop(), publish.NewPipeline(env.db, zap.NewNop(), nil))
 	ctx := context.Background()
 
 	// pending+空值=A6+D0/E0/F0/G0/H0=11（幸存 pending 8+空值 3——fold01

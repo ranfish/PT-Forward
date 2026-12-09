@@ -581,26 +581,40 @@ func (p *Provider) queryCspt(ctx context.Context, endpoint, token, query string)
 }
 
 func (p *Provider) getCache(ctx context.Context, query string) (*model.PTGenCache, error) {
+	// §59.656 刀1 回归修复：0=永不清=永不过期——跳过 TTL 判定
+	// 〔原实现反转了语义：0 → ErrRecordNotFound = 永远 miss——完全反了〕
+	neverExpires := false
 	days := p.cacheMaxDays
 	if p.settingsRepo != nil {
 		if v, err := p.settingsRepo.Get(ctx, "data_cleanup_ptgen_cache_days"); err == nil && v != "" {
 			if d, pErr := strconv.Atoi(v); pErr == nil {
 				if d == 0 {
-					return nil, gorm.ErrRecordNotFound // 0=永不过期→永远不命中（走外部 fetch）
+					neverExpires = true // 0=永不清——缓存永远有效
+				} else if d > 0 {
+					days = d
 				}
-				days = d
 			}
 		}
 	}
-	if days <= 0 {
+	if days <= 0 && !neverExpires {
 		days = defaultPTGenCacheDays
 	}
 	var cache model.PTGenCache
-	err := p.db.WithContext(ctx).
-		Where("query_key = ? AND updated_at > ?", query, time.Now().AddDate(0, 0, -days)).
-		First(&cache).Error
-	if err != nil {
-		return nil, err
+	if neverExpires {
+		// 永不过期：只按 query_key 查·不带 TTL 条件
+		err := p.db.WithContext(ctx).
+			Where("query_key = ?", query).
+			First(&cache).Error
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		err := p.db.WithContext(ctx).
+			Where("query_key = ? AND updated_at > ?", query, time.Now().AddDate(0, 0, -days)).
+			First(&cache).Error
+		if err != nil {
+			return nil, err
+		}
 	}
 	return &cache, nil
 }

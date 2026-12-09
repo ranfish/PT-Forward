@@ -55,7 +55,7 @@ func TestE2E_RSSToSeedingRecord(t *testing.T) {
 	require.NoError(t, db.Create(sub).Error)
 
 	seedingEng := seeding.NewEngine(db, nopLogger())
-	publishPipeline := publish.NewPipeline(db, nopLogger())
+	publishPipeline := publish.NewPipeline(db, nopLogger(), nil)
 
 	mockSiteProvider := &mocks.SiteInfoProvider{
 		GetSiteInfoFn: func(ctx context.Context, siteName string) (*model.SiteInfo, error) {

@@ -58,7 +58,7 @@ func TestPipelineIntegration_FilterReject(t *testing.T) {
 	if err := seedingEngine.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	publishPipeline := publish.NewPipeline(db, logger)
+	publishPipeline := publish.NewPipeline(db, logger, nil)
 
 	dispatcher := event.NewDispatcher(logger)
 	dispatcher.Register("rss_new", seedingEngine)
