@@ -2,7 +2,7 @@
 
 - **状态**：**初审完成（2026-12-04）——已复核补强，待开发整改；仅代码精读与文档审计，未改生产代码**
 - **日期**：2026-12-04
-- **基线**：`3222d024`（初审）；`d8cb825f`（复核补强，`main`，本地工作区）
+- **基线**：`3222d024`（初审）；`d8cb825f`（复核补强，`main`，本地工作区）；`58f09e3f`（2026-12-09 最新代码复核对齐，v0.0.1834-1）
 - **审计范围**：CloudFP 配置/测试/状态 API、CloudFP service（远端 lookup/report/contribute、熔断、鉴权头）、指纹仓库与指纹 API（作为 CloudFP/绕过能力的数据面）。
 - **审计方法**：只读精读 + 代码实证；未运行测试、未实机访问云端指纹服务、未改生产代码。
 - **不纳入（仅记依赖）**：辅种/发布链如何消费 CloudFP 结果做“绕过/复用”决策的完整业务策略、前端 CloudFP/指纹页面、云端 PT-IDX 服务端实现。
@@ -102,3 +102,15 @@
 - 未审辅种/发布链中 CloudFP 查询结果如何影响“绕过/跳过”决策的完整策略。
 - 未审指纹计算（bencode/compute）算法正确性与性能。
 - 未做大批量 lookup/contribute/delete 的压力验证。
+
+## 8. 最新代码复核对齐（2026-12-09，基线 `58f09e3f`，v0.0.1834-1）
+
+| 编号 | 最新状态 | 当前证据 |
+|---|---|---|
+| V-01 | **仍存在** | `router.go:596-602` CloudFP 仍 `chain(rateLimitMW, ...)`；`cloud_fp_handler.go` 全文件仍无 `auditLog`，config 保存/测试仍无变更追溯。 |
+| V-02 | **仍存在** | `cloud_fp_handler.go:57-88` token 仍仅掩码回显、`***` 保留旧值；`:107-121` 测试仍把真实 token 作 Bearer 发往配置的 `BaseURL`；`cloudfp/service.go` 后续请求同款。 |
+| V-03 | **仍存在** | `cloudfp/service.go:190` 仍 `url := baseURL + path` 直接请求；`reload` 仍只设 timeout，无 `ValidatePublicURL`/scheme/内网限制；`cloud_fp_handler.go` 更新配置亦无 URL 校验。 |
+| V-04 | **仍存在** | `router.go:604-606` 指纹接口仍 `rateLimitMW`；`fingerprint_handler.go:133-140` 删除仍不检查 `RowsAffected`，`:142-149` 清缓存；全文件无 `auditLog`。 |
+| V-05 | **仍存在** | `fingerprint_handler.go:141` 仍 `Where("1 = 1").Delete(&model.SearchCache{})` 全表清理，无范围参数/确认/审计。 |
+
+**结论**：V-01~V-05 全部仍成立，无已修复项。本轮仅文档对齐，未改生产代码。
