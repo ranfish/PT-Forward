@@ -535,6 +535,12 @@ func (h *RSSHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 	if cron == "" {
 		cron = "*/5 * * * *"
 	}
+	// §59.659 审计67 V-04: cron 写入口校验——无法识别形态在 engine
+	// 静默回退默认 5m（「0 3 * * *」实际每 5 分钟抓）
+	if !rss.ValidFetchCron(cron) {
+		Error(w, http.StatusBadRequest, 13004, "抓取周期格式不合法（引擎仅支持「*/N * * * *」或「* * * * *」分钟级形态）")
+		return
+	}
 
 	sub := model.RSSSubscription{
 		Name:     req.Name,
@@ -692,6 +698,11 @@ func (h *RSSHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		sub.SiteName = *req.SiteName
 	}
 	if req.Cron != nil {
+		// §59.659 审计67 V-04: 更新路径同款校验（原可写任意字符串）
+		if !rss.ValidFetchCron(*req.Cron) {
+			Error(w, http.StatusBadRequest, 13004, "抓取周期格式不合法（引擎仅支持「*/N * * * *」或「* * * * *」分钟级形态）")
+			return
+		}
 		sub.Cron = *req.Cron
 	}
 	if req.ClientUID != nil {
@@ -888,9 +899,12 @@ func (h *RSSHandler) handleTrigger(w http.ResponseWriter, r *http.Request, idStr
 
 	h.logger.Info("rss subscription triggered", zap.String("id", idStr))
 	auditLog(r, "rss", "trigger", "subscription", idStr, sub.Name, "success")
+	// §59.659 审计67 V-01: 语义修正——Trigger 异步启动即返回（§59.345
+	// 有意脱离请求生命周期·15min 后台预算）·原「已完成」误导用户以为
+	// 同步完成
 	Success(w, map[string]interface{}{
 		"triggered": true,
-		"message":   "RSS 抓取已完成",
+		"message":   "已触发（后台异步执行·结果见抓取日志）",
 	})
 }
 
@@ -934,6 +948,13 @@ func (h *RSSHandler) handleSetPause(w http.ResponseWriter, r *http.Request, idSt
 		action = "已暂停"
 	}
 	h.logger.Info("rss subscription "+action, zap.String("name", sub.Name))
+	// §59.659 审计67 V-03: pause/resume 补审计（原 create/update/delete/
+	// trigger 有审计·此两操作遗漏——订阅启停影响抓取行为不可追溯）
+	auditAction := "resume"
+	if paused {
+		auditAction = "pause"
+	}
+	auditLog(r, "rss", auditAction, "subscription", idStr, sub.Name, "success")
 	Success(w, map[string]interface{}{
 		"paused": paused,
 	})
@@ -968,7 +989,10 @@ func (h *RSSHandler) handleDryrun(w http.ResponseWriter, r *http.Request, idStr 
 	result, err := h.engine.DryRun(ctx, sub)
 	if err != nil {
 		h.logger.Warn("dryrun failed, falling back to seen list", zap.Uint("subId", uint(id)), zap.Error(err))
-		seen, seenErr := h.repo.ListSeenBySite(r.Context(), sub.SiteName, time.Time{})
+		// §59.659 审计67 V-02: 订阅级 seen（原 ListSeenBySite 站点级——
+		// DryRun 失败回退面跨订阅泄露同站其他订阅的历史种子信息·仓库
+		// 本有 ListSeenBySubscription 未用）
+		seen, seenErr := h.repo.ListSeenBySubscription(r.Context(), fmt.Sprintf("%d", sub.ID), 200)
 		if seenErr != nil {
 			Error(w, http.StatusInternalServerError, 50000, "查询种子记录失败")
 			return
@@ -1024,6 +1048,9 @@ func (h *RSSHandler) handleUpdateRules(w http.ResponseWriter, r *http.Request, i
 	}
 
 	h.logger.Info("subscription rules updated", zap.String("id", idStr))
+	// §59.659 审计67 V-03: 规则更新补审计（Accept/Reject 规则集变更
+	// 直接改变订阅筛选行为——不可追溯则排障无凭）
+	auditLog(r, "rss", "update_rules", "subscription", idStr, sub.Name, "success")
 	Success(w, map[string]interface{}{
 		"acceptRuleIds": req.AcceptRuleIDs,
 		"rejectRuleIds": req.RejectRuleIDs,
@@ -1072,6 +1099,9 @@ func (h *RSSHandler) handleClearSeen(w http.ResponseWriter, r *http.Request, idS
 		zap.Uint("subscription_id", sub.ID),
 		zap.Int("requested", len(req.TorrentIDs)),
 		zap.Int64("cleared", cleared))
+	// §59.659 审计67 V-03: 清除 seen 补审计（重派发面——清后种子会
+	// 重新进入筛选/推送链·误清可造成重复推送不可追溯）
+	auditLog(r, "rss", "clear_seen", "subscription", idStr, sub.Name, "success")
 
 	Success(w, map[string]interface{}{
 		"cleared": cleared,

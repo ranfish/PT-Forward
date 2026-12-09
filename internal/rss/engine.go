@@ -1154,6 +1154,42 @@ func parseCronInterval(cron string) time.Duration {
 	return defaultFetchInterval
 }
 
+// ValidFetchCron §59.659 审计67 V-04: cron 写入口校验单点——engine 的
+// parseCronInterval 只识别「空〔默认 5m〕/ 5 字段且分钟域 */N 或 * 且
+// 其余域 *」形态，其余静默回退默认 5m（用户写 "0 3 * * *" 以为每天
+// 3 点、实际每 5 分钟抓——配置值与执行频率不一致）。写入口（订阅
+// 创建/更新）据此拒绝；严格形态=存储值与执行频率一致（其余域非 *
+// 也会被引擎忽略——一并拒）。
+func ValidFetchCron(cron string) bool {
+	if cron == "" {
+		return true
+	}
+	parts := splitCron(cron)
+	if len(parts) != 5 {
+		return false
+	}
+	if parts[0] != "*" && !isSlashNField(parts[0]) {
+		return false
+	}
+	for _, p := range parts[1:] {
+		if p != "*" {
+			return false
+		}
+	}
+	return true
+}
+
+func isSlashNField(s string) bool {
+	if len(s) < 3 || s[0] != '*' || s[1] != '/' {
+		return false
+	}
+	var n int
+	if _, err := fmt.Sscanf(s, "*/%d", &n); err != nil || n <= 0 {
+		return false
+	}
+	return true
+}
+
 func splitCron(cron string) []string {
 	var parts []string
 	current := ""
