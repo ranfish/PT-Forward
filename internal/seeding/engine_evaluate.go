@@ -8,6 +8,7 @@ import (
 
 	"github.com/ranfish/pt-forward/internal/audit"
 	"github.com/ranfish/pt-forward/internal/companion"
+	"github.com/ranfish/pt-forward/internal/util"
 	"github.com/ranfish/pt-forward/internal/model"
 	rul "github.com/ranfish/pt-forward/internal/rule"
 	"go.uber.org/zap"
@@ -1157,7 +1158,7 @@ func (e *Engine) recordRuleExec(ctx context.Context, rec *model.SeedingTorrentRe
 	// §59.656 刀3：节流——同日同键不 INSERT·UPDATE repeat_count+1
 	// 〔与 ActionExecutor 的 recordExecution 同款——两域统一〕
 	resultStr := map[bool]string{true: "ok", false: "fail"}[ok]
-	today := time.Now().UTC().Truncate(24 * time.Hour)
+	today := util.LocalDayStart(time.Now()) // §59.656 刀3：日界——16 篇 V-01 门禁
 	tomorrow := today.Add(24 * time.Hour)
 
 	var existing model.RuleExecution

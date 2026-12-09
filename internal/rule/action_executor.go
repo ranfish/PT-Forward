@@ -39,6 +39,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/ranfish/pt-forward/internal/companion"
+	"github.com/ranfish/pt-forward/internal/util"
 	"github.com/ranfish/pt-forward/internal/model"
 )
 
@@ -331,7 +332,7 @@ func (e *ActionExecutor) recordExecution(ctx context.Context, in ActionInput, ok
 	// §59.656 刀3：节流——同日同键（info_hash+rule_id+action+result+
 	// task_id）的重复执行不 INSERT 新行·改为 UPDATE repeat_count+1。
 	// 33k/天→~3k/天（10 倍减量·拉锯实验 35 次/颗/天=1 行+count=35）。
-	today := time.Now().UTC().Truncate(24 * time.Hour)
+	today := util.LocalDayStart(time.Now()) // §59.656 刀3：日界——16 篇 V-01 门禁
 	tomorrow := today.Add(24 * time.Hour)
 
 	var existing model.RuleExecution
