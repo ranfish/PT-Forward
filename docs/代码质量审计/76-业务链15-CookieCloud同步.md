@@ -2,7 +2,7 @@
 
 - **状态**：**初审完成（2026-12-04）——已复核补强，待开发整改；仅代码精读与文档审计，未改生产代码**
 - **日期**：2026-12-04
-- **基线**：`452fd46a`（初审）；`e619ea97`（复核补强，`main`，本地工作区）
+- **基线**：`452fd46a`（初审）；`e619ea97`（复核补强，`main`，本地工作区）；`58f09e3f`（2026-12-09 最新代码复核对齐，v0.0.1834-1）
 - **审计范围**：CookieCloud 配置/同步/测试/历史 API、内置推送端（`/cookiecloud/update`、`/cookiecloud/get/:uuid`）、同步服务（远程拉取/本地解密/站点 cookie 写回/周期循环）。
 - **审计方法**：只读精读 + 代码实证；未运行测试、未实机访问 CookieCloud 服务、未改生产代码。
 - **不纳入（仅记依赖）**：站点 cookie 实际登录有效性验证、前端 CookieCloud 页面交互、浏览器插件协议兼容性细节。
@@ -108,3 +108,15 @@
 - 未验证站点 cookie 写入后的实际登录成功率。
 - 未审前端 CookieCloud 页面是否二次暴露 password/encrypted 字段。
 - 未做高频 push、超大 payload、并发同步的压力验证。
+
+## 8. 最新代码复核对齐（2026-12-09，基线 `58f09e3f`，v0.0.1834-1）
+
+| 编号 | 最新状态 | 当前证据 |
+|---|---|---|
+| V-01 | **部分已修** | 写入端已绑定配置行（`cookiecloud/server.go:98-135`：必须存在配置、`mode=builtin`、UUID 匹配才收），数据污染面收窄。**但仍未认证**：`router.go:569-573` `/cookiecloud/update`、`/cookiecloud/get/` 仍直接 `mux.Handle`，无 auth/限流；`server.go:143-166` `handleGet` 仍按任意 uuid 从 store 取回 `encrypted` 密文。 |
+| V-02 | **基本已修（路由保护仍缺）** | `cookiecloud_handler.go:95-101` 已删除明文 `password`，改为 `hasPassword` + `passwordMasked`（§59.645 V-5，复用 `maskSensitiveValue`）；`:189,201` 已补 `auditLog`（update_config/sync）。**仍缺**：`router.go:614` 管理接口仍仅 `rateLimitMW`，未纳入写链路；审计无脱敏 diff。 |
+| V-03 | **仍存在** | `cookiecloud/sync.go:119-121,220-221` 仍 `Update("cookie","cookieStr")` 明文写入站点表；同步链仍无审计/脱敏控制。 |
+| V-04 | **仍存在** | `cookiecloud/sync.go:62` 仍 `if saveErr := s.db.Save(history).Error; err != nil`（误用外层 `err`，`saveErr` 未参与判断）；`:74,176,184,192,235` 仍有多处 `Save` 未检查错误；`server.go:129-130` `Update("last_encrypted",...)` 仍不检查错误。 |
+| V-05 | **仍存在** | `cookiecloud_handler.go:119` 仍保留“trusted input, skip SSRF validation”；`client.go` 拉取仍直接使用配置 URL，无 scheme/私网/metadata 限制。 |
+
+**结论**：V-02 的明文回显已修（改掩码）且补审计；V-01 写入端已做配置绑定但读取端仍匿名暴露；V-03/V-04/V-05 仍成立。管理接口写链路保护、sync 错误检查、SSRF 边界仍待整改。本轮仅文档对齐，未改生产代码。
