@@ -114,7 +114,9 @@ func TestBatchReviewClusterResolution(t *testing.T) {
 	db.Create(&model.TorrentSnapshot{Hash: "othhash000000000000000000000000000000000", ClientUID: 2, SavePath: "/v", Name: "o", Progress: 1})
 	db.Create(&model.TorrentMetadata{InfoHash: "othhash000000000000000000000000000000000", SiteName: "丙站", Title: "o", Reviewed: false})
 
-	body := `{"info_hashes":["rephash000000000000000000000000000000000"],"reviewed":true}`
+	// §59.661 审计69 V-03: 预期变更——batchReview 补逐项门槛（本簇 meta
+	// 缺字段·测试本意=hash→簇解析→ids·force 逃生门保语义）
+	body := `{"info_hashes":["rephash000000000000000000000000000000000"],"reviewed":true,"force":true}`
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/publish/seed-data/batch-review", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()

@@ -461,6 +461,16 @@ func extractChineseFromSubtitle(subtitle string) string {
 
 // BusyTaskDesc §59.281: 运行中长任务描述（""=空闲）——OTA 退出门控消费。
 func (h *PublishTorrentsHandler) BusyTaskDesc() string {
+	// §59.661 审计69 V-05: 重建任务纳入 OTA 门控（原批量获取/站点批量
+	// 两任务防腰斩·recompute 活跃时退出口径一致——长任务统一治理面）
+	h.recompute.mu.Lock()
+	if h.recompute.active {
+		n := fmt.Sprintf("%d/%d", h.recompute.done, h.recompute.total)
+		h.recompute.mu.Unlock()
+		return "重建任务 " + n
+	}
+	h.recompute.mu.Unlock()
+
 	h.batchFetch.mu.Lock()
 	if h.batchFetch.active {
 		n := fmt.Sprintf("%d/%d", h.batchFetch.done, h.batchFetch.total)
@@ -729,7 +739,17 @@ func detailSourceHasMusic(detailSourceJSON string) bool {
 // （单源自足：乌托邦 desc 天然空）。免影视 9 字段（screenshots/mediainfo/
 // resolution/video_codec/release_group 音乐种天然没有——生产实证音乐种
 // 恒 review 不了→MDP 入口被挡死）。
+// §59.661 审计69: 包级提升（checkMetadataRequiredFields）——MetadataHandler/
+// saveSeedData/batchReview 复用（原仅本 handler 方法·手工更新链无门槛）。
+// 方法保留薄包装（既有四调用点零改动）。
 func (h *PublishTorrentsHandler) checkRequiredFields(meta *model.TorrentMetadata, isMusicSeed bool) []string {
+	return checkMetadataRequiredFields(meta, isMusicSeed, h.sourceDetector != nil)
+}
+
+// checkMetadataRequiredFields §59.661 审计69: 包级形态（hasDetector=制作组
+// 解析门——发布链原 h.sourceDetector!=nil 语义·无 handler 依赖调用方传
+// true 走严格口径）。
+func checkMetadataRequiredFields(meta *model.TorrentMetadata, isMusicSeed bool, hasDetector bool) []string {
 	var missing []string
 	if meta.Title == "" {
 		missing = append(missing, "title")
@@ -775,7 +795,7 @@ func (h *PublishTorrentsHandler) checkRequiredFields(meta *model.TorrentMetadata
 		missing = append(missing, "audio_codec")
 	}
 	// 制作组从标题解析
-	if h.sourceDetector != nil {
+	if hasDetector {
 		if g := publish.ExtractGroupName(meta.Title); g == "" {
 			missing = append(missing, "release_group")
 		}

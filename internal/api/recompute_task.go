@@ -26,6 +26,9 @@ type recomputeState struct {
 	finishedAt    time.Time
 	finished      bool
 	error         string
+	// §59.661 审计69 V-04: 失败样本（有界 20——原仅日志+计数·排障需翻
+	// 日志；进度接口回传样本清单受控可查）
+	failSamples []map[string]interface{}
 }
 
 // handleRecomputeProfilesTask POST /publish/seeds/recompute-profiles-task?site=X
@@ -51,7 +54,10 @@ func (h *PublishTorrentsHandler) handleRecomputeProfilesTask(w http.ResponseWrit
 	}
 	if err := q.Find(&rows).Error; err != nil {
 		h.recompute.mu.Unlock()
-		Error(w, http.StatusInternalServerError, 50000, "查询失败: "+err.Error())
+		// §59.661 审计69 V-04: 错误归一化（原文仅日志——原 err.Error()
+		// 直拼回传=内部信息暴露面）
+		h.logger.Error("recompute rows query failed", zap.Error(err))
+		Error(w, http.StatusInternalServerError, 50000, "查询失败（详情见服务端日志）")
 		return
 	}
 	h.recompute.active = true
@@ -61,10 +67,14 @@ func (h *PublishTorrentsHandler) handleRecomputeProfilesTask(w http.ResponseWrit
 	h.recompute.failed = 0
 	h.recompute.finished = false
 	h.recompute.error = ""
+	h.recompute.failSamples = nil
 	h.recompute.startedAt = time.Now()
 	h.recompute.mu.Unlock()
 
 	go h.runRecomputeTask(rows)
+	// §59.661 审计69 V-04: 重建任务启动审计（detail=规模+站点过滤）
+	auditLog(r, "seeds", "recompute_start", "torrent", "",
+		fmt.Sprintf(`{"total":%d,"site":%q}`, len(rows), site), "success")
 	Success(w, map[string]interface{}{"message": "已开始", "total": len(rows)})
 }
 
@@ -77,6 +87,7 @@ func (h *PublishTorrentsHandler) handleRecomputeProgress(w http.ResponseWriter, 
 		"total":          h.recompute.total,
 		"done":           h.recompute.done,
 		"failed":         h.recompute.failed,
+		"fail_samples":   h.recompute.failSamples, // §59.661 审计69 V-04: 受控失败样本（有界 20）
 		"stop_requested": h.recompute.stopRequested,
 		"finished":       h.recompute.finished,
 		"error":          h.recompute.error,
@@ -89,7 +100,10 @@ func (h *PublishTorrentsHandler) handleRecomputeProgress(w http.ResponseWriter, 
 func (h *PublishTorrentsHandler) handleRecomputeCancel(w http.ResponseWriter, r *http.Request) {
 	h.recompute.mu.Lock()
 	h.recompute.stopRequested = true
+	// §59.661 审计69 V-04: 停止审计（detail=停止时进度）
+	detail := fmt.Sprintf(`{"done":%d,"total":%d}`, h.recompute.done, h.recompute.total)
 	h.recompute.mu.Unlock()
+	auditLog(r, "seeds", "recompute_cancel", "torrent", "", detail, "success")
 	Success(w, map[string]interface{}{"message": "停止请求已接受——当前行完成后终止"})
 }
 
@@ -123,6 +137,22 @@ func (h *PublishTorrentsHandler) runRecomputeTask(rows []model.TorrentMetadata) 
 			continue
 		}
 		h.recomputeRow(ctx, m, mi)
+	}
+	// §59.661 审计69 V-05: 任务尾物化重算——recompute 改写 reassembled_*
+	// 与技术平铺列（title 等可变必填字段的派生源）·字段完整性是 classify
+	// 输入·原不重算=状态可能滞留旧值。分批（500）reclassify 全量影响 hash。
+	hashes := make([]string, 0, len(rows))
+	for _, m := range rows {
+		hashes = append(hashes, m.InfoHash)
+	}
+	for i := 0; i < len(hashes); i += 500 {
+		end := i + 500
+		if end > len(hashes) {
+			end = len(hashes)
+		}
+		if rerr := h.reclassifySnapshots(ctx, "hash IN ?", hashes[i:end]); rerr != nil && h.logger != nil {
+			h.logger.Warn("reclassify after recompute batch failed", zap.Error(rerr))
+		}
 	}
 	h.recompute.mu.Lock()
 	h.finishRecompute()
@@ -178,6 +208,14 @@ func (h *PublishTorrentsHandler) recomputeRow(ctx context.Context, m model.Torre
 		h.recompute.mu.Lock()
 		h.recompute.failed++
 		h.recompute.done++
+		// §59.661 审计69 V-04: 失败样本有界采集（进度接口受控回传——
+		// 归一化摘要·原文仅本行日志）
+		if len(h.recompute.failSamples) < 20 {
+			h.recompute.failSamples = append(h.recompute.failSamples, map[string]interface{}{
+				"hash":  m.InfoHash,
+				"error": sanitizeBatchItemErr(err),
+			})
+		}
 		h.recompute.mu.Unlock()
 		return
 	}

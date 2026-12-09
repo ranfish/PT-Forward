@@ -221,6 +221,11 @@ func (h *MetadataHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		Tags         string `json:"tags"`
 		Description  string `json:"description"`
 		Screenshots  string `json:"screenshots"`
+		// §59.661 审计69 V-01: 审核语义对齐种子 PUT（§59.247——保存≠审核·
+		// 显式审核走 9 字段门槛）。原无条件强制 reviewed=true——缺字段素材
+		// 可被通用接口直标已审（绕过种子链门槛·口径不对称）。nil=不碰。
+		Reviewed *bool `json:"reviewed"`
+		Force    bool  `json:"force"`
 	}
 	if !decodeJSONBody(w, r, &req) {
 		return
@@ -230,8 +235,49 @@ func (h *MetadataHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// §59.661 审计69 V-01: 显式审核前置门槛——按「现有行+请求覆盖」形态
+	// 校验必填（与种子 PUT 同一 checkMetadataRequiredFields 单点）；
+	// 创建分支按构造行校验。取消审核（false）无需门槛。
+	if req.Reviewed != nil && *req.Reviewed {
+		merged := &model.TorrentMetadata{
+			Title:        req.Title,
+			Subtitle:     req.Subtitle,
+			Description:  req.Description,
+			Screenshots:  req.Screenshots,
+		}
+		var existing model.TorrentMetadata
+		eq := h.db.WithContext(r.Context()).Where("info_hash = ?", req.InfoHash)
+		if req.SiteName != "" {
+			eq = eq.Where("site_name = ?", req.SiteName)
+		}
+		if err := eq.First(&existing).Error; err == nil {
+			// 空值不覆盖语义（§59.89 同款）——请求空字段沿用现有值
+			if merged.Title == "" {
+				merged.Title = existing.Title
+			}
+			if merged.Subtitle == "" {
+				merged.Subtitle = existing.Subtitle
+			}
+			if merged.Description == "" {
+				merged.Description = existing.Description
+			}
+			if merged.Screenshots == "" {
+				merged.Screenshots = existing.Screenshots
+			}
+			merged.Poster = existing.Poster
+			merged.MediaInfo = existing.MediaInfo
+			merged.SourceMediaInfo = existing.SourceMediaInfo
+			merged.BDInfo = existing.BDInfo
+			merged.Resolution = existing.Resolution
+			merged.DetailSourceJSON = existing.DetailSourceJSON
+		}
+		if missing := checkMetadataRequiredFields(merged, detailSourceHasMusic(merged.DetailSourceJSON), true); len(missing) > 0 && !req.Force {
+			Error(w, http.StatusBadRequest, 40001, fmt.Sprintf("审核失败：仍缺 %d 个字段: %s（如确认站方源数据未提供·可 force=true 强制审核）", len(missing), strings.Join(missing, ", ")))
+			return
+		}
+	}
+
 	updates := map[string]interface{}{
-		"reviewed":     true,
 		"fetch_source": "manual",
 		"updated_at":   time.Now(),
 	}
@@ -252,6 +298,11 @@ func (h *MetadataHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Screenshots != "" {
 		updates["screenshots"] = model.NormalizeScreenshotColumn(req.Screenshots) // §59.59 附二: 透传写点归一
+	}
+	// §59.661 审计69 V-01: reviewed 仅显式请求时写（true 已过门槛/取消审
+	// 核 false）·默认不碰（保存≠审核——种子 PUT §59.247 同语义）
+	if req.Reviewed != nil {
+		updates["reviewed"] = *req.Reviewed
 	}
 
 	query := h.db.WithContext(r.Context()).Model(&model.TorrentMetadata{}).
@@ -275,7 +326,7 @@ func (h *MetadataHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 			Tags:         req.Tags,
 			Description:  req.Description,
 			Screenshots:  req.Screenshots,
-			Reviewed:     true,
+			Reviewed:     false, // §59.661 审计69 V-01: 创建默认待审核（显式 req.Reviewed 已过门槛则下移置位）
 			FetchSource:  "manual",
 			FetchedAt:    time.Now(),
 		}
@@ -283,11 +334,21 @@ func (h *MetadataHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 			Error(w, http.StatusInternalServerError, 50000, "创建失败")
 			return
 		}
+		if req.Reviewed != nil && *req.Reviewed {
+			h.db.WithContext(r.Context()).Model(&model.TorrentMetadata{}).
+				Where("id = ?", meta.ID).Update("reviewed", true)
+		}
+	}
+
+	// §59.661 审计69 V-02: 显式审核/取消审核走簇同步（与种子链 §59.93/94
+	// 同一单点——「审核一份数据=审核全簇」；原 /metadata 写行不传播·同簇
+	// 兄弟行 reviewed 分叉）
+	if req.Reviewed != nil {
+		syncClusterReviewedByHashesDB(h.db, h.logger, r.Context(), []string{req.InfoHash}, *req.Reviewed)
 	}
 
 	// §59.660 审计68 V-02: 字段更新/创建后触发物化重算（同 update_type
-	// ——手工修正必须反映到种子状态·reviewed=true 直写更需重算）；
-	// V-03 审计
+	// ——手工修正必须反映到种子状态）；V-03 审计
 	if h.onMetaChanged != nil {
 		h.onMetaChanged(r.Context(), []string{req.InfoHash})
 	}
@@ -320,6 +381,10 @@ func (h *MetadataHandler) handleReview(w http.ResponseWriter, r *http.Request) {
 		Error(w, http.StatusInternalServerError, 50000, "更新失败")
 		return
 	}
+	// §59.661 审计69 V-02: /metadata/review 接入簇同步（原只更新命中行
+	// ——与 seeddata/种子 PUT 的「先簇同步再重算」口径不一致·同簇兄弟行
+	// reviewed 分叉。§59.93「审核一份数据=审核全簇」单点复用）
+	syncClusterReviewedByHashesDB(h.db, h.logger, r.Context(), []string{req.InfoHash}, req.Reviewed)
 	// §59.598 钩②: 审核 meta 变更→重算物化状态
 	if h.onMetaChanged != nil {
 		h.onMetaChanged(r.Context(), []string{req.InfoHash})

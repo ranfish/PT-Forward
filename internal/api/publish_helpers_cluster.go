@@ -114,45 +114,56 @@ func (h *PublishTorrentsHandler) syncClusterReviewedByIDs(ctx context.Context, i
 	h.syncClusterReviewedByHashes(ctx, hashes, reviewed)
 }
 
-// syncClusterReviewedByHashes §59.94: 按 info_hash 批量审核簇同步（去重簇键后逐簇）。
 func (h *PublishTorrentsHandler) syncClusterReviewedByHashes(ctx context.Context, hashes []string, reviewed bool) {
+	syncClusterReviewedByHashesDB(h.db, h.logger, ctx, hashes, reviewed)
+}
+
+// syncClusterReviewedByHashesDB §59.661 审计69 V-02: 包级提升（MetadataHandler
+// 复用——/metadata/review 接入簇同步·审核簇语义全入口单点）。原方法体搬迁。
+func syncClusterReviewedByHashesDB(db *gorm.DB, logger *zap.Logger, ctx context.Context, hashes []string, reviewed bool) {
 	seen := map[clusterKey]bool{}
 	for _, ih := range hashes {
-		ck, ok := clusterKeyOf(h.db, ih)
+		ck, ok := clusterKeyOf(db, ih)
 		if !ok || seen[ck] {
 			continue
 		}
 		seen[ck] = true
-		h.propagateClusterReviewed(ctx, ck.clientUID, ck.savePath, ck.name, ih, reviewed)
+		propagateClusterReviewedDB(db, logger, ctx, ck.clientUID, ck.savePath, ck.name, ih, reviewed)
 	}
 }
 
-// propagateClusterReviewed §59.93: 审核状态簇同步——PUT reviewed 写行后把
-// 簇内全部行同步（同簇数据相同，审核一份数据=审核全簇）。仙履奇缘 54 副本实锤：
-// 编辑行 reviewed=1 其余 53 行=0，列表逐快照行展示时其他快照挂的兄弟行仍 pending。
 func (h *PublishTorrentsHandler) propagateClusterReviewed(ctx context.Context, clientUID uint, savePath, name, selfHash string, reviewed bool) {
-	if h.db == nil || clientUID == 0 || savePath == "" || name == "" {
+	propagateClusterReviewedDB(h.db, h.logger, ctx, clientUID, savePath, name, selfHash, reviewed)
+}
+
+// propagateClusterReviewedDB §59.93/94/605: 审核状态簇同步（包级形态——
+// 同簇数据相同，审核一份数据=审核全簇）。仙履奇缘 54 副本实锤：编辑行
+// reviewed=1 其余 53 行=0，列表逐快照行展示时其他快照挂的兄弟行仍 pending。
+func propagateClusterReviewedDB(db *gorm.DB, logger *zap.Logger, ctx context.Context, clientUID uint, savePath, name, selfHash string, reviewed bool) {
+	if db == nil || clientUID == 0 || savePath == "" || name == "" {
 		return
 	}
 	var siblingHashes []string
-	h.db.WithContext(ctx).Model(&model.TorrentSnapshot{}).
+	db.WithContext(ctx).Model(&model.TorrentSnapshot{}).
 		Where("client_uid = ? AND save_path = ? AND name = ? AND is_hidden = 0 AND hash != ?",
 			clientUID, savePath, name, selfHash).
 		Pluck("hash", &siblingHashes)
 	// §59.605 缺口1: siblingHashes 空不再早退——单 hash 簇形态下同 hash
 	// 异站行仍需同步（覆盖圈 selfHash 分支兜底；空 slice IN 恒假安全）
-	res := h.db.WithContext(ctx).Model(&model.TorrentMetadata{}).
+	res := db.WithContext(ctx).Model(&model.TorrentMetadata{}).
 		// §59.605 缺口1: 覆盖圈含同 hash 异站行（原 `hash != selfHash` 排除致
 		// 同 hash 异站行 reviewed 恒 0——243 Inside Out 青蛙行实证；用户定案
 		// 「种子信息以簇为单位」——reviewed 也是种子信息·与截图覆盖同口径）
 		Where("info_hash IN ? OR info_hash = ?", siblingHashes, selfHash).
 		Update("reviewed", reviewed)
 	if res.Error != nil {
-		h.logger.Error("cluster reviewed propagate failed", zap.Error(res.Error))
+		if logger != nil {
+			logger.Error("cluster reviewed propagate failed", zap.Error(res.Error))
+		}
 		return
 	}
-	if res.RowsAffected > 0 {
-		h.logger.Info("cluster reviewed propagated",
+	if res.RowsAffected > 0 && logger != nil {
+		logger.Info("cluster reviewed propagated",
 			zap.String("hash", selfHash[:min(10, len(selfHash))]),
 			zap.Bool("reviewed", reviewed),
 			zap.Int64("rows", res.RowsAffected))

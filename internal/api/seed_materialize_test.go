@@ -70,8 +70,10 @@ func TestSeedListReviewUpdatesMaterialized(t *testing.T) {
 	})
 	env.db.Where("info_hash = ?", "rev001").First(&meta)
 	// 审核（handleSaveSeedData——含钩②）
+	// §59.661 审计69 V-03: 预期变更——saveSeedData 补 9 字段门槛（本行
+	// 缺 poster/screenshots 等·测试本意=审核钩子链·force 逃生门保语义）
 	w := env.doRequest(http.MethodPut, "/api/v1/publish/seed-data/"+fmt.Sprint(meta.ID),
-		map[string]interface{}{"title": "Rev Test 2020"})
+		map[string]interface{}{"title": "Rev Test 2020", "force": true})
 	if w.Code != http.StatusOK {
 		t.Fatalf("审核 PUT → %d: %s", w.Code, w.Body.String()[:min(200, w.Body.Len())])
 	}

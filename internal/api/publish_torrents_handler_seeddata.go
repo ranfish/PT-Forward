@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -34,8 +35,42 @@ func (h *PublishTorrentsHandler) handleSaveSeedData(w http.ResponseWriter, r *ht
 		Poster      string `json:"poster"`
 		MediaInfo   string `json:"mediainfo"`
 		Tags        string `json:"tags"`
+		// §59.661 审计69 V-03: 保存即审核契约保留但补 9 字段门槛（原固定
+		// reviewed=true 零校验——缺字段素材可被旧编辑链直标已审）；
+		// force=站方源数据未提供的显式逃生门（种子 PUT 同款语义）
+		Force bool `json:"force"`
 	}
 	if !decodeJSONBody(w, r, &req) {
+		return
+	}
+
+	// §59.661 审计69 V-03: 保存前门槛——「现有行+请求覆盖」形态校验
+	var existing model.TorrentMetadata
+	if err := h.db.WithContext(r.Context()).Where("id = ?", id).First(&existing).Error; err != nil {
+		Error(w, http.StatusNotFound, 40400, "记录不存在")
+		return
+	}
+	merged := existing
+	if req.Title != "" {
+		merged.Title = req.Title
+	}
+	if req.Subtitle != "" {
+		merged.Subtitle = req.Subtitle
+	}
+	if req.Description != "" {
+		merged.Description = req.Description
+	}
+	if req.Screenshots != "" {
+		merged.Screenshots = model.NormalizeScreenshotColumn(req.Screenshots)
+	}
+	if req.Poster != "" {
+		merged.Poster = req.Poster
+	}
+	if req.MediaInfo != "" {
+		merged.MediaInfo = req.MediaInfo
+	}
+	if missing := h.checkRequiredFields(&merged, detailSourceHasMusic(merged.DetailSourceJSON)); len(missing) > 0 && !req.Force {
+		Error(w, http.StatusBadRequest, 40001, fmt.Sprintf("审核失败：仍缺 %d 个字段: %s（如确认站方源数据未提供·可 force=true 强制审核）", len(missing), strings.Join(missing, ", ")))
 		return
 	}
 
@@ -81,6 +116,8 @@ func (h *PublishTorrentsHandler) handleSaveSeedData(w http.ResponseWriter, r *ht
 	h.syncClusterReviewedByIDs(context.Background(), []uint{uint(id)}, true)
 	// §59.598 钩②: 保存编辑（含 reviewed=true）→重算物化状态
 	h.reclassifyByMetaIDs(r.Context(), []uint{uint(id)})
+	// §59.661 审计69 V-04: 保存审计（原仅业务日志）
+	auditLog(r, "seeds", "seed_data_save", "torrent", existing.InfoHash, "", "success")
 
 	Success(w, map[string]interface{}{"success": true, "id": id})
 }
@@ -94,6 +131,7 @@ func (h *PublishTorrentsHandler) handleBatchReview(w http.ResponseWriter, r *htt
 		IDs        []uint   `json:"ids"`
 		InfoHashes []string `json:"info_hashes"`
 		Reviewed   bool     `json:"reviewed"`
+		Force      bool     `json:"force"` // §59.661 审计69 V-03: 强制逃生门（种子 PUT 同款）
 	}
 	if !decodeJSONBody(w, r, &req) {
 		return
@@ -130,9 +168,51 @@ func (h *PublishTorrentsHandler) handleBatchReview(w http.ResponseWriter, r *htt
 		Error(w, http.StatusBadRequest, 40001, "ids required")
 		return
 	}
+
+	// §59.661 审计69 V-03: 批量审核补 9 字段门槛（原直接 UPDATE——批量
+	// 把不完整素材标已审）。口径=逐项分类：缺字段项跳过并回报（force=
+	// 站方源数据未提供的显式逃生门）；取消审核（false）无需门槛。
+	reviewIds := ids
+	skippedItems := make([]map[string]interface{}, 0, 8)
+	if req.Reviewed && !req.Force {
+		var metas []model.TorrentMetadata
+		if err := h.db.WithContext(r.Context()).
+			Where("id IN ?", ids).Find(&metas).Error; err != nil {
+			Error(w, http.StatusInternalServerError, 50000, "db error")
+			return
+		}
+		pass := make([]uint, 0, len(metas))
+		for _, m := range metas {
+			missing := h.checkRequiredFields(&m, detailSourceHasMusic(m.DetailSourceJSON))
+			if len(missing) == 0 {
+				pass = append(pass, m.ID)
+				continue
+			}
+			// 同 hash 多行（异站）只报一次
+			dup := false
+			for _, s := range skippedItems {
+				if s["hash"] == m.InfoHash {
+					dup = true
+					break
+				}
+			}
+			if !dup && len(skippedItems) < 20 {
+				skippedItems = append(skippedItems, map[string]interface{}{
+					"hash":    m.InfoHash,
+					"missing": missing,
+				})
+			}
+		}
+		reviewIds = pass
+		if len(reviewIds) == 0 {
+			Error(w, http.StatusBadRequest, 40001, fmt.Sprintf("批量审核被拒：%d 项全部缺必填字段（首个: %s 缺 %s）——补全后重试或 force=true 强制", len(skippedItems), skippedItems[0]["hash"], strings.Join(skippedItems[0]["missing"].([]string), ", ")))
+			return
+		}
+	}
+
 	result := h.db.WithContext(r.Context()).
 		Model(&model.TorrentMetadata{}).
-		Where("id IN ?", ids).
+		Where("id IN ?", reviewIds).
 		Update("reviewed", req.Reviewed)
 	if result.Error != nil {
 		h.logger.Warn("batch review failed", zap.Error(result.Error))
@@ -140,10 +220,17 @@ func (h *PublishTorrentsHandler) handleBatchReview(w http.ResponseWriter, r *htt
 		return
 	}
 	// §59.94: 审核簇同步（公共方法——批量 ID 去重簇键后逐簇传播）
-	h.syncClusterReviewedByIDs(context.Background(), ids, req.Reviewed)
+	h.syncClusterReviewedByIDs(context.Background(), reviewIds, req.Reviewed)
 	// §59.598 钩②: 审核 meta 变更→重算物化状态（reviewed↔pending）
-	h.reclassifyByMetaIDs(r.Context(), ids)
-	Success(w, map[string]interface{}{"updated": result.RowsAffected})
+	h.reclassifyByMetaIDs(r.Context(), reviewIds)
+	// §59.661 审计69 V-04: 批量审核审计（detail=规模+跳过数）
+	auditLog(r, "seeds", "batch_review", "torrent", "",
+		fmt.Sprintf(`{"updated":%d,"reviewed":%v,"skipped":%d}`, result.RowsAffected, req.Reviewed, len(skippedItems)), "success")
+	Success(w, map[string]interface{}{
+		"updated":       result.RowsAffected,
+		"skipped":       len(skippedItems),
+		"skipped_items": skippedItems,
+	})
 }
 
 // backfillRetryInterval §59.599 刀1: count 失败退避重试间隔——包级变量
@@ -369,6 +456,10 @@ func (h *PublishTorrentsHandler) handleBatchDelete(w http.ResponseWriter, r *htt
 	// §59.598 钩③: meta 删除→重算（回 unfetched）
 	h.reclassifyByMetaIDs(r.Context(), req.IDs)
 	Success(w, map[string]interface{}{"deleted": result.RowsAffected})
+	// §59.661 审计69 V-04: 批量删除审计（物化输入清空面——与 68 篇
+	// seed_clear 同语义）
+	auditLog(r, "seeds", "batch_delete", "torrent", "",
+		fmt.Sprintf(`{"deleted":%d}`, result.RowsAffected), "success")
 }
 
 func (h *PublishTorrentsHandler) handleStats(w http.ResponseWriter, r *http.Request) {
