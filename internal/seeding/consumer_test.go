@@ -110,7 +110,7 @@ func setupConfigTestDB(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
-	if err := db.AutoMigrate(&model.SeedingClientConfig{}, &model.DownloadClientConfig{}); err != nil {
+	if err := db.AutoMigrate(&model.SeedingClientConfig{}, &model.SeedingClientConfig{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	return db
@@ -170,7 +170,7 @@ func TestLoadActiveClientConfig(t *testing.T) {
 		db := setupConfigTestDB(t)
 		// 用 map 创建绕过 gorm default:true tag 对 bool 零值的覆盖
 		db.Model(&model.SeedingClientConfig{}).Create(map[string]interface{}{"client_uid": 2, "enabled": false})
-		db.Model(&model.DownloadClientConfig{}).Create(map[string]interface{}{"client_uid": 2, "enabled": false})
+		db.Model(&model.SeedingClientConfig{}).Create(map[string]interface{}{"client_uid": 2, "enabled": false})
 		e := NewEngine(db, zap.NewNop())
 		_, ok := e.LoadActiveClientConfig(context.Background(), 2)
 		if ok {
