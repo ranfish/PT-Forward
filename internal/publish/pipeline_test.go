@@ -340,7 +340,6 @@ func setupPipelineTestDBWithGroups(t *testing.T) *gorm.DB {
 		&model.PublishResultRecord{},
 		&model.PublishGroup{},
 		&model.PublishGroupMember{},
-		&model.PublishGroupStatusHistory{},
 	); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
