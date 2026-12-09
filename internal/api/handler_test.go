@@ -2036,8 +2036,9 @@ func TestScheduler_Reschedule(t *testing.T) {
 	}
 
 	task, _ := env.taskRegistry.Get("test_task_5")
-	if task.Schedule != "*/10 * * * *" {
-		t.Errorf("expected schedule */10 * * * *, got %q", task.Schedule)
+	// §59.658 审计66 V-03: 存实际生效值（normalize 后）——原断言原始输入
+	if task.Schedule != "0 */10 * * * *" {
+		t.Errorf("expected schedule 0 */10 * * * * (normalized), got %q", task.Schedule)
 	}
 }
 

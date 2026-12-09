@@ -220,8 +220,10 @@ func TestRegistry_Reschedule(t *testing.T) {
 		t.Fatal(err)
 	}
 	entry, _ := r.Get("test")
-	if entry.Schedule != "*/10 * * * *" {
-		t.Errorf("expected */10, got %s", entry.Schedule)
+	// §59.658 审计66 V-03: entry 存实际生效值（normalize 后——原存用户
+	// 原始输入·List/Get/API 回显与 cron 实际行为不一致）
+	if entry.Schedule != "0 */10 * * * *" {
+		t.Errorf("expected 0 */10 * * * * (normalized), got %s", entry.Schedule)
 	}
 }
 

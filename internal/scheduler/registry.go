@@ -57,6 +57,9 @@ type Registry struct {
 	ids     map[string]cron.EntryID
 	ctx     context.Context
 	cancel  context.CancelFunc
+	// drainTimeout §59.658 审计66 V-02: Stop 排空超时（默认 30s·
+	// 同包测试可缩短以覆盖超时分支）
+	drainTimeout time.Duration
 }
 
 func NewRegistry(logger *zap.Logger) *Registry {
@@ -205,7 +208,9 @@ func (r *Registry) Reschedule(name, schedule string) error {
 	}
 
 	r.ids[name] = newID
-	entry.Schedule = schedule
+	// §59.658 审计66 V-03: entry 存实际生效值（normalize 后——原存用户
+	// 原始输入·List/Get/API 回显与 cron 实际行为不一致）
+	entry.Schedule = scheduleStr
 	return nil
 }
 
@@ -264,7 +269,11 @@ func (r *Registry) Stop() error {
 
 	stopCtx := r.cron.Stop()
 
-	drainTimer := time.NewTimer(30 * time.Second)
+	drainTimeout := r.drainTimeout
+	if drainTimeout <= 0 {
+		drainTimeout = 30 * time.Second
+	}
+	drainTimer := time.NewTimer(drainTimeout)
 	defer drainTimer.Stop()
 
 	select {
@@ -273,8 +282,23 @@ func (r *Registry) Stop() error {
 		r.logger.Info("all in-flight tasks drained")
 		r.mu.Unlock()
 	case <-drainTimer.C:
+		// §59.658 审计66 V-02: 超时分支列运行中任务名（原只说 forcing
+		// stop——「Registry 已停·任务仍在跑」窗口内是谁在跑不可见）
+		r.mu.RLock()
+		running := make([]string, 0, 4)
+		for name, entry := range r.tasks {
+			if entry.Running {
+				running = append(running, name)
+			}
+		}
+		r.mu.RUnlock()
 		r.mu.Lock()
-		r.logger.Warn("drain timeout exceeded, forcing stop")
+		if len(running) > 0 {
+			r.logger.Warn("drain timeout exceeded, forcing stop (tasks still running)",
+				zap.Strings("running_tasks", running))
+		} else {
+			r.logger.Warn("drain timeout exceeded, forcing stop")
+		}
 		r.mu.Unlock()
 	}
 

@@ -888,6 +888,14 @@ func main() {
 	// §59.630 刀2：自动发布 worker（全系统第一个自动发布执行器——双节拍
 	// 30s 主轮〔waiting 复查+新簇〕·5min 评估轮 §59.631 留位）。装配对齐
 	// Syncer/CompletionWatcher 先例（go Run+service ctx 停机总闸）。
+	//
+	// §59.658 审计66 V-05: 编排两类对象声明——①Registry 调度任务（上
+	// 面 register 注册·Scheduler 页面可见可管理）②常驻 worker（本
+	// downloadSyncer/autoPublishWorker/rssEngine 等·go Run+ctx 取消
+	// 退出契约〔select ctx.Done〕·不在 Scheduler 页面）。停机链 :911
+	// 的显式 Stop 顺序只覆盖①与有界引擎·②类靠 service ctx 取消异步
+	// 退出（srv.Shutdown 后 cancel——已核查两 worker 均有 ctx.Done
+	// return 分支）。「调度器正常≠后台全部正常」——排障须两类分开看。
 	autoPublishWorker := api.NewAutoPublishWorker(router.PublishTorrents(), log)
 	autoPublishWorker.SetBaseCtx(ctx)
 	go autoPublishWorker.Start(ctx)
@@ -1459,9 +1467,15 @@ func registerSchedulerTasks(
 	_ = syncMgr
 	_ = siteProvider
 
+	// §59.658 审计66 V-06: 注册失败收集汇总（原逐条 log.Error 分散——
+	// 静默缺失风险面：关键任务缺位服务看似正常·一条汇总 ERROR 使
+	// 「注册有失败」这个事实在启动日志可一眼定位。不阻断启动：维护
+	// 任务缺失≠服务不可用·受保护环境下阻断反而制造不可用）
+	var registerFailures []string
 	register := func(name, taskType, schedule string, handler scheduler.TaskFunc) {
 		if err := registry.Register(name, taskType, schedule, handler); err != nil {
 			log.Error("failed to register scheduler task", zap.String("name", name), zap.Error(err))
+			registerFailures = append(registerFailures, name)
 		}
 	}
 
@@ -1735,6 +1749,15 @@ func registerSchedulerTasks(
 	register("traffic_hourly_aggregate", "stats", "0 * * * *", func(ctx context.Context) error {
 		return trafficAggregator.AggregateHourly(ctx)
 	})
+
+	// §59.658 审计66 V-06: 注册失败汇总告警（逐条 Error 之上加一条
+	// 汇总——「本进程有任务缺位」的事实聚合可见·不阻断启动：维护任务
+	// 缺失≠服务不可用·受保护环境下阻断反而制造不可用）
+	if len(registerFailures) > 0 {
+		log.Error("scheduler tasks registration INCOMPLETE",
+			zap.Strings("failed_tasks", registerFailures),
+			zap.Int("count", len(registerFailures)))
+	}
 }
 
 // syncStandardKeys §56.1: 启动时从 embed JSON 同步标准化键到 DB。
