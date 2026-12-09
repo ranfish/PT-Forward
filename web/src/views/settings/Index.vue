@@ -176,6 +176,30 @@
           </a-col>
         </a-row>
 
+        <!-- §59.656 刀2：新增 4 框（rule_executions/query_state/coverage/screenshot） -->
+        <a-row :gutter="16">
+          <a-col :span="6">
+            <a-form-item label="规则执行轨迹(天)">
+              <a-input-number v-model:value="form.cleanupRuleExecutionsDays" :min="0" style="width: 100%" />
+            </a-form-item>
+          </a-col>
+          <a-col :span="6">
+            <a-form-item label="覆盖查询轨迹(天)">
+              <a-input-number v-model:value="form.cleanupQueryStateDays" :min="0" style="width: 100%" />
+            </a-form-item>
+          </a-col>
+          <a-col :span="6">
+            <a-form-item label="辅种覆盖缓存(天)">
+              <a-input-number v-model:value="form.cleanupCoverageCacheDays" :min="0" style="width: 100%" />
+            </a-form-item>
+          </a-col>
+          <a-col :span="6">
+            <a-form-item label="截图缓存(天)">
+              <a-input-number v-model:value="form.screenshotCacheDays" :min="0" style="width: 100%" />
+            </a-form-item>
+          </a-col>
+        </a-row>
+
         <a-form-item>
           <a-space>
             <a-button type="primary" :loading="saving" @click="saveSettings">{{ t('common.saveConfig') }}</a-button>
@@ -253,6 +277,11 @@ const form = reactive({
   cleanupSeedingArchiveDays: 90,
   cleanupAuditLogDays: 90,
   cleanupTorrentTrafficDays: 30,
+  // §59.656 刀2：新增 4 框
+  cleanupRuleExecutionsDays: 30,
+  cleanupQueryStateDays: 30,
+  cleanupCoverageCacheDays: 7,
+  screenshotCacheDays: 30,
   rssFailAlertThreshold: 5,
 })
 
@@ -304,6 +333,10 @@ async function fetchSettings() {
       cleanupSeedingArchiveDays: parseInt(data.data_cleanup_seeding_archive_days) || 90,
       cleanupAuditLogDays: parseInt(data.data_cleanup_audit_log_days) || 90,
       cleanupTorrentTrafficDays: parseInt(data.torrent_traffic_retention_days) || 30,
+  cleanupRuleExecutionsDays: parseInt(data.data_cleanup_rule_executions_days) || 30,
+  cleanupQueryStateDays: parseInt(data.data_cleanup_query_state_days) || 30,
+  cleanupCoverageCacheDays: parseInt(data.data_cleanup_coverage_cache_days) || 7,
+  screenshotCacheDays: parseInt(data.screenshot_cache_days) || 30,
     })
   } catch (e: unknown) {
     message.error((e as Error).message)
@@ -365,6 +398,11 @@ async function saveSettings() {
       ['data_cleanup_ptgen_cache_days', String(form.cleanupPtgenCacheDays)],
       ['data_cleanup_seeding_archive_days', String(form.cleanupSeedingArchiveDays)],
       ['data_cleanup_audit_log_days', String(form.cleanupAuditLogDays)],
+      // §59.656 刀2：新增 4 键
+      ['data_cleanup_rule_executions_days', String(form.cleanupRuleExecutionsDays)],
+      ['data_cleanup_query_state_days', String(form.cleanupQueryStateDays)],
+      ['data_cleanup_coverage_cache_days', String(form.cleanupCoverageCacheDays)],
+      ['screenshot_cache_days', String(form.screenshotCacheDays)],
       ['torrent_traffic_retention_days', String(form.cleanupTorrentTrafficDays)],
       // §59.368: 订阅停摆告警阈值（默认 5——后端读取时同默认）
       ['rss_fail_alert_threshold', String(form.rssFailAlertThreshold)],

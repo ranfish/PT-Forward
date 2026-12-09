@@ -405,6 +405,16 @@ func (h *DashboardHandler) handleTorrentEvents(w http.ResponseWriter, r *http.Re
 			methodNotAllowed(w)
 			return
 		}
+		// §59.656 刀2：coverage_cache 手动清理（同域端点·search/ptgen 先例形态）
+		if r.URL.Query().Get("target") == "coverage" {
+			result := h.db.WithContext(r.Context()).Where("expires_at < ?", time.Now()).Delete(&model.SiteCoverageCache{})
+			if result.Error != nil {
+				Error(w, http.StatusInternalServerError, 50000, "清理覆盖缓存失败")
+				return
+			}
+			Success(w, map[string]interface{}{"deleted": result.RowsAffected})
+			return
+		}
 		// §59.656 刀1：手动 API 键化（原硬编码 30 天——改读键+0=拒清）
 		days := 30
 		if h.settingsRepo != nil {

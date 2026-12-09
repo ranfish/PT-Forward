@@ -91,7 +91,7 @@ var DefaultSeeds = map[string]string{
 	KeyDataCleanupNotificationDays:   "30",
 	KeyDataCleanupPublishTaskDays:    "30",
 	KeyDataCleanupReseedMatchDays:    "30",
-	KeyDataCleanupPTGenCacheDays:     "90",
+	KeyDataCleanupPTGenCacheDays:     "30",  // §59.656 刀2：90→30〔用户定案例外〕
 	KeyDataCleanupSeedingArchiveDays: "90",
 	KeyDataCleanupAuditLogDays:       "90",
 	KeyTorrentTrafficRetentionDays:   "7", // §59.656 定案：7 天（原 1 天——§59.152 定案被升维覆盖·raw 数据 7 天兜底）

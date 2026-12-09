@@ -1606,6 +1606,100 @@ func registerSchedulerTasks(
 		return notifyService.CleanupHistory(ctx, days)
 	})
 
+	// §59.656 刀2：新增清理任务（错峰 3:15/3:30/3:45——避免与现有 3:00/4:00 潮同时）
+	// 缓存清理任务（读键·0=永不清·分批 DELETE 模板〔scoring 先例〕）
+	register("coverage_cache_cleanup", "maintenance", "15 3 * * *", func(ctx context.Context) error {
+		days := 7
+		if v, err := settingsRepo.Get(ctx, setting.KeyDataCleanupCoverageCacheDays); err == nil && v != "" {
+			if d, pErr := strconv.Atoi(v); pErr == nil {
+				if d == 0 {
+					return nil
+				}
+				if d >= 1 {
+					days = d
+				}
+			}
+		}
+		cutoff := time.Now().AddDate(0, 0, -days)
+		// coverage_cache：删 expires_at < cutoff 的行（读侧已判过期——这里只回收尸体）
+		tc := db.Where("expires_at < ?", cutoff).Delete(&model.SiteCoverageCache{})
+		if tc.RowsAffected > 0 {
+			log.Info("coverage cache cleanup", zap.Int64("expired", tc.RowsAffected), zap.Int("days", days))
+		}
+		// query_state：删 created_at < cutoff 的行（轨迹语义）
+		qc := db.Where("created_at < ?", cutoff).Delete(&model.CoverageQueryState{})
+		if qc.RowsAffected > 0 {
+			log.Info("query state cleanup", zap.Int64("rows", qc.RowsAffected), zap.Int("days", days))
+		}
+		return nil
+	})
+
+	// §59.656 刀2：轨迹清理（rule_executions + audit_logs——错峰 3:30）
+	register("rule_executions_cleanup", "maintenance", "30 3 * * *", func(ctx context.Context) error {
+		days := 30
+		if v, err := settingsRepo.Get(ctx, setting.KeyDataCleanupRuleExecutionsDays); err == nil && v != "" {
+			if d, pErr := strconv.Atoi(v); pErr == nil {
+				if d == 0 {
+					return nil
+				}
+				if d >= 1 {
+					days = d
+				}
+			}
+		}
+		cutoff := time.Now().AddDate(0, 0, -days)
+		// 分批 DELETE（scoring 先例模板——LIMIT 50000）
+		const batch = 50000
+		var totalDeleted int64
+		for {
+			res := db.Where("id IN (SELECT id FROM rule_executions WHERE created_at < ? LIMIT ?)", cutoff, batch).
+				Delete(&model.RuleExecution{})
+			if res.Error != nil {
+				return res.Error
+			}
+			totalDeleted += res.RowsAffected
+			if res.RowsAffected < batch {
+				break
+			}
+		}
+		// audit_logs 同窗
+		auditDays := 30
+		if v, err := settingsRepo.Get(ctx, setting.KeyDataCleanupAuditLogDays); err == nil && v != "" {
+			if d, pErr := strconv.Atoi(v); pErr == nil && d >= 1 {
+				auditDays = d
+			}
+		}
+		auditCutoff := time.Now().AddDate(0, 0, -auditDays)
+		ac := db.Where("created_at < ?", auditCutoff).Delete(&model.OperationAuditLog{})
+		if totalDeleted > 0 || ac.RowsAffected > 0 {
+			log.Info("rule executions + audit cleanup",
+				zap.Int64("rule_exec", totalDeleted), zap.Int64("audit", ac.RowsAffected),
+				zap.Int("days", days), zap.Int("audit_days", auditDays))
+		}
+		return nil
+	})
+
+	// §59.656 刀2：ptgen_cache 清理（错峰 3:45——函数已有零挂载修复）
+	register("ptgen_cache_cleanup", "maintenance", "45 3 * * *", func(ctx context.Context) error {
+		days := 30
+		if v, err := settingsRepo.Get(ctx, setting.KeyDataCleanupPTGenCacheDays); err == nil && v != "" {
+			if d, pErr := strconv.Atoi(v); pErr == nil {
+				if d == 0 {
+					return nil
+				}
+				if d >= 1 {
+					days = d
+				}
+			}
+		}
+		cutoff := time.Now().AddDate(0, 0, -days)
+		result := db.Where("updated_at < ?", cutoff).Delete(&model.PTGenCache{})
+		if result.RowsAffected > 0 {
+			log.Info("ptgen cache cleanup", zap.Int64("rows", result.RowsAffected), zap.Int("days", days))
+		}
+		return nil
+	})
+
 	if statsSync != nil {
 		register("site_stats_sync", "maintenance", "0 */6 * * *", func(ctx context.Context) error {
 			synced, failedSites := statsSync.SyncAllSites(ctx)

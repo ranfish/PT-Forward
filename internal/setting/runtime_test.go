@@ -192,8 +192,8 @@ func TestDefaultSeeds_Values(t *testing.T) {
 	if DefaultSeeds[KeyScreenshotCount] != "6" {
 		t.Errorf("KeyScreenshotCount default should be 6")
 	}
-	if DefaultSeeds[KeyDataCleanupPTGenCacheDays] != "90" {
-		t.Errorf("KeyDataCleanupPTGenCacheDays default should be 90")
+	if DefaultSeeds[KeyDataCleanupPTGenCacheDays] != "30" {
+		t.Errorf("KeyDataCleanupPTGenCacheDays default should be 30 (§59.656 刀2: 90→30 用户定案例外)")
 	}
 }
 
