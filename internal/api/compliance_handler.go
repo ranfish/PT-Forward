@@ -3,7 +3,8 @@ package api
 import (
 	"errors"
 	"net/http"
-	"strconv"
+	"fmt"
+"strconv"
 	"strings"
 
 	"go.uber.org/zap"
@@ -94,6 +95,13 @@ func (h *ComplianceHandler) handleCreate(w http.ResponseWriter, r *http.Request)
 		Error(w, http.StatusBadRequest, 40001, "invalid scope")
 		return
 	}
+	// §59.662 审计70 V-04: pattern 边界（原仅 TrimSpace 非空——超长串
+	// 落库污染规则集·checker 逐行 Contains 匹配面被放大）。checker 是
+	// substring 语义〔非 regex·无需编译校验〕·长度上限 200。
+	if len(req.Pattern) > 200 {
+		Error(w, http.StatusBadRequest, 40001, "pattern 过长（≤200 字符·关键词语义无需超长串）")
+		return
+	}
 
 	rule := model.ComplianceRule{
 		RuleType: req.RuleType,
@@ -113,6 +121,9 @@ func (h *ComplianceHandler) handleCreate(w http.ResponseWriter, r *http.Request)
 	if h.checker != nil {
 		h.checker.InvalidateCache()
 	}
+	// §59.662 审计70 V-02: 规则创建审计（合规规则集直接改变检查行为）
+	auditLog(r, "compliance", "rule_create", "rule", strconv.FormatUint(uint64(rule.ID), 10),
+		fmt.Sprintf(`{"rule_type":%q,"scope":%q}`, req.RuleType, req.Scope), "success")
 	Success(w, rule)
 }
 
@@ -153,6 +164,9 @@ func (h *ComplianceHandler) handleDelete(w http.ResponseWriter, r *http.Request)
 	if h.checker != nil {
 		h.checker.InvalidateCache()
 	}
+	// §59.662 审计70 V-02: 规则删除审计
+	auditLog(r, "compliance", "rule_delete", "rule", strconv.FormatUint(uint64(id), 10),
+		fmt.Sprintf(`{"rule_type":%q}`, rule.RuleType), "success")
 	Success(w, map[string]interface{}{"deleted": id})
 }
 

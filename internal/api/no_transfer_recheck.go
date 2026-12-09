@@ -27,13 +27,15 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
+	"fmt"
+"time"
 
 	"github.com/ranfish/pt-forward/internal/metadata"
 	"github.com/ranfish/pt-forward/internal/metadata/extract"
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/robfig/cron/v3"
 	"go.uber.org/zap"
+	"gorm.io/gorm"
 )
 
 // noTransferForbiddenWords 禁转族八词（§59.539 定案+回归审核 P7 补
@@ -61,6 +63,10 @@ type noTransferRecheckState struct {
 	running   bool
 	lastRun   string
 	lastStats string
+	// §59.662 审计70 V-05: 手动触发频控锚（60s 冷却）+受控失败样本
+	// （有界 20·原仅汇总计数——失败明细翻日志·排障成本高）
+	lastRunAt  time.Time
+	failSample []map[string]interface{}
 }
 
 // noTransferRecheckConfig 读 publish_settings 两键（默认关+cron）。
@@ -95,6 +101,8 @@ func (h *PublishTorrentsHandler) RunNoTransferRecheck(ctx context.Context) {
 		return
 	}
 	h.noTransferRecheck.running = true
+	h.noTransferRecheck.lastRunAt = time.Now() // §59.662 审计70 V-05: 频控锚
+	h.noTransferRecheck.failSample = nil      // §59.662: 样本随轮清零
 	h.noTransferRecheck.mu.Unlock()
 	defer func() {
 		if p := recover(); p != nil {
@@ -146,6 +154,15 @@ func (h *PublishTorrentsHandler) RunNoTransferRecheck(ctx context.Context) {
 		}
 		if !rr.ok {
 			failed++
+			// §59.662 审计70 V-05: 失败样本有界采集（进度状态面受控回传）
+			h.noTransferRecheck.mu.Lock()
+			if len(h.noTransferRecheck.failSample) < 20 {
+				h.noTransferRecheck.failSample = append(h.noTransferRecheck.failSample, map[string]interface{}{
+					"site": metas[i].SiteName, "torrent_id": metas[i].TorrentID,
+					"error": "网络判定失败（详情见服务端日志）",
+				})
+			}
+			h.noTransferRecheck.mu.Unlock()
 			continue
 		}
 		switch h.applyNoTransferResult(ctx, &metas[i], rr.forbidden, rr.until) {
@@ -167,6 +184,15 @@ func (h *PublishTorrentsHandler) RunNoTransferRecheck(ctx context.Context) {
 			changed++
 		default:
 			failed++
+			// §59.662 审计70 V-05: apply 失败样本（有界）
+			h.noTransferRecheck.mu.Lock()
+			if len(h.noTransferRecheck.failSample) < 20 {
+				h.noTransferRecheck.failSample = append(h.noTransferRecheck.failSample, map[string]interface{}{
+					"site": metas[i].SiteName, "hash": metas[i].InfoHash,
+					"error": "结果写回失败（详情见服务端日志）",
+				})
+			}
+			h.noTransferRecheck.mu.Unlock()
 		}
 	}
 done:
@@ -351,6 +377,16 @@ func (h *PublishTorrentsHandler) applyNoTransferResult(ctx context.Context, meta
 			zap.Strings("old", oldForbidden), zap.Strings("new", newForbidden))
 	}
 
+	// §59.662 审计70 V-01: 实态变化→物化重算（cleared/changed/renewed 三
+	// 动作——原仅依赖 SweepMaterialization 24h 兜底·快照状态残留旧
+	// forbidden 判定最长滞后一天）。清除链/brand-clear 同款 hash 级单点。
+	if action == "cleared" || action == "changed" || action == "renewed" {
+		if rerr := h.reclassifySnapshots(ctx, "hash = ?", meta.InfoHash); rerr != nil && h.logger != nil {
+			h.logger.Warn("reclassify after no-transfer recheck failed",
+				zap.String("hash", safeHashPrefix(meta.InfoHash)), zap.Error(rerr))
+		}
+	}
+
 	// §59.653 案外附二（A-1a 宽松版·回归二次修正终案）：cleared 联动
 	// 复活——标记消失=叫 worker 再看一眼。宽松匹配（hash+skipped·
 	// 不带 detail LIKE——原精确匹配被回归审核抓失效：updateStatus
@@ -430,6 +466,14 @@ func (h *PublishTorrentsHandler) SetNoTransferRecheckSync(f func()) { h.noTransf
 func (h *PublishTorrentsHandler) handleNoTransferRecheckRun(w http.ResponseWriter, r *http.Request) {
 	h.noTransferRecheck.mu.Lock()
 	running := h.noTransferRecheck.running
+	// §59.662 审计70 V-05: 手动触发 60s 频控（原零频控——全量网络任务
+	// 可被连点放大站方请求面）
+	if !running && !h.noTransferRecheck.lastRunAt.IsZero() &&
+		time.Since(h.noTransferRecheck.lastRunAt) < 60*time.Second {
+		h.noTransferRecheck.mu.Unlock()
+		Error(w, http.StatusTooManyRequests, 42900, "冷却中（距上次触发不足 60 秒·防全量任务连点放大站方请求面）")
+		return
+	}
 	h.noTransferRecheck.mu.Unlock()
 	if running {
 		Success(w, map[string]interface{}{"started": false, "running": true})
@@ -441,6 +485,8 @@ func (h *PublishTorrentsHandler) handleNoTransferRecheckRun(w http.ResponseWrite
 	// ctx.Done 逐行检查+running 防重入幂等——超时无需求（砍断批处理
 	// 反留半程状态）。nil 由主体头部门兜底。
 	go h.RunNoTransferRecheck(h.baseCtx)
+	// §59.662 审计70 V-02: 手动触发审计
+	auditLog(r, "seeds", "no_transfer_recheck_run", "task", "", "", "success")
 	Success(w, map[string]interface{}{"started": true, "running": true})
 }
 
@@ -451,11 +497,12 @@ func (h *PublishTorrentsHandler) handleNoTransferRecheckStatus(w http.ResponseWr
 	h.noTransferRecheck.mu.Lock()
 	defer h.noTransferRecheck.mu.Unlock()
 	Success(w, map[string]interface{}{
-		"running":    h.noTransferRecheck.running,
-		"last_run":   h.noTransferRecheck.lastRun,
-		"last_stats": h.noTransferRecheck.lastStats,
-		"enabled":    enabled,
-		"schedule":   schedule,
+		"running":      h.noTransferRecheck.running,
+		"last_run":     h.noTransferRecheck.lastRun,
+		"last_stats":   h.noTransferRecheck.lastStats,
+		"fail_samples": h.noTransferRecheck.failSample, // §59.662 审计70 V-05: 受控失败明细（有界 20）
+		"enabled":      enabled,
+		"schedule":     schedule,
 	})
 }
 
@@ -480,16 +527,34 @@ func (h *PublishTorrentsHandler) handleNoTransferRecheckConfigSave(w http.Respon
 		}
 	}
 	ctx := r.Context()
-	save := func(k, v string) {
-		h.db.WithContext(ctx).Where("key = ?", k).Delete(&model.PublishSetting{})
-		h.db.WithContext(ctx).Create(&model.PublishSetting{Key: k, Value: v})
+	// §59.662 审计70 V-03: 两键保存收事务（原逐键「先删后建」非事务——
+	// 中途失败丢一档配置键：enabled 存活而 schedule 丢失=任务按默认
+	// cron 静默复活/静默停摆）
+	if err := h.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		for _, kv := range [][2]string{
+			{"no_transfer_recheck_enabled", boolStr(req.Enabled)},
+			{"no_transfer_recheck_schedule", req.Schedule},
+		} {
+			if err := tx.Where("key = ?", kv[0]).Delete(&model.PublishSetting{}).Error; err != nil {
+				return err
+			}
+			if err := tx.Create(&model.PublishSetting{Key: kv[0], Value: kv[1]}).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		h.logger.Error("no-transfer recheck config save failed", zap.Error(err))
+		Error(w, http.StatusInternalServerError, 50000, "保存失败（详情见服务端日志）")
+		return
 	}
-	save("no_transfer_recheck_enabled", boolStr(req.Enabled))
-	save("no_transfer_recheck_schedule", req.Schedule)
 	// 即时重注册（配置驱动——对齐 IYUU syncCoverageSchedule 模式）
 	if h.noTransferRecheckSync != nil {
 		go h.noTransferRecheckSync()
 	}
+	// §59.662 审计70 V-02: 配置保存审计
+	auditLog(r, "seeds", "no_transfer_recheck_config", "task", "",
+		fmt.Sprintf(`{"enabled":%v,"schedule":%q}`, req.Enabled, req.Schedule), "success")
 	Success(w, map[string]interface{}{"saved": true})
 }
 
