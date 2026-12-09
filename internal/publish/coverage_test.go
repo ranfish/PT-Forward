@@ -22,7 +22,6 @@ func setupCoverageDB(t *testing.T) *gorm.DB {
 	if err := db.AutoMigrate(
 		&model.PublishGroup{},
 		&model.PublishGroupMember{},
-		&model.PublishGroupStatusHistory{},
 		&model.PublishTask{},
 		&model.PublishCandidate{},
 		&model.PublishResultRecord{},
