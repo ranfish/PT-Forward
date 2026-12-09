@@ -49,6 +49,11 @@ const (
 	KeyDataCleanupSeedingArchiveDays = "data_cleanup_seeding_archive_days"
 	KeyDataCleanupAuditLogDays       = "data_cleanup_audit_log_days"
 	KeyTorrentTrafficRetentionDays   = "torrent_traffic_retention_days"
+	// §59.656 刀1：新增清理键（DefaultSeeds 注册·0=永不清）
+	KeyDataCleanupRuleExecutionsDays = "data_cleanup_rule_executions_days"
+	KeyDataCleanupQueryStateDays     = "data_cleanup_query_state_days"
+	KeyDataCleanupCoverageCacheDays  = "data_cleanup_coverage_cache_days"
+	KeyDataCoverageMaxRows           = "data_coverage_max_rows"
 
 	KeySeedingDeleteRulesGlobal = "seeding_delete_rules_global"
 
@@ -89,7 +94,12 @@ var DefaultSeeds = map[string]string{
 	KeyDataCleanupPTGenCacheDays:     "90",
 	KeyDataCleanupSeedingArchiveDays: "90",
 	KeyDataCleanupAuditLogDays:       "90",
-	KeyTorrentTrafficRetentionDays:   "1", // §59.152: 明细降为当日增量原料（Vertex 明细短保留模式）
+	KeyTorrentTrafficRetentionDays:   "7", // §59.656 定案：7 天（原 1 天——§59.152 定案被升维覆盖·raw 数据 7 天兜底）
+	// §59.656 刀1：新清理键默认值
+	KeyDataCleanupRuleExecutionsDays: "30",  // L3 轨迹 30 天
+	KeyDataCleanupQueryStateDays:     "30",  // L3 轨迹（名实修正归轨迹）30 天
+	KeyDataCleanupCoverageCacheDays:  "7",   // L6 缓存 7 天
+	KeyDataCoverageMaxRows:           "1000000", // L6 上限门 100 万〔防御性〕
 
 	KeySeedingDeleteRulesGlobal: "false",
 

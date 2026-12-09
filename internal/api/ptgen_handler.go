@@ -22,7 +22,7 @@ func NewPTGenHandler(db *gorm.DB, logger *zap.Logger) *PTGenHandler {
 	return &PTGenHandler{
 		db:       db,
 		logger:   logger,
-		provider: ptgen.NewProvider(db, logger),
+		provider: ptgen.NewProvider(db, logger, nil),
 	}
 }
 

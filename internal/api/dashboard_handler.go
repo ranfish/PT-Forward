@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"runtime"
 	"strconv"
@@ -20,6 +21,12 @@ type DashboardHandler struct {
 	version       string
 	clientChecker clientOnlineChecker
 	seedingEngine torrentCounter
+	settingsRepo  SettingGetter // §59.656 刀1：TorrentEvent 清理键化
+}
+
+// SettingGetter §59.656 刀1：通用设置读取接口（nil 容忍——走默认值）
+type SettingGetter interface {
+	Get(ctx context.Context, key string) (string, error)
 }
 
 type clientOnlineChecker interface {
@@ -398,7 +405,16 @@ func (h *DashboardHandler) handleTorrentEvents(w http.ResponseWriter, r *http.Re
 			methodNotAllowed(w)
 			return
 		}
-		before := time.Now().AddDate(0, 0, -30)
+		// §59.656 刀1：手动 API 键化（原硬编码 30 天——改读键+0=拒清）
+		days := 30
+		if h.settingsRepo != nil {
+			if v, err := h.settingsRepo.Get(r.Context(), "data_cleanup_torrent_event_days"); err == nil && v != "" {
+				if d, pErr := strconv.Atoi(v); pErr == nil && d >= 1 {
+					days = d
+				}
+			}
+		}
+		before := time.Now().AddDate(0, 0, -days)
 		result := h.db.WithContext(r.Context()).Where("created_at < ?", before).Delete(&model.TorrentEvent{})
 		if result.Error != nil {
 			Error(w, http.StatusInternalServerError, 50000, "清理事件失败")

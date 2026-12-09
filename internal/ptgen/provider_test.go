@@ -29,7 +29,7 @@ func setupPTGenDB(t *testing.T) *gorm.DB {
 
 func TestProvider_Query_Empty(t *testing.T) {
 	db := setupPTGenDB(t)
-	p := NewProvider(db, zap.NewNop())
+	p := NewProvider(db, zap.NewNop(), nil)
 	_, err := p.Query(context.Background(), "")
 	if err == nil {
 		t.Error("expected error for empty query")
@@ -38,7 +38,7 @@ func TestProvider_Query_Empty(t *testing.T) {
 
 func TestProvider_Query_CacheHit(t *testing.T) {
 	db := setupPTGenDB(t)
-	p := NewProvider(db, zap.NewNop())
+	p := NewProvider(db, zap.NewNop(), nil)
 
 	cache := &model.PTGenCache{
 		QueryKey:     "tt1234567",
@@ -67,7 +67,7 @@ func TestProvider_Query_CacheHit(t *testing.T) {
 
 func TestProvider_Query_RemoteSuccess(t *testing.T) {
 	db := setupPTGenDB(t)
-	p := NewProvider(db, zap.NewNop())
+	p := NewProvider(db, zap.NewNop(), nil)
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		if err := json.NewEncoder(w).Encode(map[string]any{
@@ -120,7 +120,7 @@ func TestProvider_Query_RemoteSuccess(t *testing.T) {
 
 func TestProvider_Query_RemoteFail_NoCache(t *testing.T) {
 	db := setupPTGenDB(t)
-	p := NewProvider(db, zap.NewNop())
+	p := NewProvider(db, zap.NewNop(), nil)
 
 	_, err := p.Query(context.Background(), "nonexistent_query_xyz")
 	if err == nil {
@@ -130,7 +130,7 @@ func TestProvider_Query_RemoteFail_NoCache(t *testing.T) {
 
 func TestProvider_Query_CacheSaveAndReuse(t *testing.T) {
 	db := setupPTGenDB(t)
-	p := NewProvider(db, zap.NewNop())
+	p := NewProvider(db, zap.NewNop(), nil)
 
 	called := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -167,7 +167,7 @@ func TestProvider_Query_CacheSaveAndReuse(t *testing.T) {
 
 func TestProvider_CleanExpiredCache(t *testing.T) {
 	db := setupPTGenDB(t)
-	p := NewProvider(db, zap.NewNop())
+	p := NewProvider(db, zap.NewNop(), nil)
 
 	db.Create(&model.PTGenCache{
 		QueryKey:     "old",
@@ -196,7 +196,7 @@ func TestProvider_CleanExpiredCache(t *testing.T) {
 }
 
 func TestProvider_SupportsNameSearch(t *testing.T) {
-	p := NewProvider(nil, zap.NewNop())
+	p := NewProvider(nil, zap.NewNop(), nil)
 	if !p.SupportsNameSearch() {
 		t.Error("should support name search")
 	}
@@ -204,7 +204,7 @@ func TestProvider_SupportsNameSearch(t *testing.T) {
 
 func TestProvider_QueryEndpoint_Error(t *testing.T) {
 	db := setupPTGenDB(t)
-	p := NewProvider(db, zap.NewNop())
+	p := NewProvider(db, zap.NewNop(), nil)
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
@@ -242,7 +242,7 @@ func TestQueryDoubanInfoFormatFallback(t *testing.T) {
 // QueryForce 必须绕过缓存重查（无远程 endpoint 时报错而非吃缓存）。
 func TestProviderQueryForceBypassesCache(t *testing.T) {
 	db := setupPTGenDB(t)
-	p := NewProvider(db, zap.NewNop())
+	p := NewProvider(db, zap.NewNop(), nil)
 	q := "https://movie.douban.com/subject/force_test/"
 	// 种缓存：30 天内新鲜
 	if err := db.Create(&model.PTGenCache{

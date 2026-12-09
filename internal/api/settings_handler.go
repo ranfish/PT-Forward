@@ -265,6 +265,8 @@ func (h *SettingsHandler) handleRestore(w http.ResponseWriter, r *http.Request) 
 	allowedPrefixes := []string{
 		"general_", "rss_", "publish_", "notification_", "scheduler_",
 		"seeding_", "lifecycle_", "iyuu_", "cookiecloud_", "ptgen_",
+		// §59.656 刀1：数据清理键前缀放行——11 框从假绿变真
+		"data_cleanup_", "screenshot_",
 	}
 	filtered := make(map[string]string)
 	for k, v := range req.Settings {

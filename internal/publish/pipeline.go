@@ -66,7 +66,7 @@ func NewPipeline(db *gorm.DB, logger *zap.Logger) *Pipeline {
 	return &Pipeline{
 		db:         db,
 		logger:     logger,
-		ptgen:      ptgen.NewProvider(db, logger),
+		ptgen:      ptgen.NewProvider(db, logger, nil), // §59.656 刀1：settingsRepo 后续注入（publish 链走 DefaultSeeds 兜底）
 		limitGuard: NewPublishLimitGuard(db, logger),
 		// §59.294: 内建默认 compliance checker（单通道化后 nil 即缺陷——
 		// 构造即装配；main.go 显式 Set 仍可覆写同款实例）

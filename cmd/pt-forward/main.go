@@ -995,10 +995,20 @@ type dateRotatingWriter struct {
 	current  *os.File
 	curDate  string
 	compress bool
+	retainDays int // §59.656 刀1：过期删除天数（0=永久保留）
 }
 
 func newDateRotatingWriter(dir, prefix string, compress bool) *dateRotatingWriter {
-	return &dateRotatingWriter{dir: dir, prefix: prefix, compress: compress}
+	return &dateRotatingWriter{dir: dir, prefix: prefix, compress: compress, retainDays: 30}
+}
+
+// setRetainDays §59.656 刀1：文件日志过期删除天数（0=永久保留）
+func (w *dateRotatingWriter) setRetainDays(days int) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if days >= 0 {
+		w.retainDays = days
+	}
 }
 
 func (w *dateRotatingWriter) todayFile() string {
@@ -1017,6 +1027,8 @@ func (w *dateRotatingWriter) Write(p []byte) (int, error) {
 				compressFile(oldName)
 			}
 		}
+		// §59.656 刀1：rollover 时惰性清旧文件（一天首次写触发）
+		w.cleanupOldFiles(today)
 		f, err := os.OpenFile(w.todayFile(), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 		if err != nil {
 			return 0, err
@@ -1025,6 +1037,45 @@ func (w *dateRotatingWriter) Write(p []byte) (int, error) {
 		w.curDate = today
 	}
 	return w.current.Write(p)
+}
+
+// cleanupOldFiles §59.656 刀1：过期日志文件惰性清理（rollover 时调用·零新调度）
+func (w *dateRotatingWriter) cleanupOldFiles(today string) {
+	if w.retainDays <= 0 {
+		return // 0=永久保留
+	}
+	cutoff, err := time.Parse("2006-01-02", today)
+	if err != nil {
+		return
+	}
+	cutoff = cutoff.AddDate(0, 0, -w.retainDays)
+	entries, err := os.ReadDir(w.dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		if !strings.HasPrefix(name, w.prefix+"-") {
+			continue
+		}
+		// 从文件名提取日期（prefix-YYYY-MM-DD.log[.gz]）
+		datePart := strings.TrimPrefix(name, w.prefix+"-")
+		datePart = strings.TrimSuffix(datePart, ".log")
+		datePart = strings.TrimSuffix(datePart, ".gz")
+		if len(datePart) != 10 {
+			continue
+		}
+		fileDate, err := time.Parse("2006-01-02", datePart)
+		if err != nil {
+			continue
+		}
+		if fileDate.Before(cutoff) {
+			os.Remove(filepath.Join(w.dir, name))
+		}
+	}
 }
 
 func (w *dateRotatingWriter) Sync() error {
@@ -1487,8 +1538,15 @@ func registerSchedulerTasks(
 		// 30 天保留，fnos 环境 1.018 亿行/23G 实证（fnos DB 治理案）。放宽 d>=1。
 		retentionDays := 30
 		if v, err := settingsRepo.Get(ctx, setting.KeyTorrentTrafficRetentionDays); err == nil && v != "" {
-			if d, pErr := strconv.Atoi(v); pErr == nil && d >= 1 {
-				retentionDays = d
+			if d, pErr := strconv.Atoi(v); pErr == nil {
+				if d == 0 {
+					// §59.656 刀1：0=永不清（用户主权否决）
+					log.Info("traffic cleanup: skipped (0=永不清)")
+					return nil
+				}
+				if d >= 1 {
+					retentionDays = d
+				}
 			}
 		}
 		cutoff := time.Now().AddDate(0, 0, -retentionDays)
@@ -1533,7 +1591,19 @@ func registerSchedulerTasks(
 	})
 
 	register("notification_cleanup_history", "maintenance", "0 4 * * *", func(ctx context.Context) error {
-		return notifyService.CleanupHistory(ctx, 30)
+		// §59.656 刀1：键驱动化（原硬编码 30 天——改读键+0=永不清）
+		days := 30
+		if v, err := settingsRepo.Get(ctx, setting.KeyDataCleanupNotificationDays); err == nil && v != "" {
+			if d, pErr := strconv.Atoi(v); pErr == nil {
+				if d == 0 {
+					return nil // 0=永不清
+				}
+				if d >= 1 {
+					days = d
+				}
+			}
+		}
+		return notifyService.CleanupHistory(ctx, days)
 	})
 
 	if statsSync != nil {

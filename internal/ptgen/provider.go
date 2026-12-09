@@ -1,6 +1,7 @@
 package ptgen
 
 import (
+	"strconv"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -24,13 +25,19 @@ type Provider struct {
 	endpoints    []string
 	apiKey       string
 	cacheMaxDays int
+	settingsRepo SettingGetter // §59.656 刀1：TTL 键化（读侧）
 }
 
 var defaultPTGenEndpoints = []string{}
 
+// SettingGetter §59.656 刀1：ptgen TTL 键化（读侧）——设置读取接口
+type SettingGetter interface {
+	Get(ctx context.Context, key string) (string, error)
+}
+
 const defaultPTGenCacheDays = 30
 
-func NewProvider(db *gorm.DB, logger *zap.Logger) *Provider {
+func NewProvider(db *gorm.DB, logger *zap.Logger, settingsRepo SettingGetter) *Provider {
 	return &Provider{
 		db:           db,
 		logger:       logger,
@@ -575,6 +582,16 @@ func (p *Provider) queryCspt(ctx context.Context, endpoint, token, query string)
 
 func (p *Provider) getCache(ctx context.Context, query string) (*model.PTGenCache, error) {
 	days := p.cacheMaxDays
+	if p.settingsRepo != nil {
+		if v, err := p.settingsRepo.Get(ctx, "data_cleanup_ptgen_cache_days"); err == nil && v != "" {
+			if d, pErr := strconv.Atoi(v); pErr == nil {
+				if d == 0 {
+					return nil, gorm.ErrRecordNotFound // 0=永不过期→永远不命中（走外部 fetch）
+				}
+				days = d
+			}
+		}
+	}
 	if days <= 0 {
 		days = defaultPTGenCacheDays
 	}
