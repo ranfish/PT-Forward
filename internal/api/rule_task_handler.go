@@ -10,6 +10,7 @@ import (
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 
+	"github.com/ranfish/pt-forward/internal/download"
 	"github.com/ranfish/pt-forward/internal/model"
 )
 
@@ -188,6 +189,16 @@ func (h *RuleTaskHandler) validateTask(r *http.Request, req *model.RuleTask) err
 	}
 	if req.Scope != "all" {
 		req.Scope = "managed" // 空值兜底（默认保守）
+	}
+	// §59.657 审计65 V-02 同型顺修：EvalCron 写入口校验——无法解析形态
+	// 在 evaluateDueTasks 静默落 30s 默认间隔（与配置行 MainDataCron
+	// 同款 cronToInterval 方言·同款脚枪）；空值归默认（Update 路径写空
+	// 串会绕过 model default 直落运行时兜底）。
+	if req.EvalCron == "" {
+		req.EvalCron = "*/30 * * * *"
+	}
+	if !download.ValidCron(req.EvalCron) {
+		return fmt.Errorf("评估周期格式不合法（支持 */N 秒 / 0 */N 分 / 0 0 */N 时三形态）")
 	}
 	// client 存在性 + role 匹配（§59.251：按 UID 查 clients 必须 Where id）
 	var client model.ClientConfig

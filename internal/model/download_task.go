@@ -20,8 +20,15 @@ const (
 	TransferStatusFailed       = "transfer_failed"
 	TransferStatusPartial      = "transfer_partial"
 
+	// DeleteAction §59.657 审计65 V-04: 删除来源三值约定（status 统一为
+	// deleted·来源语义由本字段权威承载——日志/列表/排障按此归因）：
+	//   ·with_companions/site_only=人工删除（API handleDelete·伴随清理
+	//     范围两档）
+	//   ·external=外部删除（syncer 发现下载器中消失·独立 Info 日志
+	//     "task auto-deleted (torrent removed externally)"）
 	DeleteActionWithCompanions = "with_companions"
 	DeleteActionSiteOnly       = "site_only"
+	DeleteActionExternal       = "external"
 )
 
 type DownloadTask struct {

@@ -13,6 +13,7 @@ import (
 	"github.com/ranfish/pt-forward/internal/client"
 	"github.com/ranfish/pt-forward/internal/download"
 	"github.com/ranfish/pt-forward/internal/httpclient"
+	"github.com/ranfish/pt-forward/internal/middleware"
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/ranfish/pt-forward/internal/util"
 	"go.uber.org/zap"
@@ -33,6 +34,16 @@ func NewDownloadHandler(db *gorm.DB, clientMgr *client.Manager, logger *zap.Logg
 		clientMgr: clientMgr,
 		logger:    logger,
 	}
+}
+
+// jsonNumberToUint §59.657: JSON 数字（解码为 float64）转 uint——逗号
+// ok 语义（非数字/负数/小数均 false）。
+func jsonNumberToUint(v interface{}) (uint, bool) {
+	f, ok := v.(float64)
+	if !ok || f < 0 || f != float64(uint(f)) {
+		return 0, false
+	}
+	return uint(f), true
 }
 
 func (h *DownloadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -350,7 +361,23 @@ func (h *DownloadHandler) handleAdd(w http.ResponseWriter, r *http.Request) {
 		category = req.Category
 		paused = req.Paused
 		if req.URL != "" {
-			httpClient := &http.Client{Timeout: 30 * time.Second}
+			// §59.657 审计65 V-01: SSRF 校验——外源 URL 走 ValidatePublicURL
+			// （site/rss/iyuu 同款惯例：仅 http/https+拒私网/环回/保留段；
+			// client_handler 的 ValidateSafeURL 是内网下载器 URL 专用形态）
+			if verr := middleware.ValidatePublicURL(req.URL); verr != nil {
+				Error(w, http.StatusBadRequest, 40001, "下载链接不合法（仅支持 http/https 公网地址）")
+				return
+			}
+			httpClient := &http.Client{
+				Timeout: 30 * time.Second,
+				// §59.657: 重定向逐跳复验（防首跳合法→302 跳内网/元数据）
+				CheckRedirect: func(cr *http.Request, via []*http.Request) error {
+					if verr := middleware.ValidatePublicURL(cr.URL.String()); verr != nil {
+						return fmt.Errorf("redirect target not allowed")
+					}
+					return nil
+				},
+			}
 			// 09 刀2: r.Context() 接入（原裸 Get 无 ctx——请求取消不传播）
 			dlReq, reqErr := http.NewRequestWithContext(r.Context(), "GET", req.URL, nil)
 			if reqErr != nil {
@@ -386,7 +413,16 @@ func (h *DownloadHandler) handleAdd(w http.ResponseWriter, r *http.Request) {
 
 	c, err := h.clientMgr.Get(clientUID)
 	if err != nil {
-		Error(w, http.StatusBadRequest, 40001, "下载器不可用: "+err.Error())
+		// §59.657 审计65 V-03: 区分「不存在」与「未连接（自愈中）」——
+		// 原统一"下载器不可用"不指方向（§59.651 自愈在位·未连接是瞬态）
+		var cnt int64
+		h.db.WithContext(r.Context()).Model(&model.ClientConfig{}).
+			Where("id = ?", clientUID).Count(&cnt)
+		if cnt == 0 {
+			Error(w, http.StatusBadRequest, 40001, "下载器不存在")
+		} else {
+			Error(w, http.StatusBadRequest, 40001, "下载器未连接（连接池自愈中，请稍后重试）")
+		}
 		return
 	}
 
@@ -400,6 +436,24 @@ func (h *DownloadHandler) handleAdd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// §59.657 审计65 V-06: 幂等门——原直接 Create（重复提交产生重复
+	// 任务行·审计实证 syncer 侧查重只在导入路径·手动路径零防护）
+	task, terr := h.persistManualTask(r.Context(), clientUID, result, category, paused)
+	if terr != nil {
+		h.logger.Warn("failed to create download task", zap.Error(terr))
+	}
+
+	Success(w, task)
+}
+
+// persistManualTask §59.657 审计65 V-06: 手动任务落库幂等门——同 client
+// 同 hash 已有未删除任务时返回既有行不建新行（FindByClientAndHash 自带
+// status != deleted 过滤·与 syncer 导入路径 FindExistingHashes 同语义）；
+// 仅历史已删行形态才建新行（与 syncer 导入行为一致——已删行不计存活集）。
+func (h *DownloadHandler) persistManualTask(ctx context.Context, clientUID uint, result *model.AddResult, category string, paused bool) (*model.DownloadTask, error) {
+	if existing, ferr := h.repo.FindByClientAndHash(ctx, clientUID, result.InfoHash); ferr == nil && existing != nil && existing.ID != 0 {
+		return existing, nil
+	}
 	task := &model.DownloadTask{
 		Source:      model.DownloadSourceManual,
 		ClientUID:   clientUID,
@@ -411,11 +465,10 @@ func (h *DownloadHandler) handleAdd(w http.ResponseWriter, r *http.Request) {
 	if paused {
 		task.Status = model.DownloadStatusPaused
 	}
-	if err := h.repo.Create(r.Context(), task); err != nil {
-		h.logger.Warn("failed to create download task", zap.Error(err))
+	if err := h.repo.Create(ctx, task); err != nil {
+		return task, err
 	}
-
-	Success(w, task)
+	return task, nil
 }
 
 func (h *DownloadHandler) handleRetryTransfer(w http.ResponseWriter, r *http.Request, id uint) {
@@ -632,7 +685,15 @@ func (h *DownloadHandler) handleConfigs(w http.ResponseWriter, r *http.Request, 
 
 		Success(w, configs)
 	case rest == "" && r.Method == http.MethodPost:
-		var req model.SeedingClientConfig
+		// §59.657 审计65 V-02: 专用请求结构体（原 decode 整个 model——
+		// 磁盘/刷流域等任意字段可写）+ client 存在性强校验（原 First
+		// 失败跳过角色检查——不存在的 client 直接放行建孤儿配置）
+		var req struct {
+			ClientUID    uint   `json:"client_uid"`
+			Enabled      bool   `json:"enabled"`
+			MainDataCron string `json:"maindata_cron"`
+			Scope        string `json:"scope"`
+		}
 		if !decodeJSONBody(w, r, &req) {
 			return
 		}
@@ -640,27 +701,55 @@ func (h *DownloadHandler) handleConfigs(w http.ResponseWriter, r *http.Request, 
 			Error(w, http.StatusBadRequest, 40001, "client_id 为必填项")
 			return
 		}
-		// role 校验：/downloads 只接 role≠seeding 的下载器
 		var dlClient model.ClientConfig
-		if h.db.WithContext(r.Context()).Where("id = ?", req.ClientUID).First(&dlClient).Error == nil {
-			if dlClient.Role == "seeding" {
-				Error(w, http.StatusBadRequest, 40001, "刷流专用(role=seeding)下载器不能添加到下载管理，请到刷流管理添加")
-				return
-			}
+		if err := h.db.WithContext(r.Context()).Where("id = ?", req.ClientUID).First(&dlClient).Error; err != nil {
+			Error(w, http.StatusBadRequest, 40001, "下载器不存在")
+			return
 		}
-		req.Role = "download"
+		// role 校验：/downloads 只接 role≠seeding 的下载器
+		if dlClient.Role == "seeding" {
+			Error(w, http.StatusBadRequest, 40001, "刷流专用(role=seeding)下载器不能添加到下载管理，请到刷流管理添加")
+			return
+		}
 		// §59.655 刀4：auto_delete_cron 退役（节奏迁任务·此处默认值段删）
 		if req.MainDataCron == "" {
 			req.MainDataCron = "*/20 * * * *"
 		}
+		// §59.657 审计65 V-02: cron 写入口校验——无法解析形态在 syncer
+		// 静默落 20s 默认间隔（「0 3 * * *」实际每 20 秒同步）
+		if !download.ValidCron(req.MainDataCron) {
+			Error(w, http.StatusBadRequest, 40001, "同步周期格式不合法（支持 */N 秒 / 0 */N 分 / 0 0 */N 时三形态）")
+			return
+		}
 		if req.Scope == "" {
 			req.Scope = "managed"
 		}
-		if err := h.db.WithContext(r.Context()).Create(&req).Error; err != nil {
+		if req.Scope != "managed" && req.Scope != "all" {
+			Error(w, http.StatusBadRequest, 40001, "scope 仅支持 managed/all")
+			return
+		}
+		cfg := model.SeedingClientConfig{
+			ClientUID:   req.ClientUID,
+			Role:        "download",
+			Enabled:     req.Enabled,
+			MainDataCron: req.MainDataCron,
+			Scope:       req.Scope,
+		}
+		if err := h.db.WithContext(r.Context()).Create(&cfg).Error; err != nil {
 			Error(w, http.StatusInternalServerError, 50000, "创建配置失败")
 			return
 		}
-		Success(w, req)
+		// §59.657 审计65 V-02: Enabled 零值陷阱——gorm default:true 会把
+		// 显式 false 吃掉（Create 零值走 DB 默认·client_gate_test 同款
+		// 实证）——禁用态须 map Update 显式写
+		if !req.Enabled {
+			if err := h.db.WithContext(r.Context()).Model(&model.SeedingClientConfig{}).
+				Where("id = ?", cfg.ID).Update("enabled", false).Error; err != nil {
+				h.logger.Warn("failed to disable config", zap.Uint("id", cfg.ID), zap.Error(err))
+			}
+			cfg.Enabled = false
+		}
+		Success(w, cfg)
 	default:
 		idStr := rest
 		if idx := strings.Index(idStr, "/"); idx >= 0 {
@@ -677,11 +766,64 @@ func (h *DownloadHandler) handleConfigs(w http.ResponseWriter, r *http.Request, 
 			if !decodeJSONBody(w, r, &req) {
 				return
 			}
-			delete(req, "id")
-			delete(req, "created_at")
-			delete(req, "role")
+			var existing model.SeedingClientConfig
+			if err := h.db.WithContext(r.Context()).
+				Where("id = ? AND role = ?", id, "download").First(&existing).Error; err != nil {
+				// §59.403 空态三问：目标不存在显式 404（原 Updates 影响
+				// 0 行静默成功+空对象返回——假阳性信号）
+				Error(w, http.StatusNotFound, 40401, "配置不存在")
+				return
+			}
+			// §59.657 审计65 V-02: 白名单收敛——原仅删 id/created_at/role
+			// （任意列可写+client_uid 可改破坏 1:1 uniqueIndex 归属）。
+			// client_uid 不可变：载荷与当前行不同即拒（前端编辑态禁用
+			// 但仍回传同值——同值静默忽略）。
+			if raw, ok := req["client_uid"]; ok {
+				newUID, valid := jsonNumberToUint(raw)
+				if !valid || newUID != existing.ClientUID {
+					Error(w, http.StatusBadRequest, 40001, "client_uid 不可变更（配置与下载器 1:1 绑定）")
+					return
+				}
+				delete(req, "client_uid")
+			}
+			// 系统字段（身份/时间戳/域归属）静默忽略——其余未列白名单一律拒
+			for _, k := range []string{"id", "created_at", "updated_at", "role"} {
+				delete(req, k)
+			}
+			allowed := map[string]bool{"enabled": true, "maindata_cron": true, "scope": true}
+			for k := range req {
+				if !allowed[k] {
+					Error(w, http.StatusBadRequest, 40001, "不允许更新的字段: "+k+"（可更新: enabled/maindata_cron/scope）")
+					return
+				}
+			}
+			if raw, ok := req["enabled"]; ok {
+				if _, isBool := raw.(bool); !isBool {
+					Error(w, http.StatusBadRequest, 40001, "enabled 必须为布尔值")
+					return
+				}
+			}
+			if raw, ok := req["maindata_cron"]; ok {
+				cronStr, isStr := raw.(string)
+				if !isStr || !download.ValidCron(cronStr) {
+					Error(w, http.StatusBadRequest, 40001, "同步周期格式不合法（支持 */N 秒 / 0 */N 分 / 0 0 */N 时三形态）")
+					return
+				}
+			}
+			if raw, ok := req["scope"]; ok {
+				scopeStr, isStr := raw.(string)
+				if !isStr || (scopeStr != "managed" && scopeStr != "all") {
+					Error(w, http.StatusBadRequest, 40001, "scope 仅支持 managed/all")
+					return
+				}
+			}
+			if len(req) == 0 {
+				Success(w, existing)
+				return
+			}
 			req["updated_at"] = time.Now()
-			if err := h.db.WithContext(r.Context()).Model(&model.SeedingClientConfig{}).Where("id = ? AND role = ?", id, "download").Updates(req).Error; err != nil {
+			if err := h.db.WithContext(r.Context()).Model(&model.SeedingClientConfig{}).
+				Where("id = ?", id).Updates(req).Error; err != nil {
 				Error(w, http.StatusInternalServerError, 50000, "更新配置失败")
 				return
 			}

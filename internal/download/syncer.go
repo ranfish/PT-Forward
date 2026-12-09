@@ -177,6 +177,15 @@ func cronToInterval(cron string) time.Duration {
 	return 0
 }
 
+// ValidCron §59.657 审计65 V-02: cron 写入口校验单点——判定是否为本域
+// 可解析形态。无法解析的 cron 在运行时静默落默认间隔（配置行 20s/
+// 任务行 30s——行为偏离用户预期：写「0 3 * * *」以为每天 3 点、实际
+// 每 20 秒同步），写入口（download_handler POST/PUT + rule_task
+// validateTask）据此拒绝。
+func ValidCron(cron string) bool {
+	return cronToInterval(cron) > 0
+}
+
 func parseSimpleInt(s string) (int, error) {
 	if s == "" {
 		return 0, fmt.Errorf("empty")
@@ -262,7 +271,7 @@ func (s *Syncer) syncClient(ctx context.Context, c model.DownloaderClient) {
 		if _, ok := torrentMap[hash]; !ok {
 			task, err := s.repo.FindByClientAndHash(ctx, clientUID, hash)
 			if err == nil && task != nil && task.Status != model.DownloadStatusDeleted {
-				if err := s.repo.MarkDeleted(ctx, task.ID, "external"); err != nil {
+				if err := s.repo.MarkDeleted(ctx, task.ID, model.DeleteActionExternal); err != nil {
 					s.logger.Warn("MarkDeleted failed", zap.Uint("id", task.ID), zap.Error(err))
 				}
 				s.logger.Info("task auto-deleted (torrent removed externally)",
@@ -304,8 +313,13 @@ func (s *Syncer) syncSnapshots(ctx context.Context, clientUID uint, torrents []*
 		})
 	}
 
-	for i := range records {
-		s.db.WithContext(ctx).Clauses(clause.OnConflict{
+	// §59.657 审计65 V-05: 批量 upsert——原逐条 Create（45.6k 种下载器=
+	// 每轮 45.6k 条单行 INSERT·242 CPU 轮询墙的 DB 侧分量）+ .Error
+	// 静默丢弃（附录A「副作用错误不静默」违规）。批 50：SQLite 999
+	// 变量限制内（50 行×14 列=700）。批间失败自愈=下一轮全量重同步
+	// （既有设计语义·不引入整轮事务——45k 行锁全表反伤并发）。
+	if len(records) > 0 {
+		if err := s.db.WithContext(ctx).Clauses(clause.OnConflict{
 			Columns: []clause.Column{
 				{Name: "hash"}, {Name: "client_uid"},
 			},
@@ -314,7 +328,11 @@ func (s *Syncer) syncSnapshots(ctx context.Context, clientUID uint, torrents []*
 				"is_hidden", "last_seen", "updated_at", "comment", // §59.61
 				"tracker_domain", // §59.296
 			}),
-		}).Create(&records[i])
+		}).CreateInBatches(records, 50).Error; err != nil {
+			s.logger.Warn("snapshot upsert failed",
+				zap.Uint("client_uid", clientUID),
+				zap.Int("records", len(records)), zap.Error(err))
+		}
 	}
 
 	// §59.603 刀3: hidden 化触发物化重算（判定输入变化：幸存行选择/簇 metas
