@@ -68,9 +68,10 @@
 - **好学重适配（§59.533 关闸等站方·2026-11-25 用户定案）**：首颗实测三根因全破案（①Success 标志+②query 参数契约已修 v0.0.1618·③站方 open API 不注入 source〔web 路径注入·我方不可修〕）→migration183 软关闸（is_target=0+form_config.enabled=false·json 声明保留可重开）——重启前置=站方 API 补 source 注入+用户举报删 23941；观察：站方修复通知/重开后契约复验/source 域缺失容忍度/重复发种形态/promotion 非 null 形态
 - **我方声明回流治（§59.542 三刀已实施）**：存量清洗待执行——243 实证 295 颗回流+13 颗双份累积·前端「简介引用清洗」backfill 一遍；获取链 DeclFilter 已挂（fetcher 直落路径）·观察新重获 statement 干净度；source_description 的 ptgen 套娃层（12172 字形态）单独立案未动
 - **§59.540 附七残留挂账**：Dr Strangelove 简介嵌 MI 案（原站嵌套引用·用户定后处理）；引用块消费面两理论窗口零实证（statement 内嵌来源规格行/desc_raw 国语粤语短剧未剥 quote——设计无影响·误报系人工分析非系统）
-- **242 环境观察**：稀疏 DB 锁（每小时 0-3 次 database is locked·编辑链/fetch 链/BDI 回调三处已重试+Warn）+WAL 1.24GB 膨胀（checkpoint 被持续读阻塞）+CPU 200-360%（25k 种双下载器轮询重载·PUT 10-30s）——持续观察
+- **242 环境观察**：稀疏 DB 锁（每小时 0-3 次 database is locked·编辑链/fetch 链/BDI 回调三处已重试+Warn）+WAL 1.24GB 膨胀（checkpoint 被持续读阻塞）+CPU 200-360%（双下载器轮询重载·fd 修复后 12-09 仍 203%·规模已 45.6k——见 fd 墙条）——持续观察
+- **243/242 下载器 fd 墙（2026-12-09 事故+修复毕·两遗留）**：243 PT0〔compose 无 Ulimits·fd 软限 1024·23.7k 种〕accept() EMFILE 184 万次/21h→RPC 2-3.7s→发布加种全链超时〔自动重推 3 次仍败·manager 池剔除↔§59.651 自愈循环实证——12-08 02:31 67 条 client 2 not found 同根因〕→332 条 uploaded 未做种〔H&R 敞口〕——当日「一种多站发布均失败」主因〔辅因：23 站 Too many pieces=站方对 147GB 大包 piece 上限·非我方错误〕；242 同款墙 45.6k 种〔发布量低未积压〕。修复〔用户执行〕：宿主 sysctl〔file-max 655350/nr_open 1073741816〕+compose ulimits 655350+recreate〔243 18:13/242 18:43〕——双复验四项全绿。教训：**reboot/restart≠compose recreate**〔restart:always 拉起旧容器不带新 Ulimits——判定三件套=Created 时间戳+Ulimits+日志行数〕。遗留①243 332 条 uploaded 批量补推〔242 仅 4 条站方配额〕②CPU 轮询墙仍在〔fd 治 accept 不治序列化·长期唯减种〕
 
-**用户侧待办**：樱花 tid=120429 手工修正（标题虚标同瓷器 844505）；朱雀存量两颗（5001/5002）站方编辑页手动补 note+tmdbid；§59.638+§59.642 backfill（migration193 存量收编·纯 OTA 即生效——未 OTA 环境执行）+瓷器四颗（844057/844068/844073/844102）重发+青蛙三颗（209836/209843/209844）重发（249 OTA 后）
+**用户侧待办**：樱花 tid=120429 手工修正（标题虚标同瓷器 844505）；朱雀存量两颗（5001/5002）站方编辑页手动补 note+tmdbid；§59.638+§59.642 backfill（migration193 存量收编·纯 OTA 即生效——未 OTA 环境执行）+瓷器四颗（844057/844068/844073/844102）重发+青蛙三颗（209836/209843/209844）重发（249 OTA 后）；243 fd 事故遗留 332 条 uploaded 批量补推（transmission 已修复）
 
 **行为铁律（全文保留——约束每次开发）**：
 - **调 API 一律用 ops token 变量（2026-11-20 用户指令定案）**：操作各环境 API 必须用 `.env` 的 `OPS_TOKEN_<环境>`（Bearer 头·一环境一个·用户生成配置）。**禁止走 admin 密码登录通道·禁止 reset-password**（历史事故：Agent reset 与用户改密互相覆盖·双方密码轮番作废——v0.0.1523 案）。未配 token 的环境需要调 API 时·先请用户按三步配置（宿主机生成→compose environment 加 PTF_OPS_TOKEN→up -d→串入 .env）·不走密码捷径。
