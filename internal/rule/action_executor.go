@@ -30,6 +30,7 @@ package rule
 // 行为等价迁移（域内状态机副作用留在域侧——本引擎只做指令+记录）。
 
 import (
+	"time"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -324,7 +325,34 @@ func (e *ActionExecutor) recordExecution(ctx context.Context, in ActionInput, ok
 		Reason:      reason,
 		TaskID:      in.TaskID,
 		TaskName:    in.TaskName,
+		RepeatCount: 1,
 	}
+
+	// §59.656 刀3：节流——同日同键（info_hash+rule_id+action+result+
+	// task_id）的重复执行不 INSERT 新行·改为 UPDATE repeat_count+1。
+	// 33k/天→~3k/天（10 倍减量·拉锯实验 35 次/颗/天=1 行+count=35）。
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+	tomorrow := today.Add(24 * time.Hour)
+
+	var existing model.RuleExecution
+	err := e.db.WithContext(ctx).
+		Where("info_hash = ? AND rule_id = ? AND action = ? AND result = ? AND task_id = ? AND created_at >= ? AND created_at < ?",
+			in.InfoHash, in.Rule.ID, in.Rule.Action, result, in.TaskID, today, tomorrow).
+		First(&existing).Error
+
+	if err == nil {
+		// 当日已有同键行 → repeat_count+1（不 INSERT）
+		if err := e.db.WithContext(ctx).Model(&model.RuleExecution{}).
+			Where("id = ?", existing.ID).
+			Update("repeat_count", gorm.Expr("repeat_count + 1")).Error; err != nil {
+			if e.logger != nil {
+				e.logger.Warn("rule action: throttle update failed", zap.Error(err))
+			}
+		}
+		return
+	}
+
+	// 无当日同键行 → INSERT 新行
 	if err := e.db.WithContext(ctx).Create(rec).Error; err != nil {
 		if e.logger != nil {
 			e.logger.Warn("rule action: execution record failed", zap.Error(err))

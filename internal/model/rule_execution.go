@@ -25,6 +25,8 @@ type RuleExecution struct {
 	// 同族·RuleID 先例〕）。
 	TaskID   uint   `json:"task_id" gorm:"index"`
 	TaskName string `json:"task_name" gorm:"size:100"`
+	// §59.656 刀3：同日同键重复执行计数（节流——10 倍减量）
+	RepeatCount int `json:"repeat_count" gorm:"default:1"`
 
 	// Result：ok=成功 / fail=失败（error 内容在 Reason）——每轮执行一行
 	//（自动重试=周期自愈·多行可见重试轨迹·0d 定案）。

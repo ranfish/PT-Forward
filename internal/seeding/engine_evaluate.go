@@ -11,6 +11,7 @@ import (
 	"github.com/ranfish/pt-forward/internal/model"
 	rul "github.com/ranfish/pt-forward/internal/rule"
 	"go.uber.org/zap"
+	"gorm.io/gorm"
 )
 
 func (e *Engine) CleanupStale(ctx context.Context) (int64, error) {
@@ -1150,7 +1151,31 @@ func (e *Engine) recordRuleExec(ctx context.Context, rec *model.SeedingTorrentRe
 		Action:      rule.Action,
 		Result:      map[bool]string{true: "ok", false: "fail"}[ok],
 		Reason:      reason,
+		RepeatCount: 1,
 	}
+
+	// §59.656 刀3：节流——同日同键不 INSERT·UPDATE repeat_count+1
+	// 〔与 ActionExecutor 的 recordExecution 同款——两域统一〕
+	resultStr := map[bool]string{true: "ok", false: "fail"}[ok]
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+	tomorrow := today.Add(24 * time.Hour)
+
+	var existing model.RuleExecution
+	err := e.db.WithContext(ctx).
+		Where("info_hash = ? AND rule_id = ? AND action = ? AND result = ? AND task_id = ? AND created_at >= ? AND created_at < ?",
+			hash, rule.ID, rule.Action, resultStr, taskID, today, tomorrow).
+		First(&existing).Error
+
+	if err == nil {
+		// 当日同键 → repeat_count+1
+		if err := e.db.WithContext(ctx).Model(&model.RuleExecution{}).
+			Where("id = ?", existing.ID).
+			Update("repeat_count", gorm.Expr("repeat_count + 1")).Error; err != nil {
+			e.logger.Warn("rule exec throttle update failed", zap.Error(err))
+		}
+		return
+	}
+
 	if err := e.db.WithContext(ctx).Create(exec).Error; err != nil {
 		e.logger.Warn("rule exec record failed", zap.Error(err))
 	}
