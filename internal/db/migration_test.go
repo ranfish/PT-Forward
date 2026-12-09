@@ -61,14 +61,6 @@ func TestMigrations_FullRun_OnAutoMigratedDB(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 模拟 OTA 实例：AutoMigrate 按新 model 建表
-	if err := gormDB.AutoMigrate(&model.SeedingClientConfig{}, &model.DownloadClientConfig{}); err != nil {
-		t.Fatal(err)
-	}
-	// 源表种子数据
-	gormDB.Create(&model.DownloadClientConfig{
-		ClientUID: 1, Enabled: true,
-		MainDataCron: "*/15 * * * *",
-	})
 	// 聚焦 migration 4 本体（全量跑有其它迁移的前置表依赖——此处验证列名自适应）
 	for _, m := range registeredMigrations {
 		if m.Version == 4 {

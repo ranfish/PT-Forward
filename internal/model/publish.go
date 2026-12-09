@@ -125,17 +125,7 @@ type PublishGroupMember struct {
 func (PublishGroupMember) TableName() string { return "publish_group_members" }
 
 // §33.1.54 — PublishGroupStatusHistory: 发布组状态变更历史
-type PublishGroupStatusHistory struct {
-	ID             uint         `json:"id" gorm:"primaryKey;autoIncrement"`
-	PublishGroupID uint         `json:"publish_group_id" gorm:"index;not null;default:0"`
-	MemberHash     string       `json:"member_hash" gorm:"index;size:40"`
-	OldStatus      MemberStatus `json:"old_status" gorm:"size:20"`
-	NewStatus      MemberStatus `json:"new_status" gorm:"size:20"`
-	Reason         string       `json:"reason" gorm:"size:500"`
-	CreatedAt      time.Time    `json:"created_at"`
-}
-
-func (PublishGroupStatusHistory) TableName() string { return "publish_group_status_histories" }
+// §59.656 刀4：PublishGroupStatusHistory 已退役〔migration200 drop〕
 
 // §33.1.10b — PublishResultRecord: 发布结果记录
 type PublishResultRecord struct {

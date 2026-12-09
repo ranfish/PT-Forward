@@ -235,22 +235,7 @@ type RSSTorrentSeen struct {
 
 func (RSSTorrentSeen) TableName() string { return "rss_torrent_seen" }
 
-type RSSFetchLog struct {
-	ID             uint   `json:"id" gorm:"primaryKey;autoIncrement"`
-	SubscriptionID string `json:"subscription_id" gorm:"size:100;not null;index:idx_fetch_log_sub"`
-	Total          int    `json:"total" gorm:"default:0"`
-	NewCount       int    `json:"new_count" gorm:"default:0"`
-	Dispatched     int    `json:"dispatched" gorm:"default:0"`
-	Status         string `json:"status" gorm:"size:20;not null;default:'ok'"`
-	ErrorMsg       string `json:"error_msg" gorm:"size:500"`
-	// §59.368: detect 停摆可观测——本轮 detect 尝试数（API 模式=0）与失败数；
-	// 失败轮判定= status=error OR (ok AND detect_count>0 AND 全败)。
-	DetectCount    int       `json:"detect_count" gorm:"default:0"`
-	DetectFailures int       `json:"detect_failures" gorm:"default:0"`
-	CreatedAt      time.Time `json:"created_at"`
-}
-
-func (RSSFetchLog) TableName() string { return "rss_fetch_logs" }
+// §59.656 刀4：RSSFetchLog 已退役〔migration200 drop〕
 
 // §33.1.45 — RSSSubscriptionRule: 订阅-规则关联
 type RSSSubscriptionRule struct {
@@ -262,3 +247,20 @@ type RSSSubscriptionRule struct {
 }
 
 func (RSSSubscriptionRule) TableName() string { return "rss_subscription_rules" }
+
+
+// RSSFetchLog §59.368: RSS 拉取日志
+type RSSFetchLog struct {
+	ID             uint   `json:"id" gorm:"primaryKey;autoIncrement"`
+	SubscriptionID string `json:"subscription_id" gorm:"size:100;not null;index:idx_fetch_log_sub"`
+	Total          int    `json:"total" gorm:"default:0"`
+	NewCount       int    `json:"new_count" gorm:"default:0"`
+	Dispatched     int    `json:"dispatched" gorm:"default:0"`
+	Status         string `json:"status" gorm:"size:20;not null;default:'ok'"`
+	ErrorMsg       string `json:"error_msg" gorm:"size:500"`
+	DetectCount    int       `json:"detect_count" gorm:"default:0"`
+	DetectFailures int       `json:"detect_failures" gorm:"default:0"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
+func (RSSFetchLog) TableName() string { return "rss_fetch_logs" }

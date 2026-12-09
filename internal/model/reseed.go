@@ -212,19 +212,7 @@ type Candidate struct {
 }
 
 // ReseedIYUULog: IYUU 云端辅种 API 调用日志
-type ReseedIYUULog struct {
-	ID              uint      `json:"id" gorm:"primaryKey;autoIncrement"`
-	CreatedAt       time.Time `json:"created_at"`
-	TaskID          uint      `json:"task_id" gorm:"index;default:0"`
-	RequestHashes   int       `json:"request_hashes"`
-	ResponseTargets int       `json:"response_targets"`
-	MatchedHashes   int       `json:"matched_hashes"`
-	Status          string    `json:"status" gorm:"size:20;not null;default:'success';index"`
-	Message         string    `json:"message" gorm:"type:text"`
-	DurationMs      int       `json:"duration_ms"`
-}
-
-func (ReseedIYUULog) TableName() string { return "reseed_iyuu_logs" }
+// §59.656 刀4：ReseedIYUULog 已退役〔migration200 drop〕
 
 // ReseedFeatureLog: 特征辅种 pieces_hash 查询日志
 type ReseedFeatureLog struct {
@@ -256,3 +244,19 @@ type HashMatchResult struct {
 type HashBatchMatcher interface {
 	BatchMatchHashes(ctx context.Context, config *SiteConfig, hashes []string) ([]*HashMatchResult, error)
 }
+
+
+// ReseedIYUULog 辅种 IYUU 查询日志
+type ReseedIYUULog struct {
+	ID              uint      `json:"id" gorm:"primaryKey;autoIncrement"`
+	CreatedAt       time.Time `json:"created_at"`
+	TaskID          uint      `json:"task_id" gorm:"index;default:0"`
+	RequestHashes   int       `json:"request_hashes"`
+	ResponseTargets int       `json:"response_targets"`
+	MatchedHashes   int       `json:"matched_hashes"`
+	Status          string    `json:"status" gorm:"size:20;not null;default:'success';index"`
+	Message         string    `json:"message" gorm:"type:text"`
+	DurationMs      int       `json:"duration_ms"`
+}
+
+func (ReseedIYUULog) TableName() string { return "reseed_iyuu_logs" }

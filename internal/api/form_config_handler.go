@@ -7,11 +7,11 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"time"
 
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 
+	auditpkg "github.com/ranfish/pt-forward/internal/audit"
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/ranfish/pt-forward/internal/publish"
 	sitepkg "github.com/ranfish/pt-forward/internal/site"
@@ -161,12 +161,8 @@ func (h *FormConfigHandler) handleApply(w http.ResponseWriter, r *http.Request) 
 		"domains":  len(req.Config.FormFields),
 		"prev_len": len(prev), "new_len": len(req.Config.Serialize()),
 	})
-	h.db.WithContext(context.Background()).Create(&model.OperationAuditLog{
-		Actor: "user", Module: "publish", Action: "form_config_apply",
-		TargetType: "site", TargetID: site.Name,
-		Detail:    string(audit),
-		CreatedAt: time.Now(),
-	})
+	// §59.656 刀4：归一 audit.Log〔原直写绕过异步 Flush——统一走 audit 包〕
+	auditpkg.Log("user", "publish", "form_config_apply", "site", site.Name, string(audit), "success")
 	Success(w, map[string]any{"ok": true})
 }
 
@@ -246,12 +242,9 @@ func (h *FormConfigHandler) handleSetAnonymous(w http.ResponseWriter, r *http.Re
 		Error(w, http.StatusInternalServerError, 50001, "保存失败，请查看服务端日志")
 		return
 	}
-	h.db.WithContext(context.Background()).Create(&model.OperationAuditLog{
-		Actor: "user", Module: "publish", Action: "form_config_anonymous",
-		TargetType: "site", TargetID: site.Name,
-		Detail:    fmt.Sprintf(`{"anonymous":%v}`, req.Anonymous),
-		CreatedAt: time.Now(),
-	})
+	// §59.656 刀4：归一 audit.Log
+	auditpkg.Log("user", "publish", "form_config_anonymous", "site", site.Name,
+		fmt.Sprintf(`{"anonymous":%v}`, req.Anonymous), "success")
 	Success(w, map[string]any{"ok": true, "warning": warn})
 }
 
@@ -299,11 +292,8 @@ func (h *FormConfigHandler) handleSetOffer(w http.ResponseWriter, r *http.Reques
 			warn = "站点无候选发布字段映射（offers/asoffer）——开关已保存，字段映射补齐后生效"
 		}
 	}
-	h.db.WithContext(context.Background()).Create(&model.OperationAuditLog{
-		Actor: "user", Module: "publish", Action: "form_config_offer",
-		TargetType: "site", TargetID: site.Name,
-		Detail:    fmt.Sprintf(`{"offer":%v}`, req.Offer),
-		CreatedAt: time.Now(),
-	})
+	// §59.656 刀4：归一 audit.Log
+	auditpkg.Log("user", "publish", "form_config_offer", "site", site.Name,
+		fmt.Sprintf(`{"offer":%v}`, req.Offer), "success")
 	Success(w, map[string]any{"ok": true, "warning": warn})
 }

@@ -15,7 +15,6 @@ func AllModels() []any {
 		&RSSSubscription{},
 		&RSSSubscriptionRule{},
 		&RSSTorrentSeen{},
-		&RSSFetchLog{},
 		&FilterRule{},
 		&DeleteRule{},
 		&TorrentEvent{},
@@ -24,7 +23,6 @@ func AllModels() []any {
 		&PublishTask{},
 		&PublishGroupMember{},
 		&PublishGroup{},
-		&PublishGroupStatusHistory{},
 		&ClusterScreenshotCache{},
 		&ReseedExecutionResult{},
 		&SeedingScoringConfig{},
@@ -47,7 +45,6 @@ func AllModels() []any {
 		&ReseedTask{},
 		&ReseedMatch{},
 		&ReseedNegativeCache{},
-		&ReseedIYUULog{},
 		&ReseedFeatureLog{},
 		&CookieCloudSyncHistory{},
 		&CookieCloudConfig{},
@@ -76,6 +73,8 @@ func AllModels() []any {
 		&AutoPublishTask{},
 		&AutoPublishRecord{},
 		&RuleExecution{},
+		&RSSFetchLog{},
+		&ReseedIYUULog{},
 		&RuleTask{},
 	}
 }
