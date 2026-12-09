@@ -234,12 +234,18 @@ func (h *PublishTorrentsHandler) runBatchFetch(clientUID uint, items []batchFetc
 				// §59.330 P4: 瞬态失败（冻结/熔断/超时/限流——站会恢复）
 				// → deferred（延后重试）而非 failed（终态）
 				h.batchFetch.items[i].Status = "deferred"
-				h.batchFetch.items[i].Error = err.Error()
+				// §59.660 审计68 V-04: 归一化摘要对外（原文仅日志——
+				// 进度接口原样回传含站点名/上游片段的原文=暴露面+UI 噪音）
+				h.batchFetch.items[i].Error = sanitizeBatchItemErr(err)
 			} else {
 				h.batchFetch.failed++
 				h.batchFetch.items[i].Status = "failed"
-				h.batchFetch.items[i].Error = err.Error()
+				h.batchFetch.items[i].Error = sanitizeBatchItemErr(err)
 			}
+			h.logger.Warn("batch fetch item failed",
+				zap.String("name", h.batchFetch.items[i].Name),
+				zap.String("hash", h.batchFetch.items[i].Hash),
+				zap.Error(err))
 		} else {
 			h.batchFetch.items[i].Status = "done"
 		}
@@ -256,8 +262,27 @@ func (h *PublishTorrentsHandler) runBatchFetch(clientUID uint, items []batchFetc
 
 // isTransientFetchErr §59.330 P4: 瞬态错误分类——冻结/熔断/超时/限流类
 // （站会恢复）与结构类（无源站/版本不匹配——重试无用）的判定。
-func isTransientFetchErr(err error) bool {
+// sanitizeBatchItemErr §59.660 审计68 V-04: 批量项错误归一化——原文可能
+// 含站点名/上游响应片段/内部路径（进度接口原样回传=管理端信息暴露面+
+// UI 噪音）。分类摘要对外·原文仅服务端日志（各写入点 Warn 保留）。
+func sanitizeBatchItemErr(err error) string {
 	if err == nil {
+		return ""
+	}
+	msg := err.Error()
+	switch {
+	case isTransientFetchErr(err):
+		return "瞬态失败（站方限流/冻结/超时·建议稍后重跑）"
+	case strings.Contains(msg, "无可用源站"):
+		return "无可用源站（制作组未映射+无覆盖）"
+	case strings.Contains(msg, "deadline") || strings.Contains(msg, "Timeout"):
+		return "获取超时（单种预算内未完成）"
+	default:
+		return "获取失败（详情见服务端日志）"
+	}
+}
+
+func isTransientFetchErr(err error) bool {	if err == nil {
 		return false
 	}
 	s := err.Error()
@@ -333,12 +358,17 @@ func (h *PublishTorrentsHandler) retryDeferredBatch(ctx context.Context, clientU
 		} else if isTransientFetchErr(err) {
 			h.batchFetch.failed++
 			h.batchFetch.items[i].Status = "failed"
-			h.batchFetch.items[i].Error = "瞬态失败（站方限流/冻结未恢复），建议稍后重跑: " + err.Error()
+			// §59.660 审计68 V-04: 归一化（原文仅日志）
+			h.batchFetch.items[i].Error = sanitizeBatchItemErr(err)
 		} else {
 			h.batchFetch.failed++
 			h.batchFetch.items[i].Status = "failed"
-			h.batchFetch.items[i].Error = err.Error()
+			h.batchFetch.items[i].Error = sanitizeBatchItemErr(err)
 		}
+		h.logger.Warn("batch fetch retry item failed",
+			zap.String("name", item.Name),
+			zap.String("hash", item.Hash),
+			zap.Error(err))
 		h.batchFetch.mu.Unlock()
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -487,6 +517,9 @@ func (h *PublishTorrentsHandler) handleBatchFetchCancel(w http.ResponseWriter, r
 	h.batchFetch.stopRequested = true
 	h.logger.Info("batch-fetch graceful stop requested",
 		zap.Int("done", h.batchFetch.done), zap.Int("failed", h.batchFetch.failed))
+	// §59.660 审计68 V-03: 批量停止审计（detail=停止时进度）
+	auditLog(r, "seeds", "batch_fetch_cancel", "client", "",
+		fmt.Sprintf(`{"done":%d,"failed":%d,"total":%d}`, h.batchFetch.done, h.batchFetch.failed, h.batchFetch.total), "success")
 	Success(w, map[string]interface{}{
 		"message": "停止请求已接受——当前种子完成后终止，剩余种子保持未获取",
 		"stopped": true,
@@ -900,6 +933,11 @@ func (h *PublishTorrentsHandler) handleBatchFetch(w http.ResponseWriter, r *http
 
 	go h.runBatchFetch(req.ClientUID, req.Items, req.Force)
 
+	// §59.660 审计68 V-03: 批量获取启动审计（detail=规模——谁在何时对
+	// 哪个下载器发起批量获取不可追溯）
+	auditLog(r, "seeds", "batch_fetch_start", "client",
+		fmt.Sprintf("%d", req.ClientUID),
+		fmt.Sprintf(`{"total":%d,"force":%v}`, len(req.Items), req.Force), "success")
 	Success(w, map[string]interface{}{"message": "已开始", "total": len(req.Items)})
 }
 

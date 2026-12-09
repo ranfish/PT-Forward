@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -147,6 +148,8 @@ func (h *MetadataHandler) handleDelete(w http.ResponseWriter, r *http.Request) {
 	if h.onMetaChanged != nil && len(delHashes) > 0 {
 		h.onMetaChanged(r.Context(), delHashes)
 	}
+	// §59.660 审计68 V-03: 删除审计（detail=影响行数）
+	auditLog(r, "metadata", "delete", "torrent", "", fmt.Sprintf(`{"count":%d}`, len(delHashes)), "success")
 	Success(w, map[string]interface{}{"success": true})
 }
 
@@ -199,6 +202,12 @@ func (h *MetadataHandler) handleUpdateType(w http.ResponseWriter, r *http.Reques
 		}
 	}
 
+	// §59.660 审计68 V-02: 类型更新/创建后触发物化重算（原仅 delete/
+	// review 触发——手工修正不反映到种子列表状态）；V-03 审计
+	if h.onMetaChanged != nil {
+		h.onMetaChanged(r.Context(), []string{req.InfoHash})
+	}
+	auditLog(r, "metadata", "update_type", "torrent", req.InfoHash, req.StandardType, "success")
 	Success(w, map[string]interface{}{"success": true})
 }
 
@@ -276,6 +285,13 @@ func (h *MetadataHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// §59.660 审计68 V-02: 字段更新/创建后触发物化重算（同 update_type
+	// ——手工修正必须反映到种子状态·reviewed=true 直写更需重算）；
+	// V-03 审计
+	if h.onMetaChanged != nil {
+		h.onMetaChanged(r.Context(), []string{req.InfoHash})
+	}
+	auditLog(r, "metadata", "update", "torrent", req.InfoHash, "", "success")
 	Success(w, map[string]interface{}{"success": true})
 }
 
@@ -308,6 +324,9 @@ func (h *MetadataHandler) handleReview(w http.ResponseWriter, r *http.Request) {
 	if h.onMetaChanged != nil {
 		h.onMetaChanged(r.Context(), []string{req.InfoHash})
 	}
+	// §59.660 审计68 V-03: 审核动作审计（detail=审核目标态）
+	auditLog(r, "metadata", "review", "torrent", req.InfoHash,
+		fmt.Sprintf(`{"reviewed":%v}`, req.Reviewed), "success")
 
 	Success(w, map[string]interface{}{"success": true, "affected": result.RowsAffected})
 }

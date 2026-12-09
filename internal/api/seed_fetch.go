@@ -285,6 +285,23 @@ func (h *PublishTorrentsHandler) preFetchLocalArtifacts(ctx context.Context, cli
 // runFetchPostArtifacts §59.49/§59.490/§59.21/§59.236: 后处理三件——
 // 截图策略（音乐种跳过）+ localMI 落库簇传播 + 主链 PTGen。
 func (h *PublishTorrentsHandler) runFetchPostArtifacts(ctx context.Context, meta *model.TorrentMetadata, clientUID uint, savePath, name string, isLocal, force bool, localMI string) {
+	// §59.660 审计68 V-01: 获取成功→先重置 reviewed（§59.26「获取含重
+	// 新获取后必须重新走预览审核」语义）→再重算物化。原时序「重算→
+	// （handler 侧）重置」：物化按旧 reviewed 值算完即作废·handler 重置
+	// 后无收敛（单条路径断链）且批量路径零重置。重置收进收尾链
+	// （§59.598 权威单点·单条/批量两路径同经此）统一时序；资源视图圈
+	// hash（§59.44——获取可能落在资源键内其他 hash〔tid 反查〕全组重置）。
+	if meta != nil {
+		resetHashes := []string{meta.InfoHash}
+		if h.resourceResolver != nil {
+			if rv := h.resourceResolver.ResolveResource(ctx, meta.InfoHash); rv != nil && len(rv.Hashes) > 0 {
+				resetHashes = rv.Hashes
+			}
+		}
+		h.db.WithContext(ctx).Model(&model.TorrentMetadata{}).
+			Where("info_hash IN ?", resetHashes).
+			Update("reviewed", false)
+	}
 	// §59.598 钩①: 获取成功（meta 已写）→重算物化状态（unfetched→
 	// reviewed/pending/incomplete）——簇级（fetchSingle 链收尾·所有 meta
 	// 写路径经此）。O1 覆盖：runFetchPostArtifacts 是 fetchSingle 成功

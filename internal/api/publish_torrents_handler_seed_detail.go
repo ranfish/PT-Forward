@@ -800,21 +800,32 @@ func (h *PublishTorrentsHandler) handleFetchSingleSeed(w http.ResponseWriter, r 
 	if err := h.fetchSingleTorrent(r.Context(), clientUID, infoHash, snap.Name, snap.Size, snap.SavePath, isLocal, true); err != nil {
 		// §59.565 刀D1
 		h.logger.Error("fetch single torrent failed", zap.String("op", "fetch_single"), zap.Uint("client_id", clientUID), zap.String("info_hash", infoHash), zap.Error(err))
+		// §59.660 审计68 V-03: 获取失败审计（原零落库——谁在何时对哪颗
+		// 种子发起过获取不可追溯）
+		auditLog(r, "seeds", "seed_fetch", "torrent", infoHash,
+			fmt.Sprintf(`{"client_uid":%d}`, clientUID), "fail")
 		Error(w, http.StatusInternalServerError, 50000, "获取种子失败，请查看服务端日志")
 		return
 	}
 
-	// §59.26: 获取（含重新获取）后 reviewed=false，必须重新走预览审核
-	// §59.44: 资源视图圈 hash——获取可能落在资源键内其他 hash（tid 反查），全组重置
-	resetHashes := []string{infoHash}
+	// §59.26/§59.44: reviewed 重置已收进获取链收尾（runFetchPostArtifacts
+	// §59.660 审计68 V-01 统一时序——先重置后重算·单条/批量同口径）；
+	// 此处仅取资源组规模回显（V-05 状态契约）。
+	resetCount := 1
 	if rv := h.resourceResolver.ResolveResource(r.Context(), infoHash); rv != nil && len(rv.Hashes) > 0 {
-		resetHashes = rv.Hashes
+		resetCount = len(rv.Hashes)
 	}
-	h.db.WithContext(r.Context()).Model(&model.TorrentMetadata{}).
-		Where("info_hash IN ?", resetHashes).
-		Update("reviewed", false)
-
-	Success(w, map[string]interface{}{"message": "获取成功"})
+	// §59.660 审计68 V-03: 获取成功审计
+	auditLog(r, "seeds", "seed_fetch", "torrent", infoHash,
+		fmt.Sprintf(`{"client_uid":%d,"reset_hashes":%d}`, clientUID, resetCount), "success")
+	// §59.660 审计68 V-05: 结构化状态契约（原仅「获取成功」——调用方
+	// 看不到「已获取但已重置为待审」的语义）
+	Success(w, map[string]interface{}{
+		"message":      "获取成功（已重置为待审核——需重新走预览审核）",
+		"fetched":      true,
+		"review_reset": true,
+		"reset_hashes": resetCount,
+	})
 }
 
 // handleDeleteSeed §59.26 §59.32: 清除种子 metadata（资源级——删同名全部 hash）。
@@ -881,6 +892,9 @@ func (h *PublishTorrentsHandler) handleDeleteSeed(w http.ResponseWriter, r *http
 	if err := h.reclassifySnapshots(r.Context(), "hash = ?", infoHash); err != nil {
 		h.logger.Warn("reclassify after clear failed", zap.String("hash", infoHash), zap.Error(err))
 	}
+	// §59.660 审计68 V-03: 清除 metadata 审计（原仅业务日志——清除是
+	// 物化输入的清空面·误清回溯无凭）
+	auditLog(r, "seeds", "seed_clear", "torrent", infoHash, "", "success")
 	Success(w, map[string]interface{}{"message": "已清除"})
 }
 
