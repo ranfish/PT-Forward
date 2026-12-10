@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	audit "github.com/ranfish/pt-forward/internal/audit"
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/ranfish/pt-forward/internal/reseed"
 	"github.com/ranfish/pt-forward/internal/util"
@@ -138,6 +139,39 @@ func (h *ReseedHandler) handleGet(w http.ResponseWriter, r *http.Request, id uin
 	Success(w, task)
 }
 
+// validateReseedNumeric §59.672 审计74 V-03：数值范围护栏（create/update 双侧
+// 共用——原可保存任意值·负数/爆表值直接入调度与并发参数面）。
+// 范围口径：调度压力类（scanConcurrency ≤64）+ 重试类（≤50）+ 间隔类
+// （秒 ≤3600/时 ≤720）+ 比率类（tolerance ≤100%/confidence ≤1.0）。
+func validateReseedNumeric(t *model.ReseedTask) error {
+	type bound struct {
+		name string
+		val  int
+		lo   int
+		hi   int
+	}
+	for _, b := range []bound{
+		{"scanConcurrency", t.ScanConcurrency, 0, 64},
+		{"maxRetries", t.MaxRetries, 0, 50},
+		{"maxFallbacks", t.MaxFallbacks, 0, 50},
+		{"maxInjectionsPerRun", t.MaxInjectionsPerRun, 0, 1000},
+		{"injectionIntervalS", t.InjectionIntervalS, 0, 3600},
+		{"injectionJitterS", t.InjectionJitterS, 0, 3600},
+		{"retryIntervalH", t.RetryIntervalH, 0, 720},
+	} {
+		if b.val < b.lo || b.val > b.hi {
+			return fmt.Errorf("%s 超出范围 [%d, %d]（当前 %d）", b.name, b.lo, b.hi, b.val)
+		}
+	}
+	if t.SizeTolerancePercent < 0 || t.SizeTolerancePercent > 100 {
+		return fmt.Errorf("sizeTolerancePercent 超出范围 [0, 100]（当前 %v）", t.SizeTolerancePercent)
+	}
+	if t.ConfidenceThreshold < 0 || t.ConfidenceThreshold > 1 {
+		return fmt.Errorf("confidenceThreshold 超出范围 [0, 1]（当前 %v）", t.ConfidenceThreshold)
+	}
+	return nil
+}
+
 func (h *ReseedHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name                 string  `json:"name"`
@@ -232,12 +266,19 @@ func (h *ReseedHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 		Error(w, http.StatusBadRequest, 40001, err.Error())
 		return
 	}
+	// §59.672 审计74 V-03：数值范围护栏（create 侧）。
+	if err := validateReseedNumeric(task); err != nil {
+		Error(w, http.StatusBadRequest, 40010, err.Error())
+		return
+	}
 
 	if err := h.engine.CreateTask(r.Context(), task); err != nil {
 		Error(w, http.StatusInternalServerError, 50000, "创建辅种任务失败")
 		return
 	}
 	h.engine.SyncTaskSchedule(r.Context(), task)
+	// §59.672 审计74 V-01：写操作审计（高副作用链可追溯）。
+	auditLog(r, "reseed", "create", "task", fmt.Sprintf("%d", task.ID), task.Name, "success")
 	Success(w, task)
 }
 
@@ -340,21 +381,37 @@ func (h *ReseedHandler) handleUpdate(w http.ResponseWriter, r *http.Request, id 
 		Error(w, http.StatusBadRequest, 40001, err.Error())
 		return
 	}
+	// §59.672 审计74 V-03：数值范围护栏（update 侧——patch 后合并值全量校验）。
+	if err := validateReseedNumeric(task); err != nil {
+		Error(w, http.StatusBadRequest, 40010, err.Error())
+		return
+	}
 
 	if err := h.engine.UpdateTask(r.Context(), task); err != nil {
 		Error(w, http.StatusInternalServerError, 50000, "更新辅种任务失败")
 		return
 	}
 	h.engine.SyncTaskSchedule(r.Context(), task)
+	// §59.672 审计74 V-01：写操作审计。
+	auditLog(r, "reseed", "update", "task", fmt.Sprintf("%d", id), task.Name, "success")
 	Success(w, task)
 }
 
 func (h *ReseedHandler) handleDelete(w http.ResponseWriter, r *http.Request, id uint) {
+	// §59.672 审计74 V-03：先查存在（原裸 DeleteTask 对不存在 ID 静默成功）
+	// +取 name 供审计。
+	task, err := h.engine.GetTask(r.Context(), id)
+	if err != nil {
+		Error(w, http.StatusNotFound, 40400, "辅种任务不存在")
+		return
+	}
 	h.engine.RemoveTaskSchedule(id)
 	if err := h.engine.DeleteTask(r.Context(), id); err != nil {
 		Error(w, http.StatusInternalServerError, 50000, "删除辅种任务失败")
 		return
 	}
+	// §59.672 审计74 V-01：写操作审计。
+	auditLog(r, "reseed", "delete", "task", fmt.Sprintf("%d", id), task.Name, "success")
 	h.logger.Info("reseed task deleted", zap.Uint("id", id))
 	Success(w, nil)
 }
@@ -380,6 +437,12 @@ func (h *ReseedHandler) handleTrigger(w http.ResponseWriter, r *http.Request, id
 		return
 	}
 
+	// §59.672 审计74 V-02：触发前捕获操作者（goroutine 生命周期长于请求——
+	// r 不可跨 goroutine 使用·actor 字符串值捕获）。竞态定性：引擎 taskControl
+	// 为覆盖式单实例互斥 authority（§59.544 修1——并发触发=后达为终态·先到的
+	// 运行被 cancel 重启而非重复执行）；本 409 为入口层乐观判断（非互斥）。
+	actor := actorFromRequest(r)
+	taskName := task.Name
 	go func() {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
@@ -387,6 +450,10 @@ func (h *ReseedHandler) handleTrigger(w http.ResponseWriter, r *http.Request, id
 		if err != nil {
 			h.logger.Warn("reseed task async execution failed",
 				zap.Uint("id", id), zap.Error(err))
+			// §59.672 审计74 V-05：执行失败审计（操作者+任务归属——
+			// 高副作用注入链端到端可追溯）。
+			audit.Log(actor, "reseed", "run", "task", fmt.Sprintf("%d", id),
+				fmt.Sprintf("%s 执行失败: %v", taskName, err), "fail")
 			return
 		}
 		h.logger.Info("reseed task async completed",
@@ -395,9 +462,17 @@ func (h *ReseedHandler) handleTrigger(w http.ResponseWriter, r *http.Request, id
 			zap.Int("injected", result.Injected),
 			zap.Int("failed", result.Failed),
 			zap.Int("blocked", result.Blocked))
+		// §59.672 审计74 V-02/V-05：执行完成审计（操作者+结果摘要——
+		// 站级明细在 reseed_matches 权威表·本行=触发→结果端到端锚）。
+		audit.Log(actor, "reseed", "run", "task", fmt.Sprintf("%d", id),
+			fmt.Sprintf("%s matched=%d injected=%d failed=%d blocked=%d",
+				taskName, result.Matched, result.Injected, result.Failed, result.Blocked),
+			"success")
 	}()
 
 	h.logger.Info("reseed task triggered async", zap.Uint("id", id))
+	// §59.672 审计74 V-01：触发动作审计（谁触发的本次运行）。
+	auditLog(r, "reseed", "trigger", "task", fmt.Sprintf("%d", id), task.Name, "success")
 	Success(w, map[string]interface{}{"message": "任务已触发", "status": "running"})
 }
 
@@ -419,7 +494,10 @@ func (h *ReseedHandler) handleCancel(w http.ResponseWriter, r *http.Request, id 
 
 	h.engine.CancelTask(id)
 	h.logger.Info("reseed task cancelled", zap.Uint("id", id))
-	Success(w, map[string]interface{}{"message": "任务已取消"})
+	// §59.672 审计74 V-01：取消审计 + V-04 受理语义（cancel 是同步 context
+	// 取消·运行中任务在下个检查点退出——「已受理」为准确语义非立即终态）。
+	auditLog(r, "reseed", "cancel", "task", fmt.Sprintf("%d", id), "", "success")
+	Success(w, map[string]interface{}{"message": "取消已受理（运行中任务将在下个检查点退出·状态随后收敛）"})
 }
 
 func (h *ReseedHandler) handleListMatches(w http.ResponseWriter, r *http.Request, taskID uint) {
@@ -644,6 +722,8 @@ func (h *ReseedHandler) handleRetryMatch(w http.ResponseWriter, r *http.Request,
 	}
 
 	h.logger.Info("reseed match retry triggered", zap.Uint("id", id))
+	// §59.672 审计74 V-01：匹配重试审计（驱动注入链的单点操作）。
+	auditLog(r, "reseed", "retry_match", "match", fmt.Sprintf("%d", id), "", "success")
 	Success(w, match)
 }
 
@@ -686,6 +766,10 @@ func (h *ReseedHandler) handleBatchRetryMatches(w http.ResponseWriter, r *http.R
 		zap.Uint("succeeded", succeeded),
 		zap.Uint("failed", failed))
 
+	// §59.672 审计74 V-01：批量重试审计（范围+成败摘要）。
+	auditLog(r, "reseed", "batch_retry", "task", fmt.Sprintf("%d", taskID),
+		fmt.Sprintf("count=%d succeeded=%d failed=%d", len(req.MatchIDs), succeeded, failed), "success")
+
 	Success(w, map[string]interface{}{
 		"succeeded": succeeded,
 		"failed":    failed,
@@ -722,6 +806,10 @@ func (h *ReseedHandler) handleBatchDeleteMatches(w http.ResponseWriter, r *http.
 		zap.Int("count", len(req.MatchIDs)),
 		zap.Int64("deleted", result.RowsAffected))
 
+	// §59.672 审计74 V-01：批量删除审计（范围+实删数——误删排障凭证）。
+	auditLog(r, "reseed", "batch_delete", "task", fmt.Sprintf("%d", taskID),
+		fmt.Sprintf("count=%d deleted=%d", len(req.MatchIDs), result.RowsAffected), "success")
+
 	Success(w, map[string]interface{}{
 		"deleted": result.RowsAffected,
 	})
@@ -738,6 +826,9 @@ func (h *ReseedHandler) handleClearMatches(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	h.logger.Info("reseed matches cleared", zap.Uint("task_id", taskID), zap.Int64("deleted", result.RowsAffected))
+	// §59.672 审计74 V-01：清空审计（范围性销毁操作——必留痕）。
+	auditLog(r, "reseed", "clear_matches", "task", fmt.Sprintf("%d", taskID),
+		fmt.Sprintf("deleted=%d", result.RowsAffected), "success")
 	Success(w, map[string]interface{}{
 		"deleted": result.RowsAffected,
 	})
@@ -779,6 +870,8 @@ func (h *ReseedHandler) handleNegativeCache(w http.ResponseWriter, r *http.Reque
 			return
 		}
 
+		// §59.672 审计74 V-01：负面缓存删除审计（范围键入 detail）。
+		auditLog(r, "reseed", "delete_negative_cache", "cache", infoHash, site, "success")
 		Success(w, map[string]interface{}{
 			"deleted": deleted,
 		})

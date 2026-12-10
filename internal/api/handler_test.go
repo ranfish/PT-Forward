@@ -2832,8 +2832,10 @@ func TestReseed_Cancel(t *testing.T) {
 	}
 	resp = parseResponse(t, w)
 	rData, _ := resp.Data.(map[string]interface{})
-	if rData["message"] != "任务已取消" {
-		t.Errorf("expected cancel message, got %v", rData["message"])
+	// §59.672 审计74 V-04：受理语义（cancel=同步 context 取消·运行中任务
+	// 下个检查点退出——非立即终态）。原文案「任务已取消」语义失准。
+	if rData["message"] != "取消已受理（运行中任务将在下个检查点退出·状态随后收敛）" {
+		t.Errorf("expected cancel accepted message, got %v", rData["message"])
 	}
 }
 

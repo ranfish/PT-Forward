@@ -474,7 +474,9 @@ func (rt *Router) RegisterWithEndpointLimits(mux *http.ServeMux, corsOrigins []s
 	mux.Handle("/api/v1/rule-tasks", ruleTaskAPI)
 	mux.Handle("/api/v1/rule-tasks/", ruleTaskAPI)
 
-	reseedHandler := rt.chain(rt.rateLimitMW, rt.reseedHandler.ServeHTTP)
+	// §59.672 审计74 V-01：辅种=高副作用写链（查询站点/下载种子/注入下载器）——
+	// 从 rateLimitMW 对齐 writeLimitMW（发布链/自动发布同族惯例）。
+	reseedHandler := rt.chain(writeLimitMW, rt.reseedHandler.ServeHTTP)
 	mux.Handle("/api/v1/reseed/tasks", reseedHandler)
 	mux.Handle("/api/v1/reseed/tasks/", reseedHandler)
 
