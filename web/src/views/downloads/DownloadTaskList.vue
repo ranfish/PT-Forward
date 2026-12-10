@@ -163,7 +163,7 @@
       </template>
     </a-table>
 
-    <a-modal v-model:open="showAddModal" :title="t('downloads.addDownload')" :confirm-loading="adding" width="520px" @ok="handleAdd">
+    <a-modal v-model:open="showAddModal" :title="t('downloads.addDownload')" :confirm-loading="adding" width="800px" @ok="handleAdd">
       <a-form layout="vertical">
         <a-form-item label="目标下载器" required>
           <a-select v-model:value="addForm.client_id" :placeholder="t('downloads.selectClient')">
