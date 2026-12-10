@@ -64,6 +64,7 @@ const (
 	FieldDomainUplver      = "uplver"    // §59.159: 匿名发布（checkbox value=yes——语义由 Anonymous 承载，域仅记录存在性）
 	FieldDomainOffer       = "offer"     // §59.421: 候选发布（checkbox value=yes——语义由 Offer 承载，域记录存在性；站方字段名两形态优堡 asoffer/家园 offers——form_fields 映射承载）
 	FieldDomainRegion      = "region"    // §59.471: 地区单选（HDVideo region_sel[4] 必填——适配遗漏补）
+	FieldDomainSource      = "source"    // §59.664 支线三站: 来源域（原始载体 taxonomy——家园 source_sel；二师兄 source_id/海豹 source 已配同键兼容）
 	FieldDomainStyle       = "style"     // §59.471: 风格多选（HDVideo style_sel[4][] 必填——适配遗漏补）
 	FieldDomainSeason      = "season"    // §59.472: 季数（海胆 text——剧集类必填·0=不区分季）
 	FieldDomainEpisode     = "episode"   // §59.472: 集数（海胆 text——0=全季）

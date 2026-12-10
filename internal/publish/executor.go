@@ -695,6 +695,15 @@ func (e *PublishExecutor) AssembleTagArrayForSite(meta *model.TorrentMetadata,
 		if m.Label == "首发" {
 			continue
 		}
+		// §59.664 支线三站（优堡案·用户 2026-12-10 定案）：高分国剧=官方
+		// 专属标签（站规 tags 21「限官方资源」——非官种不可选择；我们转发
+		// 非以官方身份发布官种——永不投递。首发同型 label 全局匹配〔该
+		// label 仅优堡表单存在〕。根因：推断链 high_rating〔tag_inferer
+		// 评分判据〕经 tag.high_rating 键误投该槽——本门+migration202 摘键
+		// 双层防线）。
+		if m.Label == "高分国剧" {
+			continue
+		}
 		for _, k := range m.StandardKeys {
 			tagCfg.Tags[k] = m.Value
 			if i := strings.Index(k, "."); i > 0 {

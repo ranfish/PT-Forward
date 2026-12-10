@@ -379,6 +379,39 @@ func (e *PublishExecutor) applyMediumSourceFidelity(cfg *model.PublishFormConfig
 	return srcKey
 }
 
+// sourceStdKeyOf §59.664 支线（三站规则·家园案）: 来源域标准键——来源=
+// 内容的【原始载体】（origin disc/platform），非处理形态（medium）。
+// web 族→webdl；hdtv 族→hdtv；dvdrip→dvd；encode/remux/无 spec 形态回落
+// SourceType（源盘——243 实证：两颗 UHD 压制 spec 空+src_type='UHD BluRay'
+// →来源应 UHD Blu-ray·原无 source job 恒空未选择）；SourceType 缺失时
+// piggoSourceStdKey 兜底（二师兄 inject filled 守卫下本函数先填——
+// 二师兄值集 Blu-ray(35) 收全碟族键·两种推导同落 35·零行为变化）。
+func sourceStdKeyOf(tp titleparser.TechProfile) string {
+	switch strings.ToLower(tp.Specification) {
+	case "web-dl", "webdl", "webrip":
+		return "medium.webdl"
+	case "hdtv", "uhdtv":
+		return "medium.hdtv"
+	case "dvdrip":
+		return "medium.dvd"
+	}
+	if k := extract.LookupStandardKey("medium", tp.SourceType); k != "" {
+		return k
+	}
+	return piggoSourceStdKey(tp)
+}
+
+// sourceMappingOf 来源域映射（§59.664: jobs 通用消费——配了 source 域的
+// 站生效：家园（本案权威值集 docs/32 §8.1）+二师兄（filled 守卫兼容）+
+// 海豹（原恒空→正确填充）。
+func (e *PublishExecutor) sourceMappingOf(cfg *model.PublishFormConfig, tp titleparser.TechProfile) *model.FormValueMapping {
+	key := sourceStdKeyOf(tp)
+	if key == "" {
+		return nil
+	}
+	return e.lookupByStdKey(cfg, model.FieldDomainSource, key)
+}
+
 // mediumMapping 媒介域（二维规则 §59.150：规格优先，Encode 判定 IsEncode 铁证 §59.151）。
 func (e *PublishExecutor) mediumMapping(cfg *model.PublishFormConfig, meta *model.TorrentMetadata) *model.FormValueMapping {
 	spec := strings.ToLower(meta.Specification)

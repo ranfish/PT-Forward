@@ -191,6 +191,9 @@ func (e *PublishExecutor) buildExecuteForm(ctx context.Context, in ExecuteInput,
 		{model.FieldDomainAudiocodec, e.audioMappingOf(cfg, model.FieldDomainAudiocodec, tp.AudioCodec, tp.AudioTechnology)},
 		{model.FieldDomainMedium, e.mediumMappingOf(cfg, in.TargetSite, meta, tp)},
 		{model.FieldDomainTeam, e.teamMapping(cfg, meta)},
+		// §59.664 支线三站: 来源域（原始载体——配了 source 域的站生效·
+		// 未配零影响〔FormFields 查键 miss 不写〕）
+		{model.FieldDomainSource, e.sourceMappingOf(cfg, tp)},
 		// §59.471: 地区/风格（HDVideo 必填——站特化路由+兜底；其它站未配
 		// value_mappings 域时 lookup nil 跳过零影响）
 		{model.FieldDomainRegion, e.regionMappingOf(cfg, in.TargetSite, meta)},
