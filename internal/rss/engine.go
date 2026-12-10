@@ -1213,7 +1213,12 @@ func uintToString(n uint) string {
 	return fmt.Sprintf("%d", n)
 }
 
-const perTorrentDetectTimeout = 8 * time.Second
+// perTorrentDetectTimeout 逐种探测超时预算。
+// §59.669 支线（243 朋友站案·2026-12-10）：8s → 15s——243 → keepfrds
+// 实测详情页响应 3-10s 波动（CDN 路由/站方限速），8s 预算临界导致
+// blocked retry 循环（DetectHRAndDiscount 每轮超时 → §59.321 保守
+// keep blocked）。15s 覆盖慢站 P99·快站不受影响（成功即返回零等待）。
+const perTorrentDetectTimeout = 15 * time.Second
 
 // detectHRAndDiscount 逐种站点检测 HR/折扣/SL（写回 event + 缓存）。
 // §59.212: 返回 detected——false=检测不可得（适配器/配置/接口失败，
