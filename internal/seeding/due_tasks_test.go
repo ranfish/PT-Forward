@@ -165,6 +165,68 @@ func TestEvaluateSharedPhases_SkipTaskRules(t *testing.T) {
 	}
 }
 
+// §59.670 联合回归锚：刀2×刀3 接缝——per-任务调度路径（evaluateDueSeedingTasks）
+// 上的解除评估（EvaluateDueTasks→evaluateRulesPhase→evaluateReleasesPhase 全链）。
+// 活证据：29 实测 20:55 限/20:57 解（released:1）——此锚防未来重构断链。
+func TestEvaluateDueSeedingTasks_ReleaseSeam(t *testing.T) {
+	db := setupEngineTestDBAll(t)
+	_ = db.AutoMigrate(&model.RuleTask{})
+	ctx := context.Background()
+	e := NewEngine(db, zap.NewNop())
+	_ = e.Start(ctx)
+
+	// 限速+解除规则：trigger=seeder<3（命中）→限；trigger 改不命中+release 命中→解
+	rl := model.DeleteRule{Alias: "seam-rl", Action: "limit_speed", Enabled: true, LimitSpeedBytes: 1048576,
+		Conditions:         `[{"field":"seeder","operator":"smaller","value":"3"}]`,
+		ReleaseConditions:  `[{"field":"seeder","operator":"smaller","value":"3"}]`, ReleaseLogic: "or"}
+	db.Create(&rl)
+	db.Create(&model.RuleTask{ClientUID: 1, Role: "seeding", Name: "seam", Enabled: true,
+		RuleIDs: `[` + itoaSeeding(rl.ID) + `]`, EvalCron: "*/1 * * * *"})
+
+	db.Create(&model.SeedingTorrentRecord{
+		ClientUID: 1, InfoHash: "hash1", SiteName: "s1", TorrentID: "1",
+		Status: model.SeedingStatusSeeding, CreatedAt: time.Now().Add(-100 * time.Hour),
+	})
+	mc := &mockDownloaderClient{
+		maindata: &model.Maindata{FreeSpace: 100},
+		seeds:    []*model.TorrentInfo{{Hash: "hash1", NumComplete: 2}},
+	}
+	e.SetClientProvider(&mockDownloaderProvider{
+		clients: map[uint]*mockDownloaderClient{1: mc},
+		list:    []uint{1},
+	})
+	cfg := &model.SeedingClientConfig{ClientUID: 1, Role: "seeding"}
+
+	// 轮1：trigger 命中 → 限速（per-任务路径）
+	e.evaluateDueSeedingTasks(ctx, cfg, time.Now())
+	if mc.uploadLimits["hash1"] != 1048576 {
+		t.Fatalf("轮1 应限速（per-任务路径）: %v", mc.uploadLimits)
+	}
+
+	// 轮2：trigger 改不命中+解除条件命中 → 解除（同一 per-任务路径）
+	db.Model(&model.DeleteRule{}).Where("id = ?", rl.ID).
+		Update("conditions", `[{"field":"seeder","operator":"bigger","value":"100"}]`)
+	mc2 := &mockDownloaderClient{
+		maindata: &model.Maindata{FreeSpace: 100},
+		seeds:    []*model.TorrentInfo{{Hash: "hash1", NumComplete: 2, UploadLimit: 1048576}}, // 实态：被限
+	}
+	e.SetClientProvider(&mockDownloaderProvider{
+		clients: map[uint]*mockDownloaderClient{1: mc2},
+		list:    []uint{1},
+	})
+	res := &EvaluateResult{}
+	tr := &taskRuleGroup{rules: []model.DeleteRule{rl}}
+	seamRecords := []model.SeedingTorrentRecord{{ClientUID: 1, InfoHash: "hash1", SiteName: "s1",
+		Status: model.SeedingStatusSeeding, CreatedAt: time.Now().Add(-100 * time.Hour)}}
+	e.evaluateReleasesPhase(ctx, &evaluateContext{client: mc2,
+		torrentMap: map[string]*model.TorrentInfo{"hash1": mc2.seeds[0]},
+		records:   seamRecords},
+		tr, seamRecords, []RuleMatch{}, false, res, time.Now())
+	if len(mc2.clears) != 1 || res.Released != 1 {
+		t.Fatalf("轮2 应解除（release 接缝）: clears=%v released=%d", mc2.clears, res.Released)
+	}
+}
+
 func itoaSeeding(v uint) string {
 	if v == 0 {
 		return "0"
