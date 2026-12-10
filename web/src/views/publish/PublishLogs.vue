@@ -46,18 +46,17 @@
         <a-range-picker v-model:value="dateRange" @change="onFilterChange" />
         <a-button @click="fetchData"><ReloadOutlined /></a-button>
         <!-- §59.374 B2: 批量补推（加种失败选中集——幂等：下载器自动校验） -->
+        <!-- §59.665 支线: 摘 a-badge 红色计数（用户定案不显示——popconfirm
+             标题已含 N 条·按钮 disabled 已表达零选·红数字信息冗余） -->
         <a-popconfirm :title="`确定批量补推 ${selectedRowKeys.length} 条？`" @confirm="batchRepush">
-          <a-badge :count="selectedRowKeys.length" :offset="[6, 0]">
-            <a-button :disabled="selectedRowKeys.length === 0" :loading="batchRepushing">批量补推</a-button>
-          </a-badge>
+          <a-button :disabled="selectedRowKeys.length === 0" :loading="batchRepushing">批量补推</a-button>
         </a-popconfirm>
         <!-- 批量删除（selectedRowKeys 复用——后端 /publish/results/batch-delete） -->
         <a-popconfirm :title="`确定删除选中的 ${selectedRowKeys.length} 条记录？删除不可恢复。`" @confirm="handleBatchDelete">
           <a-button :disabled="selectedRowKeys.length === 0" :loading="batchDeleting" danger>批量删除</a-button>
         </a-popconfirm>
-        <!-- §59.509 附: margin-left 给左侧批量补推 badge 数字让位
-             （红色 count 溢出按钮右上角被 CSV 按钮遮挡·用户实测） -->
-        <a-button :disabled="tableData.length === 0" style="margin-left: 14px" @click="exportCSV"><DownloadOutlined /> CSV</a-button>
+        <!-- §59.665: badge 已摘——原 margin-left（§59.509 红数字让位）撤销 -->
+        <a-button :disabled="tableData.length === 0" @click="exportCSV"><DownloadOutlined /> CSV</a-button>
         <a-switch
           v-model:checked="autoRefresh"
           checked-children="自动"
