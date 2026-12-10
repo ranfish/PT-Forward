@@ -131,7 +131,12 @@ async function fetchBackpressure() {
 
 async function updateBackpressure() {
   try {
-    await lifecycleApi.updateBackpressure({ max_concurrent: backpressureMax.value })
+    // §59.668 71复审残余②: 开关随保存持久化（原只 PUT max_concurrent——
+    // pause_on_pressure 界面改了存不下·「显示恒开实际改不了」）
+    await lifecycleApi.updateBackpressure({
+      max_concurrent: backpressureMax.value,
+      pause_on_pressure: pauseOnPressure.value,
+    })
   } catch (e: unknown) {
     message.error((e as Error).message)
   }

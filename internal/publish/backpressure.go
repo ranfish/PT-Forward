@@ -228,8 +228,10 @@ func (c *BackpressureController) Status() BackpressureStatus {
 		ActiveDiskIO:           diskActive,
 		MaxDiskIO:              cfg.DiskIOMaxConcurrent,
 		IsThrottled:            active >= cfg.MaxConcurrent,
-		PauseOnPressure:        cfg.QueueThreshold > 0,
-		PausedSites:            siteFailures,
+		// §59.668 71复审残余①: 回显真配置（原 QueueThreshold>0 恒 true——
+		// 默认 256 阈值使面板永远显示「压力暂停=开」·与运行态无关）
+		PauseOnPressure: cfg.PauseOnPressure,
+		PausedSites:     siteFailures,
 	}
 }
 

@@ -336,7 +336,11 @@ func (m *LifecycleManager) reloadSettingsFromDB(ctx context.Context) {
 
 	if v := parseIntSetting(settingMap["lifecycle.pause_seeders"]); v > 0 {
 		m.globalPauseSeeders = v
-	} else if raw := settingMap["lifecycle.pause_seeders"]; raw != "" && raw != "0" {
+	} else if raw := settingMap["lifecycle.pause_seeders"]; raw == "0" {
+		// §59.668 71复审残余③: 「0=不启用」语义落地（原 v>0 才覆盖——
+		// 写 0 引擎保留默认 50·接口页面标注与运行行为相反）
+		m.globalPauseSeeders = 0
+	} else if raw := settingMap["lifecycle.pause_seeders"]; raw != "" {
 		// §59.666 审计71 V-05: 非法配置显式告警（原静默归零——「true」形态
 		// 存量即被无声忽略·排障无凭）
 		m.logger.Warn("lifecycle: invalid pause_seeders setting (ignored)",
@@ -344,12 +348,23 @@ func (m *LifecycleManager) reloadSettingsFromDB(ctx context.Context) {
 	}
 	if v := parseIntSetting(settingMap["lifecycle.delete_seeders"]); v > 0 {
 		m.globalDeleteSeeders = v
-	} else if raw := settingMap["lifecycle.delete_seeders"]; raw != "" && raw != "0" {
+	} else if raw := settingMap["lifecycle.delete_seeders"]; raw == "0" {
+		// §59.668: 0=不启用（同款）
+		m.globalDeleteSeeders = 0
+	} else if raw := settingMap["lifecycle.delete_seeders"]; raw != "" {
 		m.logger.Warn("lifecycle: invalid delete_seeders setting (ignored)",
 			zap.String("raw", raw))
 	}
 	if v := parseIntSetting(settingMap["lifecycle.delete_seed_hours"]); v > 0 {
 		m.globalDeleteSeedHours = v
+	} else if raw := settingMap["lifecycle.delete_seed_hours"]; raw == "0" {
+		// §59.668: 0=不启用（同款）
+		m.globalDeleteSeedHours = 0
+	} else if raw := settingMap["lifecycle.delete_seed_hours"]; raw != "" {
+		// §59.668 71复审 V-05 顺手补齐: hours 键非法值 Warn（原 pause/delete
+		// 两键有·此键漏）
+		m.logger.Warn("lifecycle: invalid delete_seed_hours setting (ignored)",
+			zap.String("raw", raw))
 	}
 }
 
