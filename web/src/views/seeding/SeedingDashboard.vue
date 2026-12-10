@@ -266,8 +266,8 @@
       </a-form>
     </a-modal>
 
-    <!-- §59.655 刀3：刷流域任务子表单（防呆：eval_cron/scope/save_path
-         不渲染——刷域引擎未消费〔③甲·任务化最小集〕·防「设了不生效」假绿） -->
+    <!-- §59.655 刀3：刷流域任务子表单（eval_cron 刀3 起引擎消费——刀4 渲染；
+         scope/save_path 仍不渲染〔刷域引擎不消费·防「设了不生效」假绿〕） -->
     <a-modal v-model:open="seedingTaskModalVisible" :title="editingSeedingTask ? '编辑规则任务' : '新建规则任务'" :confirm-loading="seedingTaskSubmitting" width="480px" @ok="handleSeedingTaskSubmit">
       <a-form layout="vertical">
         <a-form-item label="任务名" required>
@@ -275,6 +275,10 @@
         </a-form-item>
         <a-form-item label="下载规则">
           <a-select v-model:value="seedingTaskForm.ruleIds" mode="multiple" :options="deleteRuleOptions" placeholder="选择绑定的下载规则" allow-clear />
+        </a-form-item>
+        <a-form-item label="评估节奏（分钟粒度 */N）">
+          <a-input v-model:value="seedingTaskForm.evalCron" placeholder="如：*/30 * * * *（默认 30 分钟）" style="width: 220px" />
+          <div style="color: #999; font-size: 12px">仅支持 */N 分钟粒度；其它形式回退 30 分钟</div>
         </a-form-item>
         <a-form-item label="启用">
           <a-switch v-model:checked="seedingTaskForm.enabled" />
@@ -352,10 +356,16 @@ const seedingTaskForm = reactive({
   name: '',
   ruleIds: [] as number[],
   enabled: true,
+  // §59.670 刀4：评估节奏（引擎已消费——刀3 per-任务 due 判定。仅支持
+  // */N 分钟粒度〔复杂 cron 引擎回退 30min〕·默认 30min=原全局节奏）
+  evalCron: '*/30 * * * *',
 })
 const seedingTaskColumns = [
   { title: '任务名', dataIndex: 'name', key: 'name', width: 140 },
   { title: '下载规则', dataIndex: 'rule_ids', key: 'rule_ids', customRender: ({ text }: { text: string }) => seedingRuleIdsText(text) }, // §59.663 支线: 补 dataIndex（key-only text=record 同型）
+  // §59.670 刀4：评估节奏列（刀3 引擎消费后渲染——原「防假绿不渲染」
+  // 前提〔引擎未消费〕已消失·不渲染=隐藏能力）
+  { title: '评估节奏', dataIndex: 'eval_cron', key: 'eval_cron', width: 110 },
   { title: '启用', key: 'enabled', width: 70 },
   { title: '操作', key: 'actions', width: 110 },
 ]
@@ -396,9 +406,9 @@ async function fetchConfigTasks() {
 function openTaskModal(record?: RuleTask) {
   editingSeedingTask.value = record || null
   if (record) {
-    Object.assign(seedingTaskForm, { name: record.name, ruleIds: parseSeedingRuleIds(record.rule_ids), enabled: record.enabled })
+    Object.assign(seedingTaskForm, { name: record.name, ruleIds: parseSeedingRuleIds(record.rule_ids), enabled: record.enabled, evalCron: record.eval_cron || '*/30 * * * *' })
   } else {
-    Object.assign(seedingTaskForm, { name: '', ruleIds: [], enabled: true })
+    Object.assign(seedingTaskForm, { name: '', ruleIds: [], enabled: true, evalCron: '*/30 * * * *' })
   }
   seedingTaskModalVisible.value = true
 }
@@ -413,7 +423,8 @@ async function handleSeedingTaskSubmit() {
       role: 'seeding',
       name: seedingTaskForm.name.trim(),
       rule_ids: JSON.stringify(seedingTaskForm.ruleIds),
-      eval_cron: '*/30 * * * *', // ③甲：刷域不消费（表单不渲染·后端默认值兜底）
+      // §59.670 刀3/刀4：eval_cron 引擎已消费（per-任务 due——表单值生效）
+      eval_cron: seedingTaskForm.evalCron.trim() || '*/30 * * * *',
       enabled: seedingTaskForm.enabled,
       scope: 'managed',
       save_path: '',

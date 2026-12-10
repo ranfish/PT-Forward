@@ -133,6 +133,10 @@ export interface DeleteRule {
   reannounce_interval_ms: number
   delete_companions: boolean
   action_params?: string
+  // §59.670 刀4：解除条件（实态门 release 方向——JSON 条件数组·空=永久限速）
+  release_conditions?: string
+  // 解除条件组合逻辑（and/or·默认 or）
+  release_logic?: string
 }
 
 export interface SeedingScoringConfig {

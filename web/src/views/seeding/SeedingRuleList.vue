@@ -155,6 +155,71 @@
           <a-input-number v-model:value="form.limit_speed_mb" :min="0" style="width: calc(100% - 50px)" />
           <span style="margin-left: 8px; color: #999">MB/s</span>
         </a-form-item>
+        <!-- §59.670 刀4：解除条件（实态门 release 方向——trigger 未中时评估·
+             空=永久限速〔当前行为〕。配置不做边界〔照配不误〕——黄条/灰字
+             善意引导：限速未配解除=持续生效提醒·非限速动作配解除=不执行提醒） -->
+        <a-form-item :label="t('seeding.releaseConditions')">
+          <a-alert v-if="actionMode === 'limit_speed' && releaseConditions.length === 0" type="warning" show-icon style="margin-bottom: 8px" :message="t('seeding.releaseYellowBar')" />
+          <a-alert v-else-if="actionMode !== 'limit_speed' && releaseConditions.length > 0" type="info" show-icon style="margin-bottom: 8px" :message="t('seeding.releaseGreyNote')" />
+          <div style="margin-bottom: 4px; display: flex; gap: 8px; align-items: center">
+            <a-button size="small" @click="addReleaseCondition">{{ t('seeding.addReleaseCondition') }}</a-button>
+            <a-select v-model:value="form.release_logic" size="small" style="width: 170px">
+              <a-select-option value="or">{{ t('seeding.logicOr') }}</a-select-option>
+              <a-select-option value="and">{{ t('seeding.logicAnd') }}</a-select-option>
+            </a-select>
+          </div>
+          <div v-for="(cond, idx) in releaseConditions" :key="'rl' + idx" style="display: flex; gap: 8px; margin-bottom: 8px; align-items: center;">
+            <a-select v-model:value="cond.field" show-search option-filter-prop="label" style="width: 180px" :placeholder="t('seeding.selectField')">
+              <a-select-option v-for="f in availableFields" :key="f.value" :value="f.value" :label="f.label">
+                {{ f.label }} <span style="color: #999; font-size: 11px">({{ f.value }})</span>
+              </a-select-option>
+            </a-select>
+            <a-select v-model:value="cond.operator" style="width: 100px" :placeholder="t('seeding.selectOperator')">
+              <a-select-option v-for="op in applicableOperators(cond.field)" :key="op.value" :value="op.value">{{ op.label }}</a-select-option>
+            </a-select>
+            <template v-if="fieldType(cond.field) === 'bool'">
+              <a-switch style="flex: 1" :checked="cond.value === 'true'" @change="(v: boolean) => cond.value = String(v)" />
+            </template>
+            <template v-else-if="fieldType(cond.field) === 'enum:status'">
+              <a-select v-model:value="cond.value" style="flex: 1" :placeholder="t('seeding.conditionValue')">
+                <a-select-option v-for="v in statusOptions" :key="v.value" :value="v.value">{{ v.label }}</a-select-option>
+              </a-select>
+            </template>
+            <template v-else-if="fieldType(cond.field) === 'enum:discount'">
+              <a-select v-model:value="cond.value" style="flex: 1" :placeholder="t('seeding.conditionValue')">
+                <a-select-option v-for="v in discountOptions" :key="v.value" :value="v.value">{{ v.label }}</a-select-option>
+              </a-select>
+            </template>
+            <template v-else-if="fieldUnit(cond.field) === 'size'">
+              <a-input-number v-model:value="cond.value" style="flex: 1; min-width: 100px" :placeholder="t('seeding.conditionValue')" :min="0" />
+              <a-select v-model:value="releaseCondUnits[idx]" style="width: 70px">
+                <a-select-option v-for="(u, ui) in sizeUnits" :key="ui" :value="ui">{{ u.value }}</a-select-option>
+              </a-select>
+            </template>
+            <template v-else-if="fieldUnit(cond.field) === 'speed'">
+              <a-input-number v-model:value="cond.value" style="flex: 1; min-width: 100px" :placeholder="t('seeding.conditionValue')" :min="0" />
+              <a-select v-model:value="releaseCondUnits[idx]" style="width: 75px">
+                <a-select-option v-for="(u, ui) in speedUnits" :key="ui" :value="ui">{{ u.value }}</a-select-option>
+              </a-select>
+            </template>
+            <template v-else-if="fieldDuration(cond.field)">
+              <a-input-number v-model:value="cond.value" style="flex: 1; min-width: 100px" :placeholder="t('seeding.conditionValue')" :min="0" />
+              <a-select :value="(isDurationUnit(cond.unit) ? cond.unit : DURATION_FALLBACK_UNIT)" style="width: 80px" @change="(u: DurationUnit) => onDurationUnitChange(cond, u)">
+                <a-select-option v-for="u in durationUnits" :key="u.value" :value="u.value">{{ u.label }}</a-select-option>
+              </a-select>
+            </template>
+            <template v-else-if="fieldUnit(cond.field) === 'progress'">
+              <a-input-number v-model:value="cond.value" style="flex: 1; min-width: 100px" :placeholder="'1~100'" :min="0" :max="100" />
+              <span style="line-height: 32px; margin-left: 4px; color: #999">%</span>
+            </template>
+            <template v-else>
+              <a-input v-model:value="cond.value" style="flex: 1" :placeholder="fieldHint(cond.field)" />
+            </template>
+            <a-button type="link" danger size="small" @click="removeReleaseCondition(idx)">{{ t('common.delete') }}</a-button>
+          </div>
+          <div v-if="releaseConditions.length === 0" style="color: #999; font-size: 12px">{{ t('seeding.releaseEmptyHint') }}</div>
+          <div style="color: #999; font-size: 12px; margin-top: 2px">{{ t('seeding.releaseScopeNote') }}</div>
+        </a-form-item>
         <!-- §59.631 刀3：七新动作的 ActionParams 参数（条件性显示） -->
         <a-form-item v-if="actionMode === 'super_seeding'" label="超级做种">
           <a-switch v-model:checked="actionParams.enable" />
@@ -362,6 +427,9 @@ const form = reactive({
   reannounce_retries: 2,
   reannounce_interval_ms: 3000,
   delete_companions: true,
+  // §59.670 刀4：解除条件（实态门 release 方向——空=永久限速·当前行为）
+  release_conditions: '',
+  release_logic: 'or',
 })
 
 // §59.652 手动专用收缩：set_save_path/recheck 不再提供下拉选项（新建/
@@ -373,6 +441,11 @@ const actionMode = ref<'delete' | 'pause' | 'limit_speed' | 'resume' | 'super_se
 interface ConditionItem { field: string; operator: string; value: string; unit?: string }
 const conditions = ref<ConditionItem[]>([])
 const condUnits = ref<number[]>([])
+// §59.670 刀4：解除条件编辑态（镜像 conditions——实态门 release 方向的
+// 用户配置面。工具函数参数化复用〔conditionsToJSON(conds, units)〕·
+// 模板行镜像复制〔抽组件对未测试编辑器风险大于复制——复用判定〕）
+const releaseConditions = ref<ConditionItem[]>([])
+const releaseCondUnits = ref<number[]>([])
 
 const statusOptions = [
   { value: 'seeding', label: t('seeding.seedingStatus') },
@@ -713,9 +786,28 @@ function removeCondition(idx: number) {
   condUnits.value.splice(idx, 1)
 }
 
-function conditionsToJSON(): string {
-  if (conditions.value.length === 0) return ''
-  return JSON.stringify(conditions.value.map((c, i) => {
+// §59.670 刀4：解除条件增删（镜像 add/remove——初始逻辑=且〔或太宽〕？
+// 否——后端默认 or（任一命中即解除·宽松方向）·编辑器默认对齐后端语义）
+function addReleaseCondition() {
+  releaseConditions.value.push({ field: '', operator: '==', value: '', unit: 'minutes' })
+  releaseCondUnits.value.push(0)
+}
+
+function removeReleaseCondition(idx: number) {
+  releaseConditions.value.splice(idx, 1)
+  releaseCondUnits.value.splice(idx, 1)
+}
+
+// releaseConditionsToJSON §59.670 刀4：解除条件 JSON（参数化复用 conditionsToJSON）
+function releaseConditionsToJSON(): string {
+  return conditionsToJSON(releaseConditions.value, releaseCondUnits.value)
+}
+
+// conditionsToJSON §59.670 刀4：参数化（trigger/release 两编辑器共用——
+// 默认参数=trigger 编辑器·调用方零改动）。
+function conditionsToJSON(conds: ConditionItem[] = conditions.value, units: number[] = condUnits.value): string {
+  if (conds.length === 0) return ''
+  return JSON.stringify(conds.map((c, i) => {
     const dur = fieldDuration(c.field)
     if (dur && c.value) {
       // §59.596: UI 原子「数值+单位」→ 落库恒字段底层单位（求值零改动）。
@@ -725,7 +817,7 @@ function conditionsToJSON(): string {
       return { ...c, value: String(storeVal), unit }
     }
     if ((fieldMeta[c.field]?.unit === 'size' || fieldMeta[c.field]?.unit === 'speed') && c.value) {
-      const storeVal = storeValueFromDisplay(c.field, c.value, condUnits.value[i] ?? 0)
+      const storeVal = storeValueFromDisplay(c.field, c.value, units[i] ?? 0)
       return { ...c, value: storeVal }
     }
     if (fieldMeta[c.field]?.unit === 'progress' && c.value) {
@@ -841,15 +933,22 @@ function openModal(record?: DeleteRule) {
       reannounce_retries: record.reannounce_retries ?? 2,
       reannounce_interval_ms: record.reannounce_interval_ms ?? 3000,
       delete_companions: record.delete_companions !== undefined ? record.delete_companions : true,
+      release_conditions: record.release_conditions || '',
+      release_logic: record.release_logic === 'and' ? 'and' : 'or',
     })
     conditions.value = parseConditions(record.conditions || '')
+    // §59.670 刀4：解除条件回填（编辑器还原——含 §59.596 unit 形态）
+    releaseConditions.value = parseConditions(record.release_conditions || '')
+    releaseCondUnits.value = releaseConditions.value.map(() => 0)
     // §59.596: fit_time 智能回显（秒 → 按量级选单位显示）
     fitTimeUnit.value = smartDurationUnit(record.fit_time ?? 0)
     fitTimeDisplay.value = durationDisplayValue(record.fit_time ?? 0, fitTimeUnit.value, 1)
   } else {
     actionMode.value = 'delete'
-    Object.assign(form, { alias: '', type: 'normal', logic: 'and', conditions: '', expr: '', action: 'delete', priority: 0, enabled: true, delete_num: 1, fit_time: 0, limit_speed_mb: 0, reannounce_before: true, reannounce_wait_ms: 2000, reannounce_retries: 2, reannounce_interval_ms: 3000, delete_companions: true })
+    Object.assign(form, { alias: '', type: 'normal', logic: 'and', conditions: '', expr: '', action: 'delete', priority: 0, enabled: true, delete_num: 1, fit_time: 0, limit_speed_mb: 0, reannounce_before: true, reannounce_wait_ms: 2000, reannounce_retries: 2, reannounce_interval_ms: 3000, delete_companions: true, release_conditions: '', release_logic: 'or' })
     conditions.value = []
+    releaseConditions.value = []
+    releaseCondUnits.value = []
     fitTimeUnit.value = 'minutes'
     fitTimeDisplay.value = 0
   }
@@ -862,6 +961,10 @@ async function handleSubmit() {
     if (form.type !== 'expr' && conditions.value.length > 0) {
       form.conditions = conditionsToJSON()
     }
+    // §59.670 刀4：解除条件落 JSON（空数组=空串=不解除〔update 语义：传空
+    // 串即清除解除〕——「解除条件全删后保存」路径：编辑器空→JSON 空
+    // →payload 空串 → 后端 presence 更新清除 ✓ 闭环）
+    form.release_conditions = releaseConditionsToJSON()
     // §59.596: fit_time 显示值按单位换算落秒（0=立即语义 0×any=0 天然兼容）
     form.fit_time = durationStoreValue(fitTimeDisplay.value, fitTimeUnit.value, 1)
     const payload = { ...form, limit_speed_bytes: Math.round((form.limit_speed_mb || 0) * 1048576) }
