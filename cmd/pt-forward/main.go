@@ -1513,13 +1513,18 @@ func registerSchedulerTasks(
 		return nil
 	})
 
+	// §59.670 刀3：刷流域评估节奏 per-任务化——两入口分工：
+	// ·seeding_auto_delete（30min·行为不变）：配置级共享阶段（磁盘保护/
+	//   折扣刷新/pending 清理/评分清理——EvaluateSharedPhases）
+	// ·seeding_rule_tasks（1min tick）：per-任务 due（任务自带 eval_cron
+	//   只对任务本身生效——对齐下载域 evaluateDueTasks 模式〔含刀2 解除〕）
 	register("seeding_auto_delete", "seeding", "*/30 * * * *", func(ctx context.Context) error {
 		configs, err := seedingEngine.ListConfigs(ctx)
 		if err != nil {
 			return err
 		}
 		for _, cfg := range configs {
-			result, evalErr := seedingEngine.Evaluate(ctx, cfg.ClientUID, cfg)
+			result, evalErr := seedingEngine.EvaluateSharedPhases(ctx, cfg.ClientUID, cfg)
 			if evalErr != nil {
 				log.Warn("seeding auto-delete evaluate failed", zap.Uint("client_uid", cfg.ClientUID), zap.Error(evalErr))
 				continue
@@ -1534,6 +1539,12 @@ func registerSchedulerTasks(
 			}
 		}
 		return nil
+	})
+
+	// §59.670 刀3：per-任务评估 tick（到期判定+水位+孤儿清理在引擎内——
+	// 未到期零成本〔仅查任务表·不拉种子不建 context〕）
+	register("seeding_rule_tasks", "seeding", "* * * * *", func(ctx context.Context) error {
+		return seedingEngine.EvaluateDueTasks(ctx)
 	})
 
 	register("seeding_traffic_stats", "seeding", "*/10 * * * *", func(ctx context.Context) error {

@@ -26,6 +26,8 @@ type mockDownloaderClient struct {
 	uploadLimits map[string]int64
 	clears       []string
 	clearErr     error
+	// §59.670 刀3：pause 调用记录（per-任务调度锚断言）
+	pauseHashes []string
 }
 
 func (m *mockDownloaderClient) GetMainData(_ context.Context) (*model.Maindata, error) {
@@ -70,7 +72,10 @@ func (m *mockDownloaderClient) DeleteTorrent(_ context.Context, _ string, _ bool
 func (m *mockDownloaderClient) BatchDeleteTorrents(_ context.Context, _ []string, _ bool) error {
 	return nil
 }
-func (m *mockDownloaderClient) PauseTorrent(_ context.Context, _ string) error  { return m.pauseErr }
+func (m *mockDownloaderClient) PauseTorrent(_ context.Context, h string) error {
+	m.pauseHashes = append(m.pauseHashes, h) // §59.670 刀3：调用记录（per-任务调度锚）
+	return m.pauseErr
+}
 func (m *mockDownloaderClient) ResumeTorrent(_ context.Context, _ string) error { return nil }
 func (m *mockDownloaderClient) Reannounce(_ context.Context, _ string) error {
 	m.reannounceCalls++

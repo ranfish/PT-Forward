@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ranfish/pt-forward/internal/audit"
@@ -655,18 +657,158 @@ func (e *Engine) reannounceBeforeDelete(ctx context.Context, client model.Downlo
 }
 
 func (e *Engine) Evaluate(ctx context.Context, clientUID uint, cfg *model.SeedingClientConfig) (*EvaluateResult, error) {
-	return e.evaluate(ctx, clientUID, cfg, false)
+	return e.evaluateCore(ctx, clientUID, cfg, false, true)
 }
 
 func (e *Engine) DryRunEvaluate(ctx context.Context, clientUID uint, cfg *model.SeedingClientConfig) (int, error) {
-	result, err := e.evaluate(ctx, clientUID, cfg, true)
+	result, err := e.evaluateCore(ctx, clientUID, cfg, true, true)
 	if err != nil {
 		return 0, err
 	}
 	return result.Evaluated, nil
 }
 
+// EvaluateSharedPhases §59.670 刀3：配置级共享阶段（30min cron 入口——磁盘
+// 保护/折扣刷新/pending 清理/评分清理）。任务阶段已剥离至 per-任务调度
+// （EvaluateDueTasks）——定时配置只对任务本身生效〔用户定案〕·共享面
+// 节奏不变（原全局 30min 行为保持）。
+func (e *Engine) EvaluateSharedPhases(ctx context.Context, clientUID uint, cfg *model.SeedingClientConfig) (*EvaluateResult, error) {
+	return e.evaluateCore(ctx, clientUID, cfg, false, false)
+}
+
+// EvaluateDueTasks §59.670 刀3：per-任务调度入口（1min tick 驱动——每任务
+// 自带 eval_cron·到期才评估该任务的规则组〔含刀2 解除评估〕）。聚合：per
+// config 一次 context（N 个到期任务共享拉取）。手动评估入口（Evaluate）
+// 不受影响——全阶段语义保留。
+func (e *Engine) EvaluateDueTasks(ctx context.Context) error {
+	configs, err := e.ListConfigs(ctx)
+	if err != nil {
+		return err
+	}
+	now := time.Now()
+	for _, cfg := range configs {
+		e.evaluateDueSeedingTasks(ctx, cfg, now)
+	}
+	return nil
+}
+
+// seedingTaskMark §59.670 刀3：任务评估水位（client 归属+lastEval——
+// 孤儿清理的隔离判据·下载域 taskEvalMark 同构）。
+type seedingTaskMark struct {
+	clientUID uint
+	lastEval  time.Time
+}
+
+// evaluateDueSeedingTasks §59.670 刀3：单 client 的 per-任务到期评估
+// （镜像下载域 evaluateDueTasks：到期判定+水位+孤儿键顺清+聚合评估）。
+// eval_cron 空/非法回退 30min（存量行防御——与原全局节奏一致）。
+func (e *Engine) evaluateDueSeedingTasks(ctx context.Context, cfg *model.SeedingClientConfig, now time.Time) {
+	var tasks []model.RuleTask
+	if err := e.db.WithContext(ctx).
+		Where("client_uid = ? AND role = ?", cfg.ClientUID, model.RuleTaskRoleSeeding).
+		Find(&tasks).Error; err != nil {
+		// 附录A 副作用错误不静默——Warn 显性化（下载域同款）
+		e.logger.Warn("seeding rule_tasks: query failed, skip this round",
+			zap.Uint("client_uid", cfg.ClientUID), zap.Error(err))
+		return
+	}
+
+	e.taskSchedsMu.Lock()
+	var dueIDs []uint
+	live := make(map[uint]bool, len(tasks))
+	for i := range tasks {
+		t := &tasks[i]
+		live[t.ID] = true
+		if !t.Enabled {
+			continue
+		}
+		interval := cronToIntervalSeeding(t.EvalCron)
+		if interval <= 0 {
+			interval = 30 * time.Minute
+		}
+		mark, ok := e.taskScheds[t.ID]
+		// 首次无水位=立即首评（任务新建即首评·下载域同语义）
+		if !ok || mark.lastEval.IsZero() || now.Sub(mark.lastEval) >= interval {
+			e.taskScheds[t.ID] = seedingTaskMark{clientUID: cfg.ClientUID, lastEval: now}
+			dueIDs = append(dueIDs, t.ID)
+		}
+	}
+	// 孤儿水位键顺清（任务已删——只清本 client 的键·防多 client 互清）
+	for id, mark := range e.taskScheds {
+		if mark.clientUID == cfg.ClientUID && !live[id] {
+			delete(e.taskScheds, id)
+		}
+	}
+	e.taskSchedsMu.Unlock()
+	if len(dueIDs) == 0 {
+		return
+	}
+
+	// 聚合：一次 context（N 个到期任务共享——taskRules 全组加载·按 ID 取用）
+	ec, err := e.prepareEvaluateContext(ctx, cfg.ClientUID, cfg)
+	if err != nil {
+		e.logger.Warn("seeding due tasks: prepare context failed",
+			zap.Uint("client_uid", cfg.ClientUID), zap.Error(err))
+		return
+	}
+	if len(ec.records) == 0 {
+		return
+	}
+	dueSet := make(map[uint]bool, len(dueIDs))
+	for _, id := range dueIDs {
+		dueSet[id] = true
+	}
+
+	// 跨任务 handled 合并（同轮到期多任务：组间首中即停——与原 evaluate
+	// 全组循环同语义；跨轮各自评估=时间维度后达为终态〔用户哲学〕）
+	result := &EvaluateResult{}
+	handledHashes := make(map[string]bool)
+	for _, tr := range ec.taskRules {
+		if tr.task == nil || !dueSet[tr.task.ID] {
+			continue
+		}
+		taskHandled := e.evaluateRulesPhase(ctx, ec, tr, false, result)
+		for h := range taskHandled {
+			handledHashes[h] = true
+		}
+	}
+	if result.Evaluated > 0 || result.Paused > 0 || result.Deleted > 0 || result.Limited > 0 || result.Released > 0 || result.Errors > 0 {
+		e.logger.Info("seeding rule tasks evaluated",
+			zap.Uint("client_uid", cfg.ClientUID),
+			zap.Int("due_tasks", len(dueIDs)),
+			zap.Int("evaluated", result.Evaluated),
+			zap.Int("paused", result.Paused),
+			zap.Int("deleted", result.Deleted),
+			zap.Int("limited", result.Limited),
+			zap.Int("released", result.Released),
+			zap.Int("errors", result.Errors))
+	}
+}
+
+// cronToIntervalSeeding §59.670 刀3：刷流域侧 cron→interval（下载域
+// cronToInterval 同构——internal 依赖方向：syncer 的私有函数不跨包引用·
+// 刷流域独立实现〔评估器包内小函数·避免跨域耦合〕）。
+func cronToIntervalSeeding(cron string) time.Duration {
+	parts := strings.Fields(cron)
+	if len(parts) != 5 {
+		return 0
+	}
+	// 仅支持 */N 分钟粒度（任务评估节奏域——复杂 cron 交由回退 30min）
+	if strings.HasPrefix(parts[0], "*/") {
+		if n, err := strconv.Atoi(strings.TrimPrefix(parts[0], "*/")); err == nil && n > 0 && parts[1] == "*" && parts[2] == "*" && parts[3] == "*" && parts[4] == "*" {
+			return time.Duration(n) * time.Minute
+		}
+	}
+	return 0
+}
+
 func (e *Engine) evaluate(ctx context.Context, clientUID uint, cfg *model.SeedingClientConfig, dryRun bool) (*EvaluateResult, error) {
+	return e.evaluateCore(ctx, clientUID, cfg, dryRun, true)
+}
+
+// evaluateCore §59.670 刀3：评估核心（includeTaskPhases 门控任务规则阶段——
+// 手动/API 入口 true〔全阶段语义〕·30min 共享 cron false〔任务阶段已剥离〕）。
+func (e *Engine) evaluateCore(ctx context.Context, clientUID uint, cfg *model.SeedingClientConfig, dryRun bool, includeTaskPhases bool) (*EvaluateResult, error) {
 	ec, err := e.prepareEvaluateContext(ctx, clientUID, cfg)
 	if err != nil {
 		return nil, err
@@ -705,11 +847,16 @@ func (e *Engine) evaluate(ctx context.Context, clientUID uint, cfg *model.Seedin
 	// §59.655 刀3：按任务分组规则阶段——每任务独立 rules phase（组内
 	// 首中即停·跨任务后达终态=0b 继承）；handled 合并（任一任务处理过
 	// →主循环评分清理跳过·外层语义不变）
+	// §59.670 刀3：includeTaskPhases 门控——共享 cron 入口（false）跳过任务
+	// 阶段〔任务节奏已剥离至 EvaluateDueTasks per-任务 cron——定时配置只
+	// 对任务本身生效〕；手动/API 入口（true）保持全阶段。
 	handledHashes := make(map[string]bool)
-	for _, tr := range ec.taskRules {
-		taskHandled := e.evaluateRulesPhase(ctx, ec, tr, dryRun, result)
-		for h := range taskHandled {
-			handledHashes[h] = true
+	if includeTaskPhases {
+		for _, tr := range ec.taskRules {
+			taskHandled := e.evaluateRulesPhase(ctx, ec, tr, dryRun, result)
+			for h := range taskHandled {
+				handledHashes[h] = true
+			}
 		}
 	}
 
