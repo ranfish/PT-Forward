@@ -89,7 +89,11 @@ type TorrentInfo struct {
 	Downloaded    int64     `json:"downloaded"`
 	UploadSpeed   int64     `json:"upload_speed"`
 	DownloadSpeed int64     `json:"download_speed"`
-	SeedTime      int64     `json:"seed_time"`
+	// UploadLimit §59.670 刀1: 种子当前上传限速实态（0=未限·>0=bytes/s——
+	// qB up_limit 原生 bytes/s·tr uploadLimited+uploadLimit(KB/s)×1024 归一）。
+	// 实态门判据：限/解双向指令的「现状」唯一权威源（下载器持有·我方零簿记）。
+	UploadLimit int64     `json:"upload_limit"`
+	SeedTime    int64     `json:"seed_time"`
 	AddedAt       time.Time `json:"added_at"`
 	TrackerURL    string    `json:"tracker_url"`
 	// v0.0.265: 所有 tracker URL（用于多站点匹配，transmission 填全量，qbittorrent 仅主 tracker）

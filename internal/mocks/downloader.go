@@ -34,6 +34,7 @@ type DownloaderClient struct {
 	SetSavePathFn            func(ctx context.Context, hash string, savePath string) error
 	SetSuperSeedingFn        func(ctx context.Context, hash string, enable bool) error
 	SetUploadLimitFn         func(ctx context.Context, infoHash string, limitBytesPerSec int64) error
+	ClearUploadLimitFn       func(ctx context.Context, infoHash string) error
 	PauseAllDownloadsFn      func(ctx context.Context) error
 	ResumeAllDownloadsFn     func(ctx context.Context) error
 	GetFreeSpaceFn           func(ctx context.Context) (int64, error)
@@ -191,6 +192,13 @@ func (m *DownloaderClient) SetSuperSeeding(ctx context.Context, hash string, ena
 func (m *DownloaderClient) SetUploadLimit(ctx context.Context, infoHash string, limitBytesPerSec int64) error {
 	if m.SetUploadLimitFn != nil {
 		return m.SetUploadLimitFn(ctx, infoHash, limitBytesPerSec)
+	}
+	return nil
+}
+
+func (m *DownloaderClient) ClearUploadLimit(ctx context.Context, infoHash string) error {
+	if m.ClearUploadLimitFn != nil {
+		return m.ClearUploadLimitFn(ctx, infoHash)
 	}
 	return nil
 }

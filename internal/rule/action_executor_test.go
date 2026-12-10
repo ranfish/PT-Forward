@@ -56,6 +56,15 @@ func (m *mockClient) SetUploadLimit(_ context.Context, h string, v int64) error 
 	m.uploadLimits[h] = v
 	return nil
 }
+
+// ClearUploadLimit §59.670 刀1 mock 桩（record 调用供断言）。
+func (m *mockClient) ClearUploadLimit(_ context.Context, h string) error {
+	if m.uploadLimits == nil {
+		m.uploadLimits = map[string]int64{}
+	}
+	delete(m.uploadLimits, h)
+	return nil
+}
 func (m *mockClient) SetSuperSeeding(_ context.Context, h string, e bool) error {
 	if m.superSeeding == nil {
 		m.superSeeding = map[string]bool{}

@@ -83,6 +83,7 @@ func (m *mockDownloaderClient) SetCategory(_ context.Context, _ string, _ string
 func (m *mockDownloaderClient) SetSavePath(_ context.Context, _ string, _ string) error   { return nil }
 func (m *mockDownloaderClient) SetSuperSeeding(_ context.Context, _ string, _ bool) error { return nil }
 func (m *mockDownloaderClient) SetUploadLimit(_ context.Context, _ string, _ int64) error { return nil }
+func (m *mockDownloaderClient) ClearUploadLimit(_ context.Context, _ string) error       { return nil }
 func (m *mockDownloaderClient) PauseAllDownloads(_ context.Context) error                 { return nil }
 func (m *mockDownloaderClient) ResumeAllDownloads(_ context.Context) error                { return nil }
 func (m *mockDownloaderClient) GetFreeSpace(_ context.Context) (int64, error)             { return 0, nil }

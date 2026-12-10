@@ -515,6 +515,22 @@ func (c *QBClient) SetUploadLimit(ctx context.Context, infoHash string, limitByt
 	return nil
 }
 
+// ClearUploadLimit §59.670 刀1: 解除种子上传限速。
+// qB 语义：setUploadLimit limit=0 → 内部转 -1 → cleanLimitValue(-1)=0=无限制
+// （torrentscontroller.cpp:1616 源码铁证——0 在 qB 侧就是解除·与 tr 语义分叉点）。
+func (c *QBClient) ClearUploadLimit(ctx context.Context, infoHash string) error {
+	data := url.Values{
+		"hashes": {infoHash},
+		"limit":  {"0"},
+	}
+	resp, err := c.postForm(ctx, "/api/v2/torrents/setUploadLimit", data)
+	if err != nil {
+		return c.wrapErr(11002, "clear upload limit", err)
+	}
+	defer func() { httpclient.DrainBody(resp) }()
+	return nil
+}
+
 func (c *QBClient) PauseAllDownloads(ctx context.Context) error {
 	data := url.Values{"hashes": {"all"}}
 	resp, err := c.postForm(ctx, c.pauseEndpoint(), data)

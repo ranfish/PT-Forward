@@ -16,6 +16,9 @@ type trTorrent struct {
 	DownloadedEver int64    `json:"downloadedEver"`
 	RateUpload     int64    `json:"rateUpload"`
 	RateDownload   int64    `json:"rateDownload"`
+	// §59.670 刀1: 限速实态（tr 原生 uploadLimit 单位 KB/s·uploadLimited 开关）
+	UploadLimited  bool     `json:"uploadLimited"`
+	UploadLimitKB  int64    `json:"uploadLimit"`
 	UploadRatio    float64  `json:"uploadRatio"`
 	Status         int      `json:"status"`
 	Error          int      `json:"error"`
@@ -42,6 +45,7 @@ var allFields = []string{
 	"rateUpload", "rateDownload", "uploadRatio", "status", "error",
 	"errorString", "downloadDir", "labels", "addedDate", "secondsSeeding",
 	"isFinished", "trackerStats", "torrentFile", "id", "comment",
+	"uploadLimit", "uploadLimited",
 }
 
 func (t trTorrent) toModel() *model.TorrentInfo {
@@ -104,6 +108,9 @@ func (t trTorrent) toModel() *model.TorrentInfo {
 		Downloaded:    t.DownloadedEver,
 		UploadSpeed:   t.RateUpload,
 		DownloadSpeed: t.RateDownload,
+		// §59.670 刀1: 限速实态归一（uploadLimited=false → 0=未限〔数值残存不采信〕；
+		// true → KB/s×1024=bytes/s）
+		UploadLimit:   trUpLimit(t.UploadLimited, t.UploadLimitKB),
 		SeedTime:      t.SecondsSeeding,
 		AddedAt:       time.Unix(t.AddedDate, 0),
 		TrackerURL:    trackerURL,
@@ -114,6 +121,14 @@ func (t trTorrent) toModel() *model.TorrentInfo {
 		TrackerMsgs: trackerMsgs,
 		Comment:     t.Comment, // §59.61: 簇直达判据凭证
 	}
+}
+
+// trUpLimit §59.670 刀1: tr 限速实态归一（开关关闭→0=未限·开启→KB/s×1024=bytes/s·负值防御归 0）。
+func trUpLimit(limited bool, kb int64) int64 {
+	if !limited || kb <= 0 {
+		return 0
+	}
+	return kb * 1024
 }
 
 func trStateToString(status int, done bool) string {

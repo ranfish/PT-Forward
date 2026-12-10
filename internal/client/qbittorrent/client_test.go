@@ -60,6 +60,8 @@ type qbMock struct {
 	torrents      []qbTorrent
 	freeSpace     int64
 	uploadedHash  string
+	// §59.670 刀1: setUploadLimit 请求捕获（限/解形态断言锚——limit=0 解除语义）
+	setLimitForms []map[string]string
 }
 
 func (m *qbMock) handler() http.Handler {
@@ -185,7 +187,17 @@ func (m *qbMock) handler() http.Handler {
 		w.WriteHeader(http.StatusOK)
 	})
 
-	mux.HandleFunc("/api/v2/torrents/setUploadLimit", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("/api/v2/torrents/setUploadLimit", func(w http.ResponseWriter, r *http.Request) {
+		// §59.670 刀1: 捕获请求形态（hashes+limit——限/解语义分叉断言锚）
+		if err := r.ParseForm(); err == nil {
+			form := map[string]string{}
+			for k, v := range r.PostForm {
+				if len(v) > 0 {
+					form[k] = v[0]
+				}
+			}
+			m.setLimitForms = append(m.setLimitForms, form)
+		}
 		w.WriteHeader(http.StatusOK)
 	})
 

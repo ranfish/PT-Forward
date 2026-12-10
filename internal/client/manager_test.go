@@ -396,6 +396,7 @@ func (s *stubClient) SetCategory(_ context.Context, _ string, _ string) error   
 func (s *stubClient) SetSavePath(_ context.Context, _ string, _ string) error   { return nil }
 func (s *stubClient) SetSuperSeeding(_ context.Context, _ string, _ bool) error { return nil }
 func (s *stubClient) SetUploadLimit(_ context.Context, _ string, _ int64) error { return nil }
+func (s *stubClient) ClearUploadLimit(_ context.Context, _ string) error       { return nil }
 func (s *stubClient) PauseAllDownloads(_ context.Context) error                 { return nil }
 func (s *stubClient) ResumeAllDownloads(_ context.Context) error                { return nil }
 func (s *stubClient) GetFreeSpace(_ context.Context) (int64, error)             { return 0, nil }

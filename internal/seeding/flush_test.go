@@ -78,6 +78,7 @@ func (m *flushMockClient) SetCategory(_ context.Context, _ string, _ string) err
 func (m *flushMockClient) SetSavePath(_ context.Context, _ string, _ string) error   { return nil }
 func (m *flushMockClient) SetSuperSeeding(_ context.Context, _ string, _ bool) error { return nil }
 func (m *flushMockClient) SetUploadLimit(_ context.Context, _ string, _ int64) error { return nil }
+func (m *flushMockClient) ClearUploadLimit(_ context.Context, _ string) error       { return nil }
 func (m *flushMockClient) PauseAllDownloads(_ context.Context) error                 { return nil }
 func (m *flushMockClient) ResumeAllDownloads(_ context.Context) error                { return nil }
 func (m *flushMockClient) GetFreeSpace(_ context.Context) (int64, error)             { return 0, nil }

@@ -16,6 +16,8 @@ type qbTorrent struct {
 	Downloaded    int64   `json:"downloaded"`
 	UploadSpeed   int64   `json:"upspeed"`
 	DownloadSpeed int64   `json:"dlspeed"`
+	// UpLimit §59.670 刀1: per 种子上传限速实态（qB 原生 bytes/s·0/-1=无限制）
+	UpLimit       int64   `json:"up_limit"`
 	Ratio         float64 `json:"ratio"`
 	State         string  `json:"state"`
 	SavePath      string  `json:"save_path"`
@@ -77,6 +79,8 @@ func (t qbTorrent) toModel() *model.TorrentInfo {
 		Downloaded:    t.Downloaded,
 		UploadSpeed:   t.UploadSpeed,
 		DownloadSpeed: t.DownloadSpeed,
+		// §59.670 刀1: 限速实态归一（qB up_limit 为 bytes/s·≤0=无限制→0）
+		UploadLimit:   qbUpLimit(t.UpLimit),
 		SeedTime:      t.SeedingTime,
 		AddedAt:       time.Unix(t.AddedOn, 0),
 		TrackerURL:    t.Tracker,
@@ -87,6 +91,14 @@ func (t qbTorrent) toModel() *model.TorrentInfo {
 		HasTrackerWarning:     t.HasTrackerWarning,
 		HasOtherAnnounceError: t.HasOtherAnnounceError,
 	}
+}
+
+// qbUpLimit §59.670 刀1: qB up_limit 归一（≤0〔含 -1〕=无限制→0·>0=bytes/s）。
+func qbUpLimit(v int64) int64 {
+	if v <= 0 {
+		return 0
+	}
+	return v
 }
 
 // trackerURLs 把单个 tracker URL 包装成切片（qbittorrent /torrents/info 只返回主 tracker）。

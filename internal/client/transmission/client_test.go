@@ -25,6 +25,8 @@ type trMock struct {
 	sessionID     string
 	nextTorrentID int
 	mu            sync.Mutex
+	// §59.670 刀1: torrent-set 参数捕获（uploadLimited 解除形态断言锚）
+	lastTorrentSet map[string]interface{}
 }
 
 func (m *trMock) handler() http.Handler {
@@ -143,6 +145,15 @@ func (m *trMock) handleRPC(w http.ResponseWriter, method string, args json.RawMe
 	case "torrent-remove", "torrent-stop", "torrent-start",
 		"torrent-reannounce", "torrent-verify",
 		"torrent-set", "torrent-set-location":
+		// §59.670 刀1: torrent-set 参数捕获（uploadLimited 语义分叉断言锚）
+		if method == "torrent-set" {
+			var parsed map[string]interface{}
+			if json.Unmarshal(args, &parsed) == nil {
+				m.mu.Lock()
+				m.lastTorrentSet = parsed
+				m.mu.Unlock()
+			}
+		}
 		resp := map[string]interface{}{
 			"result": "success",
 		}

@@ -333,6 +333,17 @@ func (c *TRClient) SetUploadLimit(ctx context.Context, infoHash string, limitByt
 	return err
 }
 
+// ClearUploadLimit §59.670 刀1: 解除种子上传限速。
+// tr 语义：uploadLimited=false 即解除（与 SetUploadLimit(0) 分叉——后者发
+// {uploadLimit:0, uploadLimited:true}=限 0 字节/秒·非解除）。不带 uploadLimit 数值。
+func (c *TRClient) ClearUploadLimit(ctx context.Context, infoHash string) error {
+	_, err := c.rpcCall(ctx, "torrent-set", map[string]interface{}{
+		"ids":           []string{infoHash},
+		"uploadLimited": false,
+	})
+	return err
+}
+
 func (c *TRClient) PauseAllDownloads(ctx context.Context) error {
 	return c.torrentAction(ctx, "torrent-stop", nil)
 }

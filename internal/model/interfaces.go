@@ -139,6 +139,10 @@ type DownloaderClient interface {
 	SetSavePath(ctx context.Context, hash string, savePath string) error
 	SetSuperSeeding(ctx context.Context, hash string, enable bool) error
 	SetUploadLimit(ctx context.Context, infoHash string, limitBytesPerSec int64) error
+	// ClearUploadLimit §59.670 刀1: 解除种子上传限速（实态门 release 方向的指令面）。
+	// qB: setUploadLimit limit=0（qB 内部转 -1=无限制）；tr: torrent-set uploadLimited=false
+	// （注意与 SetUploadLimit(0) 语义分叉——tr 侧 0+uploadLimited:true=限 0 字节/秒非解除）。
+	ClearUploadLimit(ctx context.Context, infoHash string) error
 
 	PauseAllDownloads(ctx context.Context) error
 	ResumeAllDownloads(ctx context.Context) error
