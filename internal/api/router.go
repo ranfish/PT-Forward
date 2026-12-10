@@ -460,7 +460,9 @@ func (rt *Router) RegisterWithEndpointLimits(mux *http.ServeMux, corsOrigins []s
 	mux.Handle("/api/v1/seeding/delete-rules", deleteRuleHandler)
 	mux.Handle("/api/v1/seeding/delete-rules/", deleteRuleHandler)
 	// §59.630 刀3：自动发布任务 CRUD+记录+重试。
-	autoPublishAPI := rt.chain(rt.rateLimitMW, rt.autoPublishHandler.ServeHTTP)
+	// §59.671 审计73 V-01：自动发布=高副作用写链（触发抓取/盖章/实际发种）——
+	// 从 rateLimitMW 对齐 writeLimitMW（发布链三 handler 同族惯例 :479/:487/:520）。
+	autoPublishAPI := rt.chain(writeLimitMW, rt.autoPublishHandler.ServeHTTP)
 	mux.Handle("/api/v1/publish/auto-publish/tasks", autoPublishAPI)
 	mux.Handle("/api/v1/publish/auto-publish/tasks/", autoPublishAPI)
 	mux.Handle("/api/v1/publish/auto-publish/records", autoPublishAPI)

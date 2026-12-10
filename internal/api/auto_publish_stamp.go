@@ -46,10 +46,14 @@ func (h *PublishTorrentsHandler) stampReviewed(ctx context.Context, infoHash str
 }
 
 // autoPublishDetail 站级明细（⑯a：skipped_covered 统一置灰·reason 记来源面）。
+// §59.671 审计73 V-05：FinishedAt 结构化时序（每站执行时间——同 hash 多次
+// 重试时与 publish_result_records 按时间对齐的排障锚。反查键已存在：
+// BatchGroupID="auto-{rec.ID}"〔worker ExecuteInput〕+hash+site 三键）。
 type autoPublishSiteDetail struct {
-	Site   string `json:"site"`
-	Status string `json:"status"`
-	Reason string `json:"reason,omitempty"`
+	Site       string    `json:"site"`
+	Status     string    `json:"status"`
+	Reason     string    `json:"reason,omitempty"`
+	FinishedAt time.Time `json:"finished_at"`
 }
 
 // recordSiteDetail 登记表 detail 追加一站明细（detail=JSON 数组·幂等追加后落库）。
@@ -61,11 +65,22 @@ func recordSiteDetail(db *gorm.DB, rec *model.AutoPublishRecord, d autoPublishSi
 	if rec.Detail != "" {
 		_ = json.Unmarshal([]byte(rec.Detail), &details)
 	}
+	// §59.671 审计73 V-05：每站明细打时序戳（零值防御：调用方未传时打当前）。
+	if d.FinishedAt.IsZero() {
+		d.FinishedAt = time.Now()
+	}
 	details = append(details, d)
 	if b, err := json.Marshal(details); err == nil {
 		rec.Detail = string(b)
-		db.Model(&model.AutoPublishRecord{}).Where("id = ?", rec.ID).
-			Updates(map[string]interface{}{"detail": rec.Detail, "updated_at": time.Now()})
+		// §59.671 审计73 V-04：落库错误闭环（原 Updates 错误静默——同
+		// updateStatus 处置：Warn 显性化·流程语义不变）。
+		if err := db.Model(&model.AutoPublishRecord{}).Where("id = ?", rec.ID).
+			Updates(map[string]interface{}{"detail": rec.Detail, "updated_at": time.Now()}).Error; err != nil {
+			if logger != nil {
+				logger.Warn("auto-publish: recordSiteDetail persist failed",
+					zap.Uint("record_id", rec.ID), zap.String("site", d.Site), zap.Error(err))
+			}
+		}
 	} else if logger != nil {
 		logger.Warn("auto-publish: detail marshal failed", zap.Error(err))
 	}

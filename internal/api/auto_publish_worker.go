@@ -386,7 +386,9 @@ func (w *AutoPublishWorker) processNewCluster(ctx context.Context, task *model.A
 	busy := w.h.batchFetch.active
 	w.h.batchFetch.mu.Unlock()
 	if busy {
-		w.updateStatus(rec, "waiting_artifacts", "batch-fetch busy·deferred to next cycle")
+		// §59.671 审计73 V-03：reason code 前缀规范化（busy 专用 code——
+		// 与产物缺失/瞬态失败同状态可区分·统计可 LIKE）。
+		w.updateStatus(rec, "waiting_artifacts", "busy_deferred: batch-fetch busy·deferred to next cycle")
 		return
 	}
 
@@ -408,7 +410,9 @@ func (w *AutoPublishWorker) fetchAndRoute(ctx context.Context, rec *model.AutoPu
 		if isTransientFetchErr(err) {
 			// 瞬态→waiting（⑱a 统一：复查轮重获=周期自愈·对齐 deferred 语义·
 			// 防登记表簇键 hit 拦死瞬态簇）。
-			w.updateStatus(rec, "waiting_artifacts", "transient: "+err.Error())
+			// §59.671 审计73 V-03：reason code 前缀规范化（busy_deferred/
+			// transient_fetch/missing_async——统计可 LIKE·UI 可读·状态机零改动）。
+			w.updateStatus(rec, "waiting_artifacts", "transient_fetch: "+err.Error())
 		} else {
 			// 结构性失败：烙印已落（§59.578）→ classify 会给 unsupported → 走 route。
 			w.routeCluster(ctx, rec)
@@ -453,7 +457,8 @@ func (w *AutoPublishWorker) routeCluster(ctx context.Context, rec *model.AutoPub
 		// 同步产物族缺（title/poster 等）→pending_human。
 		missing := w.h.checkRequiredFields(meta, w.isMusicCluster(ctx, meta))
 		if onlyAsyncMissing(missing) {
-			w.updateStatus(rec, "waiting_artifacts", "missing async: "+strings.Join(missing, ","))
+			// §59.671 审计73 V-03：reason code 前缀规范化（同上）。
+			w.updateStatus(rec, "waiting_artifacts", "missing_async: "+strings.Join(missing, ","))
 		} else {
 			w.updateStatus(rec, "pending_human", "missing: "+strings.Join(missing, ","))
 		}
@@ -463,7 +468,8 @@ func (w *AutoPublishWorker) routeCluster(ctx context.Context, rec *model.AutoPub
 		w.updateStatus(rec, "skipped", "unsupported（烙印）")
 	default:
 		// unfetched（复查场景获取又没成？/空 meta）→回 waiting 下轮再获。
-		w.updateStatus(rec, "waiting_artifacts", "still unfetched")
+		// §59.671 审计73 V-03：归 missing_async 族（复查轮统一 reason code 口径）。
+		w.updateStatus(rec, "waiting_artifacts", "missing_async: still unfetched")
 	}
 }
 
@@ -612,7 +618,14 @@ func (w *AutoPublishWorker) updateStatus(rec *model.AutoPublishRecord, status, n
 			}
 		}
 	}
-	w.db.Model(&model.AutoPublishRecord{}).Where("id = ?", rec.ID).Updates(updates)
+	// §59.671 审计73 V-04：状态写入错误闭环（原 Updates 错误静默——记录
+	// 状态与真实执行结果漂移时不可发现。Warn 显性化·不改变流程语义）。
+	if err := w.db.Model(&model.AutoPublishRecord{}).Where("id = ?", rec.ID).Updates(updates).Error; err != nil {
+		if w.logger != nil {
+			w.logger.Warn("auto-publish: updateStatus failed",
+				zap.Uint("record_id", rec.ID), zap.String("status", status), zap.Error(err))
+		}
+	}
 }
 
 // survivorSize 幸存行 Size（搜索链 size 判据——修①：fetchAndRoute 传幸存行

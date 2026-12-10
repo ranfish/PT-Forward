@@ -169,6 +169,8 @@ func (h *AutoPublishHandler) handleCreateTask(w http.ResponseWriter, r *http.Req
 		Error(w, http.StatusConflict, 40901, "该下载器+路径已有任务（簇单任务命中约束）")
 		return
 	}
+	// §59.671 审计73 V-01：写操作审计（高副作用链可追溯——对齐 delete_rule 惯例）。
+	auditLog(r, "auto_publish", "create", "task", fmt.Sprintf("%d", task.ID), task.Name, "success")
 	Success(w, task)
 }
 
@@ -219,7 +221,13 @@ func (h *AutoPublishHandler) handleUpdateTask(w http.ResponseWriter, r *http.Req
 			Error(w, http.StatusBadRequest, 40005, "目标站不能为空")
 			return
 		}
-		b, _ := json.Marshal(sites)
+		// §59.671 审计73 V-02：marshal 错误显式处理（原 `b, _ :=` 静默丢弃——
+		// 失败时落空串=worker 解析脏 JSON 的不稳定源）。
+		b, err := json.Marshal(sites)
+		if err != nil {
+			Error(w, http.StatusBadRequest, 40006, "目标站序列化失败")
+			return
+		}
 		updates["target_sites"] = string(b)
 	}
 	if v, ok := req["rule_ids"].([]interface{}); ok {
@@ -229,7 +237,12 @@ func (h *AutoPublishHandler) handleUpdateTask(w http.ResponseWriter, r *http.Req
 				ids = append(ids, uint(f))
 			}
 		}
-		b, _ := json.Marshal(ids)
+		// §59.671 审计73 V-02：同上（原 `b, _ :=` 静默丢弃）。
+		b, err := json.Marshal(ids)
+		if err != nil {
+			Error(w, http.StatusBadRequest, 40007, "规则 ID 序列化失败")
+			return
+		}
 		updates["rule_ids"] = string(b)
 	}
 	if len(updates) == 0 {
@@ -242,15 +255,26 @@ func (h *AutoPublishHandler) handleUpdateTask(w http.ResponseWriter, r *http.Req
 		return
 	}
 	h.db.WithContext(r.Context()).First(&task, id)
+	// §59.671 审计73 V-01：写操作审计。
+	auditLog(r, "auto_publish", "update", "task", fmt.Sprintf("%d", id), task.Name, "success")
 	Success(w, task)
 }
 
 // handleDeleteTask 删除（定案 14：登记表悬空容忍〔§59.251〕——历史是资产）。
 func (h *AutoPublishHandler) handleDeleteTask(w http.ResponseWriter, r *http.Request, id uint) {
+	// §59.671 审计73 V-02：先查存在（原裸 Delete 对不存在 ID 静默返回成功——
+	// GORM Delete 不返回 not found·接口语义与实际状态脱节）+ 取 name 供审计。
+	var task model.AutoPublishTask
+	if err := h.db.WithContext(r.Context()).First(&task, id).Error; err != nil {
+		Error(w, http.StatusNotFound, 40400, "任务不存在")
+		return
+	}
 	if err := h.db.WithContext(r.Context()).Delete(&model.AutoPublishTask{}, id).Error; err != nil {
 		Error(w, http.StatusInternalServerError, 50000, "删除失败")
 		return
 	}
+	// §59.671 审计73 V-01：写操作审计。
+	auditLog(r, "auto_publish", "delete", "task", fmt.Sprintf("%d", id), task.Name, "success")
 	Success(w, map[string]interface{}{"message": "已删除（历史记录保留）"})
 }
 
@@ -320,6 +344,9 @@ func (h *AutoPublishHandler) handleRetryRecord(w http.ResponseWriter, r *http.Re
 		Error(w, http.StatusBadRequest, 40009, fmt.Sprintf("当前状态 %s 无需重试", rec.Status))
 		return
 	}
+	// §59.671 审计73 V-01：重试审计（谁触发+旧状态）。旧状态须在 Updates 前
+	// 捕获（GORM Model(&rec).Updates 原地改写字段——之后读为突变后值）。
+	oldStatus := rec.Status
 	if err := h.db.WithContext(r.Context()).Model(&rec).
 		Updates(map[string]interface{}{
 			"status":     "waiting_artifacts",
@@ -328,5 +355,7 @@ func (h *AutoPublishHandler) handleRetryRecord(w http.ResponseWriter, r *http.Re
 		Error(w, http.StatusInternalServerError, 50000, "重试失败")
 		return
 	}
+	auditLog(r, "auto_publish", "retry", "record", fmt.Sprintf("%d", id),
+		fmt.Sprintf("status %s→waiting_artifacts", oldStatus), "success")
 	Success(w, map[string]interface{}{"message": "已重置·worker 复查轮将重新处理"})
 }
