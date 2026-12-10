@@ -25,6 +25,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/ranfish/pt-forward/internal/httpclient"
+	"github.com/ranfish/pt-forward/internal/metrics"
 	"github.com/ranfish/pt-forward/internal/model"
 	sitepkg "github.com/ranfish/pt-forward/internal/site"
 )
@@ -378,6 +379,9 @@ func (e *PublishExecutor) recordResult(ctx context.Context, in ExecuteInput, met
 // ·纯审计面观测（定位字段九项）；后续若确认强一致依赖再评估重试/返回策略。
 func (e *PublishExecutor) createResultLogged(ctx context.Context, rec *model.PublishResultRecord) {
 	if err := e.pipe.CreateResult(ctx, rec); err != nil {
+		// §59.667 审计72 V-04: 失败计数（/metrics 暴露——「已发布无记录」
+		// 缺口的可观测面；终态不反转=§59.564 用户定案保持）
+		metrics.PublishResultPersistFailures.WithLabelValues(rec.TargetSite, string(rec.Status)).Inc()
 		e.logger.Warn("publish result persist failed",
 			zap.String("target_site", rec.TargetSite),
 			zap.String("source_site", rec.SourceSite),

@@ -67,3 +67,11 @@ var SiteRequestErrors = promauto.NewCounterVec(prometheus.CounterOpts{
 	Name: "ptforward_site_adapter_request_errors_total",
 	Help: "Total site adapter request errors",
 }, []string{"site", "method"})
+
+// PublishResultPersistFailures §59.667 审计72 V-04: 发布结果落库失败计数
+// （§59.564 用户定案：副作用优先·落库失败不反转终态——缺口收敛为
+// 运维可观测性·本计数器即「已发布/已推送但无记录」的暴露面）。
+var PublishResultPersistFailures = promauto.NewCounterVec(prometheus.CounterOpts{
+	Name: "ptforward_publish_result_persist_failures_total",
+	Help: "Publish result record persist failures (terminal NOT reversed by design - observability only)",
+}, []string{"target_site", "status"})

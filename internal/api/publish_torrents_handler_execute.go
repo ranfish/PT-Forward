@@ -77,6 +77,12 @@ func (h *PublishTorrentsHandler) handleExecutePublish(w http.ResponseWriter, r *
 		PushClientID: req.PushClientID,
 		PushSavePath: req.PushSavePath,
 	})
+	// §59.667 审计72 V-01: 单发执行触发审计（发布结果落 publish_result_
+	// records=业务记录〔DryRun 不落库——本审计是其触发面唯一凭证〕；
+	// detail=site/hash/mode 三维）
+	auditLog(r, "seeds", "execute_publish", "torrent", req.InfoHash,
+		fmt.Sprintf(`{"site":%q,"dry_run":%v,"push_only":%v}`, req.TargetSite, req.DryRun, req.PushOnly),
+		"success")
 	// §59.158: Success 信封（与 form-config 同款教训——裸写致前端取值 undefined）
 	Success(w, map[string]any{"result": result})
 }
@@ -251,6 +257,9 @@ func (h *PublishTorrentsHandler) handleExecutePublishBatch(w http.ResponseWriter
 		}(i, site)
 	}
 	wg.Wait()
+	// §59.667 审计72 V-01: 一种多站批量触发审计（detail=站点数+hash）
+	auditLog(r, "seeds", "execute_publish_batch", "torrent", req.InfoHash,
+		fmt.Sprintf(`{"sites":%d}`, len(req.TargetSites)), "success")
 	Success(w, map[string]any{"batch_id": batchID, "results": results})
 }
 

@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ranfish/pt-forward/internal/audit"
 	"github.com/ranfish/pt-forward/internal/compliance"
 	"github.com/ranfish/pt-forward/internal/imagehost"
 	"github.com/ranfish/pt-forward/internal/model"
@@ -158,10 +159,6 @@ func (h *ManualForwardHandler) refreshFromSource(ctx context.Context, infoHash, 
 }
 
 func (h *ManualForwardHandler) handleRefresh(w http.ResponseWriter, r *http.Request) {
-	if h.pipeline == nil {
-		Error(w, http.StatusServiceUnavailable, 50001, "pipeline 未配置")
-		return
-	}
 	var req struct {
 		Type        string   `json:"type"`
 		Name        string   `json:"name"`
@@ -183,6 +180,24 @@ func (h *ManualForwardHandler) handleRefresh(w http.ResponseWriter, r *http.Requ
 
 	ctx := r.Context()
 	result := map[string]interface{}{}
+
+	// §59.667 审计72 V-01: 手动刷新统一审计（defer 形态——全部早退
+	// Error 路径与成功路径统一落审计·detail=type/name/hash；置于
+	// pipeline 守卫前——503 配置错路径同样留痕）
+	refreshOK := false
+	defer func() {
+		auditResult := "fail"
+		if refreshOK {
+			auditResult = "success"
+		}
+		auditLog(r, "seeds", "manual_refresh", "torrent", req.InfoHash,
+			fmt.Sprintf(`{"type":%q,"name":%.60q}`, req.Type, req.Name), auditResult)
+	}()
+
+	if h.pipeline == nil {
+		Error(w, http.StatusServiceUnavailable, 50001, "pipeline 未配置")
+		return
+	}
 
 	// §59.21: 查下载器 is_local
 	isLocal := true // 默认 true（向后兼容：无 client_id 时走本地路径）
@@ -329,7 +344,9 @@ func (h *ManualForwardHandler) handleRefresh(w http.ResponseWriter, r *http.Requ
 			// （PT31 实锤：Tab5 获取"成功"仅表单内存，DB 恒空）。与手动截图
 			// §59.169 行为对齐。
 			if miStr, isStr := mi.(string); isStr && miStr != "" && req.InfoHash != "" && h.db != nil {
-				q := h.db.WithContext(r.Context()).Model(&model.TorrentMetadata{}).Where("info_hash = ?", req.InfoHash)
+				// §59.667 审计72 V-02: ctx 统一（原 r.Context() 与函数 ctx
+				// 混写——值相同〔ctx := r.Context()〕但形态分叉损可读性）
+				q := h.db.WithContext(ctx).Model(&model.TorrentMetadata{}).Where("info_hash = ?", req.InfoHash)
 				if req.SiteName != "" {
 					q = q.Where("site_name = ?", req.SiteName)
 				}
@@ -442,20 +459,34 @@ func (h *ManualForwardHandler) handleRefresh(w http.ResponseWriter, r *http.Requ
 				Where("info_hash = ? AND site_name = ?", req.InfoHash, req.SiteName).
 				Count(&cnt)
 			if cnt == 0 {
-				h.db.WithContext(ctx).Create(&model.TorrentMetadata{
+				// §59.667 审计72 V-02: 骨架行创建错误检查（原吞错——接口
+				// 成功但行未建·「页面说成功库里没变」）
+				if err := h.db.WithContext(ctx).Create(&model.TorrentMetadata{
 					InfoHash: req.InfoHash,
 					SiteName: req.SiteName,
 					Title:    req.Name,
-				})
+				}).Error; err != nil {
+					h.logger.Error("refresh skeleton row create failed",
+						zap.String("hash", req.InfoHash[:min(10, len(req.InfoHash))]), zap.Error(err))
+					Error(w, http.StatusInternalServerError, 50000, "元数据落库失败（骨架行创建），请查看服务端日志")
+					return
+				}
 			}
-			h.db.WithContext(ctx).
+			// §59.667 审计72 V-02: 更新错误检查（原吞错——同上）
+			if err := h.db.WithContext(ctx).
 				Model(&model.TorrentMetadata{}).
 				Where("info_hash = ? AND site_name = ?", req.InfoHash, req.SiteName).
-				Updates(updates)
+				Updates(updates).Error; err != nil {
+				h.logger.Error("refresh metadata update failed",
+					zap.String("hash", req.InfoHash[:min(10, len(req.InfoHash))]), zap.Error(err))
+				Error(w, http.StatusInternalServerError, 50000, "元数据落库失败（字段更新），请查看服务端日志")
+				return
+			}
 		}
 	}
 
 	result["type"] = req.Type
+	refreshOK = true // §59.667: 审计成功标记（defer 落 success）
 	Success(w, result)
 }
 
@@ -540,6 +571,12 @@ func (h *ManualForwardHandler) handleScreenshotCaptureStart(w http.ResponseWrite
 	h.capture.error = ""
 	h.capture.mu.Unlock()
 
+	// §59.667 审计72 V-01: 截图任务启动审计（actor 捕获——goroutine 内
+	// 完成态审计同源）
+	captureActor := actorFromRequest(r)
+	auditLog(r, "seeds", "screenshot_capture_start", "torrent", req.InfoHash,
+		fmt.Sprintf(`{"name":%.60q,"client_uid":%d}`, req.Name, req.ClientUID), "success")
+
 	go func() {
 		// §59.51 审计: panic 防护——CaptureScreenshots panic 会让 active 永久 true（单例死锁），
 		// batch-fetch runBatchFetch defer recover 同款
@@ -550,6 +587,9 @@ func (h *ManualForwardHandler) handleScreenshotCaptureStart(w http.ResponseWrite
 				h.capture.status = "failed"
 				h.capture.error = fmt.Sprintf("internal panic: %v", p)
 				h.capture.mu.Unlock()
+				// §59.667 审计72 V-01: panic 终态审计
+				audit.Log(captureActor, "seeds", "screenshot_capture_fail", "torrent", req.InfoHash,
+					fmt.Sprintf(`{"name":%.60q,"panic":%v}`, req.Name, p), "fail")
 			}
 		}()
 		// §59.51: 脱离 HTTP 请求生命周期（§59.50 审计根因）——15min
@@ -567,12 +607,18 @@ func (h *ManualForwardHandler) handleScreenshotCaptureStart(w http.ResponseWrite
 		h.capture.screenshots = shots
 		if len(shots) > 0 {
 			h.capture.status = "done"
+			// §59.667 审计72 V-01: 完成态审计
+			audit.Log(captureActor, "seeds", "screenshot_capture_done", "torrent", req.InfoHash,
+				fmt.Sprintf(`{"name":%.60q,"shots":%d}`, req.Name, len(shots)), "success")
 			// §59.63 Q4: 手动捕获行为不变（每次全新截传），结果写穿缓存——
 			// 缓存语义 = 簇最新已知好链接，供下轮批量直接复用
 			upsertClusterScreenshotCache(h.db, h.logger, h.screenshotCacheDays, req.ClientUID, req.SavePath, req.Name, shots)
 		} else {
 			h.capture.status = "failed"
 			h.capture.error = "mpv 截图失败（本地无可用视频文件或上传全失败）"
+			// §59.667 审计72 V-01: 失败态审计
+			audit.Log(captureActor, "seeds", "screenshot_capture_fail", "torrent", req.InfoHash,
+				fmt.Sprintf(`{"name":%.60q,"error":"mpv 截图失败"}`, req.Name), "fail")
 		}
 
 		// 落库（事实源：编辑器重新打开从 detail 读到）
