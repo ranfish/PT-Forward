@@ -176,6 +176,9 @@ func (rt *Router) Start(_ context.Context) {}
 
 func (rt *Router) Stop() {}
 
+// Lifecycle §59.666 审计71 V-01: 生命周期 handler 暴露（main 背压控制器接线）。
+func (rt *Router) Lifecycle() *LifecycleHandler { return rt.lifecycleHandler }
+
 func (rt *Router) SetCloudFPBreakerFn(fn func() bool) {
 	if rt.cloudFPHandler != nil {
 		rt.cloudFPHandler.SetBreakerFn(fn)

@@ -630,11 +630,10 @@ export interface CloudFPConfig {
 }
 
 export interface LifecycleConfig {
-  pauseSeeders: boolean
-  deleteSeeders: boolean
+  /** §59.666 审计71 V-02: 阈值模型（引擎 INT 阈值——原 bool 从未生效） */
+  pauseSeeders: number
+  deleteSeeders: number
   deleteSeedHours: number
-  checkInterval: string
-  maxConcurrentChecks: number
 }
 
 export interface BackpressureResponse {

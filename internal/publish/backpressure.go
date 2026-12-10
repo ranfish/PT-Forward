@@ -2,6 +2,7 @@ package publish
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -39,20 +40,67 @@ type BackpressureConfig struct {
 	DiskIOCheckEnabled      bool    `json:"disk_io_check_enabled"`
 	DiskIOMaxConcurrent     int     `json:"disk_io_max_concurrent"`
 	EmaAlpha                float64 `json:"ema_alpha"`
+	// §59.666 审计71 V-01: 压力时暂停（UI 既有开关落到真配置——
+	// true=并发满时拒发该站〔本轮 failed·下轮重试〕·false=等待式波次）
+	PauseOnPressure bool `json:"pause_on_pressure,omitempty"`
 }
 
 func DefaultBackpressureConfig() BackpressureConfig {
 	return BackpressureConfig{
-		MaxConcurrent:           10,
+		// §59.666: 128/256 保真基线——一种多站批次全站并行（65 站 goroutine
+		// 并发）为既有生产行为·接线不得立刻切波〔原 10/20 会首轮即变·
+		// 行为突变〕。上限仍真实存在〔病态规模兜底〕·用户经面板调低即
+		// 介入波次/拒发语义。
+		MaxConcurrent:           128,
 		BandwidthThresholdPct:   0.8,
 		BandwidthLimitSites:     3,
-		QueueThreshold:          20,
+		QueueThreshold:          256,
 		SiteConsecutiveFailures: 3,
 		SiteCooldownMinutes:     30,
 		DiskIOCheckEnabled:      true,
 		DiskIOMaxConcurrent:     3,
 		EmaAlpha:                0.1,
 	}
+}
+
+// LoadBackpressureConfigFromSetting §59.666 审计71 V-01: 启动/PUT 时从
+// lifecycle_backpressure setting JSON 合并到默认（字段在场才覆盖——
+// 保真默认基线·坏 JSON 回退默认）。
+func LoadBackpressureConfigFromSetting(raw string) BackpressureConfig {
+	cfg := DefaultBackpressureConfig()
+	if raw == "" {
+		return cfg
+	}
+	var stored map[string]any
+	if err := json.Unmarshal([]byte(raw), &stored); err != nil {
+		return cfg
+	}
+	if v, ok := stored["max_concurrent"]; ok {
+		if n, ok := toInt(v); ok && n > 0 && n <= 1024 {
+			cfg.MaxConcurrent = n
+		}
+	}
+	if v, ok := stored["queue_threshold"]; ok {
+		if n, ok := toInt(v); ok && n > 0 && n <= 10000 {
+			cfg.QueueThreshold = n
+		}
+	}
+	if v, ok := stored["pause_on_pressure"]; ok {
+		if b, ok := v.(bool); ok {
+			cfg.PauseOnPressure = b
+		}
+	}
+	return cfg
+}
+
+func toInt(v any) (int, bool) {
+	switch n := v.(type) {
+	case float64:
+		return int(n), true
+	case int:
+		return n, true
+	}
+	return 0, false
 }
 
 type siteFailureTracker struct {

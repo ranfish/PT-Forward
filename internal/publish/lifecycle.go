@@ -336,9 +336,17 @@ func (m *LifecycleManager) reloadSettingsFromDB(ctx context.Context) {
 
 	if v := parseIntSetting(settingMap["lifecycle.pause_seeders"]); v > 0 {
 		m.globalPauseSeeders = v
+	} else if raw := settingMap["lifecycle.pause_seeders"]; raw != "" && raw != "0" {
+		// §59.666 审计71 V-05: 非法配置显式告警（原静默归零——「true」形态
+		// 存量即被无声忽略·排障无凭）
+		m.logger.Warn("lifecycle: invalid pause_seeders setting (ignored)",
+			zap.String("raw", raw))
 	}
 	if v := parseIntSetting(settingMap["lifecycle.delete_seeders"]); v > 0 {
 		m.globalDeleteSeeders = v
+	} else if raw := settingMap["lifecycle.delete_seeders"]; raw != "" && raw != "0" {
+		m.logger.Warn("lifecycle: invalid delete_seeders setting (ignored)",
+			zap.String("raw", raw))
 	}
 	if v := parseIntSetting(settingMap["lifecycle.delete_seed_hours"]); v > 0 {
 		m.globalDeleteSeedHours = v

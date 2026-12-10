@@ -50,20 +50,19 @@
     <a-card :title="t('lifecycle.title')">
       <a-spin :spinning="loading">
         <a-form :model="config" layout="vertical">
+          <!-- §59.666 审计71 V-02: 阈值模型统一（引擎消费 INT 阈值——原 bool
+               开关从未生效〔parse「true」=0 恒忽略〕）；checkInterval/
+               maxConcurrentChecks 零消费方摘除（死字段） -->
           <a-form-item :label="t('lifecycle.pauseSeeders')">
-            <a-switch v-model:checked="config.pauseSeeders" />
+            <a-input-number v-model:value="config.pauseSeeders" :min="0" :max="100000" style="width: 200px" />
+            <span style="margin-left: 8px; color: #999">0 = 不启用</span>
           </a-form-item>
           <a-form-item :label="t('lifecycle.deleteSeeders')">
-            <a-switch v-model:checked="config.deleteSeeders" />
+            <a-input-number v-model:value="config.deleteSeeders" :min="0" :max="100000" style="width: 200px" />
+            <span style="margin-left: 8px; color: #999">0 = 不启用</span>
           </a-form-item>
           <a-form-item :label="t('lifecycle.seedRetentionHours')">
-            <a-input-number v-model:value="config.deleteSeedHours" :min="0" style="width: 200px" />
-          </a-form-item>
-          <a-form-item :label="t('lifecycle.checkInterval')">
-            <a-input v-model:value="config.checkInterval" :placeholder="t('lifecycle.checkIntervalPlaceholder')" style="width: 200px" />
-          </a-form-item>
-          <a-form-item :label="t('lifecycle.maxConcurrentChecks')">
-            <a-input-number v-model:value="config.maxConcurrentChecks" :min="1" style="width: 200px" />
+            <a-input-number v-model:value="config.deleteSeedHours" :min="0" :max="87600" style="width: 200px" />
           </a-form-item>
           <a-form-item>
             <a-button type="primary" :loading="saving" @click="saveConfig">{{ t('common.saveConfig') }}</a-button>
@@ -98,11 +97,9 @@ const backpressureMax = ref(0)
 const pauseOnPressure = ref(false)
 
 const config = reactive<LifecycleConfig>({
-  pauseSeeders: true,
-  deleteSeeders: false,
+  pauseSeeders: 0,
+  deleteSeeders: 0,
   deleteSeedHours: 720,
-  checkInterval: '5m',
-  maxConcurrentChecks: 10,
 })
 
 async function fetchConfig() {
@@ -110,11 +107,9 @@ async function fetchConfig() {
   try {
     const resp = await lifecycleApi.getConfig()
     const data = resp.data.data as LifecycleConfig
-    config.pauseSeeders = data.pauseSeeders ?? true
-    config.deleteSeeders = data.deleteSeeders ?? false
+    config.pauseSeeders = data.pauseSeeders ?? 0
+    config.deleteSeeders = data.deleteSeeders ?? 0
     config.deleteSeedHours = data.deleteSeedHours ?? 720
-    config.checkInterval = data.checkInterval ?? '5m'
-    config.maxConcurrentChecks = data.maxConcurrentChecks ?? 10
   } catch (e: unknown) {
     message.error((e as Error).message)
   } finally {

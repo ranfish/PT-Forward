@@ -550,6 +550,11 @@ func main() {
 	_ = os.MkdirAll(filepath.Join(cacheDir, "torrents"), 0o750)
 
 	bpCtrl := publish.NewBackpressureController(db, publish.DefaultBackpressureConfig(), log)
+	// §59.666 审计71 V-01: 启动配置加载——lifecycle_backpressure setting
+	// 合并到默认（原控制器创建后永不读设置——PUT 写的配置从未进运行态）
+	if raw := readPublishSettingSync(db, "lifecycle_backpressure"); raw != "" {
+		bpCtrl.UpdateConfig(publish.LoadBackpressureConfigFromSetting(raw))
+	}
 	publishPipeline.SetBackpressureController(bpCtrl)
 	publishPipeline.SetWSBroadcaster(wsHub)
 	go bpCtrl.StartCleanup(ctx)
@@ -795,6 +800,10 @@ func main() {
 		}
 		return enabled, limit
 	})
+	// §59.666 审计71 V-01: 背压控制器接线——发布批次槽位+生命周期面板真状态/热更新
+	router.PublishTorrents().SetBackpressureController(bpCtrl)
+	router.Lifecycle().SetBackpressureController(bpCtrl)
+
 	router.RegisterWithEndpointLimits(mux, cfg.Server.CORSOrigins, rateLimitEnabled, rateLimitGlobal, rateLimitWrite, rateLimitDownload)
 
 	healthChecker := health.NewHealthChecker(version)
@@ -1832,4 +1841,13 @@ func reloadImageHostProxy(ctx context.Context, repo *setting.Repository, mgr *im
 		mgr.SetProxy("")
 		log.Info("image host proxy disabled (hot reload)")
 	}
+}
+
+// readPublishSettingSync §59.666: main 启动期同步读一条 setting（空串=不存在/空值）。
+func readPublishSettingSync(db *gorm.DB, key string) string {
+	var s setting.Setting
+	if err := db.Where("`key` = ?", key).First(&s).Error; err != nil {
+		return ""
+	}
+	return s.Value
 }

@@ -49,6 +49,8 @@ type PublishTorrentsHandler struct {
 	siteBatch             siteBatchState         // §59.166 一站多种批量任务
 	recompute             recomputeState         // §59.514 附八 P2: 重建任务化
 	noTransferRecheck     noTransferRecheckState // §59.539 禁转标记复检
+	// §59.666 审计71 V-01: 背压控制器（一种多站批次槽位——main 接线·nil=未接线零动作）
+	backpressureCtrl *publish.BackpressureController
 	noTransferRecheckSync func()                 // §59.539 配置变更即时重注册 cron（main 注入）
 	declBackfill          declBackfillState      // §59.516 v0.0.1461: 简介引用清洗任务
 	strategySem           chan struct{}          // §59.58: 截图策略并发额度（批量链挤爆 CPU/代理实测定案）
@@ -112,6 +114,11 @@ type siteBatchResult struct {
 	Message   string `json:"message,omitempty"`
 	TorrentID string `json:"torrent_id,omitempty"`
 	URL       string `json:"url,omitempty"`
+}
+
+// SetBackpressureController §59.666 审计71 V-01: 背压控制器注入（main 接线）。
+func (h *PublishTorrentsHandler) SetBackpressureController(c *publish.BackpressureController) {
+	h.backpressureCtrl = c
 }
 
 func NewPublishTorrentsHandler(ctx context.Context, db *gorm.DB, logger *zap.Logger, pipeline *publish.Pipeline) *PublishTorrentsHandler {

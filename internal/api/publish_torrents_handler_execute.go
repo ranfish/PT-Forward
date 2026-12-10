@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -219,6 +220,17 @@ func (h *PublishTorrentsHandler) handleExecutePublishBatch(w http.ResponseWriter
 				results[idx] = siteResult{Site: siteName, Status: "preflight_blocked", Message: preflightBlockMessage(pf.Reason)}
 				return
 			}
+			// §59.666 审计71 V-01: 背压槽位——一种多站批次的每站 goroutine
+			// 接入（原全站并行无全局并发上限）。等待式取槽：并发满→等槽
+			// 〔波次发布·批次 ctx 终止则放弃该站〕；站点冷却〔连续失败熔断〕
+			// →真拒发本轮。PauseOnPressure=true 时并发满即拒发〔不等待——
+			// UI「压力时暂停」语义〕。nil 控制器〔测试/未接线〕零动作。
+			release := h.acquireBackpressureSlot(ctx, siteName)
+			if release == nil {
+				results[idx] = siteResult{Site: siteName, Status: "failed",
+					Message: "背压拦截（站点冷却中或批次超时——下轮重试）"}
+				return
+			}
 			res := h.executor.Execute(ctx, publish.ExecuteInput{
 				InfoHash:     req.InfoHash,
 				TargetSite:   siteName,
@@ -226,6 +238,9 @@ func (h *PublishTorrentsHandler) handleExecutePublishBatch(w http.ResponseWriter
 				TagOverrides: req.TagOverrides,
 				BatchGroupID: batchID,
 			})
+			// §59.666: 结果驱动 ReleaseSlot（成功/失败计数进站点连续失败
+			// 追踪——熔断冷却的数据源）
+			release(res.Status == "pushed" || res.Status == "pushed_existing")
 			sr := siteResult{Site: siteName, Status: res.Status, Message: res.Message}
 			if res.Upload != nil {
 				sr.TorrentID = res.Upload.TorrentID
@@ -237,6 +252,44 @@ func (h *PublishTorrentsHandler) handleExecutePublishBatch(w http.ResponseWriter
 	}
 	wg.Wait()
 	Success(w, map[string]any{"batch_id": batchID, "results": results})
+}
+
+// acquireBackpressureSlot §59.666 审计71 V-01: 批次 goroutine 背压取槽
+// （等待式）。返回 release 回调（nil=拒绝该站本轮）。语义：
+//   ·站点冷却〔ErrBackpressureSitePaused〕→ 拒发（熔断）
+//   ·并发/队列满→ PauseOnPressure=true 拒发〔压力暂停〕·false 等槽
+//     〔波次·200ms 轮询·批次 ctx 终止放弃〕
+func (h *PublishTorrentsHandler) acquireBackpressureSlot(ctx context.Context, siteName string) func(success bool) {
+	if h.backpressureCtrl == nil {
+		return func(bool) {} // 未接线零动作（测试/降级形态）
+	}
+	for {
+		err := h.backpressureCtrl.AcquireSlot(ctx, siteName)
+		if err == nil {
+			return func(success bool) {
+				h.backpressureCtrl.ReleaseSlot(siteName, success)
+			}
+		}
+		if errors.Is(err, publish.ErrBackpressureSitePaused) {
+			h.logger.Warn("backpressure: site cooldown reject",
+				zap.String("site", siteName))
+			return nil
+		}
+		// 并发/队列满
+		if h.backpressureCtrl.GetConfig().PauseOnPressure {
+			h.logger.Warn("backpressure: pause-on-pressure reject",
+				zap.String("site", siteName), zap.Error(err))
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			h.logger.Warn("backpressure: batch ctx done while waiting slot",
+				zap.String("site", siteName))
+			return nil
+		case <-time.After(200 * time.Millisecond):
+			// 等槽重试（波次发布）
+		}
+	}
 }
 
 // handleExecuteSiteBatch §59.166 一站多种批量发布（N 种×1 站）：
