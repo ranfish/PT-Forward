@@ -1,6 +1,6 @@
 # 76 业务链15：CookieCloud同步
 
-- **状态**：**初审完成（2026-12-04）——已复核补强，待开发整改；仅代码精读与文档审计，未改生产代码**
+- **状态**：**待开发整改（2026-12-04 初审+复核；2026-12-11 对齐 v0.0.1853/HEAD `14ced3ff` 重新复审——V-02 明文回显、V-04 `saveErr` 误用已修；V-01/V-03/V-05 仍成立；详见 §9）**
 - **日期**：2026-12-04
 - **基线**：`452fd46a`（初审）；`e619ea97`（复核补强，`main`，本地工作区）；`58f09e3f`（2026-12-09 最新代码复核对齐，v0.0.1834-1）
 - **审计范围**：CookieCloud 配置/同步/测试/历史 API、内置推送端（`/cookiecloud/update`、`/cookiecloud/get/:uuid`）、同步服务（远程拉取/本地解密/站点 cookie 写回/周期循环）。
@@ -120,3 +120,15 @@
 | V-05 | **仍存在** | `cookiecloud_handler.go:119` 仍保留“trusted input, skip SSRF validation”；`client.go` 拉取仍直接使用配置 URL，无 scheme/私网/metadata 限制。 |
 
 **结论**：V-02 的明文回显已修（改掩码）且补审计；V-01 写入端已做配置绑定但读取端仍匿名暴露；V-03/V-04/V-05 仍成立。管理接口写链路保护、sync 错误检查、SSRF 边界仍待整改。本轮仅文档对齐，未改生产代码。
+
+## 9. 现代码对齐复审（2026-12-11，HEAD `14ced3ff`，v0.0.1853）
+
+| 编号 | 对齐复审结论 | 当前证据 |
+|---|---|---|
+| V-01 | **仍存在** | `router.go:576-580` `/cookiecloud/update`、`/cookiecloud/get` 仍直接 `mux.Handle`，无鉴权/限流；`cookiecloud/server.go:143-166` `handleGet` 仍按 URL 末段 uuid 从 store 返回 `encrypted` 密文。 |
+| V-02 | **仍存在（明文回显已修）** | `cookiecloud_handler.go:85-102` 只回 `hasPassword`/`passwordMasked`，不再返回明文；`:189,:201` 已补 update/sync 审计。但 `router.go:621-629` 管理接口仍 `chain(rateLimitMW, ...)`，未纳入写链路。 |
+| V-03 | **仍存在** | `cookiecloud/sync.go:119-121,220-221` 仍把解密后的 cookie 明文 `Update("cookie", cookieStr)` 写入站点表；同步链仍无脱敏/最小暴露控制。 |
+| V-04 | **部分已修（saveErr 已修，静默仍在）** | `cookiecloud/sync.go:43` 已改为 `if saveErr := s.db.Save(history).Error; saveErr != nil`，变量误用闭合；但 `:74,170,176,184,192,235` 多处 `Save` 仍未检查错误，`server.go:129-130` `Update("last_encrypted",...)` 仍未检查。 |
+| V-05 | **仍存在** | `cookiecloud_handler.go:119` 仍保留“trusted input, skip SSRF validation”；`cookiecloud/client.go:127-148` `FetchAndDecrypt` 仍直接 `client.Get(serverURL + "/get/" + uuid)`，无 scheme/私网/metadata 限制。 |
+
+**结论**：V-02 明文回显与 V-04 `saveErr` 误用已修；V-01/V-03/V-05 仍成立，V-04 的静默 DB 错误仍在。管理接口写链路保护、sync 错误闭环、SSRF 边界仍待整改。本轮只读复审，未改生产代码。
