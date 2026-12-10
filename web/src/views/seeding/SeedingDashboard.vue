@@ -355,7 +355,7 @@ const seedingTaskForm = reactive({
 })
 const seedingTaskColumns = [
   { title: '任务名', dataIndex: 'name', key: 'name', width: 140 },
-  { title: '下载规则', key: 'rule_ids', customRender: ({ text }: { text: string }) => seedingRuleIdsText(text) },
+  { title: '下载规则', dataIndex: 'rule_ids', key: 'rule_ids', customRender: ({ text }: { text: string }) => seedingRuleIdsText(text) }, // §59.663 支线: 补 dataIndex（key-only text=record 同型）
   { title: '启用', key: 'enabled', width: 70 },
   { title: '操作', key: 'actions', width: 110 },
 ]

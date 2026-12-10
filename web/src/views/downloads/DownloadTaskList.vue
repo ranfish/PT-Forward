@@ -338,9 +338,12 @@ const taskForm = reactive({
 })
 const taskColumns = [
   { title: '任务名', dataIndex: 'name', key: 'name', width: 130 },
-  { title: '下载规则', key: 'rule_ids', customRender: ({ text }: { text: string }) => ruleIdsText(text) },
+  // §59.663 支线: key-only 列（无 dataIndex）的 customRender text=整个 record 对象
+  // 〔antdv getPathValue(record, undefined) 返回 record——实证锚见 antdv-keyonly-column.test.ts〕
+  // → text==='all' 恒 false 恒显「仅推送」/ ruleIdsText 收对象 JSON.parse 必 catch。补 dataIndex。
+  { title: '下载规则', dataIndex: 'rule_ids', key: 'rule_ids', customRender: ({ text }: { text: string }) => ruleIdsText(text) },
   { title: '评估周期', dataIndex: 'eval_cron', key: 'eval_cron', width: 110 },
-  { title: '范围', key: 'scope', width: 100, customRender: ({ text }: { text: string }) => (text === 'all' ? '全部' : '仅推送') },
+  { title: '范围', dataIndex: 'scope', key: 'scope', width: 100, customRender: ({ text }: { text: string }) => (text === 'all' ? '全部' : '仅推送') }, // §59.663 支线: 补 dataIndex——原 key-only 恒显「仅推送」
   { title: '路径', dataIndex: 'save_path', key: 'save_path', width: 120, customRender: ({ text }: { text: string }) => text || '全部' },
   { title: '启用', key: 'enabled', width: 70 },
   { title: '操作', key: 'actions', width: 110 },
