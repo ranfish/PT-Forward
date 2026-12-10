@@ -122,7 +122,9 @@ type EvaluateResult struct {
 	Deleted   int
 	Paused    int
 	Limited   int
-	Errors    int
+	// Released §59.670 刀2：解除执行计数（实态门放行的 Clear 指令数）。
+	Released int
+	Errors   int
 }
 
 type evaluateContext struct {
@@ -899,7 +901,74 @@ func (e *Engine) evaluateRulesPhase(ctx context.Context, ec *evaluateContext, tr
 		}
 	}
 
+	// §59.670 刀2：release 方向——trigger 未中（不在任何 match 集）的记录 ×
+	// 限速类规则 × 解除条件命中 → releaseFitTimer（独立实例）→ executeRuleRelease
+	// （实态门在执行器内部：未限 skip 无事发生/被限即清——终态哲学只看现状）。
+	// trigger 已中的种子不评估解除（首中即停管辖权——发现 E 天然减少振荡面）。
+	e.evaluateReleasesPhase(ctx, ec, tr, seedingRecords, matches, dryRun, result, now)
+
 	return handled
+}
+
+// evaluateReleasesPhase §59.670 刀2：解除方向评估（镜像 matches 主循环——
+// per 限速类规则 × per trigger-未中记录·候选集=seedingRecords 与 trigger 同源）。
+// releaseFitTimer 生命周期：MarkMatched 首记/IsFit 保持门槛/ClearUnmatched
+// 条件停命中即清；执行后不 RemoveRule（entry 留存语义=「条件持续命中
+// FitTime 后·种子被限即解」——重复执行由实态门去重·无冗余 RPC）。
+func (e *Engine) evaluateReleasesPhase(ctx context.Context, ec *evaluateContext, tr *taskRuleGroup, seedingRecords []model.SeedingTorrentRecord, matches []RuleMatch, dryRun bool, result *EvaluateResult, now time.Time) {
+	// 限速类+解除条件+限速值 有效规则才参与（分派边界：Q3 对等指令只配对出现）
+	hasRelease := false
+	for _, r := range tr.rules {
+		if rul.IsLimitAction(r.Action) && r.ReleaseConditions != "" && rul.ResolveRuleLimitBytes(&r) > 0 {
+			hasRelease = true
+			break
+		}
+	}
+	if !hasRelease {
+		return
+	}
+
+	// trigger 已中集合（含 FitTime 未满等待中的——match 即管辖）
+	matchedHashes := make(map[string]bool)
+	for _, match := range matches {
+		for _, rec := range match.Records {
+			matchedHashes[rec.InfoHash] = true
+		}
+	}
+
+	evaluator := NewRuleEvaluator(e.db, e.logger)
+	releaseMatches := evaluator.MatchReleases(ctx, tr.rules, seedingRecords, ec.torrentMap, ec.freeSpace, ec.totalSpace)
+	for _, match := range releaseMatches {
+		rl := match.Rule
+		if !rul.IsLimitAction(rl.Action) || rl.ReleaseConditions == "" || rul.ResolveRuleLimitBytes(&rl) <= 0 {
+			continue
+		}
+		releaseActive := make(map[string]bool)
+		for i := range match.Records {
+			rec := &match.Records[i]
+			if matchedHashes[rec.InfoHash] {
+				continue
+			}
+			ti := ec.torrentMap[rec.InfoHash]
+			if ti == nil {
+				continue
+			}
+			releaseActive[rec.InfoHash] = true
+			if rl.FitTime > 0 {
+				if !e.releaseFitTimer.IsFit(rl.ID, rec.InfoHash, rl.FitTime, now) {
+					e.releaseFitTimer.MarkMatched(rl.ID, rec.InfoHash, now)
+					continue
+				}
+			}
+			if dryRun {
+				result.Released++
+				continue
+			}
+			e.executeRuleRelease(ctx, rec, ti, ec, &rl, result)
+		}
+		// 条件停命中即清计时（对齐 trigger 侧 ClearUnmatchedAndGet 语义）
+		e.releaseFitTimer.ClearUnmatched(rl.ID, releaseActive)
+	}
 }
 
 func (e *Engine) executeRuleAction(ctx context.Context, rec *model.SeedingTorrentRecord, ti *model.TorrentInfo, ec *evaluateContext, rule *model.DeleteRule, task *model.RuleTask, result *EvaluateResult) {
@@ -989,6 +1058,8 @@ func (e *Engine) executeRuleDelete(ctx context.Context, rec *model.SeedingTorren
 			e.logger.Error("update rule delete fail status error", zap.Uint("id", rec.ID), zap.Error(usErr))
 		}
 		e.fitTimer.Remove(rec.InfoHash)
+		// §59.670 刀2：种子消失·release 计时同步清（对齐 fitTimer 生命周期）
+		e.releaseFitTimer.Remove(rec.InfoHash)
 		return
 	}
 	e.logger.Info("executeRuleDelete: torrent deleted by rule",
@@ -1010,6 +1081,8 @@ func (e *Engine) executeRuleDelete(ctx context.Context, rec *model.SeedingTorren
 	result.Deleted++
 
 	e.fitTimer.Remove(rec.InfoHash)
+	// §59.670 刀2：种子消失·release 计时同步清（对齐 fitTimer 生命周期）
+	e.releaseFitTimer.Remove(rec.InfoHash)
 }
 
 func (e *Engine) executeRulePause(ctx context.Context, rec *model.SeedingTorrentRecord, ec *evaluateContext, rule *model.DeleteRule, result *EvaluateResult) {
@@ -1024,7 +1097,9 @@ func (e *Engine) executeRulePause(ctx context.Context, rec *model.SeedingTorrent
 		e.logger.Error("update rule pause status failed", zap.Uint("id", rec.ID), zap.Error(err))
 	}
 	result.Paused++
-	e.fitTimer.Remove(rec.InfoHash)
+	// §59.670 刀2（⑥顺修）：Remove→RemoveRule 精确清（原 hash 全清会误清
+	// 其它规则的计时——A 暂停后 B 需重等 FitTime；种子仍在·仅本规则计时失效）。
+	e.fitTimer.RemoveRule(rule.ID, rec.InfoHash)
 }
 
 func (e *Engine) executeRuleLimitSpeed(ctx context.Context, rec *model.SeedingTorrentRecord, ec *evaluateContext, rule *model.DeleteRule, result *EvaluateResult) {
@@ -1032,8 +1107,12 @@ func (e *Engine) executeRuleLimitSpeed(ctx context.Context, rec *model.SeedingTo
 		return
 	}
 	actionKey := "limit_speed:" + rule.Alias
-	if rec.LastActionBy == actionKey {
-		return
+	// §59.670 刀2：实态门替代 LastActionBy 门（只看现状——顺修两既有缺陷：
+	// ①规则限速值修改后已限种子永远停旧值〔LastActionBy 按别名 skip·值变更
+	// 不传播〕②跨规则解除/手动改限后自动收敛）。KB 归一吸收 tr 整除损失；
+	// seedingRecords 全集 ti 非 nil（上游过滤保证）——nil 分支防御性放行。
+	if ti := ec.torrentMap[rec.InfoHash]; ti != nil && ti.UploadLimit > 0 && ti.UploadLimit/1024 == rule.LimitSpeedBytes/1024 {
+		return // 已限同值——目标态达成（不重发·⑬ 同治）
 	}
 	if err := ec.client.SetUploadLimit(ctx, rec.InfoHash, rule.LimitSpeedBytes); err != nil {
 		e.logger.Warn("rule limit speed failed",
@@ -1047,7 +1126,7 @@ func (e *Engine) executeRuleLimitSpeed(ctx context.Context, rec *model.SeedingTo
 		zap.String("infoHash", rec.InfoHash),
 		zap.Int64("limitBytes", rule.LimitSpeedBytes),
 		zap.Uint("ruleID", rule.ID))
-	e.fitTimer.Remove(rec.InfoHash)
+	e.fitTimer.RemoveRule(rule.ID, rec.InfoHash)
 	if err := e.db.WithContext(ctx).Model(&model.SeedingTorrentRecord{}).
 		Where("id = ?", rec.ID).
 		Updates(map[string]interface{}{
@@ -1057,6 +1136,38 @@ func (e *Engine) executeRuleLimitSpeed(ctx context.Context, rec *model.SeedingTo
 		e.logger.Warn("update limit_speed action_by failed", zap.Uint("id", rec.ID), zap.Error(err))
 	}
 	result.Limited++
+}
+
+// executeRuleRelease §59.670 刀2：解除方向执行（刷流域自有执行器族——对齐
+// delete/pause/limit_speed 模式：指令+日志+域状态列·不走 ActionExecutor）。
+// 实态门：ti 无判据放行（§59.652 哲学——防门自身假阴性）；未限 skip
+// （无事发生·不计数不写状态——防冗余 RPC）。
+func (e *Engine) executeRuleRelease(ctx context.Context, rec *model.SeedingTorrentRecord, ti *model.TorrentInfo, ec *evaluateContext, rule *model.DeleteRule, result *EvaluateResult) {
+	if ti != nil && ti.UploadLimit <= 0 {
+		return
+	}
+	if err := ec.client.ClearUploadLimit(ctx, rec.InfoHash); err != nil {
+		e.logger.Warn("rule release limit failed",
+			zap.String("infoHash", rec.InfoHash),
+			zap.Error(err))
+		result.Errors++
+		return
+	}
+	e.logger.Info("rule released upload limit",
+		zap.String("infoHash", rec.InfoHash),
+		zap.Uint("ruleID", rule.ID),
+		zap.String("rule_alias", rule.Alias))
+	result.Released++
+	// LastActionBy 写 clear_limit:别名（纯可观测「被谁解的」——限速门已实态化
+	// 此写非判据；与 limit_speed:别名 形态对偶）。
+	if err := e.db.WithContext(ctx).Model(&model.SeedingTorrentRecord{}).
+		Where("id = ?", rec.ID).
+		Updates(map[string]interface{}{
+			"last_action_by": "clear_limit:" + rule.Alias,
+			"updated_at":     time.Now(),
+		}).Error; err != nil {
+		e.logger.Warn("update release action_by failed", zap.Uint("id", rec.ID), zap.Error(err))
+	}
 }
 
 func (e *Engine) reannounceRuleBeforeDelete(ctx context.Context, client model.DownloaderClient, infoHash string, rule *model.DeleteRule) bool {

@@ -304,6 +304,45 @@ func (re *RuleEvaluator) MatchRules(ctx context.Context, rules []model.DeleteRul
 	return matches
 }
 
+// MatchReleases §59.670 刀2：解除方向记录匹配（镜像 MatchRules——同一上下文
+// 构建/评分缓存·消费 rule.MatchReleaseRule 而非 MatchRule）。调用方先判定
+// 存在限速类+解除条件规则再调（零配置零成本）。返回结构同 MatchRules
+// （RuleMatch 列表——调用方过滤 trigger 已中记录后消费）。
+func (re *RuleEvaluator) MatchReleases(ctx context.Context, rules []model.DeleteRule, records []model.SeedingTorrentRecord, torrentMap map[string]*model.TorrentInfo, freeSpace int64, totalSpace int64) []RuleMatch {
+	if len(rules) == 0 || len(records) == 0 {
+		return nil
+	}
+
+	var clientUID uint
+	if len(records) > 0 {
+		clientUID = records[0].ClientUID
+	}
+
+	var globalUpSpeed, globalDownSpeed float64
+	var state model.SeedingClientState
+	if re.db != nil {
+		if err := re.db.WithContext(ctx).Where("client_uid = ?", clientUID).First(&state).Error; err == nil {
+			globalUpSpeed = state.AvgUploadSpeed
+			globalDownSpeed = state.AvgDownloadSpeed
+		}
+	}
+
+	now := time.Now()
+	cache := re.preloadScoringCache(ctx, clientUID, records)
+	var matches []RuleMatch
+	for _, rule := range rules {
+		matched := re.matchReleaseWithCache(rule, records, torrentMap, freeSpace, totalSpace, now, globalUpSpeed, globalDownSpeed, cache)
+		if len(matched) > 0 {
+			matches = append(matches, RuleMatch{
+				Rule:     rule,
+				Records:  matched,
+				Priority: rule.Priority,
+			})
+		}
+	}
+	return matches
+}
+
 type scoringCache struct {
 	latestScore   map[string]float64
 	rankInCycle   map[string]int
@@ -456,6 +495,41 @@ func (re *RuleEvaluator) matchRuleWithCache(ctx context.Context, r model.DeleteR
 
 	if r.DeleteNum > 0 && len(matched) > r.DeleteNum {
 		matched = matched[:r.DeleteNum]
+	}
+
+	return matched
+}
+
+// matchReleaseWithCache §59.670 刀2：解除方向单规则匹配（镜像
+// matchRuleWithCache——同一 toRuleContext 上下文构建·消费
+// rule.MatchReleaseRule）。无 DeleteNum 截断（解除非删除·无需限量）。
+func (re *RuleEvaluator) matchReleaseWithCache(r model.DeleteRule, records []model.SeedingTorrentRecord, torrentMap map[string]*model.TorrentInfo, freeSpace int64, totalSpace int64, now time.Time, globalUpSpeed, globalDownSpeed float64, cache *scoringCache) []model.SeedingTorrentRecord {
+	if r.ReleaseConditions == "" {
+		return nil
+	}
+
+	activeUploads, activeDownloads := countActiveStates(torrentMap)
+
+	var matched []model.SeedingTorrentRecord
+	for _, rec := range records {
+		var ti *model.TorrentInfo
+		if torrentMap != nil {
+			ti = torrentMap[rec.InfoHash]
+		}
+
+		var score float64
+		var rankInt, lowCountInt int
+		if cache != nil {
+			score = cache.latestScore[rec.InfoHash]
+			rankInt = cache.rankInCycle[rec.InfoHash]
+			lowCountInt = cache.lowScoreCount[rec.InfoHash]
+		}
+
+		rc := toRuleContext(&rec, ti, freeSpace, totalSpace, now, activeUploads, activeDownloads, globalUpSpeed, globalDownSpeed, score, rankInt, lowCountInt)
+
+		if rule.MatchReleaseRule(rc, &r) {
+			matched = append(matched, rec)
+		}
 	}
 
 	return matched

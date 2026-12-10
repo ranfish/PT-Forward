@@ -92,6 +92,15 @@ func (ft *FitTimer) Remove(infoHash string) {
 	}
 }
 
+// RemoveRule §59.670 刀2: 精确清除（rule+hash）——防跨规则误清（原 Remove(hash)
+// 会清该 hash 全部规则的计时：A 执行后 B 需重等 FitTime）。limit/pause 等种子仍
+// 存在的动作用本方法；delete 仍用 Remove(hash)（种子消失·全清合理）。
+func (ft *FitTimer) RemoveRule(ruleID uint, infoHash string) {
+	ft.mu.Lock()
+	defer ft.mu.Unlock()
+	delete(ft.entries, fitTimerKey{RuleID: ruleID, InfoHash: infoHash})
+}
+
 func (ft *FitTimer) GetMatchedAt(ruleID uint, infoHash string) *time.Time {
 	key := fitTimerKey{RuleID: ruleID, InfoHash: infoHash}
 	ft.mu.RLock()

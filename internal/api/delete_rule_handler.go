@@ -166,6 +166,10 @@ func (h *DeleteRuleHandler) handleCreate(w http.ResponseWriter, r *http.Request)
 		// §59.631 刀2（回归审核③修）：新动作参数 JSON（前端已提交——原后端
 		// 未接收链路断裂：参数落不了库→执行「参数未配」失败）
 		ActionParams string `json:"action_params"`
+		// §59.670 刀2：解除条件（结构同 Conditions——实态门 release 方向；
+		// 空=不解除〔永久限速·当前行为〕；仅限速类动作生效）
+		ReleaseConditions string `json:"release_conditions"`
+		ReleaseLogic      string `json:"release_logic"`
 	}
 	if !decodeJSONBody(w, r, &req) {
 		return
@@ -196,6 +200,19 @@ func (h *DeleteRuleHandler) handleCreate(w http.ResponseWriter, r *http.Request)
 			return
 		}
 	}
+	// §59.670 刀2：解除条件校验（与 Conditions 同构同校验器——拼错字段/
+	// 操作符当场 400）+ 逻辑值域（and/or）。
+	if req.ReleaseConditions != "" {
+		if err := seeding.ValidateConditions(req.ReleaseConditions); err != nil {
+			h.logger.Warn("invalid delete rule release conditions", zap.String("op", "delete_rule_create"), zap.Error(err))
+			Error(w, http.StatusBadRequest, 14006, "解除条件校验失败，请查看服务端日志")
+			return
+		}
+	}
+	if req.ReleaseLogic != "" && req.ReleaseLogic != "and" && req.ReleaseLogic != "or" {
+		Error(w, http.StatusBadRequest, 14007, "release_logic 仅支持 and/or")
+		return
+	}
 
 	// §59.652 配置层校验：手动专用动作拒绝+必填参数提醒（显性失败——
 	// 「配置好才执行」用户定案·创建层拦截早于执行层 fail）。
@@ -220,6 +237,9 @@ func (h *DeleteRuleHandler) handleCreate(w http.ResponseWriter, r *http.Request)
 		ReannounceRetries:    req.ReannounceRetries,
 		ReannounceIntervalMs: req.ReannounceIntervalMs,
 		DeleteCompanions:     req.DeleteCompanions,
+		// §59.670 刀2：解除字段（空=不解除·Logic 空→or 由 DDL default/求值回退兜底）
+		ReleaseConditions: req.ReleaseConditions,
+		ReleaseLogic:      req.ReleaseLogic,
 	}
 	if rule.Type == "" {
 		rule.Type = "normal"
@@ -315,6 +335,26 @@ func (h *DeleteRuleHandler) handleUpdate(w http.ResponseWriter, r *http.Request,
 	// §59.631（回归审核③修）：action_params presence 更新
 	if v, ok := req["action_params"].(string); ok {
 		updates["action_params"] = v
+	}
+	// §59.670 刀2：解除字段 presence 更新（校验与 create 对称——
+	// 合并原值后校验有效组合：release_conditions 传空串=清除解除配置〔合法
+	// 语义=回到永久限速〕）。
+	if v, ok := req["release_conditions"].(string); ok {
+		if v != "" {
+			if err := seeding.ValidateConditions(v); err != nil {
+				h.logger.Warn("invalid delete rule release conditions", zap.String("op", "delete_rule_update"), zap.Error(err))
+				Error(w, http.StatusBadRequest, 14006, "解除条件校验失败，请查看服务端日志")
+				return
+			}
+		}
+		updates["release_conditions"] = v
+	}
+	if v, ok := req["release_logic"].(string); ok {
+		if v != "" && v != "and" && v != "or" {
+			Error(w, http.StatusBadRequest, 14007, "release_logic 仅支持 and/or")
+			return
+		}
+		updates["release_logic"] = v
 	}
 	if exprVal, ok := req["expr"].(string); ok && exprVal != "" {
 		effectiveType, _ := req["type"].(string)

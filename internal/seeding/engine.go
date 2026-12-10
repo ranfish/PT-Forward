@@ -37,6 +37,10 @@ type Engine struct {
 	maindataMu       sync.RWMutex
 	maindataCache    map[uint]*maindataEntry // §59.251: 键=client UID
 	fitTimer         *FitTimer
+	// releaseFitTimer §59.670 刀2：解除方向独立计时实例（防两方向互踩——
+	// trigger 侧 ClearUnmatchedAndGet 只保 trigger 匹配集·共用实例会把
+	// release 计时每轮清掉→永不达 FitTime→解除永不执行）。
+	releaseFitTimer  *FitTimer
 	freeWaitMonitor  *FreeWaitMonitor
 	// §59.631 刀2：统一动作分派引擎（七新动作族·lazy）
 	actionExecutor *rule.ActionExecutor
@@ -93,6 +97,7 @@ func NewEngine(db *gorm.DB, logger *zap.Logger) *Engine {
 		emaStates:       make(map[uint]*emaState),
 		maindataCache:   make(map[uint]*maindataEntry),
 		fitTimer:        NewFitTimer(),
+		releaseFitTimer: NewFitTimer(),
 		freeWaitMonitor: NewFreeWaitMonitor(db, logger),
 		pendingEvents:   make(chan *pusher.PushedEvent, 1000),
 		spaceAlarmLast:  make(map[uint]time.Time),

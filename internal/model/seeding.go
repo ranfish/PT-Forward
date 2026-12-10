@@ -186,6 +186,13 @@ type DeleteRule struct {
 	// （delete/pause/limit_speed）参数走既有散字段（存量兼容——「旧散字段保留
 	// 三旧动作全家·ActionParams 只装七新动作」终稿定案）。
 	ActionParams    string `json:"action_params" gorm:"type:text"`
+	// §59.670 刀2：解除条件（实态门 release 方向——trigger 未中时评估）。
+	// 结构同 Conditions（JSON 条件数组·复用全部字段/操作符）；空=不解除
+	// （永久限速·当前行为保持）。仅限速类动作生效（对等指令只配对出现——
+	// Q3 定案·非限速动作配了不执行）。
+	ReleaseConditions string `json:"release_conditions" gorm:"type:text"`
+	// ReleaseLogic 解除条件组合逻辑（and/or·默认 or=任一命中即解除——宽松方向）。
+	ReleaseLogic      string `json:"release_logic" gorm:"size:10;default:'or'"`
 	DeleteNum       int    `json:"delete_num" gorm:"default:1"`
 	LimitSpeedBytes int64  `json:"limit_speed_bytes" gorm:"default:0"`
 

@@ -206,7 +206,7 @@ func TestAPIError23_StaticStableMessageCount(t *testing.T) {
 		{"form_config_handler.go", 9},
 		{"debug_handler.go", 1},
 		{"client_handler.go", 6},
-		{"delete_rule_handler.go", 4},
+		{"delete_rule_handler.go", 6}, // §59.670 刀2: +2（解除条件校验 create/update 对称）
 	}
 	for _, c := range cases {
 		data, err := os.ReadFile(c.file)

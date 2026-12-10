@@ -22,6 +22,10 @@ type mockDownloaderClient struct {
 	pauseErr        error
 	torrentByHash   map[string]*model.TorrentInfo
 	reannounceCalls int
+	// §59.670 刀2：限速指令记录（limit 值 map+clear 序列——实态门锚断言）
+	uploadLimits map[string]int64
+	clears       []string
+	clearErr     error
 }
 
 func (m *mockDownloaderClient) GetMainData(_ context.Context) (*model.Maindata, error) {
@@ -82,8 +86,23 @@ func (m *mockDownloaderClient) RemoveTorrentTags(_ context.Context, _ string, _ 
 func (m *mockDownloaderClient) SetCategory(_ context.Context, _ string, _ string) error   { return nil }
 func (m *mockDownloaderClient) SetSavePath(_ context.Context, _ string, _ string) error   { return nil }
 func (m *mockDownloaderClient) SetSuperSeeding(_ context.Context, _ string, _ bool) error { return nil }
-func (m *mockDownloaderClient) SetUploadLimit(_ context.Context, _ string, _ int64) error { return nil }
-func (m *mockDownloaderClient) ClearUploadLimit(_ context.Context, _ string) error       { return nil }
+func (m *mockDownloaderClient) SetUploadLimit(_ context.Context, h string, v int64) error {
+	if m.uploadLimits == nil {
+		m.uploadLimits = map[string]int64{}
+	}
+	m.uploadLimits[h] = v
+	return nil
+}
+func (m *mockDownloaderClient) ClearUploadLimit(_ context.Context, h string) error {
+	if m.clearErr != nil {
+		return m.clearErr
+	}
+	m.clears = append(m.clears, h)
+	if m.uploadLimits != nil {
+		delete(m.uploadLimits, h)
+	}
+	return nil
+}
 func (m *mockDownloaderClient) PauseAllDownloads(_ context.Context) error                 { return nil }
 func (m *mockDownloaderClient) ResumeAllDownloads(_ context.Context) error                { return nil }
 func (m *mockDownloaderClient) GetFreeSpace(_ context.Context) (int64, error)             { return 0, nil }

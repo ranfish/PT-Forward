@@ -26,6 +26,10 @@ type Syncer struct {
 	clientMgr  *client.Manager
 	ruleModule *rule.Module
 	fitTimer   *rule.FitTimer
+	// releaseFitTimer §59.670 刀2：解除方向独立计时实例（防两方向互踩——
+	// trigger 侧 ClearUnmatched 只保 trigger 匹配集·共用实例会把 release
+	// 计时每轮清掉→永不达 FitTime→解除永不执行）。
+	releaseFitTimer *rule.FitTimer
 	runtimeCfg *setting.RuntimeConfig
 	logger     *zap.Logger
 	schedules  map[uint]*clientSchedule // §59.251: 键=client UID
@@ -66,6 +70,7 @@ func NewSyncer(db *gorm.DB, clientMgr *client.Manager, runtimeCfg *setting.Runti
 		clientMgr:  clientMgr,
 		ruleModule: rule.NewModule(db),
 		fitTimer:   rule.NewFitTimer(),
+		releaseFitTimer: rule.NewFitTimer(),
 		runtimeCfg: runtimeCfg,
 		logger:     logger,
 		schedules:  make(map[uint]*clientSchedule),
@@ -739,6 +744,8 @@ func (s *Syncer) evaluateDueTasks(ctx context.Context, c model.DownloaderClient,
 	// ClearUnmatched——原 per-task 调用时任务 A 的 Clear(R, A集) 会误清
 	// 任务 B 匹配的 R 计时（跨任务互踩·fitTimer 键=rule×hash 共享）
 	ruleActiveUnion := make(map[uint]map[string]bool)
+	// §59.670 刀2：release 侧并集（同构聚合——releaseFitTimer 独立实例同款防跨任务互踩）
+	releaseActiveUnion := make(map[uint]map[string]bool)
 	for i := range due {
 		outcome := s.evaluateTaskRules(ctx, c, due[i], torrents, contexts, managedHashes, now)
 		if outcome == nil {
@@ -752,9 +759,22 @@ func (s *Syncer) evaluateDueTasks(ctx context.Context, c model.DownloaderClient,
 				ruleActiveUnion[ruleID][h] = true
 			}
 		}
+		for ruleID, hashes := range outcome.ruleReleaseActive {
+			if releaseActiveUnion[ruleID] == nil {
+				releaseActiveUnion[ruleID] = make(map[string]bool, len(hashes))
+			}
+			for h := range hashes {
+				releaseActiveUnion[ruleID][h] = true
+			}
+		}
 	}
 	for ruleID, union := range ruleActiveUnion {
 		s.fitTimer.ClearUnmatched(ruleID, union)
+	}
+	// §59.670 刀2：release 侧聚合清理（解除条件停命中即清计时——entry 留存
+	// 语义见 evaluateTaskReleases 注释）
+	for ruleID, union := range releaseActiveUnion {
+		s.releaseFitTimer.ClearUnmatched(ruleID, union)
 	}
 }
 
@@ -762,6 +782,9 @@ func (s *Syncer) evaluateDueTasks(ctx context.Context, c model.DownloaderClient,
 // 集——聚合层合并后统一 ClearUnmatched·防跨任务互踩）。
 type taskEvalOutcome struct {
 	ruleActive map[uint]map[string]bool // ruleID → 本任务本轮匹配 hash 集（FitTime 前）
+	// ruleReleaseActive §59.670 刀2：ruleID → 本任务本轮解除条件命中 hash 集
+	// （releaseFitTimer 的 ClearUnmatched 判据——对齐 ruleActive 聚合模式）。
+	ruleReleaseActive map[uint]map[string]bool
 }
 
 // evaluateTaskRules 单任务评估：过滤链（便宜在前：save_path 内存等值
@@ -831,6 +854,10 @@ func (s *Syncer) evaluateTaskRules(ctx context.Context, c model.DownloaderClient
 		torrentMap[ti.Hash] = ti
 	}
 
+	// §59.670 刀2：release 方向评估（trigger 未中的种子 × 限速类规则 ×
+	// 解除条件——镜像主循环·独立 releaseFitTimer·实态门在 ExecuteRelease 内）。
+	outcome.ruleReleaseActive = s.evaluateTaskReleases(ctx, c, task, rulePtrs, scopedCtx, matchedSet, torrentMap, torrents, now)
+
 	for hash, r := range matchedSet {
 		ti := torrentMap[hash]
 		if ti == nil {
@@ -896,12 +923,90 @@ func (s *Syncer) evaluateTaskRules(ctx context.Context, c model.DownloaderClient
 					"first_matched_at": nil,
 				})
 			s.fitTimer.Remove(hash)
+			// §59.670 刀2：种子消失·release 计时同步清（对齐 fitTimer 生命周期）
+			s.releaseFitTimer.Remove(hash)
 		}
 	}
 
 	// §59.631 历史死代码段已删（刀4 清场——activeHashes 与 matchedSet
 	// 同轮同写恒等·差集恒空·永不触发：刀2 回归发现·刀4 处理）
 	return outcome
+}
+
+// evaluateTaskReleases §59.670 刀2：解除方向评估（镜像 matchedSet 主循环）。
+//
+// per 规则（限速类+解除条件已配+限速值>0）× per 种子（trigger 未中——
+// matchedSet 无该 hash：首中即停下触发规则管辖的种子不评估解除·天然减少
+// 振荡面〔发现 E〕）：
+//  MatchReleaseRule 命中 → releaseFitTimer（独立实例防两方向计时互踩——
+//  MarkMatched 首记/IsFit 保持门槛）→ ExecuteRelease（实态门在执行器内部：
+//  无判据放行/未限 skip 无事发生/被限即清——终态哲学只看现状）。
+//
+// 返回 per-rule 解除条件命中集（聚合层 releaseFitTimer.ClearUnmatched 用——
+// 条件停命中即清计时·对齐 ruleActive 模式）。执行后不 RemoveRule：条件持续
+// 命中期间 entry 留存（IsFit 恒真→ExecuteRelease 由实态门去重·无冗余 RPC），
+// 语义=「解除条件持续命中 FitTime 后·种子被限即解」。
+func (s *Syncer) evaluateTaskReleases(ctx context.Context, c model.DownloaderClient, task *model.RuleTask,
+	rulePtrs []*model.DeleteRule, scopedCtx []*rule.Context, matchedSet map[string]*model.DeleteRule,
+	torrentMap map[string]*model.TorrentInfo, torrents []*model.TorrentInfo, now time.Time) map[uint]map[string]bool {
+
+	releases := make(map[uint]map[string]bool)
+	for _, r := range rulePtrs {
+		// 分派边界（Q3 定案）：限速/解限速对等只配对出现——非限速动作或
+		// 无限速值/未配解除条件的规则零参与（照配不误·只是不执行）。
+		if !rule.IsLimitAction(r.Action) || r.ReleaseConditions == "" {
+			continue
+		}
+		if rule.ResolveRuleLimitBytes(r) <= 0 {
+			continue
+		}
+		if s.actionExecutor == nil {
+			s.actionExecutor = rule.NewActionExecutor(s.db, s.logger)
+		}
+		active := make(map[string]bool)
+		for _, rc := range scopedCtx {
+			if matchedSet[rc.InfoHash] != nil {
+				continue
+			}
+			if !rule.MatchReleaseRule(rc, r) {
+				continue
+			}
+			active[rc.InfoHash] = true
+			if r.FitTime > 0 {
+				if !s.releaseFitTimer.IsFit(r.ID, rc.InfoHash, r.FitTime, now) {
+					s.releaseFitTimer.MarkMatched(r.ID, rc.InfoHash, now)
+					continue
+				}
+			}
+			ti := torrentMap[rc.InfoHash]
+			var name, savePath string
+			if ti != nil {
+				name = ti.Name
+				savePath = ti.SavePath
+			}
+			ok, reason := s.actionExecutor.ExecuteRelease(ctx, rule.ActionInput{
+				Client:      c,
+				ClientUID:   c.GetID(),
+				InfoHash:    rc.InfoHash,
+				Name:        name,
+				SavePath:    savePath,
+				Rule:        r,
+				AllTorrents: torrents,
+				TaskID:      task.ID,
+				TaskName:    task.Name,
+			})
+			if !ok {
+				s.logger.Warn("rule release failed",
+					zap.String("hash", rc.InfoHash),
+					zap.Uint("rule_id", r.ID),
+					zap.String("reason", reason))
+			}
+		}
+		if len(active) > 0 {
+			releases[r.ID] = active
+		}
+	}
+	return releases
 }
 
 func splitCSV(s string) []string {

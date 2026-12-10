@@ -21,6 +21,7 @@ type mockClient struct {
 	reannounceC   int
 	recheckC      int
 	uploadLimits  map[string]int64
+	clears        []string // §59.670 刀2：ClearUploadLimit 调用记录
 	superSeeding  map[string]bool
 	categories    map[string]string
 	tags          map[string][]string
@@ -59,6 +60,7 @@ func (m *mockClient) SetUploadLimit(_ context.Context, h string, v int64) error 
 
 // ClearUploadLimit §59.670 刀1 mock 桩（record 调用供断言）。
 func (m *mockClient) ClearUploadLimit(_ context.Context, h string) error {
+	m.clears = append(m.clears, h)
 	if m.uploadLimits == nil {
 		m.uploadLimits = map[string]int64{}
 	}

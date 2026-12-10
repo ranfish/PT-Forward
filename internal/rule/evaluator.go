@@ -255,6 +255,41 @@ func MatchRule(c *Context, r *model.DeleteRule) bool {
 	return true
 }
 
+// MatchReleaseRule §59.670 刀2: 解除方向判定（镜像 MatchRule——只走 JSON 条件·
+// 不支持 expr〔解除是条件对·与触发条件同构〕）。空条件=未配置解除
+// （false=永久限速·当前行为保持）。ReleaseLogic 默认/非法值回退 or
+// （宽松方向——任一命中即解除）。条件求值复用 evalCondition 全字段域。
+func MatchReleaseRule(c *Context, r *model.DeleteRule) bool {
+	conditions := ParseConditions(r.ReleaseConditions)
+	if len(conditions) == 0 {
+		return false
+	}
+	logic := r.ReleaseLogic
+	if logic != "and" {
+		logic = "or"
+	}
+	if logic == "or" {
+		for _, cond := range conditions {
+			if evalCondition(c, cond) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, cond := range conditions {
+		if !evalCondition(c, cond) {
+			return false
+		}
+	}
+	return true
+}
+
+// IsLimitAction §59.670 刀2: 限速类动作判定（release 方向的分派边界——
+// 限速/解限速对等·只配对出现·其它动作天然不执行解除）。
+func IsLimitAction(action string) bool {
+	return action == "limit_speed" || action == "upload_limit"
+}
+
 func evalCondition(c *Context, cond Condition) bool {
 	fv, known := c.fieldValue(cond.Field)
 	if !known {

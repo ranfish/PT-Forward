@@ -53,6 +53,8 @@ type DownloaderClient interface {
 	Reannounce(ctx context.Context, hash string) error
 	Recheck(ctx context.Context, hash string) error
 	SetUploadLimit(ctx context.Context, infoHash string, limitBytesPerSec int64) error
+	// ClearUploadLimit §59.670 刀2：解除方向指令（release 执行面）。
+	ClearUploadLimit(ctx context.Context, infoHash string) error
 	SetSuperSeeding(ctx context.Context, hash string, enable bool) error
 	SetCategory(ctx context.Context, hash string, category string) error
 	SetTorrentTags(ctx context.Context, hash string, tags []string) error
@@ -103,6 +105,21 @@ func parseActionParams(raw string) actionParams {
 	return p
 }
 
+// resolveRuleLimitBytes §59.670 刀2: 规则限速值解析（ActionParams 优先·
+// LimitSpeedBytes 散字段兜底——与 dispatch 的 limit_speed 分派同源）。
+func resolveRuleLimitBytes(r *model.DeleteRule, p actionParams) int64 {
+	if p.LimitBytesPerSec > 0 {
+		return p.LimitBytesPerSec
+	}
+	return r.LimitSpeedBytes
+}
+
+// ResolveRuleLimitBytes §59.670 刀2: 限速值解析公共入口（调用方判定
+// 「限速值>0 才算可解除的限速规则」用）。
+func ResolveRuleLimitBytes(r *model.DeleteRule) int64 {
+	return resolveRuleLimitBytes(r, parseActionParams(r.ActionParams))
+}
+
 // Execute 执行规则动作（分派+执行记录）。返回 (ok, reason)。
 // 执行记录每行落库（含失败——重试轨迹可见）。
 func (e *ActionExecutor) Execute(ctx context.Context, in ActionInput) (bool, string) {
@@ -128,6 +145,42 @@ func (e *ActionExecutor) Execute(ctx context.Context, in ActionInput) (bool, str
 	return ok, reason
 }
 
+// ExecuteRelease §59.670 刀2：解除方向执行（同一规则 trigger 未中+解除条件命中
+// 时由评估方调用——规则的 Action 不变·release 是反向评估而非新动作类型）。
+//
+// 实态门（§59.652 无判据放行哲学同构）：
+//   ·AllTorrents 无该种子判据 → 放行（防门自身假阴性）
+//   ·实态未限（UploadLimit<=0）→ skip 不落记录（无事发生——防冗余 RPC·
+//     幂等门「跳过=无事发生」同语义）
+//   ·实态被限（无论谁限的——终态哲学只看现状）→ ClearUploadLimit
+//
+// 动作边界：非限速类动作调用=配置面异常（评估方已过滤·此处防御回 false）。
+// 执行记录 action 标签=clear_upload_limit（与限速行区分——审计可观测方向）。
+func (e *ActionExecutor) ExecuteRelease(ctx context.Context, in ActionInput) (bool, string) {
+	if in.Client == nil || in.Rule == nil || in.InfoHash == "" {
+		return false, "invalid release input"
+	}
+	if !IsLimitAction(in.Rule.Action) {
+		return false, "release: non-limit action (限速/解限速对等·只配对出现)"
+	}
+	ti := findTorrent(in.AllTorrents, in.InfoHash)
+	if ti != nil && ti.UploadLimit <= 0 {
+		if e.logger != nil {
+			e.logger.Debug("rule release skipped: not limited (reality gate)",
+				zap.String("info_hash", in.InfoHash),
+				zap.Uint("rule_id", in.Rule.ID))
+		}
+		return true, "skip: not limited"
+	}
+	if err := in.Client.ClearUploadLimit(ctx, in.InfoHash); err != nil {
+		reason := fmt.Sprintf("clear_upload_limit: %v", err)
+		e.recordExecutionAction(ctx, in, "clear_upload_limit", false, reason)
+		return false, reason
+	}
+	e.recordExecutionAction(ctx, in, "clear_upload_limit", true, "")
+	return true, ""
+}
+
 // targetStateReached §59.652 幂等门判定（单点覆盖两个调用方：
 // syncer 评估轮+worker 任务级评估）。仅律一族动作（pause/
 // set_category/set_tags）——其余动作按三律定性不设门（resume
@@ -149,6 +202,16 @@ func (e *ActionExecutor) targetStateReached(in ActionInput) bool {
 		return p.Category != "" && ti.Category == p.Category
 	case "set_tags":
 		return len(p.Tags) > 0 && tagsEqual(ti.Tags, p.Tags)
+	case "limit_speed", "upload_limit":
+		// §59.670 刀2：限速方向实态门（§59.652 幂等门扩展——原「律二自收敛
+		// 不设门」因无实态数据；刀1 UploadLimit 补上判据面）。已限同值→目标态
+		// 达成。KB 粒度归一（tr 整除损失吸收+qB 亚 KB 差异无意义）。无参→
+		// 放行 dispatch 显性 fail（「未配」可见·§59.652 同哲学）。
+		limit := resolveRuleLimitBytes(in.Rule, p)
+		if limit <= 0 {
+			return false
+		}
+		return ti.UploadLimit > 0 && ti.UploadLimit/1024 == limit/1024
 	}
 	return false
 }
@@ -308,6 +371,12 @@ func findTorrent(all []*model.TorrentInfo, hash string) *model.TorrentInfo {
 
 // recordExecution 执行记录（每执行一行含失败——0d 周期自愈重试轨迹）。
 func (e *ActionExecutor) recordExecution(ctx context.Context, in ActionInput, ok bool, reason string) {
+	e.recordExecutionAction(ctx, in, in.Rule.Action, ok, reason)
+}
+
+// recordExecutionAction §59.670 刀2：带动作标签的执行记录（release 方向
+// 标签=clear_upload_limit——与规则自身 Action 区分·轨迹可观测指令方向）。
+func (e *ActionExecutor) recordExecutionAction(ctx context.Context, in ActionInput, action string, ok bool, reason string) {
 	if e.db == nil {
 		return
 	}
@@ -321,7 +390,7 @@ func (e *ActionExecutor) recordExecution(ctx context.Context, in ActionInput, ok
 		ClientUID:   in.ClientUID,
 		InfoHash:    in.InfoHash,
 		TorrentName: in.Name,
-		Action:      in.Rule.Action,
+		Action:      action,
 		Result:      result,
 		Reason:      reason,
 		TaskID:      in.TaskID,
@@ -338,7 +407,7 @@ func (e *ActionExecutor) recordExecution(ctx context.Context, in ActionInput, ok
 	var existing model.RuleExecution
 	err := e.db.WithContext(ctx).
 		Where("info_hash = ? AND rule_id = ? AND action = ? AND result = ? AND task_id = ? AND created_at >= ? AND created_at < ?",
-			in.InfoHash, in.Rule.ID, in.Rule.Action, result, in.TaskID, today, tomorrow).
+			in.InfoHash, in.Rule.ID, action, result, in.TaskID, today, tomorrow).
 		First(&existing).Error
 
 	if err == nil {
