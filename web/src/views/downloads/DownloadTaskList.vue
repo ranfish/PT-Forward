@@ -190,7 +190,7 @@
       </a-form>
     </a-modal>
 
-    <a-modal v-model:open="configModalVisible" :title="t('downloads.configTitle')" :confirm-loading="configSubmitting" width="680px" @ok="handleConfigSubmit">
+    <a-modal v-model:open="configModalVisible" :title="t('downloads.configTitle')" :confirm-loading="configSubmitting" width="880px" @ok="handleConfigSubmit">
       <a-form layout="vertical">
         <a-divider orientation="left" plain>下载器全局</a-divider>
         <a-form-item label="下载器" required>
@@ -242,7 +242,7 @@
     </a-modal>
 
     <!-- §59.655 刀2：任务子表单（嵌套 Modal） -->
-    <a-modal v-model:open="taskModalVisible" :title="editingTask ? '编辑规则任务' : '新建规则任务'" :confirm-loading="taskSubmitting" width="560px" @ok="handleTaskSubmit">
+    <a-modal v-model:open="taskModalVisible" :title="editingTask ? '编辑规则任务' : '新建规则任务'" :confirm-loading="taskSubmitting" width="800px" @ok="handleTaskSubmit">
       <a-form layout="vertical">
         <a-form-item label="任务名" required>
           <a-input v-model:value="taskForm.name" placeholder="如：限速管理 / 删除管理" />
