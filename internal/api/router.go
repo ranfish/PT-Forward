@@ -578,9 +578,13 @@ func (rt *Router) RegisterWithEndpointLimits(mux *http.ServeMux, corsOrigins []s
 	mux.Handle("/api/v1/system/health/", publicSystemHandler)
 
 	if rt.cookiecloudServer != nil {
-		mux.Handle("/cookiecloud/update", rt.cookiecloudServer)
-		mux.Handle("/cookiecloud/update/", rt.cookiecloudServer)
-		mux.Handle("/cookiecloud/get/", rt.cookiecloudServer)
+		// §59.674 审计76 V-01：内置端点挂公共限流（协议兼容权衡：浏览器插件
+		// 无 token——CookieCloud 协议的认证=password 加密本身〔密文不可解〕
+		// ·写侧已有配置绑定+UUID 匹配〔§ 复核已修〕；限流=防爆破/滥用面
+		// 的基础层——不破坏插件 push/get）。
+		mux.Handle("/cookiecloud/update", rt.publicRateLimitMW(rt.cookiecloudServer))
+		mux.Handle("/cookiecloud/update/", rt.publicRateLimitMW(rt.cookiecloudServer))
+		mux.Handle("/cookiecloud/get/", rt.publicRateLimitMW(rt.cookiecloudServer))
 		mux.Handle("/cookiecloud/get", rt.cookiecloudServer)
 	}
 
@@ -622,7 +626,9 @@ func (rt *Router) RegisterWithEndpointLimits(mux *http.ServeMux, corsOrigins []s
 	mux.Handle("/api/v1/lifecycle/backpressure", lifecycleHandler)
 	mux.Handle("/api/v1/lifecycle/backpressure/", lifecycleHandler)
 
-	cookiecloudHandler := rt.chain(rt.rateLimitMW, rt.cookiecloudHandler.ServeHTTP)
+	// §59.674 审计76 V-02：CookieCloud 管理=高敏感凭据写链（密码/UUID/同步
+	// 配置变更）——从 rateLimitMW 对齐 writeLimitMW（第七族收官）。
+	cookiecloudHandler := rt.chain(writeLimitMW, rt.cookiecloudHandler.ServeHTTP)
 	mux.Handle("/api/v1/cookiecloud/config", cookiecloudHandler)
 	mux.Handle("/api/v1/cookiecloud/config/", cookiecloudHandler)
 	mux.Handle("/api/v1/cookiecloud/sync", cookiecloudHandler)

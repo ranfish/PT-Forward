@@ -59,7 +59,10 @@ func (s *SyncService) SyncAll(ctx context.Context) (*model.CookieCloudSyncHistor
 	if err != nil {
 		history.Status = "failed"
 		history.ErrorMessage = err.Error()
-		if saveErr := s.db.Save(history).Error; err != nil {
+		// §59.674 审计76 V-04：saveErr 变量误用修正（原判 err〔getConfig 错〕
+		// ——saveErr〔DB 错〕从未参与判断·保存失败静默。复审 §9 V-04 称已修
+		// 漏检此点：同文件 :43/:52/:85 已修·本处仍在）。
+		if saveErr := s.db.Save(history).Error; saveErr != nil {
 			s.logger.Error("save sync history failed", zap.Error(saveErr))
 		}
 		return history, err
@@ -71,7 +74,10 @@ func (s *SyncService) SyncAll(ctx context.Context) (*model.CookieCloudSyncHistor
 			history.Status = "completed"
 			history.SkippedSites = len(sites)
 			history.SyncDuration = time.Since(start)
-			s.db.Save(history)
+			// §59.674 审计76 V-04：裸 Save 补错误检查（附录A 副作用错误不静默）。
+			if saveErr := s.db.Save(history).Error; saveErr != nil {
+				s.logger.Warn("save sync history failed", zap.Error(saveErr))
+			}
 			s.logger.Info("builtin mode: no encrypted data yet, skipping sync")
 			return history, nil
 		}
@@ -167,13 +173,18 @@ func (s *SyncService) SyncFromEncrypted(ctx context.Context, encrypted string) (
 		UpdateTime: start,
 		CreatedAt:  start,
 	}
-	s.db.Create(history)
+	// §59.674 审计76 V-04：Create/Save 三连补错误检查（裸调用→Warn 显性化）。
+	if saveErr := s.db.Create(history).Error; saveErr != nil {
+		s.logger.Warn("create sync history failed", zap.Error(saveErr))
+	}
 
 	cfg, err := s.getConfig(ctx)
 	if err != nil {
 		history.Status = "failed"
 		history.ErrorMessage = err.Error()
-		s.db.Save(history)
+		if saveErr := s.db.Save(history).Error; saveErr != nil {
+			s.logger.Warn("save sync history failed", zap.Error(saveErr))
+		}
 		return history, err
 	}
 
@@ -181,7 +192,9 @@ func (s *SyncService) SyncFromEncrypted(ctx context.Context, encrypted string) (
 	if err != nil {
 		history.Status = "failed"
 		history.ErrorMessage = fmt.Sprintf("decrypt failed: %v", err)
-		s.db.Save(history)
+		if saveErr := s.db.Save(history).Error; saveErr != nil {
+			s.logger.Warn("save sync history failed", zap.Error(saveErr))
+		}
 		return history, err
 	}
 
@@ -189,7 +202,10 @@ func (s *SyncService) SyncFromEncrypted(ctx context.Context, encrypted string) (
 	s.db.WithContext(ctx).Where("cookie_cloud_sync = ? AND enabled = ?", true, true).Find(&sites)
 	if len(sites) == 0 {
 		history.Status = "completed"
-		s.db.Save(history)
+		// §59.674 审计76 V-04：裸 Save 补检查。
+		if saveErr := s.db.Save(history).Error; saveErr != nil {
+			s.logger.Warn("save sync history failed", zap.Error(saveErr))
+		}
 		return history, nil
 	}
 
@@ -232,7 +248,10 @@ func (s *SyncService) SyncFromEncrypted(ctx context.Context, encrypted string) (
 	history.SyncedSites = synced
 	history.SkippedSites = skipped
 	history.SyncDuration = time.Since(start)
-	s.db.Save(history)
+	// §59.674 审计76 V-04：完成态裸 Save 补检查。
+	if saveErr := s.db.Save(history).Error; saveErr != nil {
+		s.logger.Warn("save sync history failed", zap.Error(saveErr))
+	}
 	s.updateConfigSyncTime(ctx)
 
 	s.logger.Info("cookie cloud builtin sync completed",

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/ranfish/pt-forward/internal/cookiecloud"
+	"github.com/ranfish/pt-forward/internal/middleware"
 	"github.com/ranfish/pt-forward/internal/model"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -116,7 +117,18 @@ func (h *CookieCloudHandler) handleUpdateConfig(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	// Note: CookieCloud URL is user-configured (trusted input), skip SSRF validation
+	// §59.674 审计76 V-05：SSRF 边界（原「trusted input, skip」——管理面被
+	// 滥用时可向内网/metadata 探测。复用公共校验器 middleware.ValidatePublicURL
+	// 〔§59.568 先例·scheme+私网/loopback/内网域名+DNS 解析全检〕——配置期
+	// 拦截（写入口）薄于请求期。builtin 模式无 ServerURL·仅 remote 校验）。
+	if req.Mode == "remote" || (req.Mode == "" && req.ServerURL != "") {
+		if req.ServerURL != "" {
+			if err := middleware.ValidatePublicURL(req.ServerURL); err != nil {
+				Error(w, http.StatusBadRequest, 40012, "serverUrl 不允许指向内网/本地/保留地址（仅公网 http/https）")
+				return
+			}
+		}
+	}
 
 	var cfg model.CookieCloudConfig
 	result := h.db.WithContext(r.Context()).First(&cfg)
@@ -257,6 +269,14 @@ func (h *CookieCloudHandler) handleTest(w http.ResponseWriter, r *http.Request) 
 
 	if cfg.ServerURL == "" || cfg.UUID == "" || cfg.Password == "" {
 		Error(w, http.StatusBadRequest, 40001, "配置不完整（需要 serverUrl/uuid/password）")
+		return
+	}
+
+	// §59.674 审计76 V-05：测试路径同校验（存量配置可能含未校验的旧 URL
+	// ——update 入口校验只拦新增/变更·此处兜底存量）。
+	if err := middleware.ValidatePublicURL(cfg.ServerURL); err != nil {
+		h.logger.Warn("cookiecloud test blocked by SSRF guard", zap.String("op", "cookiecloud_test"))
+		Error(w, http.StatusBadRequest, 40012, "serverUrl 不允许指向内网/本地/保留地址（仅公网 http/https）")
 		return
 	}
 

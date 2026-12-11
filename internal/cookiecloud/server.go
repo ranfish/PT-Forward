@@ -126,8 +126,13 @@ func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	// 存储与持久化统一以配置行为准（对齐 RestoreFromDB/doSync 消费约定）
 	s.store.Store(cfg.UUID, req.Encrypted)
 	// 按主键精确更新（替代 Where("1 = 1") 全表写）
-	s.db.WithContext(r.Context()).Model(&cfg).
-		Update("last_encrypted", req.Encrypted)
+	// §59.674 审计76 V-04：Update 错误补检查（原静默——密文持久化失败时
+	// store/DB 漂移且无告警）。
+	if uerr := s.db.WithContext(r.Context()).Model(&cfg).
+		Update("last_encrypted", req.Encrypted).Error; uerr != nil {
+		s.logger.Warn("persist last_encrypted failed",
+			zap.String("uuid", req.UUID), zap.Error(uerr))
+	}
 
 	s.logger.Info("cookiecloud push received",
 		zap.String("uuid", req.UUID),
