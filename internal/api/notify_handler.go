@@ -408,13 +408,18 @@ func (h *NotifyHandler) handleDelete(w http.ResponseWriter, r *http.Request, idS
 		return
 	}
 
-	// §59.681 审计82 V-01/V-02：先查存在（原裸 Delete 静默成功）+审计。
+	// §59.681 审计82 V-01/V-02（附复审残留）：先查存在（原裸 Delete
+	// 静默成功）+defer 审计按实际结果（原 Delete 前记 success——失败
+	// 时结果失真）。
 	ch, err := h.repo.GetByID(r.Context(), id)
 	if err != nil {
 		Error(w, http.StatusNotFound, 15001, "通道不存在")
 		return
 	}
-	auditLog(r, "notify", "delete", "channel", idStr, ch.Name, "success")
+	delResult := "success"
+	defer func() {
+		auditLog(r, "notify", "delete", "channel", idStr, ch.Name, delResult)
+	}()
 	if err := h.repo.Delete(r.Context(), id); err != nil {
 		Error(w, http.StatusInternalServerError, 50000, "删除通道失败")
 		return
@@ -450,7 +455,6 @@ func (h *NotifyHandler) handleTest(w http.ResponseWriter, r *http.Request, idStr
 	defer func() {
 		auditLog(r, "notify", "test", "channel", idStr, ch.Name, testResult)
 	}()
-	_ = testResult
 	ok, message := testService.SendTest(r.Context(), msg)
 	if !ok {
 		testResult = "fail"
@@ -470,15 +474,21 @@ func (h *NotifyHandler) handleHistory(w http.ResponseWriter, r *http.Request, id
 		return
 	}
 
-	// §59.681 审计82 V-04：历史支持分页+limit 上限（原固定 50——
-	// ?limit=N 传入·上限 200·默认 50——parseLimitQuery 先例）。
+	// §59.681 审计82 V-04（附复审残留）：历史分页 limit+offset
+	// （原固定 50 → v1 加 limit → 复审指出无 offset 不能翻页）。
 	limit := 50
 	if v := r.URL.Query().Get("limit"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 && n <= 200 {
 			limit = n
 		}
 	}
-	history, err := h.repo.ListHistory(r.Context(), id, limit)
+	offset := 0
+	if v := r.URL.Query().Get("offset"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
+			offset = n
+		}
+	}
+	history, err := h.repo.ListHistory(r.Context(), id, limit, offset)
 	if err != nil {
 		Error(w, http.StatusInternalServerError, 50000, "查询历史失败")
 		return

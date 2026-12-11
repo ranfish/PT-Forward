@@ -426,12 +426,20 @@ func (s *Service) doHTTPPost(ctx context.Context, apiURL, contentType, body stri
 	httpclient.DrainBody(resp)
 
 	if resp.StatusCode >= 400 {
-		return false, fmt.Sprintf("HTTP %d: %s", resp.StatusCode, string(respBody))
+		// §59.681 附（82 复审 V-03 残留）：正文只入服务端日志·对外收敛
+		// （原 HTTP %d: %s 拼接远端正文回传——探针实证 REMOTE_SECRET_BODY
+		// 直达前端。§59.565 刀D1 同款）。
+		if s.logger != nil {
+			s.logger.Warn("notify send got HTTP error",
+				zap.Int("status", resp.StatusCode),
+				zap.Int("body_len", len(respBody)))
+		}
+		return false, fmt.Sprintf("发送失败（HTTP %d），请查看服务端日志", resp.StatusCode)
 	}
 	return true, ""
 }
 
-// doHTTPGet 审计 50 刀1（V-2 修）：单次执行（同 doHTTPPost——重试外层统一）。
+// doHTTPGet 审计 50 刕1（V-2 修）：单次执行（同 doHTTPPost——重试外层统一）。
 func (s *Service) doHTTPGet(ctx context.Context, apiURL string) (bool, string) {
 	req, err := http.NewRequestWithContext(ctx, "GET", apiURL, nil)
 	if err != nil {

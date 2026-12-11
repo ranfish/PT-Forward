@@ -120,7 +120,7 @@ func TestRepository_ListHistory(t *testing.T) {
 		})
 	}
 
-	history, err := repo.ListHistory(ctx, ch.ID, 3)
+	history, err := repo.ListHistory(ctx, ch.ID, 3, 0)
 	if err != nil {
 		t.Fatalf("ListHistory: %v", err)
 	}
@@ -128,7 +128,7 @@ func TestRepository_ListHistory(t *testing.T) {
 		t.Errorf("expected 3, got %d", len(history))
 	}
 
-	all, _ := repo.ListHistory(ctx, 0, 0)
+	all, _ := repo.ListHistory(ctx, 0, 0, 0)
 	if len(all) != 5 {
 		t.Errorf("expected 5 for all channels, got %d", len(all))
 	}

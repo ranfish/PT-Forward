@@ -54,7 +54,9 @@ func (r *Repository) ExistsByName(ctx context.Context, name string, excludeID ui
 	return count > 0, err
 }
 
-func (r *Repository) ListHistory(ctx context.Context, channelID uint, limit int) ([]model.NotificationHistory, error) {
+// §59.681 附（82 复审 V-04 残留）：加 offset——limit+offset 构成真翻页
+// （原仅 limit——无偏移不能翻页）。
+func (r *Repository) ListHistory(ctx context.Context, channelID uint, limit, offset int) ([]model.NotificationHistory, error) {
 	var history []model.NotificationHistory
 	q := r.db.WithContext(ctx).Order("created_at DESC")
 	if channelID > 0 {
@@ -62,6 +64,9 @@ func (r *Repository) ListHistory(ctx context.Context, channelID uint, limit int)
 	}
 	if limit > 0 {
 		q = q.Limit(limit)
+	}
+	if offset > 0 {
+		q = q.Offset(offset)
 	}
 	err := q.Find(&history).Error
 	return history, err
