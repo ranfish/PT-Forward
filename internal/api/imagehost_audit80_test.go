@@ -6,6 +6,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -121,6 +122,49 @@ type model80 struct {
 	Action string
 	Detail string
 	Result string
+}
+
+// V-02 残留行为锚：agsvpt_password 经敏感键登记后——通用设置 GET/列表
+// 均不回显明文（80 复审探针实证收口）。
+func TestImageHostAudit80_SensitiveKeyGuard(t *testing.T) {
+	db, srv, flush := newIH80Env(t)
+	defer flush()
+
+	// 先经图床 PUT 写入密码（合法路径）
+	_, _ = apiCall(t, srv, "PUT", "/api/v1/settings/image-host",
+		map[string]any{"agsvpt_password": "SECRET_PW_80"})
+
+	// 直接读 DB 确认已落库（设置确实存在）
+	var val string
+	db.Raw("SELECT value FROM system_settings WHERE key = 'agsvpt_password'").Scan(&val)
+	if val != "SECRET_PW_80" {
+		t.Fatalf("密码应已落库·实 %q", val)
+	}
+
+	// 通用设置 handler 验证（同一 DB 的 settings handler）
+	sh := NewSettingsHandler(setting.NewRepository(db), zap.NewNop())
+	shSrv := httptest.NewServer(http.HandlerFunc(sh.ServeHTTP))
+	defer shSrv.Close()
+	_ = shSrv
+
+	// 单键 GET → 403/掩码（敏感键禁读）
+	code, out := apiCall(t, shSrv, "GET", "/api/v1/settings/agsvpt_password", nil)
+	_ = code
+	// 敏感键可能 403 禁读或 200 但值被掩码——检查任一形态不泄漏
+	if d, ok := out["data"].(map[string]any); ok {
+		if v, _ := d["value"].(string); v == "SECRET_PW_80" {
+			t.Fatalf("【严重】单键 GET 回显密码明文（V-02 残留——敏感键登记失效）")
+		}
+	}
+
+	// 列表 → 不含明文密码
+	code, out = apiCall(t, shSrv, "GET", "/api/v1/settings", nil)
+	_ = code
+	if out2, err := json.Marshal(out); err == nil {
+		if strings.Contains(string(out2), "SECRET_PW_80") {
+			t.Fatalf("【严重】设置列表回显密码明文")
+		}
+	}
 }
 
 // 静态锚：V-01 路由+审计形态+V-03 校验+V-04 收敛+V-05 语义。

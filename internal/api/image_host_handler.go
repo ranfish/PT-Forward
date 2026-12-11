@@ -84,6 +84,17 @@ func (h *ImageHostHandler) handlePut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// §59.678 附（80 复审观察②）：审计 defer 成败分流（原成功路径记账·
+	// 任一 settings.Set 失败提前 return 时无审计——失败变更也应留痕）。
+	// 凭据安全口径——只记「已设置」标志·永不落明文。
+	updateResult := "success"
+	auditDetail := "default=" + req.Default + " strategy=" + req.Strategy +
+		" agsvpt_email_set=" + fmt.Sprintf("%v", req.AGSVPTEmail != "") +
+		" agsvpt_password_set=" + fmt.Sprintf("%v", req.AGSVPTPassword != "")
+	defer func() {
+		auditLog(r, "image_host", "update_config", "settings", "", auditDetail, updateResult)
+	}()
+
 	// §59.167 PT31 实战修复：AGSVPT 首配链断裂——原顺序 default 先校验
 	// mgr.SetDefault("agsvpt") 必失败（host 仅启动时按已有凭证注册；首配时
 	// 凭证还没存→未注册→400 早退，邮箱密码也存不上）。修正：凭证先落库+
@@ -95,6 +106,7 @@ func (h *ImageHostHandler) handlePut(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Default != "" {
 		if err := h.settings.Set(ctx, setting.KeyImageHostDefault, req.Default); err != nil {
+			updateResult = "fail"
 			Error(w, http.StatusInternalServerError, 50000, "保存默认图床失败")
 			return
 		}
@@ -109,6 +121,7 @@ func (h *ImageHostHandler) handlePut(w http.ResponseWriter, r *http.Request) {
 
 	if req.Strategy != "" {
 		if err := h.settings.Set(ctx, setting.KeyImageHostStrategy, req.Strategy); err != nil {
+			updateResult = "fail"
 			Error(w, http.StatusInternalServerError, 50000, "保存截图策略失败")
 			return
 		}
@@ -116,12 +129,14 @@ func (h *ImageHostHandler) handlePut(w http.ResponseWriter, r *http.Request) {
 
 	if req.AGSVPTEmail != "" {
 		if err := h.settings.Set(ctx, setting.KeyAGSVPTEmail, req.AGSVPTEmail); err != nil {
+			updateResult = "fail"
 			Error(w, http.StatusInternalServerError, 50000, "保存AGSVPT邮箱失败")
 			return
 		}
 	}
 	if req.AGSVPTPassword != "" {
 		if err := h.settings.Set(ctx, setting.KeyAGSVPTPassword, req.AGSVPTPassword); err != nil {
+			updateResult = "fail"
 			Error(w, http.StatusInternalServerError, 50000, "保存AGSVPT密码失败")
 			return
 		}
@@ -131,12 +146,6 @@ func (h *ImageHostHandler) handlePut(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-
-	// §59.678 审计80 V-01/V-02：配置变更审计（凭据安全口径——只记
-	// 「已设置/已变更」标志·永不落明文；默认图床切换+策略变更可追溯）。
-	auditDetail := fmt.Sprintf("default=%s strategy=%s agsvpt_email_set=%v agsvpt_password_set=%v",
-		req.Default, req.Strategy, req.AGSVPTEmail != "", req.AGSVPTPassword != "")
-	auditLog(r, "image_host", "update_config", "settings", "", auditDetail, "success")
 
 	// §59.678 审计80 V-05：返回 applied/pending 语义（原无条件 Success
 	// ——运行态与配置态可能不一致〔SetDefault 失败仅 Warn〕。显性化

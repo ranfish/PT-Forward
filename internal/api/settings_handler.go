@@ -16,6 +16,11 @@ var sensitiveSettingKeys = map[string]bool{
 	// §59.354: OTA GitHub Token——用户身份凭证禁读回显（GET/列表均不返回；
 	// 前端已配置态占位提示不回显值）
 	"github_token": true,
+	// §59.678 附（80 复审 V-02 残留实证）：AGSVPT 密码——图床专用 GET 不
+	// 回密码·但通用设置接口单键 GET/列表/备份导出均明文回传（探针实证）。
+	// 登记敏感键+只写键（与 github_token 同款：禁读/列表掩码/备份剔除/
+	// 允许 PUT 写入）。
+	"agsvpt_password": true,
 }
 
 func isSensitiveSettingKey(key string) bool {
@@ -160,6 +165,8 @@ func (h *SettingsHandler) handleGet(w http.ResponseWriter, r *http.Request, key 
 // 与 sensitiveSettingKeys（禁读+禁改——jwt 等系统管理键）区分。
 var writeOnlySettingKeys = map[string]bool{
 	"github_token": true,
+	// §59.678 附（80 复审 V-02 残留）：同款只写键（禁读+允许 PUT）。
+	"agsvpt_password": true,
 }
 
 func (h *SettingsHandler) handleSet(w http.ResponseWriter, r *http.Request, key string) {
