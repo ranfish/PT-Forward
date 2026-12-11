@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-// @ts-ignore — SFC 单文件组件导入（vitest 环境已配置 vue 插件）
+// @ts-expect-error — SFC 单文件组件导入（vitest 环境已配置 vue 插件）
 import { siteDetailSummary, classifySiteDetail, truncateReason } from '../AutoPublish.helpers'
 
 // §59.680 锚：自动发布站级超时 UX 收敛——分类+摘要+截断。
