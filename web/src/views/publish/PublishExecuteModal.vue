@@ -9,6 +9,14 @@
     <div v-if="!batchResults && !result" class="step-select">
       <a-form layout="vertical">
         <a-form-item label="目标站（点选点亮——多选并行发布）">
+          <div style="margin-bottom: 4px">
+            <a-button
+              size="small"
+              @click="toggleSelectAllSites"
+            >
+              {{ selectedSites.length ? '取消全选' : '全选站点' }}
+            </a-button>
+          </div>
           <SiteTiles v-model="selectedSites" :sites="tileSites" multiple />
         </a-form-item>
         <a-form-item v-if="selectedSites.length === 1" label="条件标签人工勾选（auto:false——人工确认后进入）">
@@ -134,6 +142,15 @@ const tileSites = computed(() => {
   const covered = new Set(coveredSites.value)
   return list.map(t => ({ name: t.name, hasPreAudit: t.has_pre_audit, covered: covered.has(t.name) }))
 })
+// §59.680 附二：全选/取消全选可发布站点（用户需求：未选=全选·已选=取消）。
+function toggleSelectAllSites() {
+  if (selectedSites.value.length > 0) {
+    selectedSites.value = []
+  } else {
+    selectedSites.value = tileSites.value.map(t => t.name)
+  }
+}
+
 const batchResults = ref<Array<{ site: string; status: string; message?: string; url?: string }> | null>(null)
 const tagOverrides = ref<string[]>([])
 const loading = ref(false)
