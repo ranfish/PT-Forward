@@ -1,8 +1,8 @@
 # 78 业务链17：CloudFP与指纹绕过
 
-- **状态**：**整改主体已落地（v0.0.1861 §59.676·2026-12-11 复审）——V-02 闭合〔token 变更标志前置捕获+掩码审计零明文〕/ V-03 闭合〔ValidateSafeURL 三接线·私网按 76 定案 A 放行〕/ V-04 闭合〔writeLimitMW+先查存在 404+对象摘要审计〕/ V-05 定性关闭〔全表清保留+影响行数审计〕；V-01 基本闭合——双接口已挂 writeLimitMW 且审计补齐，但连接测试审计在发出请求前固定记 `success`，失败测试会留“成功”记录（残留）；另见 §10 低影响观察**
-- **日期**：2026-12-04（初审）；2026-12-11（整改后复审）
-- **基线**：`3222d024`（初审）；`d8cb825f`（复核补强，`main`，本地工作区）；`58f09e3f`（2026-12-09 最新代码复核对齐，v0.0.1834-1）；`14ced3ff`（2026-12-11 复审，v0.0.1853）；`185288f8`（2026-12-11 整改后复审，v0.0.1861）
+- **状态**：**整改收官（v0.0.1861→1862 §59.676·2026-12-11 复审→补丁）——V-02/V-03/V-04 闭合；V-05 定性关闭〔全表清保留+影响行数审计〕；V-01 闭合〔test 审计移至结果判定后+成败分流〕；观察①闭合〔ValidateSafeURL 拒绝 userinfo·公共校验器单点〕；观察②③保留为记录；详见 §10-§11**
+- **日期**：2026-12-04（初审）；2026-12-11（整改后复审）；2026-12-11（V-01 残留补修后复核）
+- **基线**：`3222d024`（初审）；`d8cb825f`（复核补强，`main`，本地工作区）；`58f09e3f`（2026-12-09 最新代码复核对齐，v0.0.1834-1）；`14ced3ff`（2026-12-11 复审，v0.0.1853）；`185288f8`（2026-12-11 整改后复审，v0.0.1861）；`178cda25`（2026-12-11 V-01 残留补修后复核，v0.0.1862）
 - **审计范围**：CloudFP 配置/测试/状态 API、CloudFP service（远端 lookup/report/contribute、熔断、鉴权头）、指纹仓库与指纹 API（作为 CloudFP/绕过能力的数据面）。
 - **审计方法**：只读精读 + 代码实证；未运行测试、未实机访问云端指纹服务、未改生产代码。
 - **不纳入（仅记依赖）**：辅种/发布链如何消费 CloudFP 结果做“绕过/复用”决策的完整业务策略、前端 CloudFP/指纹页面、云端 PT-IDX 服务端实现。
@@ -152,3 +152,25 @@
 - 命令：`CGO_ENABLED=1 /home/incast/.local/go/bin/go test ./internal/api -run 'TestCloudFPAudit78|TestFingerprintAudit78' -count=1 -v`
 
 **复审结论**：V-02、V-03、V-04 闭合；V-05 按既有定性关闭；V-01 的写保护与审计主体已落地，但连接测试审计“先记账、固定 success”导致失败操作留成功记录，属结果准确性残留，应为 V-01 的收尾项。76 定案 A 的私网放行在本篇同信任模型下适用，未新增兼容风险。本轮只读复审，未改生产代码。
+
+## 11. V-01 残留补修后复核（2026-12-11，HEAD `178cda25`，v0.0.1862）
+
+> 补修提交：`a647446f`（§59.676 附·test 审计时点 + userinfo 收口）。本节按当前代码与测试实证复核。
+
+| 复审项 | 复核结论 | 当前证据 |
+|---|---|---|
+| §10 残留：test 审计先记账、固定 success | **已闭合** | `cloud_fp_handler.go:133` 先置 `testResult := "success"`，`:134-137` 以闭包 + `defer testNote()` 在返回时记账；构造失败（`:141`）、连接失败（`:150`）、401（`:156`）、其它非 200（`:161`）均置 `fail`。审计结果与真实业务结论一致。 |
+| §10 观察①：BaseURL userinfo 入审计 | **已闭合** | `middleware/ssrf.go:56-62` 在公共校验器 `validateURL` 中拒绝 `u.User != nil`，`ValidateSafeURL`/`ValidatePublicURL` 同时生效；锚测试新增 `http://user:secret@...` → 400。CloudFP update/test、CookieCloud、IYUU 三篇 BaseURL 的审计/日志凭据面由同一单点收口。 |
+| 校验器变更影响面 | **已核对，无回归** | `ValidateSafeURL` 另有下载器 URL 两处调用（`client_handler.go:259,403`）。`model/client.go` 的下载器凭据为独立 `username`/`password` 字段，URL 内嵌 userinfo 非既定用法；存量记录仍可用于连接，仅在新建/更新时会被拒，属一致性收紧。锚测试与既有 cookiecloud/cloudfp 测试全绿。 |
+| §10 观察②（`***` 空表落库） | **保留为记录** | `cloud_fp_handler.go:90-95` 既有语义未改：无存量配置时提交 `***` 仍会按字面量落库。非本次整改引入，影响低。 |
+| §10 观察③（指纹读接口并入 writeLimitMW） | **保留为记录** | `router.go:625` 口径未变；默认 200/min，正常 UI 频率影响可忽略。 |
+
+**测试实证**（本轮本地执行）：
+- `TestCloudFPAudit78_Config`：PASS（含 userinfo→400 新断言）
+- `TestFingerprintAudit78_DeleteCache`：PASS
+- `TestCloudFPAudit78_StaticAnchors`：PASS（含 `testResult = "fail"` 分流形态）
+- `TestCookieCloudAudit76_SchemeGuard` / `TestCookieCloudAudit76_StaticAnchors`：PASS（公共校验器收紧后无回归）
+- `go test ./internal/middleware`、`./internal/cloudfp`：ok
+- 命令：`CGO_ENABLED=1 /home/incast/.local/go/bin/go test ./internal/api -run 'TestCloudFPAudit78|TestFingerprintAudit78|TestCookieCloudAudit76' -count=1 -v`
+
+**复核结论**：V-01 残留闭合；V-02/V-03/V-04 维持闭合；V-05 维持定性；观察①已在公共校验器单点闭合，观察②③为既定记录。78 篇无代码级待整改残留。本轮只读复审，未改生产代码。
