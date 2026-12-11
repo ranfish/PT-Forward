@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -292,10 +293,18 @@ func (a *NexusPHPAdapter) UploadTorrent(ctx context.Context, config *model.SiteC
 		return nil, networkError("关闭 multipart writer 失败", err)
 	}
 	// §59.159 诊断：multipart 字段清单（tags 投递实证——LuckAudit"未选择任何标签"排查）
+	// §59.682 支线：加 form field keys 完整清单（家园"来源未选择"排查——
+	// source_sel 是否在提交列表·form_fields=11 无法定位缺失域）。
 	if a.logger != nil {
+		keys := make([]string, 0, len(req.FormFields))
+		for k := range req.FormFields {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
 		a.logger.Info("upload multipart fields",
 			zap.String("site", config.Domain),
 			zap.Int("form_fields", len(req.FormFields)),
+			zap.Strings("field_keys", keys),
 			zap.Int("tag_array_fields", len(req.TagArrayFields)),
 			zap.Any("tag_sample", req.TagArrayFields[:min(6, len(req.TagArrayFields))]))
 	}
