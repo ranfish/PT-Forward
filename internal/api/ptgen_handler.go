@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -68,8 +69,19 @@ func (h *PTGenHandler) handleQuery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// §59.677 审计79 V-01：查询审计（外部请求触发器可追溯——查询词截断
+	// 〔V-04 脱敏口径〕+成败分流〔78 defer 模式·对齐「业务结论后记账」〕）。
+	queryResult := "success"
+	defer func() {
+		auditLog(r, "ptgen", "query", "query", "", truncate79(req.Query), queryResult)
+	}()
 	result, err := h.provider.Query(r.Context(), req.Query)
 	if err != nil {
+		queryResult = "fail"
+		// §59.565 刀D1 同款：err 细节入服务端日志·对外收敛（结构化分类
+		// 在 provider 错误码族 ErrPTGenRemote/Response——handler 收敛=
+		// 透传收敛既有定案）。
+		h.logger.Warn("ptgen query failed", zap.String("op", "ptgen_query"), zap.String("query", truncate79(req.Query)), zap.Error(err))
 		Error(w, http.StatusBadGateway, 50001, "PTGen 查询失败，请稍后重试")
 		return
 	}
@@ -114,6 +126,13 @@ func (h *PTGenHandler) handleCleanCache(w http.ResponseWriter, r *http.Request) 
 	retainDays := 30
 	if d := r.URL.Query().Get("retainDays"); d != "" {
 		if v, err := strconv.Atoi(d); err == nil && v > 0 {
+			// §59.677 审计79 V-03：范围护栏 [1,365]（原仅 >0——超长
+			// 保留期=缓存永不清理的合法配置·异常值〔负数已拒〕+超限
+			// 拒绝〔365 天=一年·运维合理上限〕）。
+			if v > 365 {
+				Error(w, http.StatusBadRequest, 40014, "retainDays 超出范围 [1, 365]")
+				return
+			}
 			retainDays = v
 		}
 	}
@@ -124,8 +143,21 @@ func (h *PTGenHandler) handleCleanCache(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	// §59.677 审计79 V-01/V-04：缓存清理审计（范围+影响行数——数据
+	// 销毁型操作必留痕）。
+	auditLog(r, "ptgen", "clean_cache", "cache", "",
+		fmt.Sprintf("retainDays=%d deleted=%d", retainDays, deleted), "success")
 	Success(w, map[string]interface{}{
 		"deleted":    deleted,
 		"retainDays": retainDays,
 	})
+}
+
+// truncate79 §59.677 审计79：查询词截断（审计 detail/日志——查询词含
+// tid/链接等·截断保辨识零全值）。stamp.go [:10] 先例同族。
+func truncate79(s string) string {
+	if len(s) <= 32 {
+		return s
+	}
+	return s[:32] + "..."
 }

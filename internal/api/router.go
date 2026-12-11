@@ -644,7 +644,10 @@ func (rt *Router) RegisterWithEndpointLimits(mux *http.ServeMux, corsOrigins []s
 	mux.Handle("/api/v1/cookiecloud/test", cookiecloudHandler)
 	mux.Handle("/api/v1/cookiecloud/test/", cookiecloudHandler)
 
-	ptgenHandler := rt.chain(rt.rateLimitMW, rt.ptgenHandler.ServeHTTP)
+	// §59.677 审计79 V-01：PTGen query=外部请求触发器〔逐端点外发+写
+	// 缓存〕·cache 清理=数据销毁——从 rateLimitMW 对齐 writeLimitMW
+	// （第十族）。
+	ptgenHandler := rt.chain(writeLimitMW, rt.ptgenHandler.ServeHTTP)
 	mux.Handle("/api/v1/ptgen/query", ptgenHandler)
 	mux.Handle("/api/v1/ptgen/query/", ptgenHandler)
 	mux.Handle("/api/v1/ptgen/cache", ptgenHandler)

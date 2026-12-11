@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ranfish/pt-forward/internal/httpclient"
+	"github.com/ranfish/pt-forward/internal/middleware"
 	"github.com/ranfish/pt-forward/internal/model"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -243,6 +244,13 @@ func (p *Provider) queryEndpoint(ctx context.Context, endpointLine, query string
 		key = strings.TrimSpace(endpointLine[idx+1:])
 	}
 	endpoint = strings.TrimRight(endpoint, "/")
+	// §59.677 审计79 V-02：endpoint scheme 校验（76 定案 A 口径——
+	// ValidateSafeURL=scheme+host+userinfo 拒绝〔78 观察①收口〕。私网
+	// 放行=PTGen 开源可自建；行内 key 经 | 拆分已剥离——校验作用于纯
+	// endpoint 零冲突。key 只入请求 header 不入日志/错误消息〔V-05 核查〕）。
+	if err := middleware.ValidateSafeURL(endpoint); err != nil {
+		return nil, ptgenError(ErrPTGenEndpoint, fmt.Sprintf("endpoint %s 被安全策略拒绝: %v", endpoint, err), nil)
+	}
 
 	if strings.Contains(endpoint, "doubaninfo") {
 		return p.queryDoubanInfo(ctx, endpoint, key, query)
