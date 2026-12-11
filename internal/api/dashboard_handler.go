@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"runtime"
 	"strconv"
@@ -218,9 +219,25 @@ func (h *DashboardHandler) handleActivities(w http.ResponseWriter, r *http.Reque
 		InfoHash  string
 	}
 	var seedingHashes []seedingHash
-	h.db.WithContext(r.Context()).Model(&model.SeedingTorrentRecord{}).
-		Select("site_name, torrent_id, info_hash").
-		Find(&seedingHashes)
+	// §59.683 审计83 V-04：全表 Find → 按当前页站点收窄（242 做种规模
+	// 45.6k 条·原全量载入构造 map=每次请求 O(全表)内存+查询成本——
+	// 当前页 ≤200 条通常涉及 1-5 站·IN 收窄后 map 查不到=非做种·语义等价）。
+	pageSites := make(map[string]struct{}, len(seen))
+	for _, s := range seen {
+		if s.SiteName != "" {
+			pageSites[s.SiteName] = struct{}{}
+		}
+	}
+	if len(pageSites) > 0 {
+		siteNames := make([]string, 0, len(pageSites))
+		for name := range pageSites {
+			siteNames = append(siteNames, name)
+		}
+		h.db.WithContext(r.Context()).Model(&model.SeedingTorrentRecord{}).
+			Select("site_name, torrent_id, info_hash").
+			Where("site_name IN ?", siteNames).
+			Find(&seedingHashes)
+	}
 
 	realHashMap := make(map[string]string, len(seedingHashes))
 	for _, sh := range seedingHashes {
@@ -409,9 +426,13 @@ func (h *DashboardHandler) handleTorrentEvents(w http.ResponseWriter, r *http.Re
 		if r.URL.Query().Get("target") == "coverage" {
 			result := h.db.WithContext(r.Context()).Where("expires_at < ?", time.Now()).Delete(&model.SiteCoverageCache{})
 			if result.Error != nil {
+				auditLog(r, "dashboard", "cleanup", "coverage_cache", "coverage", "", "fail")
 				Error(w, http.StatusInternalServerError, 50000, "清理覆盖缓存失败")
 				return
 			}
+			// §59.683 审计83 V-03：清理动作入审计（原零审计——删了多少无记录）
+			auditLog(r, "dashboard", "cleanup", "coverage_cache", "coverage",
+				fmt.Sprintf("过期删除 %d 条", result.RowsAffected), "success")
 			Success(w, map[string]interface{}{"deleted": result.RowsAffected})
 			return
 		}
@@ -427,9 +448,15 @@ func (h *DashboardHandler) handleTorrentEvents(w http.ResponseWriter, r *http.Re
 		before := time.Now().AddDate(0, 0, -days)
 		result := h.db.WithContext(r.Context()).Where("created_at < ?", before).Delete(&model.TorrentEvent{})
 		if result.Error != nil {
+			auditLog(r, "dashboard", "cleanup", "torrent_event", "events",
+				fmt.Sprintf("days=%d", days), "fail")
 			Error(w, http.StatusInternalServerError, 50000, "清理事件失败")
 			return
 		}
+		// §59.683 审计83 V-03：清理动作入审计（窗口+删除数——原零审计）。
+		// 范围参数定性不做：单用户面板·时间窗口清理够用·按站点/类型细分=过度设计。
+		auditLog(r, "dashboard", "cleanup", "torrent_event", "events",
+			fmt.Sprintf("days=%d 删除 %d 条", days, result.RowsAffected), "success")
 		Success(w, map[string]interface{}{
 			"deleted": result.RowsAffected,
 		})
@@ -647,6 +674,13 @@ func (h *DashboardHandler) handlePublishMonitor(w http.ResponseWriter, r *http.R
 	})
 }
 
+// handleTaskAction §59.683 审计83 V-02 重写：手动标记任务完成（单用户面板
+// 状态修正入口）。原三缺陷：①terminate 与 finish 双允但 terminate 为
+// no-op 仍返回 success（语义谎言·前端零调用实证）②Updates 错误不检查
+// （DB 失败静默报成功）③无状态机前置校验+零审计。本刀：动作集合收缩到
+// finish（terminate 走「不支持的操作」400 明确拒绝）；终态幂等拒绝
+// （completed/deleted·done/failed/skipped——40900 冲突码·防状态覆盖）；
+// Update 错误 500+审计 fail；auditLog 记状态迁移（谁·对象·前后态）。
 func (h *DashboardHandler) handleTaskAction(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Kind   string `json:"kind"`
@@ -661,8 +695,7 @@ func (h *DashboardHandler) handleTaskAction(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	allowedActions := map[string]bool{"finish": true, "terminate": true}
-	if !allowedActions[req.Action] {
+	if req.Action != "finish" {
 		Error(w, http.StatusBadRequest, 40001, "不支持的操作: "+req.Action)
 		return
 	}
@@ -679,9 +712,21 @@ func (h *DashboardHandler) handleTaskAction(w http.ResponseWriter, r *http.Reque
 			Error(w, http.StatusNotFound, 40400, "任务不存在")
 			return
 		}
-		if req.Action == "finish" {
-			h.db.WithContext(r.Context()).Model(&task).Updates(map[string]interface{}{"status": "completed"})
+		// 状态机前置校验：completed/deleted=终态（幂等拒绝·防覆盖）
+		switch task.Status {
+		case model.DownloadStatusCompleted, model.DownloadStatusDeleted:
+			Error(w, http.StatusConflict, 40900, "任务已处于终态 "+task.Status+"，不允许 finish")
+			return
 		}
+		if err := h.db.WithContext(r.Context()).Model(&task).
+			Updates(map[string]interface{}{"status": model.DownloadStatusCompleted}).Error; err != nil {
+			auditLog(r, "dashboard", "task_action", "download_task", req.ID,
+				task.Status+"→completed "+task.TorrentName, "fail")
+			Error(w, http.StatusInternalServerError, 50000, "更新任务状态失败")
+			return
+		}
+		auditLog(r, "dashboard", "task_action", "download_task", req.ID,
+			task.Status+"→completed "+task.TorrentName, "success")
 		Success(w, map[string]interface{}{"success": true})
 	case "publish_candidate":
 		var candidate model.PublishCandidate
@@ -689,9 +734,21 @@ func (h *DashboardHandler) handleTaskAction(w http.ResponseWriter, r *http.Reque
 			Error(w, http.StatusNotFound, 40400, "任务不存在")
 			return
 		}
-		if req.Action == "finish" {
-			h.db.WithContext(r.Context()).Model(&candidate).Updates(map[string]interface{}{"publish_status": "done", "skip_reason": "manual_finish"})
+		// 状态机前置校验：done/failed/skipped=终态（幂等拒绝·防覆盖）
+		switch candidate.PublishStatus {
+		case model.CandidateDone, model.CandidateFailed, model.CandidateSkipped:
+			Error(w, http.StatusConflict, 40900, "候选已处于终态 "+string(candidate.PublishStatus)+"，不允许 finish")
+			return
 		}
+		if err := h.db.WithContext(r.Context()).Model(&candidate).
+			Updates(map[string]interface{}{"publish_status": model.CandidateDone, "skip_reason": "manual_finish"}).Error; err != nil {
+			auditLog(r, "dashboard", "task_action", "publish_candidate", req.ID,
+				string(candidate.PublishStatus)+"→done "+candidate.TorrentName, "fail")
+			Error(w, http.StatusInternalServerError, 50000, "更新候选状态失败")
+			return
+		}
+		auditLog(r, "dashboard", "task_action", "publish_candidate", req.ID,
+			string(candidate.PublishStatus)+"→done "+candidate.TorrentName, "success")
 		Success(w, map[string]interface{}{"success": true})
 	default:
 		Error(w, http.StatusBadRequest, 40001, "不支持的任务类型: "+req.Kind)
