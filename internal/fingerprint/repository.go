@@ -73,7 +73,9 @@ func (r *Repository) syncFetchCoverage(ctx context.Context, infoHash, siteName, 
 		infoHash, siteName, model.CoverageConfirmedHas, model.CoverageSourceFetch,
 		1.0, torrentID, now, now.Add(retentionOneYear))
 	if res.Error != nil {
-		r.logger.Debug("sync fetch coverage insert failed",
+		// §59.679 审计81 V-03：Debug→Warn（覆盖表缺行长期不可见——
+		// 「指纹已落库、覆盖证据未落库」的分裂可观测化）。
+		r.logger.Warn("sync fetch coverage insert failed",
 			zap.String("hash", infoHash), zap.String("site", siteName), zap.Error(res.Error))
 		return
 	}
@@ -86,12 +88,26 @@ func (r *Repository) syncFetchCoverage(ctx context.Context, infoHash, siteName, 
 		WHERE info_hash = ? AND site_name = ?`,
 		torrentID, torrentID, now, infoHash, siteName)
 	if upd.Error != nil {
-		r.logger.Debug("sync fetch coverage update failed",
+		// §59.679 审计81 V-03：同上 Debug→Warn。
+		r.logger.Warn("sync fetch coverage update failed",
 			zap.String("hash", infoHash), zap.String("site", siteName), zap.Error(upd.Error))
 	}
 }
 
 // UpdateField §59.25: 更新单个字段（懒计算回写用）
+// CleanExpiredSearchCache §59.679 审计81 V-05：过期搜索缓存自动清理
+// （原仅读取侧 TTL 过滤——过期行永不删除·全表手工清理是唯一出路。
+// 本函数按 expires_at < now 删·调度周期消费）。
+func (r *Repository) CleanExpiredSearchCache(ctx context.Context) (int64, error) {
+	result := r.db.WithContext(ctx).
+		Where("expires_at < ?", time.Now()).
+		Delete(&model.SearchCache{})
+	if result.Error != nil {
+		return 0, result.Error
+	}
+	return result.RowsAffected, nil
+}
+
 func (r *Repository) UpdateField(ctx context.Context, infoHash, siteName, field, value string) error {
 	return r.db.WithContext(ctx).Model(&model.ContentFingerprint{}).
 		Where("info_hash = ? AND site_name = ?", infoHash, siteName).

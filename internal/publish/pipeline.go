@@ -433,26 +433,42 @@ type piecesHashSearcher interface {
 // dedupByPiecesHashFull §59.166: 增强——返回站上 tid（此前 API matches 的 tid 被
 // 丢弃；拦截记录消费展示"站上已有种"直达链接）。
 func (p *Pipeline) dedupByPiecesHashFull(ctx context.Context, adapter model.SiteAdapter, config *model.SiteConfig, torrentData []byte) (bool, string, int) {
+	// §59.679 审计81 V-04：去重退化路径结构化日志（原所有分支统一
+	// return false,"",0——调用方无法观测「确认无重复」vs「能力/数据缺失
+	// 退化」）。reason 键标记退化原因·Debug 级〔路径非异常·排障用〕。
 	if len(torrentData) == 0 {
+		p.logger.Debug("dedup skip: no torrent data",
+			zap.String("site", config.Domain))
 		return false, "", 0
 	}
 
 	meta, err := fingerprint.ComputeFromTorrent(torrentData)
 	if err != nil || meta == nil || meta.PiecesHash == "" {
+		p.logger.Debug("dedup skip: pieces_hash unavailable",
+			zap.String("site", config.Domain), zap.NamedError("compute_err", err))
 		return false, "", 0
 	}
 
 	if !adapter.SupportsSearchByPiecesHash() {
+		p.logger.Debug("dedup skip: site unsupported",
+			zap.String("site", config.Domain))
 		return false, "", 0
 	}
 
 	searcher, ok := adapter.(piecesHashSearcher)
 	if !ok {
+		p.logger.Debug("dedup skip: adapter lacks searcher",
+			zap.String("site", config.Domain))
 		return false, "", 0
 	}
 
 	matches, err := searcher.SearchByPiecesHash(ctx, config, []string{meta.PiecesHash})
-	if err != nil || len(matches) == 0 {
+	if err != nil {
+		p.logger.Debug("dedup skip: site search failed",
+			zap.String("site", config.Domain), zap.NamedError("search_err", err))
+		return false, "", 0
+	}
+	if len(matches) == 0 {
 		return false, "", 0
 	}
 
