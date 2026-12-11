@@ -413,7 +413,13 @@ func (s *Service) sendWebhook(ctx context.Context, ch *model.NotificationChannel
 func (s *Service) doHTTPPost(ctx context.Context, apiURL, contentType, body string) (bool, string) {
 	req, err := http.NewRequestWithContext(ctx, "POST", apiURL, strings.NewReader(body))
 	if err != nil {
-		return false, err.Error()
+		// §59.681 附三：NewRequest 错误收敛（无协议 URL 的 parse 错误
+		// 含完整 URL——Bark 路径为凭据面·探针实证 parse "://invalid-SECRET"
+		// 形态外显）。
+		if s.logger != nil {
+			s.logger.Warn("notify request construct failed", zap.Error(err))
+		}
+		return false, "发送失败（请求构造错误），请检查服务地址配置"
 	}
 	req.Header.Set("Content-Type", contentType)
 	req.Header.Set("User-Agent", "PT-Forward/1.0")
@@ -448,13 +454,22 @@ func (s *Service) doHTTPPost(ctx context.Context, apiURL, contentType, body stri
 func (s *Service) doHTTPGet(ctx context.Context, apiURL string) (bool, string) {
 	req, err := http.NewRequestWithContext(ctx, "GET", apiURL, nil)
 	if err != nil {
-		return false, err.Error()
+		// §59.681 附三：同 doHTTPPost NewRequest 收敛。
+		if s.logger != nil {
+			s.logger.Warn("notify request construct failed", zap.Error(err))
+		}
+		return false, "发送失败（请求构造错误），请检查服务地址配置"
 	}
 	req.Header.Set("User-Agent", "PT-Forward/1.0")
 
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return false, err.Error()
+		// §59.681 附三：网络/传输错误收敛（url.Error 含完整 URL——
+		// GET 通道的 Bark key 路径同为凭据面·与 POST 同款收口）。
+		if s.logger != nil {
+			s.logger.Warn("notify send network error", zap.Error(err))
+		}
+		return false, "发送失败（网络错误），请查看服务端日志"
 	}
 	if resp.StatusCode >= 400 {
 		httpclient.DrainBody(resp)
