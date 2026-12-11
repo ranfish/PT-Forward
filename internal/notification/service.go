@@ -420,7 +420,12 @@ func (s *Service) doHTTPPost(ctx context.Context, apiURL, contentType, body stri
 
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return false, err.Error()
+		// §59.681 附二：网络/传输错误收敛（url.Error 含完整 URL——
+		// Telegram token/Bark URL 均为凭据面）。
+		if s.logger != nil {
+			s.logger.Warn("notify send network error", zap.Error(err))
+		}
+		return false, "发送失败（网络错误），请查看服务端日志"
 	}
 	respBody, _ := httpclient.ReadBody(resp)
 	httpclient.DrainBody(resp)

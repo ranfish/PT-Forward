@@ -402,15 +402,8 @@ func (h *NotifyHandler) handleDelete(w http.ResponseWriter, r *http.Request, idS
 		return
 	}
 
-	_, err = h.repo.GetByID(r.Context(), id)
-	if err != nil {
-		Error(w, http.StatusNotFound, 15001, "通道不存在")
-		return
-	}
-
-	// §59.681 审计82 V-01/V-02（附复审残留）：先查存在（原裸 Delete
-	// 静默成功）+defer 审计按实际结果（原 Delete 前记 success——失败
-	// 时结果失真）。
+	// §59.681 审计82 V-01/V-02（附二复审残留）：先查存在（原裸 Delete
+	// 静默成功）+defer 审计按实际结果+去重 GetByID（原双重查询）。
 	ch, err := h.repo.GetByID(r.Context(), id)
 	if err != nil {
 		Error(w, http.StatusNotFound, 15001, "通道不存在")
@@ -421,6 +414,7 @@ func (h *NotifyHandler) handleDelete(w http.ResponseWriter, r *http.Request, idS
 		auditLog(r, "notify", "delete", "channel", idStr, ch.Name, delResult)
 	}()
 	if err := h.repo.Delete(r.Context(), id); err != nil {
+		delResult = "fail"
 		Error(w, http.StatusInternalServerError, 50000, "删除通道失败")
 		return
 	}
