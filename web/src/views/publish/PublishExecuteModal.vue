@@ -229,7 +229,7 @@ async function runBatch() {
       info_hash: props.infoHash,
       target_sites: selectedSites.value,
       tag_overrides: tagOverrides.value,
-    }, { signal: batchAbort.signal })
+    }, { signal: batchAbort.signal, timeout: 600000 })
     batchResults.value = res.data?.data?.results ?? []
     emit('done')
   } catch (e) {
