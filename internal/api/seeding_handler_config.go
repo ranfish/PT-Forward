@@ -339,6 +339,8 @@ func (h *SeedingHandler) handleScoringConfig(w http.ResponseWriter, r *http.Requ
 				return
 			}
 		}
+		// §59.673 附（复审残留①）：评分配置写审计（query 版——订阅级）。
+		auditLog(r, "seeding", "scoring_config_update", "subscription", fmt.Sprintf("%d", sub.ID), fmt.Sprintf("fields=%d", len(updates)), "success")
 	}
 
 	Success(w, sub.ScoringConfig)
@@ -370,8 +372,14 @@ func (h *SeedingHandler) handleUnregisteredKeywords(w http.ResponseWriter, r *ht
 			return
 		}
 		data, _ := json.Marshal(body.Keywords)
-		h.db.WithContext(r.Context()).Exec("INSERT INTO system_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-			"seeding.unregistered_keywords", string(data))
+		// §59.673 附（复审残留①）：原 Exec 错误静默（附录A 副作用错误不
+		// 静默）+补审计。
+		if err := h.db.WithContext(r.Context()).Exec("INSERT INTO system_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+			"seeding.unregistered_keywords", string(data)).Error; err != nil {
+			Error(w, http.StatusInternalServerError, 50000, "保存未注册关键词失败")
+			return
+		}
+		auditLog(r, "seeding", "unregistered_keywords_update", "settings", "seeding.unregistered_keywords", fmt.Sprintf("keywords=%d", len(body.Keywords)), "success")
 		Success(w, map[string]interface{}{"keywords": body.Keywords})
 		return
 	}
@@ -461,7 +469,12 @@ func (h *SeedingHandler) handleScoringConfigByID(w http.ResponseWriter, r *http.
 		updates := make(map[string]interface{})
 		if v, ok := req["enabled"].(bool); ok {
 			sub.ScoringConfig.Enabled = v
-			updates["enabled"] = v
+			// §59.673 附（复审残留②修复）：列名 scoring_enabled——原写
+			// "enabled" 落在 rss_subscriptions.enabled（订阅主开关·embedded
+			// 同表列错位）——评分开关实际改了订阅总开关且响应回内存值=双
+			// 漂移。query 版（handleScoringConfig）一直是 scoring_enabled
+			// 正确形态——本处对齐。
+			updates["scoring_enabled"] = v
 		}
 		if v, ok := req["halfLifeHours"].(float64); ok {
 			sub.ScoringConfig.HalfLifeHours = v
@@ -505,6 +518,8 @@ func (h *SeedingHandler) handleScoringConfigByID(w http.ResponseWriter, r *http.
 				return
 			}
 		}
+		// §59.673 附（复审残留①）：评分配置写审计（by-ID 版——订阅级·subID 字符串）。
+		auditLog(r, "seeding", "scoring_config_update", "subscription", subID, fmt.Sprintf("fields=%d", len(updates)), "success")
 	}
 
 	Success(w, sub.ScoringConfig)
