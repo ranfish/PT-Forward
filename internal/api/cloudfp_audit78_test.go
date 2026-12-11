@@ -56,6 +56,12 @@ func TestCloudFPAudit78_Config(t *testing.T) {
 	if code != 400 {
 		t.Errorf("① file scheme 应 400·got %d", code)
 	}
+	// ①b userinfo 内嵌凭据 → 400（78 复审观察①——审计 detail 凭据面收口）
+	code, _ = apiCall(t, cSrv, "PUT", "/api/v1/cloud-fp/config",
+		map[string]any{"base_url": "http://user:secret@10.0.0.249:8766", "api_token": "x", "enabled": false})
+	if code != 400 {
+		t.Errorf("①b userinfo 应 400·got %d", code)
+	}
 	// ② 合法创建（http+私网=PT-IDX 自托管形态放行）→ 200+审计
 	code, out := apiCall(t, cSrv, "PUT", "/api/v1/cloud-fp/config",
 		map[string]any{"base_url": "http://10.0.0.249:8766", "api_token": "cfpw-abcdef1234567890", "enabled": false})
@@ -165,6 +171,11 @@ func TestCloudFPAudit78_StaticAnchors(t *testing.T) {
 	}
 	if !strings.Contains(handler, `auditLog(r, "cloud_fp", "test"`) {
 		t.Error("V-01: test 审计缺失")
+	}
+	// §59.676 附（复审 V-01 残留）：test 审计结果判定后记账（defer 形态+
+	// 失败分流——原固定 success）
+	if !strings.Contains(handler, `testResult = "fail"`) {
+		t.Error("V-01 附: test 失败路径应置 fail（审计结果准确性）")
 	}
 	// V-03：双点接线（update+test）
 	if strings.Count(handler, "middleware.ValidateSafeURL(") < 2 {

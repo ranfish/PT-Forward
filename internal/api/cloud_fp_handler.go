@@ -127,12 +127,18 @@ func (h *CloudFPHandler) handleTest(w http.ResponseWriter, r *http.Request) {
 		Error(w, http.StatusBadRequest, 40013, "baseUrl 仅支持 http/https 且 host 非空")
 		return
 	}
-	// §59.676 审计78 V-01：测试审计（凭据验证型操作——携带 token 外发
-	// 的动作可追溯；失败路径审计由 5xx 透传收敛口径承载〔§59.565 刀D1〕）。
-	auditLog(r, "cloud_fp", "test", "config", "1", cfg.BaseURL, "success")
+	// §59.676 附（复审 V-01 残留）：test 审计移到结果判定后并区分成败
+	// （原在 client.Do 前固定 success——连接失败/401 也留「成功」记录·
+	// 结果字段失真。对齐 77 篇 IYUU：业务结论后记账）。
+	testResult := "success"
+	testNote := func() {
+		auditLog(r, "cloud_fp", "test", "config", "1", cfg.BaseURL, testResult)
+	}
+	defer testNote()
 	client := &http.Client{Timeout: time.Duration(cfg.RequestTimeoutSec) * time.Second}
 	req, err := http.NewRequestWithContext(r.Context(), "GET", cfg.BaseURL+"/api/v1/fingerprints/contribute", nil)
 	if err != nil {
+		testResult = "fail"
 		Error(w, http.StatusInternalServerError, 50001, "构造请求失败")
 		return
 	}
@@ -141,15 +147,18 @@ func (h *CloudFPHandler) handleTest(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		// §59.565 刀D1: 5xx 透传收敛——err 只入服务端日志（审计 04 §3.4）
 		h.logger.Error("cloud fp connect failed", zap.String("op", "cloud_fp_connect"), zap.Error(err))
+		testResult = "fail"
 		Error(w, http.StatusBadGateway, 50201, "连接云端指纹服务失败，请查看服务端日志")
 		return
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode == http.StatusUnauthorized {
+		testResult = "fail"
 		Error(w, http.StatusBadGateway, 50201, "API Token 无效")
 		return
 	}
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusMethodNotAllowed {
+		testResult = "fail"
 		Error(w, http.StatusBadGateway, 50201, fmt.Sprintf("HTTP %d", resp.StatusCode))
 		return
 	}
