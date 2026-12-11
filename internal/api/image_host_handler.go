@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -58,7 +59,10 @@ func (h *ImageHostHandler) handleGet(w http.ResponseWriter, r *http.Request) {
 	healthMap := make(map[string]string)
 	for name, err := range health {
 		if err != nil {
-			healthMap[name] = err.Error()
+			// §59.678 审计80 V-04：健康状态只标 unhealthy（err 细节入
+			// 日志——原 err.Error() 透传内部细节）。
+			h.logger.Debug("image host unhealthy", zap.String("host", name), zap.Error(err))
+			healthMap[name] = "unhealthy"
 		} else {
 			healthMap[name] = "ok"
 		}
@@ -128,7 +132,23 @@ func (h *ImageHostHandler) handlePut(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	Success(w, map[string]interface{}{"success": true})
+	// §59.678 审计80 V-01/V-02：配置变更审计（凭据安全口径——只记
+	// 「已设置/已变更」标志·永不落明文；默认图床切换+策略变更可追溯）。
+	auditDetail := fmt.Sprintf("default=%s strategy=%s agsvpt_email_set=%v agsvpt_password_set=%v",
+		req.Default, req.Strategy, req.AGSVPTEmail != "", req.AGSVPTPassword != "")
+	auditLog(r, "image_host", "update_config", "settings", "", auditDetail, "success")
+
+	// §59.678 审计80 V-05：返回 applied/pending 语义（原无条件 Success
+	// ——运行态与配置态可能不一致〔SetDefault 失败仅 Warn〕。显性化
+	// 生效状态：default registered=applied·否则 pending〔凭证配好/重启
+	// 后启动加载自然生效——§59.167 终案语义保持〕）。
+	applied := true
+	if req.Default != "" {
+		if _, err := h.mgr.GetHost(req.Default); err != nil {
+			applied = false
+		}
+	}
+	Success(w, map[string]interface{}{"success": true, "default_applied": applied})
 }
 
 func (h *ImageHostHandler) handleTest(w http.ResponseWriter, r *http.Request) {
@@ -147,16 +167,30 @@ func (h *ImageHostHandler) handleTest(w http.ResponseWriter, r *http.Request) {
 
 	host, err := h.mgr.GetHost(hostName)
 	if err != nil {
-		Error(w, http.StatusBadRequest, 40001, "图床未配置: "+err.Error())
+		// §59.678 审计80 V-02/V-04：err 细节入服务端日志·对外收敛
+		// （§59.565 刀D1 同款——原 +err.Error() 透传内部细节）。
+		h.logger.Warn("image host not configured", zap.String("op", "image_host_test"), zap.String("host", hostName), zap.Error(err))
+		Error(w, http.StatusBadRequest, 40001, "图床未配置，请查看服务端日志")
 		return
 	}
 
+	// §59.678 审计80 V-01/V-04：测试审计（外部上传动作可追溯——
+	// defer 成败分流〔78/79 模式复用〕。频控由 writeLimitMW 承载）。
+	testResult := "success"
+	testURL := ""
+	defer func() {
+		auditLog(r, "image_host", "test", "host", hostName, testURL, testResult)
+	}()
 	testData := []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A}
 	result, err := host.Upload(ctx, testData, "test.png")
 	if err != nil {
-		Error(w, http.StatusInternalServerError, 50000, "测试上传失败: "+err.Error())
+		// §59.678 审计80 V-02/V-04：同上收敛。
+		h.logger.Warn("image host test upload failed", zap.String("op", "image_host_test"), zap.String("host", hostName), zap.Error(err))
+		testResult = "fail"
+		Error(w, http.StatusInternalServerError, 50000, "测试上传失败，请查看服务端日志")
 		return
 	}
+	testURL = result.URL
 
 	Success(w, map[string]interface{}{
 		"success": true,

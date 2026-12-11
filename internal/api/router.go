@@ -401,7 +401,9 @@ func (rt *Router) RegisterWithEndpointLimits(mux *http.ServeMux, corsOrigins []s
 	mux.Handle("/api/v1/publish/limits", publishLimitHandler)
 	mux.Handle("/api/v1/publish/limits/", publishLimitHandler)
 
-	imageHostHandler := rt.chain(rt.rateLimitMW, rt.imageHostHandler.ServeHTTP)
+	// §59.678 审计80 V-01：图床设置=高副作用写链（凭据写入+默认切换
+	// 驱动发布/截图链）——从 rateLimitMW 对齐 writeLimitMW（第十一族）。
+	imageHostHandler := rt.chain(writeLimitMW, rt.imageHostHandler.ServeHTTP)
 	mux.Handle("/api/v1/settings/image-host", imageHostHandler)
 	mux.Handle("/api/v1/settings/image-host/", imageHostHandler)
 

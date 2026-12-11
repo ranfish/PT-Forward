@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/ranfish/pt-forward/internal/httpclient"
+	"github.com/ranfish/pt-forward/internal/middleware"
 )
 
 // toURL 把字符串转 *url.URL（供 Manager.SetProxy 用）
@@ -41,6 +42,12 @@ type UploadResult struct {
 // downloadURL 09 刀1: rt 入参（host 的 switcher 注入——Rehost 下载源图
 // 走代理与上传同链·不再依赖全局 DefaultTransport 被临时替换的副作用）。
 func downloadURL(ctx context.Context, url string, rt http.RoundTripper) ([]byte, string, error) {
+	// §59.678 审计80 V-03：scheme 校验（76 定案 A 口径——ValidateSafeURL=
+	// scheme+host+userinfo 拒绝。sourceURL 上游=PTGen 海报〔公网〕+手动
+	// 转发〔管理员〕+截图产物——单管理员信任模型·scheme 面拦截）。
+	if err := middleware.ValidateSafeURL(url); err != nil {
+		return nil, "", fmt.Errorf("url rejected: %w", err)
+	}
 	client := &http.Client{Timeout: 60 * time.Second, Transport: rt}
 	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
