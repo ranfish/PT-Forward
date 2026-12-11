@@ -102,19 +102,32 @@
             <a-tag :color="statusColor(record.status)" size="small">{{ statusLabel(record.status) }}</a-tag>
           </template>
           <template v-else-if="column.key === 'detail'">
-            <a-popover v-if="parseSiteDetail(record.detail).length" trigger="click" placement="left">
-              <template #content>
-                <div style="max-width: 420px">
-                  <div v-for="(d, i) in parseSiteDetail(record.detail)" :key="i" style="font-size: 12px; line-height: 1.8">
-                    <a-tag :color="statusColor(d.status)" size="small">{{ d.site || '（流程）' }} · {{ d.status }}</a-tag>
-                    <span style="color: #999">{{ d.reason }}</span>
+            <a-space :size="4" v-if="siteDetailSummary(record.detail).total > 0">
+              <a-tag color="green" size="small">{{ siteDetailSummary(record.detail).success }} 成功</a-tag>
+              <a-tag v-if="siteDetailSummary(record.detail).timeout > 0" color="orange" size="small">
+                {{ siteDetailSummary(record.detail).timeout }} 超时
+              </a-tag>
+              <a-tag v-if="siteDetailSummary(record.detail).failed > 0" color="red" size="small">
+                {{ siteDetailSummary(record.detail).failed }} 失败
+              </a-tag>
+              <a-popover trigger="click" placement="left">
+                <template #content>
+                  <div style="max-width: 420px; max-height: 400px; overflow-y: auto">
+                    <div v-for="(d, i) in parseSiteDetail(record.detail)" :key="i" style="font-size: 12px; line-height: 1.8">
+                      <a-tag :color="statusColor(d.status)" size="small">{{ d.site || '（流程）' }} · {{ d.status }}</a-tag>
+                      <a-tooltip v-if="classifySiteDetail(d) === 'timeout'" :title="d.reason">
+                        <span style="color: #d48806">站点超时</span>
+                      </a-tooltip>
+                      <span v-else style="color: #999">{{ truncateReason(d.reason) }}</span>
+                    </div>
+                    <div style="margin-top: 8px; border-top: 1px solid #eee; padding-top: 6px">
+                      <a style="font-size: 12px" @click="$router.push('/publish/logs')">查看发布日志 →</a>
+                    </div>
                   </div>
-                </div>
-              </template>
-              <a-badge :count="parseSiteDetail(record.detail).length" :offset="[4, 0]" color="blue">
-                <a-tag size="small">明细</a-tag>
-              </a-badge>
-            </a-popover>
+                </template>
+                <a style="font-size: 11px; color: #1890ff">明细</a>
+              </a-popover>
+            </a-space>
             <span v-else style="color: #ccc; font-size: 11px">—</span>
           </template>
           <template v-else-if="column.key === 'updated_at'">
@@ -176,6 +189,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { message } from 'ant-design-vue'
 import { PlusOutlined } from '@ant-design/icons-vue'
+import { classifySiteDetail, siteDetailSummary, truncateReason } from './AutoPublish.helpers'
 import { autoPublishApi, parseSiteDetail, parseJSONSites, type AutoPublishTask, type AutoPublishRecord } from '@/api/autoPublish'
 import { executeApi, type PublishTarget } from '@/api/formConfig'
 import { downloadersApi } from '@/api/downloaders'
@@ -397,6 +411,9 @@ function statusColor(status: string): string {
   return map[status] || 'default'
 }
 
+// §59.680 自动发布站级超时 UX 收敛：分类+摘要+截断三 helper。
+// classifySiteDetail：reason 分类（timeout/auth/dup/error——超时类
+// 关键词匹配 Go HTTP client 错误形态）。
 function statusLabel(status: string): string {
   const map: Record<string, string> = {
     done: '已完成', publishing: '发布中', classified: '已分流', fetching: '获取中',
