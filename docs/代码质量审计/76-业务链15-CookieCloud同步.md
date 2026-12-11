@@ -1,8 +1,8 @@
 # 76 业务链15：CookieCloud同步
 
-- **状态**：**整改收官（v0.0.1856+1857 §59.674·2026-12-11 复审→补丁）——复审两残留已补〔last_sync_at 双处+SyncAll scheme 校验〕+SSRF 方案回炉〔用户定案 A：仅 scheme 校验——v0.0.1856 全拦实证打断 10.0.0.249/ptf.incast.cn 双形态主流量·v0.0.1857 以 ValidateSafeURL 三接线收口·两形态零影响〕；V-01 未认证+限流=协议兼容风险接受（复审维持）**
-- **日期**：2026-12-04（初审）；2026-12-11（整改后复审）
-- **基线**：`452fd46a`（初审）；`e619ea97`（复核补强，`main`，本地工作区）；`58f09e3f`（2026-12-09 最新代码复核对齐，v0.0.1834-1）；`14ced3ff`（2026-12-11 复审，v0.0.1853）；`8e654464`（2026-12-11 整改后复审，v0.0.1856）
+- **状态**：**整改收官（v0.0.1856+1857 §59.674·2026-12-11 复审→补丁）——复审两残留已补〔last_sync_at 双处+SyncAll scheme 校验〕+SSRF 方案回炉〔用户定案 A：仅 scheme 校验——v0.0.1856 全拦实证打断 10.0.0.249/ptf.incast.cn 双形态主流量·v0.0.1857 以 ValidateSafeURL 三接线收口·两形态零影响〕；V-01 未认证+限流=协议兼容风险接受；V-03 明文存储=功能定性；V-05 私网探测面按定案 A 接受（复审维持）**
+- **日期**：2026-12-04（初审）；2026-12-11（整改后复审）；2026-12-11（残留补修后复核）
+- **基线**：`452fd46a`（初审）；`e619ea97`（复核补强，`main`，本地工作区）；`58f09e3f`（2026-12-09 最新代码复核对齐，v0.0.1834-1）；`14ced3ff`（2026-12-11 复审，v0.0.1853）；`8e654464`（2026-12-11 整改后复审，v0.0.1856）；`7f58df5e`（2026-12-11 残留补修后复核，v0.0.1857）
 - **审计范围**：CookieCloud 配置/同步/测试/历史 API、内置推送端（`/cookiecloud/update`、`/cookiecloud/get/:uuid`）、同步服务（远程拉取/本地解密/站点 cookie 写回/周期循环）。
 - **审计方法**：只读精读 + 代码实证；未运行测试、未实机访问 CookieCloud 服务、未改生产代码。
 - **不纳入（仅记依赖）**：站点 cookie 实际登录有效性验证、前端 CookieCloud 页面交互、浏览器插件协议兼容性细节。
@@ -151,3 +151,22 @@
 - 命令：`CGO_ENABLED=1 /home/incast/.local/go/bin/go test ./internal/api -run 'TestCookieCloudAudit76' -count=1 -v`
 
 **复审结论**：V-02 闭合；V-03 按功能定性关闭；V-01、V-05 为部分闭合（V-01 接受未认证风险并叠加限流，V-05 仅覆盖写入口与测试、未覆盖实际同步拉取）；V-04 基本闭合，残留两处 `last_sync_at` 更新未校验。不宜表述为“五点全部整改闭环”。本轮只读复审，未改生产代码。
+
+## 11. 残留补修后复核（2026-12-11，HEAD `7f58df5e`，v0.0.1857）
+
+> 补修提交：`28190a3b`（§59.674 附·两残留补丁 + SSRF 方案回炉·用户定案 A）。本节按当前代码与测试实证复核。
+
+| 复审项 | 复核结论 | 当前证据 |
+|---|---|---|
+| 残留① `last_sync_at` 双处未校验 | **已闭合** | `cookiecloud_handler.go:196-199`（启用过渡）与 `cookiecloud/sync.go:377-380`（`updateConfigSyncTime`）均改为 `.Error` 检查 + Warn。当前 `internal/cookiecloud/*.go` 与 `api/cookiecloud_handler.go` 非测试代码中，`Save/Create/Update/Updates/Delete/Exec` 的静默形态已清零。 |
+| 残留② SyncAll 拉取路径未校验 | **已闭合（协议面）** | `cookiecloud/sync.go:91` 在 `FetchAndDecrypt` 前执行 `middleware.ValidateSafeURL(cfg.ServerURL)`，存量配置同样覆盖；`FetchAndDecrypt` 仅剩两个调用点：`sync.go:100`（前置已校验）与 `cookiecloud_handler.go:285`（测试入口 `:279` 已校验），无裸调用路径。 |
+| SSRF 方案变更（v0.0.1856 → 1857） | **风险接受，非技术闭环** | 由 `ValidatePublicURL`（私网/loopback/metadata 全拦）改为 `ValidateSafeURL`（仅 http/https + host 非空）。原因：29/243 实际主流量为 `10.0.0.249`（内网自托管）与 `ptf.incast.cn`（公网实例），全拦会误伤其一。现状：`file://`、`gopher://` 等协议滥用被拒；私网探测面按单管理员信任模型接受（与 72 篇 V-03 同类定性）。 |
+
+**测试实证**（本轮本地执行）：
+- `TestCookieCloudAudit76_SchemeGuard`：PASS（file/gopher → 400；内网 `10.0.0.249` 形态与公网形态放行；builtin 不拦）
+- `TestCookieCloudAudit76_StaticAnchors`：PASS（公共限流/writeLimitMW/静默形态/双点 SafeURL 接线）
+- `TestSyncAll_SSRFGuard`：PASS（存量 `file://` 配置经 SyncAll 被拦、history=failed）
+- `TestUpdateConfigSyncTime_Passes`：PASS（更新路径走通）
+- 命令：`CGO_ENABLED=1 /home/incast/.local/go/bin/go test ./internal/api -run 'TestCookieCloudAudit76' -count=1 -v`；`... ./internal/cookiecloud -run 'TestSyncAll_SSRFGuard|TestUpdateConfigSyncTime_Passes' -count=1 -v`
+
+**复核结论**：§10 提出的两项代码残留均已闭合（`last_sync_at` 双处、SyncAll 拉取校验）。V-02 闭合；V-03 按功能定性；V-04 闭合；V-05 协议面闭合、私网探测面为用户定案 A 的风险接受；V-01 维持“未认证 + 公共限流”的协议兼容风险接受。76 篇无代码级待整改残留。本轮只读复审，未改生产代码。
