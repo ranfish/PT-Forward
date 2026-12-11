@@ -1559,7 +1559,7 @@ func registerSchedulerTasks(
 	// §59.679 审计81 V-05：过期搜索缓存自动清理（原仅读取 TTL 过滤·
 	// 过期行永不删——6h 周期删除已过期行〔expires_at < now〕）。
 	register("search_cache_cleanup", "maintenance", "0 */6 * * *", func(ctx context.Context) error {
-		deleted, err := fpRepo.CleanExpiredSearchCache(ctx)
+		deleted, err := fingerprint.NewRepository(db, log).CleanExpiredSearchCache(ctx)
 		if err != nil {
 			return err
 		}
