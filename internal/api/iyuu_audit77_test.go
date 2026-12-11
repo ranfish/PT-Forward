@@ -114,10 +114,12 @@ func TestIYUUAudit77_StaticAnchors(t *testing.T) {
 		t.Error("V-02: 审计 detail 应用 maskToken（脱敏）")
 	}
 
-	// V-03：错误码族（限速独立 41003）
+	// V-03：错误码族（限速 41003+鉴权 41004+上游 41005——复审收紧）
 	errorsSrc := read("../../internal/iyuu/errors.go")
-	if !strings.Contains(errorsSrc, "ErrIYUURateLimited = 41003") {
-		t.Error("V-03: 限速独立错误码 41003 缺失")
+	for _, want := range []string{"ErrIYUURateLimited = 41003", "ErrIYUUAuth = 41004", "ErrIYUUServer = 41005"} {
+		if !strings.Contains(errorsSrc, want) {
+			t.Errorf("V-03: 错误码缺失 %s", want)
+		}
 	}
 	svcSrc := read("../../internal/iyuu/service.go")
 	if !strings.Contains(svcSrc, "lastKind = errKindRateLimited") {
@@ -125,6 +127,13 @@ func TestIYUUAudit77_StaticAnchors(t *testing.T) {
 	}
 	if !strings.Contains(svcSrc, "iyuuError(ErrIYUURateLimited, msg, nil)") {
 		t.Error("V-03: 限速中止应返回 41003")
+	}
+	// V-03 收紧：HTTP 状态分类分流（三处状态分支不再裸 41002）
+	if strings.Count(svcSrc, "classifyHTTPError(resp.StatusCode") < 3 {
+		t.Errorf("V-03: 三处 HTTP 状态分支应走 classifyHTTPError（实 %d）", strings.Count(svcSrc, "classifyHTTPError(resp.StatusCode"))
+	}
+	if !strings.Contains(svcSrc, "ErrIYUUAuth") || !strings.Contains(svcSrc, "ErrIYUUServer") {
+		t.Error("V-03: classifyHTTPError 应含鉴权/上游分流")
 	}
 
 	// V-05：批次/条目日志 hash 全值禁用（应截断形态——stamp.go 先例）

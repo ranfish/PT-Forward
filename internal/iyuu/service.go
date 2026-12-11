@@ -88,7 +88,8 @@ func (s *Service) Ping(ctx context.Context) error {
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return iyuuError(ErrIYUUHTTP, fmt.Sprintf("IYUU returned HTTP %d: %s", resp.StatusCode, string(body)), nil)
+		// §59.675 附（复审收紧）：状态码分类分流（原全归 41002）。
+		return classifyHTTPError(resp.StatusCode, fmt.Sprintf("IYUU returned HTTP %d: %s", resp.StatusCode, string(body)))
 	}
 
 	var result iyuuRestResponse
@@ -558,6 +559,23 @@ func (s *Service) SendNotification(ctx context.Context, text, desp string) error
 	return nil
 }
 
+// classifyHTTPError §59.675 附（复审收紧）：HTTP 状态码→错误码分流（按
+// 运维处置分类：429 限速→41003 可重试；401/403 鉴权→41004 查 token；
+// 5xx 上游故障→41005 等恢复；其它 4xx→41002。网络/连接层错误仍归
+// 41002〔调用方 client.Do err 包装路径——本地到不了对端的语义家〕）。
+func classifyHTTPError(statusCode int, detail string) *model.AppError {
+	switch {
+	case statusCode == 429:
+		return iyuuError(ErrIYUURateLimited, detail, nil)
+	case statusCode == 401 || statusCode == 403:
+		return iyuuError(ErrIYUUAuth, detail, nil)
+	case statusCode >= 500:
+		return iyuuError(ErrIYUUServer, detail, nil)
+	default:
+		return iyuuError(ErrIYUUHTTP, detail, nil)
+	}
+}
+
 func (s *Service) doGetWithToken(ctx context.Context, rawURL, token string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
@@ -586,7 +604,8 @@ func (s *Service) doPostFormWithToken(ctx context.Context, rawURL, token string,
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return iyuuError(ErrIYUUHTTP, fmt.Sprintf("HTTP %d: %s", resp.StatusCode, string(respBody)), nil)
+		// §59.675 附（复审收紧）：同上分类分流。
+		return classifyHTTPError(resp.StatusCode, fmt.Sprintf("HTTP %d: %s", resp.StatusCode, string(respBody)))
 	}
 
 	return json.Unmarshal(respBody, result)
@@ -615,7 +634,8 @@ func (s *Service) doPostJSONWithToken(ctx context.Context, rawURL, token string,
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		return iyuuError(ErrIYUUHTTP, fmt.Sprintf("HTTP %d: %s", resp.StatusCode, string(respBody)), nil)
+		// §59.675 附（复审收紧）：同上分类分流。
+		return classifyHTTPError(resp.StatusCode, fmt.Sprintf("HTTP %d: %s", resp.StatusCode, string(respBody)))
 	}
 
 	return json.Unmarshal(respBody, result)
