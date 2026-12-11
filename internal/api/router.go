@@ -592,7 +592,9 @@ func (rt *Router) RegisterWithEndpointLimits(mux *http.ServeMux, corsOrigins []s
 	mux.Handle("/api/v1/torrent-events", torrentEventHandler)
 	mux.Handle("/api/v1/torrent-events/", torrentEventHandler)
 
-	iyuuHandler := rt.chain(rt.rateLimitMW, rt.iyuuHandler.ServeHTTP)
+	// §59.675 审计77 V-01：IYUU=高副作用写链（凭据/启停/覆盖调度变更+触发
+	// 外部查询/同步/覆盖）——从 rateLimitMW 对齐 writeLimitMW（第八族收官）。
+	iyuuHandler := rt.chain(writeLimitMW, rt.iyuuHandler.ServeHTTP)
 	mux.Handle("/api/v1/iyuu/config", iyuuHandler)
 	mux.Handle("/api/v1/iyuu/config/", iyuuHandler)
 	mux.Handle("/api/v1/iyuu/coverage/run", iyuuHandler)

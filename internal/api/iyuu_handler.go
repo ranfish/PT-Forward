@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -313,8 +314,17 @@ func (h *IYUUHandler) handleUpdateConfig(w http.ResponseWriter, r *http.Request)
 	}
 
 	h.logger.Info("iyuu config updated", zap.String("component", "iyuu"))
+	// §59.675 审计77 V-02：配置变更审计（token 安全口径——只记「是否变更+
+	// 掩码」不记明文；启停/baseURL/覆盖调度记前后标志·凭据零暴露）。
+	auditDetail := fmt.Sprintf("token_changed=%v token_masked=%s enabled=%v baseURL=%s coverage_enabled=%v",
+		req.Token != "" && !strings.Contains(req.Token, "****"),
+		maskToken(cfg.Token), cfg.Enabled, cfg.BaseURL, cfg.CoverageEnabled)
+	auditLog(r, "iyuu", "update_config", "config", "", auditDetail, "success")
 
-	if cfg.Enabled && cfg.Token != "" {
+	// §59.675 审计77：nil 守卫（测试实证 goroutine 裸解引用 panic——
+	// handleSyncSites 同位有守卫先例〔:353〕·此处对齐；生产 iyuuSvc 恒
+	// 非 nil·守卫纯防御一致性）。
+	if cfg.Enabled && cfg.Token != "" && h.iyuuSvc != nil {
 		go func() {
 			// §59.568 刀1: 外部请求类：IYUU 探活 30s——对端 API P99 余量·失败=探活结果非致命
 			syncCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -362,6 +372,8 @@ func (h *IYUUHandler) handleSyncSites(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.logger.Info("iyuu site sync completed", zap.Int("count", len(sites)))
+	// §59.675 审计77 V-02/V-04：手动站点同步审计（外部拉取型操作可追溯）。
+	auditLog(r, "iyuu", "sync_sites", "sites", "", fmt.Sprintf("count=%d", len(sites)), "success")
 	Success(w, map[string]interface{}{
 		"message": "站点同步完成",
 		"count":   len(sites),
@@ -441,6 +453,8 @@ func (h *IYUUHandler) handleTest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if code, ok := result["code"].(float64); ok && code == 0 {
+		// §59.675 审计77 V-02：连接测试审计（凭据验证型操作——detail 零凭据）。
+		auditLog(r, "iyuu", "test", "config", "", "ok", "success")
 		Success(w, map[string]interface{}{
 			"ok":      true,
 			"message": "连接测试成功",
@@ -562,6 +576,10 @@ func (h *IYUUHandler) handleCoverageRun(w http.ResponseWriter, r *http.Request) 
 			h.logger.Warn("manual coverage sync failed", zap.Error(err))
 		}
 	}()
+	// §59.675 审计77 V-02/V-04：手动覆盖触发审计（外部批量拉取型高副作用
+	// 操作——goroutine 可观测性由 coverage/status 状态通道+日志承载·审计
+	// 锚定触发者与窗口）。
+	auditLog(r, "iyuu", "coverage_run", "coverage", "", fmt.Sprintf("window=%s", window), "success")
 	Success(w, map[string]interface{}{"message": "覆盖同步已启动（后台执行·状态见 coverage/status）"})
 }
 

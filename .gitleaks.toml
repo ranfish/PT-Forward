@@ -66,6 +66,9 @@ regexes = [
   "e104121c31523eaf353098cc4351c1333fca41bfb703901977b742b86a84c005",
   # ── 27 篇前端 WS 取证基线指纹（auth.ts SHA256·generic-api-key 同构误报·审计证据非密钥）──
   "8448b6973147c44e3a9df23c8058b35679745bfec862d29220dafaec68cea1bc",
+  # ── §59.675 审计77 测试夹具 token（16 位字母数字测试值·IYUU 审计脱敏锚的
+  #    fixture——断言「审计 detail 零明文」的对照值·非真实凭据）──
+  "abcdefgh12345678",
 ]
 paths = [
   # 构建标志误报（CGO_ENABLED 等）

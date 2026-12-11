@@ -134,6 +134,9 @@ func (s *Service) QueryReseed(ctx context.Context, infoHashes []string) ([]*mode
 	var allResults []*model.IYUUReseedResult
 	consecutiveErrors := 0
 	lastDetail := "" // IYUU 返回的具体错误信息（含限速详情）
+	// §59.675 审计77 V-03：错误分类标记（中止返回时选码——限速 41003
+	// 可重试自愈·与一般 API 错误 41001 区分）。
+	lastKind := errKindAPI
 
 	for i := 0; i < len(infoHashes); i += batchSize {
 		end := i + batchSize
@@ -181,6 +184,9 @@ func (s *Service) QueryReseed(ctx context.Context, infoHashes []string) ([]*mode
 			}
 		} else if resp.Code == 429 {
 			lastDetail = fmt.Sprintf("IYUU 限速(429): %s [%s]", resp.Msg, string(resp.Data))
+			// §59.675 审计77 V-03：限速独立分类（41003——可重试自愈·与
+			// 一般 API 错误区分）。
+			lastKind = errKindRateLimited
 			s.logger.Warn("IYUU rate limited (429), aborting",
 				zap.Int("batch", i/batchSize+1),
 				zap.String("msg", resp.Msg),
@@ -196,10 +202,12 @@ func (s *Service) QueryReseed(ctx context.Context, infoHashes []string) ([]*mode
 			)
 		} else if resp.Code == 400 {
 			// 限速（访问频率过快）：跳过该批，不累计错误，继续下一批
+			// §59.675 审计77 V-03：400 限速同归 41003 分类。
 			s.logger.Warn("IYUU rate limited, skipping batch",
 				zap.Int("batch", i/batchSize+1),
 				zap.String("msg", resp.Msg),
 			)
+			lastKind = errKindRateLimited
 			shouldDelay = true
 		} else if resp.Code != 0 {
 			lastDetail = fmt.Sprintf("IYUU 错误(code=%d): %s", resp.Code, resp.Msg)
@@ -240,6 +248,11 @@ func (s *Service) QueryReseed(ctx context.Context, infoHashes []string) ([]*mode
 				msg := "IYUU 查询中止（连续错误或限速），无有效结果"
 				if lastDetail != "" {
 					msg = lastDetail
+				}
+				// §59.675 审计77 V-03：限速中止→41003（可重试自愈·
+				// 上层可区分）；其余中止维持 41001。
+				if lastKind == errKindRateLimited {
+					return nil, iyuuError(ErrIYUURateLimited, msg, nil)
 				}
 				return nil, iyuuError(ErrIYUUAPI, msg, nil)
 			}
@@ -288,8 +301,10 @@ func (s *Service) parseReseedData(data json.RawMessage) ([]*model.IYUUReseedResu
 		} else {
 			var wrapper iyuuReseedDataWrapper
 			if err := json.Unmarshal(raw, &wrapper); err != nil {
+				// §59.675 审计77 V-05：hash 截断（stamp.go 先例形态——排障
+				// 可辨认可·全值不落日志）。
 				s.logger.Info("skip unparseable reseed entry",
-					zap.String("hash", hash),
+					zap.String("hash", hash[:min(10, len(hash))]),
 					zap.Error(err),
 				)
 				continue
