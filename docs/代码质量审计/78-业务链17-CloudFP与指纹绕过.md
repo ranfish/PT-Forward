@@ -1,8 +1,8 @@
 # 78 业务链17：CloudFP与指纹绕过
 
-- **状态**：**已整改收官（v0.0.1861 §59.676·2026-12-11）——五点处置：V-01/V-04 双 writeLimitMW〔第九族〕+审计 / V-02 token 脱敏口径+变更标志前置解析捕获 / V-03 BaseURL scheme 校验三接线〔76 定案 A·PT-IDX 自托管兼容〕/ V-04 删除 404+对象摘要 / V-05 审计+影响行数〔范围化定性：缓存非数据资产〕**
-- **日期**：2026-12-04
-- **基线**：`3222d024`（初审）；`d8cb825f`（复核补强，`main`，本地工作区）；`58f09e3f`（2026-12-09 最新代码复核对齐，v0.0.1834-1）
+- **状态**：**整改主体已落地（v0.0.1861 §59.676·2026-12-11 复审）——V-02 闭合〔token 变更标志前置捕获+掩码审计零明文〕/ V-03 闭合〔ValidateSafeURL 三接线·私网按 76 定案 A 放行〕/ V-04 闭合〔writeLimitMW+先查存在 404+对象摘要审计〕/ V-05 定性关闭〔全表清保留+影响行数审计〕；V-01 基本闭合——双接口已挂 writeLimitMW 且审计补齐，但连接测试审计在发出请求前固定记 `success`，失败测试会留“成功”记录（残留）；另见 §10 低影响观察**
+- **日期**：2026-12-04（初审）；2026-12-11（整改后复审）
+- **基线**：`3222d024`（初审）；`d8cb825f`（复核补强，`main`，本地工作区）；`58f09e3f`（2026-12-09 最新代码复核对齐，v0.0.1834-1）；`14ced3ff`（2026-12-11 复审，v0.0.1853）；`185288f8`（2026-12-11 整改后复审，v0.0.1861）
 - **审计范围**：CloudFP 配置/测试/状态 API、CloudFP service（远端 lookup/report/contribute、熔断、鉴权头）、指纹仓库与指纹 API（作为 CloudFP/绕过能力的数据面）。
 - **审计方法**：只读精读 + 代码实证；未运行测试、未实机访问云端指纹服务、未改生产代码。
 - **不纳入（仅记依赖）**：辅种/发布链如何消费 CloudFP 结果做“绕过/复用”决策的完整业务策略、前端 CloudFP/指纹页面、云端 PT-IDX 服务端实现。
@@ -126,3 +126,29 @@
 | V-05 | **仍存在** | `fingerprint_handler.go:140-141` 仍 `Where("1 = 1").Delete(&model.SearchCache{})` 全表清理，无范围参数/确认/审计。 |
 
 **结论**：V-01~V-05 全部仍成立。CloudFP 写保护/审计、BaseURL 边界、指纹删除审计与缓存清理粒度均待整改。本轮只读复审，未改生产代码。
+
+## 10. 整改后独立复审（2026-12-11，HEAD `185288f8`，v0.0.1861）
+
+> 基线：§59.676 整改提交 `272f637c`。按当前代码与测试实证复核，不以提交说明为准。
+
+| 编号 | 复审结论 | 当前证据 |
+|---|---|---|
+| V-01 | **基本闭合（含一处审计时点残留）** | `router.go:615` CloudFP 全路由改挂 `writeLimitMW`；`cloud_fp_handler.go:102`（update_config）、`:132`（test）已补审计。**残留**：`:132` 的 test 审计位于 `client.Do`（`:140`）之前且 result 固定为 `"success"`——连接失败（502）、token 无效（401）等失败路径仍会在审计表留下“成功”记录，结果字段失真。对照 77 篇 IYUU 的做法（`:457` 仅在业务成功后记账），此处应移到结果判定之后并区分成败。 |
+| V-02 | **已闭合** | `cloud_fp_handler.go:89` 在 `***` 保留解析（`:90-95`）前捕获 `tokenChanged`，不再把保留形态误判为变更；`:102-104` 审计 detail 为 `token_changed` + `maskCloudFPToken` 掩码 + baseURL + enabled；`:178-186` 掩码仅留首尾各 2 位（≤4 位返回 `***`）；`:63` 回显与 `:106` 响应均掩码。锚测试断言“审计零 token 明文”PASS。 |
+| V-03 | **已闭合（协议面）** | 三处接线：`cloud_fp_handler.go:77`（update 入口）、`:126`（test 存量兜底）、`cloudfp/service.go:193`（doRequest 消费点，覆盖定时查询链存量配置）。`ValidateSafeURL` = http/https + host 非空；`file://`、`gopher://` 被拒；私网/localhost 放行属 76 定案 A（PT-IDX 自托管主流量），为已定性的风险接受面，非残留。 |
+| V-04 | **已闭合** | `router.go:625` 指纹 handler 改挂 `writeLimitMW`；`fingerprint_handler.go:137-140` 删除前 `First` 查存在、未命中返回 404；`:147-148` 审计含站点名 + `truncateHash78` 截断 hash（`:170-176`，>10 位截前 10）；`:161` 缓存清理审计含 `deleted=RowsAffected`。 |
+| V-05 | **定性关闭** | 全表清理仍在：`fingerprint_handler.go:153` `Where("1 = 1").Delete(&model.SearchCache{})`，未加范围参数/二次确认。按 §59.676 设计定性：搜索缓存=可重建的性能缓存，非数据资产，全表清属合法运维语义；现已补审计与影响行数，满足留痕要求。 |
+
+**低影响观察**（不改变上述结论，供后续顺手处理）：
+1. `ValidateSafeURL` 不拒绝 URL userinfo：若 BaseURL 配成 `http://user:pass@host`，`update_config`（`:104`）与 `test`（`:132`）的审计 detail 会把完整 URL 落库，等于把 URL 内嵌凭据写进审计表。建议校验时拒绝 userinfo，或审计前剥离。
+2. `cloud_fp_handler.go:90-95`：当配置表尚无记录而用户提交 `***` 时，`First` 失败后 `input.APIToken` 仍为字面量 `***` 并落库。属既有边角语义，非本次整改引入。
+3. 指纹的读接口（list/get/search）与写接口共用同一 handler，现一并受 `writeLimitMW`（默认 200/min）约束；正常 UI 频率下影响可忽略，仅记录该口径变化。
+
+**测试实证**（本轮本地执行）：
+- `TestCloudFPAudit78_Config`：PASS（file scheme→400、私网自托管放行、`***` 保留时 `token_changed=false`、审计零 token 明文）
+- `TestFingerprintAudit78_DeleteCache`：PASS（删除 404 语义、对象摘要审计、缓存清理行数）
+- `TestCloudFPAudit78_StaticAnchors`：PASS（双 writeLimitMW、两审计、双点 SafeURL、doRequest 消费点、缓存审计）
+- `go test ./internal/cloudfp`：ok（0.04s）
+- 命令：`CGO_ENABLED=1 /home/incast/.local/go/bin/go test ./internal/api -run 'TestCloudFPAudit78|TestFingerprintAudit78' -count=1 -v`
+
+**复审结论**：V-02、V-03、V-04 闭合；V-05 按既有定性关闭；V-01 的写保护与审计主体已落地，但连接测试审计“先记账、固定 success”导致失败操作留成功记录，属结果准确性残留，应为 V-01 的收尾项。76 定案 A 的私网放行在本篇同信任模型下适用，未新增兼容风险。本轮只读复审，未改生产代码。
