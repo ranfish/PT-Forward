@@ -1,8 +1,8 @@
 # 79 业务链18：PTGen元数据增强
 
-- **状态**：**已整改收官（v0.0.1863 §59.677·2026-12-11）——五点处置：V-01 writeLimitMW〔第十族〕+审计〔query 成败分流+清理行数〕/ V-02 endpoint scheme 校验〔拆分后纯 endpoint·45002〕/ V-03 retainDays [1,365]/ V-04 查询词截断+缓存定性 / V-05 独立 key 兜底已有+行内=主用形态定性〔实配实证〕**
-- **日期**：2026-12-04
-- **基线**：`58f81977`（初审）；`17163f20`（复核补强，`main`，本地工作区）；`58f09e3f`（2026-12-09 最新代码复核对齐，v0.0.1834-1）
+- **状态**：**整改主体已落地（v0.0.1863 §59.677·2026-12-11 复审）——V-01 闭合〔writeLimitMW+query/clean_cache 审计·成败分流〕/ V-03 闭合〔retainDays [1,365]〕/ V-04 定性关闭〔缓存完整行=运维功能面〕；V-02 部分闭合〔queryEndpoint 已校验，QueryIMDbForEnglish 消费路径仍未校验〕；V-05 仍存在——实证：行内 key 入 debug 日志 endpoint 字段、cspt token 经 url.Error 进 Warn 日志、userinfo 入拒绝错误消息（详见 §10）**
+- **日期**：2026-12-04（初审）；2026-12-11（整改后复审）
+- **基线**：`58f81977`（初审）；`17163f20`（复核补强，`main`，本地工作区）；`58f09e3f`（2026-12-09 最新代码复核对齐，v0.0.1834-1）；`14ced3ff`（2026-12-11 复审，v0.0.1853）；`0659ee9f`（2026-12-11 整改后复审，v0.0.1863）
 - **审计范围**：PTGen 查询/缓存 API、PTGen Provider（端点选择、远程请求、缓存读写/清理）、发布/元数据链对 PTGen 的调用边界。
 - **审计方法**：只读精读 + 代码实证；未运行测试、未实机访问 PTGen 端点、未改生产代码。
 - **不纳入（仅记依赖）**：前端 PTGen 页面交互、发布链如何消费 PTGen 字段生成最终表单、各外部 PTGen 端点的协议稳定性与返回真实性。
@@ -127,3 +127,41 @@
 | V-05 | **仍存在** | `ptgen/provider.go:238-243` 仍支持 `endpoint|key` 行内密钥（按 `|` 拆分），密钥可随端点配置一并泄露。 |
 
 **结论**：V-01~V-05 全部仍成立。写保护/审计、外部请求目标边界、错误分类、缓存治理与密钥分离均待整改。本轮只读复审，未改生产代码。
+
+## 10. 整改后独立复审（2026-12-11，HEAD `0659ee9f`，v0.0.1863）
+
+> 基线：§59.677 整改提交 `98bfe12b`。按当前代码与测试实证复核，不以提交说明为准。
+
+| 编号 | 复审结论 | 当前证据 |
+|---|---|---|
+| V-01 | **已闭合** | `router.go:650` PTGen 全路由改挂 `writeLimitMW`；`ptgen_handler.go:74-77` query 审计用 defer 在返回时记账，`queryResult` 失败置 `fail`（`:80`）；`:148-149` clean_cache 审计含 `retainDays` 与 `deleted`。行为锚实测不可达端点时审计 result=fail。 |
+| V-02 | **部分闭合** | `provider.go:251` 在 `queryEndpoint` 拆分行内 key 后执行 `ValidateSafeURL`，`file/gopher` 被拒，`45002` 独立错误码已加，`query` 主链路覆盖。**残留**：`QueryIMDbForEnglish`（`englishname.go:212-258`）是第二条外部请求路径，自建 `http.NewRequest`/`client.Do`，未调用 `ValidateSafeURL`；该路径由发布链调用（`publish/executor_helpers.go:313`、`publish/derived_columns.go:151`）。`net/http` 本身会拒绝 file/gopher，故协议滥用面有限，但边界不一致：userinfo 形态 URL 在该路径仍会被直接使用（basic auth 随请求发出）。 |
+| V-03 | **已闭合** | `ptgen_handler.go:129-136` 增加 `v > 365` → `40014` 护栏；负值/0/非数字走默认 `retainDays=30`（安全方向）。**注**：注释称“负数已拒”，实为静默默认，文案与实现略有出入，不影响安全结论。 |
+| V-04 | **定性关闭** | 查询词已截断（`ptgen_handler.go:158-164`，32 字符 + `...`）用于审计/日志；缓存表仍存完整 JSON、列表仍返回完整行（`:112-119`），按“可重建性能缓存、非数据资产”定性保留，与 78 V-05 同族。 |
+| V-05 | **仍存在（实证）** | 见下“凭据日志泄漏实证”。三条路径均未落在既有静态锚内（锚只检查 `zap.String("key")` 不存在，抓不到 endpoint 字段与错误串）。 |
+
+**凭据日志泄漏实证**（临时探针测试，运行后已删除，未改生产代码）：
+
+1. **行内 key 入 debug 日志**：`provider.go:227` 在端点失败时记录 `zap.String("endpoint", endpoint)`，此处的 `endpoint` 是**含 `|key` 的原始配置行**（拆分发生在 `queryEndpoint` 内，日志在调用方）。探针输出：
+   `{"level":"debug","msg":"ptgen endpoint failed","endpoint":"http://127.0.0.1:1|SECRET_KEY_79",...}`
+   生产 logger 的 `SanitizerCore` 只匹配 `key=`/`token=` 等键值形态，不匹配 `|key`，实测未被掩码。
+2. **cspt token 经 url.Error 进 Warn 日志**：`provider.go:496` 把 token 拼进 URL path（`/api/ptgen/query/<token>`）；请求失败时标准库 `url.Error` 的字符串包含完整 URL，`provider.go:504` 将其作为 `AppError.Cause`，`provider.go:236` 再包一层，最终 `ptgen_handler.go:84` 以 `zap.Error(err)` 记 Warn（默认 info 级别可见）。探针输出：
+   `request http://127.0.0.1:1: Get "http://127.0.0.1:1/api/ptgen/query/SECRET_TOKEN_79?url=x": dial tcp ... connection refused`
+   `SanitizerCore` 同样不匹配 URL path 中的 token。
+3. **userinfo 随拒绝错误入日志**：`provider.go:252` 的错误消息为 `endpoint %s 被安全策略拒绝: %v`，把完整 endpoint 拼进消息；探针输出：
+   `endpoint http://user:pass79@127.0.0.1:1 被安全策略拒绝: URL must not contain userinfo (user:pass@)`
+   该错误随后经 `zap.Error` 落日志，等于 78 观察①要收口的“URL 内嵌凭据”在此处又出现一次。
+
+**测试实证**（本轮本地执行）：
+- `TestPTGenAudit79_QueryAndCache`：PASS（30.1s·含不可达端点 fail 审计、retainDays=999→400、清理审计）
+- `TestPTGenAudit79_StaticAnchors`：PASS
+- `go test ./internal/ptgen`：ok
+- 命令：`CGO_ENABLED=1 /home/incast/.local/go/bin/go test ./internal/api -run 'TestPTGenAudit79' -count=1 -v`
+
+**复审结论**：V-01、V-03 闭合；V-04 按既有口径定性；V-02 仅覆盖 `queryEndpoint`，`QueryIMDbForEnglish` 消费路径仍缺校验；V-05 未闭合——行内 key 与 cspt token、userinfo 均可经现有日志路径落盘，且经探针实测确认。79 篇不宜表述为“五点全部整改闭环”。本轮只读复审，未改生产代码。
+
+**收尾建议**：
+1. 日志与错误消息统一使用“已剥离 key 的 endpoint”（日志点下沉到 `queryEndpoint` 内，或调用方传入净化值）。
+2. cspt 请求失败时用不含 URL 的包装错误（如 `errors.New("cspt request failed")` + 脱敏后的状态），或让 `AppError.Error()` 不拼接 `Cause` 的完整字符串。
+3. `QueryIMDbForEnglish` 复用同一 endpoint 解析/校验函数（拆分 + `ValidateSafeURL`），避免第二条路径继续绕过。
+4. `queryEndpoint` 的 `45002` 错误消息不要回填完整 endpoint（尤其 userinfo 形态）。
