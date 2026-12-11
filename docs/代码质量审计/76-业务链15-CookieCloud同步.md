@@ -1,8 +1,8 @@
 # 76 业务链15：CookieCloud同步
 
-- **状态**：**已整改收官（v0.0.1856 §59.674·2026-12-11）——五点处置：V-01 内置端点公共限流〔协议兼容定案〕/ V-02 writeLimitMW〔第七族〕/ V-03 零暴露定性 / V-04 七点静默修复〔含复审漏检 :62〕/ V-05 SSRF 复用公共校验器双点**
-- **日期**：2026-12-04
-- **基线**：`452fd46a`（初审）；`e619ea97`（复核补强，`main`，本地工作区）；`58f09e3f`（2026-12-09 最新代码复核对齐，v0.0.1834-1）
+- **状态**：**整改主体已落地（v0.0.1856 §59.674·2026-12-11；2026-12-11 复审）——V-01 内置端点已挂公共限流（仍未认证·协议兼容风险接受）/ V-02 管理接口已挂 writeLimitMW / V-03 零暴露已核实但明文存储仍在（功能定性）/ V-04 七点静默已修·残留两处 last_sync_at 更新未校验 / V-05 update+test 已加 SSRF 校验·实际 SyncAll 拉取路径仍未校验；详见 §10**
+- **日期**：2026-12-04（初审）；2026-12-11（整改后复审）
+- **基线**：`452fd46a`（初审）；`e619ea97`（复核补强，`main`，本地工作区）；`58f09e3f`（2026-12-09 最新代码复核对齐，v0.0.1834-1）；`14ced3ff`（2026-12-11 复审，v0.0.1853）；`8e654464`（2026-12-11 整改后复审，v0.0.1856）
 - **审计范围**：CookieCloud 配置/同步/测试/历史 API、内置推送端（`/cookiecloud/update`、`/cookiecloud/get/:uuid`）、同步服务（远程拉取/本地解密/站点 cookie 写回/周期循环）。
 - **审计方法**：只读精读 + 代码实证；未运行测试、未实机访问 CookieCloud 服务、未改生产代码。
 - **不纳入（仅记依赖）**：站点 cookie 实际登录有效性验证、前端 CookieCloud 页面交互、浏览器插件协议兼容性细节。
@@ -132,3 +132,22 @@
 | V-05 | **仍存在** | `cookiecloud_handler.go:119` 仍保留“trusted input, skip SSRF validation”；`cookiecloud/client.go:127-148` `FetchAndDecrypt` 仍直接 `client.Get(serverURL + "/get/" + uuid)`，无 scheme/私网/metadata 限制。 |
 
 **结论**：V-02 明文回显与 V-04 `saveErr` 误用已修；V-01/V-03/V-05 仍成立，V-04 的静默 DB 错误仍在。管理接口写链路保护、sync 错误闭环、SSRF 边界仍待整改。本轮只读复审，未改生产代码。
+
+## 10. 整改后独立复审（2026-12-11，HEAD `8e654464`，v0.0.1856）
+
+> 基线：§59.674 整改提交 `d77c9980`。本节按当前代码与测试实证复核，不以提交说明为准。
+
+| 编号 | 复审结论 | 当前证据 |
+|---|---|---|
+| V-01 | **部分闭合（未认证·风险接受）** | `router.go:585-587` 内置 `/cookiecloud/update`、`/cookiecloud/get/` 已挂 `publicRateLimitMW`（公共链 `:661` 亦含）；但未加认证：`cookiecloud/server.go` 的 `handleGet` 仍按 URL 末段 uuid 从 store 返回 `encrypted` 密文。协议定案=认证由 password 解密本身承担、密文不可解，限流仅防爆破/滥用。审计侧接受该风险，但“端点未认证”事实仍成立。 |
+| V-02 | **已闭合** | `router.go:629-631` CookieCloud 管理接口已由 `rateLimitMW` 改为 `writeLimitMW`；`cookiecloud_handler.go:85-102` 仅回 `hasPassword`/`passwordMasked`；`:201,:213` update/sync 审计在位。 |
+| V-03 | **定性关闭（非整改）** | 明文写入仍存在：`cookiecloud/sync.go:113-118`（`Update("cookie", cookieStr)`）与 `:220-221`；CookieCloud 功能需站点调用链消费明文。已核实日志/审计零 cookie 值：sync 日志仅 site/计数（`:140,:243`），handler 审计 detail 为空（`:201,:213`），server 日志仅 uuid/长度（`:139-145`）。属功能所需，按设计定性，不按缺陷整改。 |
+| V-04 | **基本闭合·残留两处** | 七点已修：`sync.go:62` saveErr 变量误用、`:43/:52/:85`、`:74/:205/:248` 裸 Save、`SyncFromEncrypted` 的 Create/双 Save、`server.go` `last_encrypted` Update 均补 `.Error` 检查。**更正**：§9 仅核到 `:43`，漏检 `:62`，本轮确认已修。**残留**：`sync.go:362`（`updateConfigSyncTime`）与 `cookiecloud_handler.go:197` 的 `Update("last_sync_at", ...)` 仍无 `.Error` 检查，属同型低影响静默。 |
+| V-05 | **部分闭合·同步路径仍缺** | `cookiecloud_handler.go:120-132`（update 写入口）与 `:277`（test 存量兜底）已接 `middleware.ValidatePublicURL`；但实际拉取 `sync.go:86` `FetchAndDecrypt(cfg.ServerURL, ...)` 未校验，`client.go:127-148` 仍裸 `client.Get(serverURL+"/get/"+uuid)`。存量未改配置仍可经手动/定时 `SyncAll` 触发内网请求；建议在 `SyncAll` 入口或 `FetchAndDecrypt` 内统一校验，或升级时清洗存量 `ServerURL`。 |
+
+**测试实证**（本轮本地执行）：
+- `TestCookieCloudAudit76_SSRF`：PASS（localhost/私网/metadata/file scheme → 400；builtin 无 URL → 200）
+- `TestCookieCloudAudit76_StaticAnchors`：PASS（公共限流/writeLimitMW/saveErr 误用形态/skip 注释退役/双点接线）
+- 命令：`CGO_ENABLED=1 /home/incast/.local/go/bin/go test ./internal/api -run 'TestCookieCloudAudit76' -count=1 -v`
+
+**复审结论**：V-02 闭合；V-03 按功能定性关闭；V-01、V-05 为部分闭合（V-01 接受未认证风险并叠加限流，V-05 仅覆盖写入口与测试、未覆盖实际同步拉取）；V-04 基本闭合，残留两处 `last_sync_at` 更新未校验。不宜表述为“五点全部整改闭环”。本轮只读复审，未改生产代码。
