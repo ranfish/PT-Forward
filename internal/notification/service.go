@@ -104,11 +104,11 @@ func (s *Service) flushAggregated(ctx context.Context, channelID uint, msg model
 	// ——用户配 QuietHours 的预期被 digest 定时绕过。压制=丢弃+记 history
 	// 〔与实时路径 suppressed 形态一致——聚合 TTL 5min 短窗·压制窗通常整夜〕）。
 	if s.inQuietHours(&ch) {
-		s.recordHistory(ctx, ch.ID, msg, false, "suppressed: quiet hours (aggregate flush)")
+		s.recordHistory(ctx, ch.ID, "digest", msg, false, "suppressed: quiet hours (aggregate flush)")
 		return
 	}
 	success, errMsg := s.sendToChannel(ctx, &ch, msg)
-	s.recordHistory(ctx, ch.ID, msg, success, errMsg)
+	s.recordHistory(ctx, ch.ID, "digest", msg, success, errMsg)
 	if success {
 		s.resetFailures(ctx, &ch)
 	} else {
@@ -178,7 +178,7 @@ func (s *Service) Dispatch(ctx context.Context, event string, msg model.Formatte
 			continue
 		}
 		if s.inQuietHours(ch) {
-			s.recordHistory(ctx, ch.ID, msg, false, "suppressed: quiet hours")
+			s.recordHistory(ctx, ch.ID, event, msg, false, "suppressed: quiet hours")
 			continue
 		}
 
@@ -217,7 +217,7 @@ func (s *Service) Dispatch(ctx context.Context, event string, msg model.Formatte
 	var lastErr error
 	for i := 0; i < len(realtimeTargets); i++ {
 		res := <-resultCh
-		s.recordHistory(ctx, res.ch.ID, msg, res.success, res.errMsg)
+		s.recordHistory(ctx, res.ch.ID, event, msg, res.success, res.errMsg)
 		if res.success {
 			s.resetFailures(ctx, res.ch)
 			continue
@@ -233,7 +233,7 @@ func (s *Service) Dispatch(ctx context.Context, event string, msg model.Formatte
 						continue
 					}
 					fbOk, fbErr := s.sendToChannel(ctx, fb, msg)
-					s.recordHistory(ctx, fb.ID, msg, fbOk, fbErr)
+					s.recordHistory(ctx, fb.ID, event, msg, fbOk, fbErr)
 					if fbOk {
 						s.logger.Info("failover to backup channel",
 							zap.String("from", res.ch.Name),
@@ -451,10 +451,12 @@ func (s *Service) doHTTPGet(ctx context.Context, apiURL string) (bool, string) {
 	return true, ""
 }
 
-func (s *Service) recordHistory(ctx context.Context, channelID uint, msg model.FormattedMessage, success bool, errMsg string) {
+// §59.681 审计82 V-04：加 event 参数——历史表记真实业务事件名
+// （原 Event=msg.Level 语义错误——与 Level 重复且丢失业务事件）。
+func (s *Service) recordHistory(ctx context.Context, channelID uint, event string, msg model.FormattedMessage, success bool, errMsg string) {
 	history := &model.NotificationHistory{
 		ChannelID: channelID,
-		Event:     msg.Level,
+		Event:     event,
 		Level:     msg.Level,
 		Title:     msg.Title,
 		Body:      msg.Message,

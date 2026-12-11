@@ -411,7 +411,7 @@ func TestService_RecordHistory(t *testing.T) {
 	svc, db := newTestService(t)
 	ctx := context.Background()
 
-	svc.recordHistory(ctx, 1, model.FormattedMessage{
+	svc.recordHistory(ctx, 1, "test_event", model.FormattedMessage{
 		Title: "test", Message: "body", Level: "info",
 	}, true, "")
 
@@ -789,7 +789,7 @@ func TestService_DoHTTPPost_InvalidURL(t *testing.T) {
 func TestService_RecordHistory_DBError(t *testing.T) {
 	db := setupTestDB(t)
 	svc := &Service{db: db, logger: zap.NewNop()}
-	svc.recordHistory(context.Background(), 999, model.FormattedMessage{Title: "t", Message: "m", Level: "info"}, false, "some error")
+	svc.recordHistory(context.Background(), 999, "test_event", model.FormattedMessage{Title: "t", Message: "m", Level: "info"}, false, "some error")
 
 	var history []model.NotificationHistory
 	db.Find(&history)

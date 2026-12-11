@@ -419,7 +419,11 @@ func (rt *Router) RegisterWithEndpointLimits(mux *http.ServeMux, corsOrigins []s
 	mux.Handle("/api/v1/filters/rules", filterHandler)
 	mux.Handle("/api/v1/filters/rules/", filterHandler)
 
-	notifyHandler := rt.chain(rt.rateLimitMW, rt.notifyHandler.ServeHTTP)
+	// §59.681 审计82 V-01：通知管理=高副作用写链（凭据写入+真实外发
+	// 测试+通道删除）——从 rateLimitMW 对齐 writeLimitMW（第十二族）。
+	// SSE stream 保持 rateLimitMW（只读流·非写操作——审计建议纳入鉴权
+	// 即可·authMW 已在外层）。
+	notifyHandler := rt.chain(writeLimitMW, rt.notifyHandler.ServeHTTP)
 	mux.Handle("/api/v1/notifications/channels", notifyHandler)
 	mux.Handle("/api/v1/notifications/channels/", notifyHandler)
 

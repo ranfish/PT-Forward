@@ -280,6 +280,9 @@ func (h *NotifyHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.logger.Info("notification channel created", zap.String("name", ch.Name), zap.String("type", ch.Type))
+	// §59.681 审计82 V-01：创建通道审计（类型+名称——凭据零暴露）。
+
+	auditLog(r, "notify", "create", "channel", fmt.Sprintf("%d", ch.ID), ch.Name, "success")
 	Success(w, h.toResponse(ch))
 }
 
@@ -386,6 +389,9 @@ func (h *NotifyHandler) handleUpdate(w http.ResponseWriter, r *http.Request, idS
 	}
 
 	h.logger.Info("notification channel updated", zap.String("name", ch.Name))
+	// §59.681 审计82 V-01：更新通道审计。
+
+	auditLog(r, "notify", "update", "channel", idStr, "", "success")
 	Success(w, h.toResponse(ch))
 }
 
@@ -402,6 +408,13 @@ func (h *NotifyHandler) handleDelete(w http.ResponseWriter, r *http.Request, idS
 		return
 	}
 
+	// §59.681 审计82 V-01/V-02：先查存在（原裸 Delete 静默成功）+审计。
+	ch, err := h.repo.GetByID(r.Context(), id)
+	if err != nil {
+		Error(w, http.StatusNotFound, 15001, "通道不存在")
+		return
+	}
+	auditLog(r, "notify", "delete", "channel", idStr, ch.Name, "success")
 	if err := h.repo.Delete(r.Context(), id); err != nil {
 		Error(w, http.StatusInternalServerError, 50000, "删除通道失败")
 		return
@@ -431,8 +444,16 @@ func (h *NotifyHandler) handleTest(w http.ResponseWriter, r *http.Request, idStr
 	}
 
 	testService := notification.NewTestService(ch, h.logger)
+	// §59.681 审计82 V-01/V-03：测试审计（真实外发动作可追溯——
+	// defer 成败分流〔78 模式四连复用〕）。
+	testResult := "success"
+	defer func() {
+		auditLog(r, "notify", "test", "channel", idStr, ch.Name, testResult)
+	}()
+	_ = testResult
 	ok, message := testService.SendTest(r.Context(), msg)
 	if !ok {
+		testResult = "fail"
 		Error(w, http.StatusBadGateway, 15003, message)
 		return
 	}
@@ -449,7 +470,15 @@ func (h *NotifyHandler) handleHistory(w http.ResponseWriter, r *http.Request, id
 		return
 	}
 
-	history, err := h.repo.ListHistory(r.Context(), id, 50)
+	// §59.681 审计82 V-04：历史支持分页+limit 上限（原固定 50——
+	// ?limit=N 传入·上限 200·默认 50——parseLimitQuery 先例）。
+	limit := 50
+	if v := r.URL.Query().Get("limit"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 && n <= 200 {
+			limit = n
+		}
+	}
+	history, err := h.repo.ListHistory(r.Context(), id, limit)
 	if err != nil {
 		Error(w, http.StatusInternalServerError, 50000, "查询历史失败")
 		return
