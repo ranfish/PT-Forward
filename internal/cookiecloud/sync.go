@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ranfish/pt-forward/internal/middleware"
 	"github.com/ranfish/pt-forward/internal/model"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -83,6 +84,19 @@ func (s *SyncService) SyncAll(ctx context.Context) (*model.CookieCloudSyncHistor
 		}
 		cookies, err = DecryptFromEncrypted(cfg.LastEncrypted, cfg.UUID, cfg.Password)
 	} else {
+		// §59.674 附（复审残留②+用户定案 A）：同步拉取路径 scheme 校验
+		// （ValidateSafeURL=http/https+host 非空——仅协议面拦截。私网放行
+		// =自托管同机主流量形态〔29/243 实证 10.0.0.249〕·用户定案 A·
+		// 全拦方案已实证打断现有部署。覆盖存量配置的协议滥用面）。
+		if uerr := middleware.ValidateSafeURL(cfg.ServerURL); uerr != nil {
+			cookies, err = nil, fmt.Errorf("serverUrl 协议不被允许: %v", uerr)
+			history.Status = "failed"
+			history.ErrorMessage = fmt.Sprintf("SSRF guard(scheme): %v", uerr)
+			if saveErr := s.db.Save(history).Error; saveErr != nil {
+				s.logger.Error("save sync history failed", zap.Error(saveErr))
+			}
+			return history, fmt.Errorf("ssrf guard: %w", uerr)
+		}
 		cookies, err = FetchAndDecrypt(cfg.ServerURL, cfg.UUID, cfg.Password)
 	}
 	if err != nil {
@@ -359,7 +373,11 @@ func (s *SyncService) updateConfigSyncTime(ctx context.Context) {
 	if err := s.db.WithContext(ctx).First(&cfg).Error; err != nil {
 		return
 	}
-	s.db.WithContext(ctx).Model(&cfg).Update("last_sync_at", &now)
+	// §59.674 附（复审残留①）：last_sync_at 更新补错误检查（原静默——
+	// 同型低影响·附录A 副作用错误不静默收口）。
+	if uerr := s.db.WithContext(ctx).Model(&cfg).Update("last_sync_at", &now).Error; uerr != nil {
+		s.logger.Warn("update last_sync_at failed", zap.Error(uerr))
+	}
 }
 
 // extractHost §59.552: 从 baseURL 提取 host（去 scheme/尾斜杠/路径·

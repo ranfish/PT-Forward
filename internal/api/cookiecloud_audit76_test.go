@@ -43,36 +43,36 @@ func newCC76Env(t *testing.T) (*gorm.DB, *httptest.Server, func()) {
 	return db, srv, flush
 }
 
-// V-05 行为锚：SSRF 边界（localhost/私网拒绝·写入口拦截）。
-func TestCookieCloudAudit76_SSRF(t *testing.T) {
+// V-05 行为锚（用户定案 A：仅 scheme 校验）：协议滥用拦截+两形态主流量放行。
+func TestCookieCloudAudit76_SchemeGuard(t *testing.T) {
 	_, srv, flush := newCC76Env(t)
 	defer flush()
 
-	// ① localhost → 400
+	// ① file 协议 → 400（协议滥用面——审计最低线）
 	code, out := apiCall(t, srv, "PUT", "/api/v1/cookiecloud/config",
-		map[string]any{"mode": "remote", "serverUrl": "http://localhost:6789", "uuid": "u", "password": "p"})
-	if code != 400 {
-		t.Errorf("① localhost 应 400·got %d: %v", code, out)
-	}
-	// ② 私网 IP → 400
-	code, _ = apiCall(t, srv, "PUT", "/api/v1/cookiecloud/config",
-		map[string]any{"mode": "remote", "serverUrl": "http://192.168.1.1:6789", "uuid": "u", "password": "p"})
-	if code != 400 {
-		t.Errorf("② 私网 IP 应 400·got %d", code)
-	}
-	// ③ metadata 地址 → 400
-	code, _ = apiCall(t, srv, "PUT", "/api/v1/cookiecloud/config",
-		map[string]any{"mode": "remote", "serverUrl": "http://169.254.169.254/latest/meta-data", "uuid": "u", "password": "p"})
-	if code != 400 {
-		t.Errorf("③ metadata 应 400·got %d", code)
-	}
-	// ④ 非 http scheme → 400
-	code, _ = apiCall(t, srv, "PUT", "/api/v1/cookiecloud/config",
 		map[string]any{"mode": "remote", "serverUrl": "file:///etc/passwd", "uuid": "u", "password": "p"})
 	if code != 400 {
-		t.Errorf("④ file scheme 应 400·got %d", code)
+		t.Errorf("① file scheme 应 400·got %d: %v", code, out)
 	}
-	// ⑤ builtin 模式无 URL → 不受 SSRF 拦（200——配置创建成功）
+	// ② gopher 协议 → 400
+	code, _ = apiCall(t, srv, "PUT", "/api/v1/cookiecloud/config",
+		map[string]any{"mode": "remote", "serverUrl": "gopher://x:70/", "uuid": "u", "password": "p"})
+	if code != 400 {
+		t.Errorf("② gopher scheme 应 400·got %d", code)
+	}
+	// ③ 内网地址（10.0.0.249 实证形态）→ 200 放行（定案 A：自托管两形态兼容）
+	code, out = apiCall(t, srv, "PUT", "/api/v1/cookiecloud/config",
+		map[string]any{"mode": "remote", "serverUrl": "http://10.0.0.249:8765/cookiecloud", "uuid": "u", "password": "p"})
+	if code != 200 {
+		t.Errorf("③ 内网自托管形态应放行 200·got %d: %v（定案 A 回归=打断主流量）", code, out)
+	}
+	// ④ 公网域名形态 → 200 放行
+	code, _ = apiCall(t, srv, "PUT", "/api/v1/cookiecloud/config",
+		map[string]any{"serverUrl": "http://ptf.incast.cn:8765/cookiecloud"})
+	if code != 200 {
+		t.Errorf("④ 公网形态应放行 200·got %d", code)
+	}
+	// ⑤ builtin 模式无 URL → 不受 scheme 拦（200）
 	code, out = apiCall(t, srv, "PUT", "/api/v1/cookiecloud/config",
 		map[string]any{"mode": "builtin", "uuid": "u76", "password": "p"})
 	if code != 200 {
@@ -123,7 +123,7 @@ func TestCookieCloudAudit76_StaticAnchors(t *testing.T) {
 	if strings.Contains(handler, "skip SSRF validation") {
 		t.Error("V-05: skip SSRF 注释应退役")
 	}
-	if strings.Count(handler, "middleware.ValidatePublicURL(") < 2 {
-		t.Error("V-05: ValidatePublicURL 应双点接线（update 入口+test 兜底）")
+	if strings.Count(handler, "middleware.ValidateSafeURL(") < 2 {
+		t.Error("V-05: ValidateSafeURL 应双点接线（update 入口+test 兜底——定案 A·scheme 面）")
 	}
 }

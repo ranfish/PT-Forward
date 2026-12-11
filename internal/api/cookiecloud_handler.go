@@ -117,14 +117,14 @@ func (h *CookieCloudHandler) handleUpdateConfig(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	// §59.674 审计76 V-05：SSRF 边界（原「trusted input, skip」——管理面被
-	// 滥用时可向内网/metadata 探测。复用公共校验器 middleware.ValidatePublicURL
-	// 〔§59.568 先例·scheme+私网/loopback/内网域名+DNS 解析全检〕——配置期
-	// 拦截（写入口）薄于请求期。builtin 模式无 ServerURL·仅 remote 校验）。
+	// §59.674 审计76 V-05（用户定案 A：仅 scheme 校验）：协议面拦截
+	// （ValidateSafeURL=http/https+host 非空）。私网放行=自托管同机主流量
+	// 形态〔29/243 实证 10.0.0.249〕——原 ValidatePublicURL 全拦方案实证
+	// 打断现有部署·回炉定案。防 file/gopher 等协议滥用·私网探测面接受。
 	if req.Mode == "remote" || (req.Mode == "" && req.ServerURL != "") {
 		if req.ServerURL != "" {
-			if err := middleware.ValidatePublicURL(req.ServerURL); err != nil {
-				Error(w, http.StatusBadRequest, 40012, "serverUrl 不允许指向内网/本地/保留地址（仅公网 http/https）")
+			if err := middleware.ValidateSafeURL(req.ServerURL); err != nil {
+				Error(w, http.StatusBadRequest, 40012, "serverUrl 仅支持 http/https 且 host 非空")
 				return
 			}
 		}
@@ -194,7 +194,10 @@ func (h *CookieCloudHandler) handleUpdateConfig(w http.ResponseWriter, r *http.R
 
 	if req.SyncEnabled != nil && *req.SyncEnabled && !wasEnabled {
 		// §59.542 追记十: 精确更新（替代 Where("1 = 1")·同类收敛第三处）
-		h.db.WithContext(r.Context()).Model(&cfg).Update("last_sync_at", nil)
+		// §59.674 附（复审残留①）：last_sync_at 更新补错误检查（同 sync.go）。
+		if uerr := h.db.WithContext(r.Context()).Model(&cfg).Update("last_sync_at", nil).Error; uerr != nil {
+			h.logger.Warn("update last_sync_at failed", zap.Error(uerr))
+		}
 	}
 
 	h.logger.Info("cookiecloud config updated", zap.String("component", "cookiecloud"))
@@ -272,11 +275,10 @@ func (h *CookieCloudHandler) handleTest(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// §59.674 审计76 V-05：测试路径同校验（存量配置可能含未校验的旧 URL
-	// ——update 入口校验只拦新增/变更·此处兜底存量）。
-	if err := middleware.ValidatePublicURL(cfg.ServerURL); err != nil {
-		h.logger.Warn("cookiecloud test blocked by SSRF guard", zap.String("op", "cookiecloud_test"))
-		Error(w, http.StatusBadRequest, 40012, "serverUrl 不允许指向内网/本地/保留地址（仅公网 http/https）")
+	// §59.674 审计76 V-05（定案 A）：测试路径同校验（scheme 面·存量兜底）。
+	if err := middleware.ValidateSafeURL(cfg.ServerURL); err != nil {
+		h.logger.Warn("cookiecloud test blocked by scheme guard", zap.String("op", "cookiecloud_test"))
+		Error(w, http.StatusBadRequest, 40012, "serverUrl 仅支持 http/https 且 host 非空")
 		return
 	}
 
