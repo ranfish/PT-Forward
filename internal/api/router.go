@@ -610,7 +610,9 @@ func (rt *Router) RegisterWithEndpointLimits(mux *http.ServeMux, corsOrigins []s
 	mux.Handle("/api/v1/iyuu/supported-targets", iyuuHandler)
 	mux.Handle("/api/v1/iyuu/supported-targets/", iyuuHandler)
 
-	cloudFPHandler := rt.chain(rt.rateLimitMW, rt.cloudFPHandler.ServeHTTP)
+	// §59.676 审计78 V-01：CloudFP=高副作用写链（凭据/启停/BaseURL 变更+
+	// 测试携带 token 外发）——从 rateLimitMW 对齐 writeLimitMW（第九族）。
+	cloudFPHandler := rt.chain(writeLimitMW, rt.cloudFPHandler.ServeHTTP)
 	mux.Handle("/api/v1/cloud-fp/config", cloudFPHandler)
 	mux.Handle("/api/v1/cloud-fp/config/", cloudFPHandler)
 	mux.Handle("/api/v1/cloud-fp/test", cloudFPHandler)
@@ -618,7 +620,9 @@ func (rt *Router) RegisterWithEndpointLimits(mux *http.ServeMux, corsOrigins []s
 	mux.Handle("/api/v1/cloud-fp/status", cloudFPHandler)
 	mux.Handle("/api/v1/cloud-fp/status/", cloudFPHandler)
 
-	fingerprintHandler := rt.chain(rt.rateLimitMW, rt.fingerprintHandler.ServeHTTP)
+	// §59.676 审计78 V-04：指纹删除/缓存清理=数据资产销毁型操作——
+	// 从 rateLimitMW 对齐 writeLimitMW。
+	fingerprintHandler := rt.chain(writeLimitMW, rt.fingerprintHandler.ServeHTTP)
 	mux.Handle("/api/v1/fingerprints", fingerprintHandler)
 	mux.Handle("/api/v1/fingerprints/", fingerprintHandler)
 

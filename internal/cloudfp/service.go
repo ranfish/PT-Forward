@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ranfish/pt-forward/internal/httpclient"
+	"github.com/ranfish/pt-forward/internal/middleware"
 	"github.com/ranfish/pt-forward/internal/model"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -185,6 +186,12 @@ func (s *Service) doRequest(ctx context.Context, method, path string, body []byt
 	baseURL := s.getBaseURL()
 	if baseURL == "" {
 		return nil, fmt.Errorf("cloud FP service not configured")
+	}
+	// §59.676 审计78 V-03：消费点 scheme 校验（76 教训第三接线点——
+	// update/test 只拦新增与显式变更·存量未校验配置的定时查询链在此兜底；
+	// 私网放行=PT-IDX 自托管形态·协议滥用面（file/gopher）拦截）。
+	if err := middleware.ValidateSafeURL(baseURL); err != nil {
+		return nil, fmt.Errorf("cloud fp baseURL invalid: %w", err)
 	}
 
 	url := baseURL + path

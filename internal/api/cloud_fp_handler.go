@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ranfish/pt-forward/internal/middleware"
 	"github.com/ranfish/pt-forward/internal/model"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -68,10 +69,24 @@ func (h *CloudFPHandler) handleUpdateConfig(w http.ResponseWriter, r *http.Reque
 	if !decodeJSONBody(w, r, &input) {
 		return
 	}
+	// §59.676 审计78 V-03：BaseURL scheme 校验（76 定案 A 口径——
+	// ValidateSafeURL=scheme+host 非空。私网放行：PT-IDX=用户自研自托管
+	// 服务〔skill 实证 29 本机路径+用户级 systemd〕·localhost/内网是天然
+	// 主流量形态——与 CookieCloud 双形态同款·按地址类别拦截必误伤）。
+	if input.BaseURL != "" {
+		if err := middleware.ValidateSafeURL(input.BaseURL); err != nil {
+			Error(w, http.StatusBadRequest, 40013, "baseUrl 仅支持 http/https 且 host 非空")
+			return
+		}
+	}
 	input.ID = 1
 	if input.RequestTimeoutSec <= 0 {
 		input.RequestTimeoutSec = 10
 	}
+	// §59.676 审计78 V-02：token 变更标志须在 *** 保留解析【前】计算
+	// （原在解析后——*** 保留形态下 input.APIToken 已被还原为旧真值·
+	// 标志误判 true。变更语义=用户显式提交了非 *** 非空 token）。
+	tokenChanged := input.APIToken != "" && input.APIToken != "***"
 	if input.APIToken == "***" {
 		var existing model.CloudFPConfig
 		if err := h.db.WithContext(r.Context()).First(&existing, 1).Error; err == nil {
@@ -82,6 +97,12 @@ func (h *CloudFPHandler) handleUpdateConfig(w http.ResponseWriter, r *http.Reque
 		Error(w, http.StatusInternalServerError, 50001, "保存配置失败")
 		return
 	}
+	// §59.676 审计78 V-01/V-02：配置变更审计（token 安全口径——同 77：
+	// 变更标志+掩码·永不明文；baseURL 变更可追溯=凭据外送面的高亮审计）。
+	auditLog(r, "cloud_fp", "update_config", "config", "1",
+		fmt.Sprintf("token_changed=%v token_masked=%s baseURL=%s enabled=%v",
+			tokenChanged, maskCloudFPToken(input.APIToken),
+			input.BaseURL, input.Enabled), "success")
 	input.APIToken = maskCloudFPToken(input.APIToken)
 	Success(w, input)
 }
@@ -100,6 +121,15 @@ func (h *CloudFPHandler) handleTest(w http.ResponseWriter, r *http.Request) {
 		Error(w, http.StatusBadRequest, 40001, "API Token 未配置")
 		return
 	}
+	// §59.676 审计78 V-03：测试路径存量兜底（同 76 双点形态——update
+	// 拦新增/变更·此处拦存量未校验旧值）。
+	if err := middleware.ValidateSafeURL(cfg.BaseURL); err != nil {
+		Error(w, http.StatusBadRequest, 40013, "baseUrl 仅支持 http/https 且 host 非空")
+		return
+	}
+	// §59.676 审计78 V-01：测试审计（凭据验证型操作——携带 token 外发
+	// 的动作可追溯；失败路径审计由 5xx 透传收敛口径承载〔§59.565 刀D1〕）。
+	auditLog(r, "cloud_fp", "test", "config", "1", cfg.BaseURL, "success")
 	client := &http.Client{Timeout: time.Duration(cfg.RequestTimeoutSec) * time.Second}
 	req, err := http.NewRequestWithContext(r.Context(), "GET", cfg.BaseURL+"/api/v1/fingerprints/contribute", nil)
 	if err != nil {
