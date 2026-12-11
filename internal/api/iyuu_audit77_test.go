@@ -128,9 +128,10 @@ func TestIYUUAudit77_StaticAnchors(t *testing.T) {
 	if !strings.Contains(svcSrc, "iyuuError(ErrIYUURateLimited, msg, nil)") {
 		t.Error("V-03: 限速中止应返回 41003")
 	}
-	// V-03 收紧：HTTP 状态分类分流（三处状态分支不再裸 41002）
-	if strings.Count(svcSrc, "classifyHTTPError(resp.StatusCode") < 3 {
-		t.Errorf("V-03: 三处 HTTP 状态分支应走 classifyHTTPError（实 %d）", strings.Count(svcSrc, "classifyHTTPError(resp.StatusCode"))
+	// V-03 收紧：HTTP 状态分类分流（四处状态分支不再裸 41002——
+	// Ping/doPostForm/doPostJSON/GetSiteList GET 四路径）
+	if strings.Count(svcSrc, "classifyHTTPError(resp.StatusCode") < 4 {
+		t.Errorf("V-03: 四处 HTTP 状态分支应走 classifyHTTPError（实 %d）", strings.Count(svcSrc, "classifyHTTPError(resp.StatusCode"))
 	}
 	if !strings.Contains(svcSrc, "ErrIYUUAuth") || !strings.Contains(svcSrc, "ErrIYUUServer") {
 		t.Error("V-03: classifyHTTPError 应含鉴权/上游分流")

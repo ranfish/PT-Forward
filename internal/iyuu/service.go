@@ -439,6 +439,12 @@ func (s *Service) GetSiteList(ctx context.Context) ([]model.IYUUSite, error) {
 	if err != nil {
 		return nil, iyuuError(ErrIYUUAPI, "read sites response body", err)
 	}
+	// §59.675 附（复审残留②）：GET 路径状态码分流（原未检查 resp.StatusCode
+	// ——401/403/5xx 直接落 body 解码失败/41001·鉴权与上游故障在该路径
+	// 不可分。对齐 Ping/doPost 三路径的分类口径）。
+	if resp.StatusCode != http.StatusOK {
+		return nil, classifyHTTPError(resp.StatusCode, fmt.Sprintf("IYUU returned HTTP %d: %s", resp.StatusCode, string(body)))
+	}
 
 	var result iyuuRestSitesResponse
 	if err := json.Unmarshal(body, &result); err != nil {
