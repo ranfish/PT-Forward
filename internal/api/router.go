@@ -428,7 +428,10 @@ func (rt *Router) RegisterWithEndpointLimits(mux *http.ServeMux, corsOrigins []s
 	mux.Handle("/api/v1/settings", settingsHandler)
 	mux.Handle("/api/v1/settings/", settingsHandler)
 
-	seedingHandler := rt.chain(rt.rateLimitMW, rt.seedingHandler.ServeHTTP)
+	// §59.673 审计75 V-01：做种管理/删种规则=高副作用写链（暂停/恢复/触发/
+	// 规则驱动删种限速）——从 rateLimitMW 对齐 writeLimitMW（发布链/自动发布/
+	// 辅种同族惯例；测试/dryrun 实时扫描型接口同时获得写级频控=V-04 频控面）。
+	seedingHandler := rt.chain(writeLimitMW, rt.seedingHandler.ServeHTTP)
 	mux.Handle("/api/v1/seeding/configs", seedingHandler)
 	mux.Handle("/api/v1/seeding/configs/", seedingHandler)
 	mux.Handle("/api/v1/seeding/records", seedingHandler)
@@ -456,7 +459,8 @@ func (rt *Router) RegisterWithEndpointLimits(mux *http.ServeMux, corsOrigins []s
 	mux.Handle("/api/v1/seeding/dryrun", seedingHandler)
 	mux.Handle("/api/v1/seeding/dryrun/", seedingHandler)
 
-	deleteRuleHandler := rt.chain(rt.rateLimitMW, rt.deleteRuleHandler.ServeHTTP)
+	// §59.673 审计75 V-01：同上（规则 CRUD/测试实时扫描——写链路保护）。
+	deleteRuleHandler := rt.chain(writeLimitMW, rt.deleteRuleHandler.ServeHTTP)
 	mux.Handle("/api/v1/seeding/delete-rules", deleteRuleHandler)
 	mux.Handle("/api/v1/seeding/delete-rules/", deleteRuleHandler)
 	// §59.630 刀3：自动发布任务 CRUD+记录+重试。

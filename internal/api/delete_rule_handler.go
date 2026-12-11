@@ -256,6 +256,23 @@ func (h *DeleteRuleHandler) handleCreate(w http.ResponseWriter, r *http.Request)
 		rule.DeleteNum = 1 // 未填默认 1（gorm default tag 仅 DDL 层，ForceCreate 零值直插不走 tag）
 	}
 
+	// §59.673 审计75 V-02：type/logic 白名单（原任意字符串透传入库——
+	// 非法值到评估期才静默失效）。type 仅 normal/expr·logic 仅 and/or。
+	if req.Type != "" && req.Type != "normal" && req.Type != "expr" {
+		Error(w, http.StatusBadRequest, 40011, "type 仅支持 normal/expr")
+		return
+	}
+	if req.Logic != "" && req.Logic != "and" && req.Logic != "or" {
+		Error(w, http.StatusBadRequest, 40011, "logic 仅支持 and/or")
+		return
+	}
+	// §59.673 审计75 V-02：delete_num 范围护栏（0=不限语义保留〔§59.313〕·
+	// 负数/爆表值拒——引擎截断语义的输入面收敛）。
+	if req.DeleteNum != nil && (*req.DeleteNum < 0 || *req.DeleteNum > 10000) {
+		Error(w, http.StatusBadRequest, 40011, "delete_num 超出范围 [0, 10000]")
+		return
+	}
+
 	if err := dbimpl.ForceCreate(h.db, &rule); err != nil {
 		Error(w, http.StatusInternalServerError, 50000, "创建规则失败")
 		return
@@ -286,10 +303,20 @@ func (h *DeleteRuleHandler) handleUpdate(w http.ResponseWriter, r *http.Request,
 	if v, ok := req["enabled"].(bool); ok {
 		updates["enabled"] = v
 	}
+	// §59.673 审计75 V-02：type/logic 白名单（update 侧对称——presence 更新
+	// 前拦截非法值）。
 	if v, ok := req["type"].(string); ok {
+		if v != "" && v != "normal" && v != "expr" {
+			Error(w, http.StatusBadRequest, 40011, "type 仅支持 normal/expr")
+			return
+		}
 		updates["type"] = v
 	}
 	if v, ok := req["logic"].(string); ok {
+		if v != "" && v != "and" && v != "or" {
+			Error(w, http.StatusBadRequest, 40011, "logic 仅支持 and/or")
+			return
+		}
 		updates["logic"] = v
 	}
 	if v, ok := req["conditions"].(string); ok {
@@ -306,6 +333,11 @@ func (h *DeleteRuleHandler) handleUpdate(w http.ResponseWriter, r *http.Request,
 		updates["action"] = v
 	}
 	if v, ok := req["delete_num"].(float64); ok {
+		// §59.673 审计75 V-02：delete_num 范围护栏（update 侧对称）。
+		if v < 0 || v > 10000 {
+			Error(w, http.StatusBadRequest, 40011, "delete_num 超出范围 [0, 10000]")
+			return
+		}
 		updates["delete_num"] = int(v)
 	}
 	if v, ok := req["expr"].(string); ok {
@@ -396,6 +428,13 @@ func (h *DeleteRuleHandler) handleUpdate(w http.ResponseWriter, r *http.Request,
 }
 
 func (h *DeleteRuleHandler) handleDelete(w http.ResponseWriter, r *http.Request, id uint) {
+	// §59.673 审计75 V-02：先查存在（原裸 Delete 对不存在 ID 静默成功且审计
+	// "success"——接口语义与实际状态脱节）+取 alias 供审计 detail。
+	var rule model.DeleteRule
+	if err := h.db.WithContext(r.Context()).First(&rule, id).Error; err != nil {
+		Error(w, http.StatusNotFound, 40400, "规则不存在")
+		return
+	}
 	if err := h.db.WithContext(r.Context()).Delete(&model.DeleteRule{}, id).Error; err != nil {
 		Error(w, http.StatusInternalServerError, 50000, "删除规则失败")
 		return
@@ -418,7 +457,7 @@ func (h *DeleteRuleHandler) handleDelete(w http.ResponseWriter, r *http.Request,
 		h.logger.Warn("strip deleted rule id from auto_publish_tasks failed",
 			zap.Uint("rule_id", id), zap.Error(berr))
 	}
-	auditLog(r, "delete_rule", "delete", "rule", fmt.Sprintf("%d", id), "", "success")
+	auditLog(r, "delete_rule", "delete", "rule", fmt.Sprintf("%d", id), rule.Alias, "success")
 	Success(w, nil)
 }
 
@@ -530,6 +569,10 @@ func (h *DeleteRuleHandler) handleTestRule(w http.ResponseWriter, r *http.Reques
 		}
 	}
 
+	// §59.673 审计75 V-01/V-04：规则测试审计（实时扫描型操作可追溯——
+	// 15s 超时+100 记录上限边界在实现内·频控由 writeLimitMW 承载）。
+	auditLog(r, "delete_rule", "test", "rule", fmt.Sprintf("%d", id), dr.Alias,
+		fmt.Sprintf("scanned=%d matched=%d", len(candidates), len(matched)))
 	Success(w, map[string]interface{}{
 		"matched":      matched,
 		"total":        len(matched),

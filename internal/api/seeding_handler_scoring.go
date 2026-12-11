@@ -174,6 +174,9 @@ func (h *SeedingHandler) handleDryrunAll(w http.ResponseWriter, r *http.Request)
 		totalEvaluated += count
 	}
 
+	// §59.673 审计75 V-01/V-03：dryrun 审计（实时评估型操作可追溯——全配置面）。
+	auditLog(r, "seeding", "dryrun", "client", "all",
+		fmt.Sprintf("configs=%d evaluated=%d", len(configs), totalEvaluated), "success")
 	Success(w, map[string]interface{}{
 		"candidates":  []interface{}{},
 		"total":       totalEvaluated,
@@ -203,6 +206,9 @@ func (h *SeedingHandler) handleDryrunBySub(w http.ResponseWriter, r *http.Reques
 		totalEvaluated += count
 	}
 
+	// §59.673 审计75 V-01/V-03：dryrun 审计（订阅过滤面）。
+	auditLog(r, "seeding", "dryrun", "subscription", subID,
+		fmt.Sprintf("configs=%d evaluated=%d", len(configs), totalEvaluated), "success")
 	Success(w, map[string]interface{}{
 		"subscriptionId": subID,
 		"candidates":     []interface{}{},

@@ -199,6 +199,8 @@ func (h *SeedingHandler) handleResumeRecord(w http.ResponseWriter, r *http.Reque
 	}
 
 	h.logger.Info("seeding record resumed", zap.String("id", idStr))
+	// §59.673 审计75 V-03：暂停/恢复审计（做种控制操作可追溯——操作者/对象/结果）。
+	auditLog(r, "seeding", "resume", "record", idStr, "manual_resume", "success")
 	Success(w, map[string]interface{}{"message": "已恢复"})
 }
 
@@ -220,6 +222,8 @@ func (h *SeedingHandler) handlePauseRecord(w http.ResponseWriter, r *http.Reques
 	}
 
 	h.logger.Info("seeding record paused", zap.String("id", idStr))
+	// §59.673 审计75 V-03：同上（pause 对偶）。
+	auditLog(r, "seeding", "pause", "record", idStr, "manual_pause", "success")
 	Success(w, map[string]interface{}{"message": "已暂停"})
 }
 

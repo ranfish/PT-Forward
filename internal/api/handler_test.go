@@ -8652,8 +8652,10 @@ func TestSeeding_UpdateRule_NotFound(t *testing.T) {
 func TestSeeding_DeleteRule_NotFound(t *testing.T) {
 	env := setupTestEnv(t)
 	w := env.doRequest("DELETE", "/api/v1/seeding/rules/9999", nil)
-	if w.Code != http.StatusOK {
-		t.Fatalf("delete non-existent should still return 200, got %d: %s", w.Code, w.Body.String())
+	// §59.673 审计75 V-02：删除不存在→404（原裸 Delete 静默成功——审计
+	// 定性缺陷·与 auto-publish/reseed 同款语义收敛）。
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("delete non-existent should return 404, got %d: %s", w.Code, w.Body.String())
 	}
 }
 
@@ -9083,8 +9085,9 @@ func TestDeleteRuleHandler_TestRule_NotFound(t *testing.T) {
 func TestSeeding_DeleteRule_Error(t *testing.T) {
 	env := setupTestEnv(t)
 	w := env.doRequest("DELETE", "/api/v1/seeding/rules/0", nil)
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200 for delete of non-existent, got %d: %s", w.Code, w.Body.String())
+	// §59.673 审计75 V-02：同上（0=不存在 ID→404）。
+	if w.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 for delete of non-existent, got %d: %s", w.Code, w.Body.String())
 	}
 }
 
