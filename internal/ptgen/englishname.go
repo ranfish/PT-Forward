@@ -223,6 +223,12 @@ func (p *Provider) QueryIMDbForEnglish(ctx context.Context, doubanURL string) (e
 			endpoint = strings.TrimSpace(endpointLine[:idx])
 			key = strings.TrimSpace(endpointLine[idx+1:])
 		}
+		// §59.677 附（复审 V-02 残留）：本路径复用公共 scheme 校验
+		// （parseEndpointLine 单点——原仅 queryEndpoint 校验·此路径自建
+		// 请求绕过。校验失败跳过该端点继续——本函数 continue 语义）。
+		if _, _, err := parseEndpointLine(endpointLine, p.apiKey); err != nil {
+			continue
+		}
 		if endpoint == "" || isCsptEndpoint(endpoint) {
 			continue // 财神无 IMDb 通道
 		}

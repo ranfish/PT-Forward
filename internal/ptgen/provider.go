@@ -1,14 +1,15 @@
 package ptgen
 
 import (
-	"strconv"
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -220,11 +221,15 @@ func (p *Provider) queryRemote(ctx context.Context, query string) (*model.PTGenR
 	}
 
 	var lastErr error
-	for _, endpoint := range endpoints {
-		result, err := p.queryEndpoint(ctx, endpoint, query)
+	for _, endpointLine := range endpoints {
+		result, err := p.queryEndpoint(ctx, endpointLine, query)
 		if err != nil {
+			// §59.677 附（复审泄漏①）：日志记净化值（原 endpoint 变量=
+			// 原始配置行含 |key——拆分在 queryEndpoint 内·调用方日志曾落
+			// 全值。探针实证「endpoint":"http://x|SECRET_KEY"」）。
+			clean, _, _ := parseEndpointLine(endpointLine, "")
 			p.logger.Debug("ptgen endpoint failed",
-				zap.String("endpoint", endpoint),
+				zap.String("endpoint", clean),
 				zap.Error(err),
 			)
 			lastErr = err
@@ -236,9 +241,12 @@ func (p *Provider) queryRemote(ctx context.Context, query string) (*model.PTGenR
 	return nil, ptgenError(ErrPTGenRemote, "all PTGen endpoints failed", lastErr)
 }
 
-func (p *Provider) queryEndpoint(ctx context.Context, endpointLine, query string) (*model.PTGenResult, error) {
-	endpoint := endpointLine
-	key := p.apiKey
+// parseEndpointLine §59.677 附（复审 V-02 残留+泄漏①③）：行内 key 拆分+
+// scheme 校验单点（queryEndpoint 与 QueryIMDbForEnglish 两消费路径共用）。
+// 返回净化 endpoint（日志安全——调用方日志/错误消息零 |key/userinfo 回填）。
+func parseEndpointLine(endpointLine, fallbackKey string) (endpoint, key string, vErr error) {
+	endpoint = endpointLine
+	key = fallbackKey
 	if idx := strings.Index(endpointLine, "|"); idx >= 0 {
 		endpoint = strings.TrimSpace(endpointLine[:idx])
 		key = strings.TrimSpace(endpointLine[idx+1:])
@@ -247,9 +255,31 @@ func (p *Provider) queryEndpoint(ctx context.Context, endpointLine, query string
 	// §59.677 审计79 V-02：endpoint scheme 校验（76 定案 A 口径——
 	// ValidateSafeURL=scheme+host+userinfo 拒绝〔78 观察①收口〕。私网
 	// 放行=PTGen 开源可自建；行内 key 经 | 拆分已剥离——校验作用于纯
-	// endpoint 零冲突。key 只入请求 header 不入日志/错误消息〔V-05 核查〕）。
+	// endpoint 零冲突）。
 	if err := middleware.ValidateSafeURL(endpoint); err != nil {
-		return nil, ptgenError(ErrPTGenEndpoint, fmt.Sprintf("endpoint %s 被安全策略拒绝: %v", endpoint, err), nil)
+		// §59.677 附（复审泄漏③）：错误消息不回填 endpoint 全值（userinfo
+		// 形态下=URL 内嵌凭据入日志）——ValidateSafeURL 自身的 err 已含
+		// 拒绝原因且不含 URL 值。
+		return "", "", fmt.Errorf("endpoint 被安全策略拒绝: %w", err)
+	}
+	return endpoint, key, nil
+}
+
+// sanitizeURLError79 §59.677 附（复审泄漏②）：url.Error 剥离 URL 部分
+// （URL 字符串可能携带 path 内凭据——cspt token 形态）。保留底层错误
+// （dial tcp/timeout——排障类别信息）。
+func sanitizeURLError79(err error) error {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return ue.Err
+	}
+	return err
+}
+
+func (p *Provider) queryEndpoint(ctx context.Context, endpointLine, query string) (*model.PTGenResult, error) {
+	endpoint, key, err := parseEndpointLine(endpointLine, p.apiKey)
+	if err != nil {
+		return nil, ptgenError(ErrPTGenEndpoint, err.Error(), nil)
 	}
 
 	if strings.Contains(endpoint, "doubaninfo") {
@@ -501,7 +531,10 @@ func (p *Provider) queryCspt(ctx context.Context, endpoint, token, query string)
 
 	resp, err := p.client.Do(req)
 	if err != nil {
-		return nil, ptgenError(ErrPTGenRemote, fmt.Sprintf("request %s", endpoint), err)
+		// §59.677 附（复审泄漏②）：url.Error 字符串含完整 URL（cspt 的
+		// path 携带 token）——经 AppError.Cause→zap.Error 全值落日志。
+		// 脱敏：cause 换底层错误（url.Error.Err=dial/timeout——无 URL）。
+		return nil, ptgenError(ErrPTGenRemote, "cspt request failed", sanitizeURLError79(err))
 	}
 	respBody, err := httpclient.ReadBody(resp)
 	httpclient.DrainBody(resp)

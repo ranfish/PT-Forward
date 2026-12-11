@@ -112,9 +112,32 @@ func TestPTGenAudit79_StaticAnchors(t *testing.T) {
 	}
 
 	provider := read("../../internal/ptgen/provider.go")
-	// V-02：queryEndpoint 消费点校验（拆分后纯 endpoint——行内 key 剥离）
+	// V-02：公共拆分校验单点（parseEndpointLine——queryEndpoint+englishname 双路径）
+	if !strings.Contains(provider, "func parseEndpointLine(") {
+		t.Error("V-02 附: parseEndpointLine 公共单点缺失（双消费路径复用）")
+	}
 	if !strings.Contains(provider, "middleware.ValidateSafeURL(endpoint)") {
-		t.Error("V-02: queryEndpoint 应校验 endpoint（拆分后）")
+		t.Error("V-02: parseEndpointLine 应校验 endpoint（拆分后）")
+	}
+	// V-02 附（复审泄漏①）：queryRemote 日志净化（clean 值——非原始行）
+	if !strings.Contains(provider, `zap.String("endpoint", clean)`) {
+		t.Error("V-02 附泄漏①: queryRemote 日志应记净化 endpoint（原 |key 全值）")
+	}
+	// V-02 附（复审泄漏②）：cspt 失败错误脱敏（底层错误——无 URL）
+	if !strings.Contains(provider, "sanitizeURLError79(err)") {
+		t.Error("V-02 附泄漏②: cspt 失败应 sanitizeURLError79（token-in-URL 脱敏）")
+	}
+	if !strings.Contains(provider, "return ue.Err") {
+		t.Error("V-02 附泄漏②: sanitizeURLError79 应剥离 URL（url.Error.Err）")
+	}
+	// V-02 附（复审泄漏③）：45002 消息不回填 endpoint 全值
+	if strings.Contains(provider, "endpoint %s 被安全策略拒绝") {
+		t.Error("V-02 附泄漏③: 拒绝消息不应回填 endpoint 全值（userinfo 入日志）")
+	}
+	// V-02 附（复审 V-02 残留）：englishname 复用校验
+	english := read("../../internal/ptgen/englishname.go")
+	if !strings.Contains(english, "parseEndpointLine(endpointLine, p.apiKey)") {
+		t.Error("V-02 附残留: QueryIMDbForEnglish 应复用 parseEndpointLine（第二条路径）")
 	}
 	// V-05：独立 key 兜底基建（ptgen_api_key 兜底 + 行内优先兼容形态）
 	if !strings.Contains(provider, "'ptgen_api_key'") {
