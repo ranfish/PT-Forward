@@ -91,6 +91,7 @@
 - **测试工具镜像禁入生产环境（2026-11-10 用户指令）**：Playwright/浏览器工具等测试镜像只在开发环境 29 拉取运行——29 容器 --network host 访问生产环境才是正确工作方式；生产环境（243/249/12/22/65 等）禁止 docker pull 测试工具镜像（243 曾有 17 个月前遗留 playwright 3.6GB 已清理）
 - **新增发布终态纪律（§59.546·v0.0.1544）**：新增 publish_result_records 终态 → 先在 `model/publish.go` 两常量登记（判断语义归属：List=记录在案口径含 existing / Skip=发布事实口径不含 existing——existing 不入 Skip 是用户定案〔保留推种选择权〕）→ 改锚测试 `publish_status_sets_test.go` 内容锁定 → 再 grep 消费面接线。**禁止任何查询点手写裸终态清单**（源码扫描锚 `TestNoBarePublishStatusList` 会拦：`"pushed", "pushed_existing"` 相邻指纹只许出现在常量定义处）。
 - **clients 表查询铁律（§59.251/v0.0.995 教训）**：按 UID 查下载器必须 `Where("id = ?", uid)`（uint 列）；`Where("name = ?", ...)` 仅限真名字场景——**uint 变量查 name 列=恒 miss 静默错**（isLocal/role 五处漏网实证，mock 测试不掩盖 DB 查询语义）。clients.id 带 AUTOINCREMENT 永不复用；悬空引用（rss 订阅/转移目标）由消费方失败处理容忍（§59.251 保留面定案）
+- **改代码禁用 python str.replace（§59.681 附二/附三·两连教训）**：`s.replace(old, new)` 未命中**零报错零警告**——文件原样写回·构建绿灯掩盖一切·「以为修了」直达假绿发版（1871 delete 分支漏+1872 三处 err.Error() 漏=两版返工实证；根因=replace 模板与实际代码字面量/缩进不匹配·凭 API 文档记忆写模板必错）。**必须用 edit 工具**（oldString 未命中=显式报错+最近行提示·错误即时暴露）；确需脚本批量改（几十处同名重构）时**逐处 `assert s.count(old) == 1` 锁命中数**后再 replace——模板必须从实际代码复制粘贴·禁止凭记忆书写。同型本质：工具零反馈下的假设成功（§59.26/§59.156/§59.159 第四型）。
 
 **历史详情**：§55-§59.161 全过程见 `docs/31-模块设计决策记录.md`（grep "§59.X" 定位章节）。
 
