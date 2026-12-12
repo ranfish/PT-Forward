@@ -692,10 +692,18 @@ func (w *AutoPublishWorker) updateStatus(rec *model.AutoPublishRecord, status, n
 	}
 	// §59.671 审计73 V-04：状态写入错误闭环（原 Updates 错误静默——记录
 	// 状态与真实执行结果漂移时不可发现。Warn 显性化·不改变流程语义）。
+	// §59.691（242 实证锁面五处之一）：锁忙重试一次（§59.653 fetch 链同款
+	// 200ms 退避——14:07 三连实证 updateStatus 5015ms 超时丢状态更新）。
+	// 重试成功=状态收敛；仍败保 Warn（rec 内存态与 DB 暂漂移——下一轮
+	// worker Find 重读自愈+§59.689 失败行落库丢失场景由 recoverPending
+	// 重启兜底——重试把丢失窗从「常态」压到「重试也锁的极端窗」）。
 	if err := w.db.Model(&model.AutoPublishRecord{}).Where("id = ?", rec.ID).Updates(updates).Error; err != nil {
-		if w.logger != nil {
-			w.logger.Warn("auto-publish: updateStatus failed",
-				zap.Uint("record_id", rec.ID), zap.String("status", status), zap.Error(err))
+		time.Sleep(200 * time.Millisecond)
+		if rerr := w.db.Model(&model.AutoPublishRecord{}).Where("id = ?", rec.ID).Updates(updates).Error; rerr != nil {
+			if w.logger != nil {
+				w.logger.Warn("auto-publish: updateStatus failed (retry exhausted)",
+					zap.Uint("record_id", rec.ID), zap.String("status", status), zap.Error(rerr))
+			}
 		}
 	}
 }
