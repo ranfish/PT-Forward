@@ -22,11 +22,12 @@ export interface PublishFormConfig {
 
 export interface FormConfigDiffItem {
   domain: string
-  kind: 'matched' | 'changed' | 'added' | 'removed'
+  kind: 'matched' | 'changed' | 'added' | 'removed' | 'renamed' | 'keys_drift' // §59.690: keys_drift 键层提示（renamed 系 §59.378 后端既有·类型补全）
   label: string
   current_value?: string
   draft_value?: string
   current_keys?: string[]
+  draft_keys?: string[] // §59.690: drift/changed/renamed 项的词条库侧键
   auto_false?: boolean
   field_rename?: string
 }

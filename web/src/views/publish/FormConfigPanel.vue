@@ -69,7 +69,7 @@
     <!-- diff 三分类 -->
     <div v-if="diffs" class="card diff-card full">
       <h3>③ Diff 确认<span v-if="diffs.length" class="badge">{{ diffs.length }}</span></h3>
-      <p class="hint">matched 已自动校准不显示；added=待标注（standard_keys 空）；changed=改版/语义错位信号</p>
+      <p class="hint">matched 已自动校准不显示；added=待标注（standard_keys 空）；changed=改版/语义错位信号；keys_drift=键层分歧（§59.690 提示性·不影响落库继承）</p>
       <table v-if="diffs.length" class="diff-table">
         <thead>
           <tr><th>域</th><th>类型</th><th>Label</th><th>现值</th><th>新值</th><th>语义</th></tr>
@@ -85,11 +85,18 @@
               <span v-if="d.current_keys?.length">{{ d.current_keys.join(', ') }}</span>
               <span v-else-if="d.kind === 'added'" class="warn">待标注</span>
               <span v-else>—</span>
+              <!-- §59.690: drift 两文案（cv 空=弱提示「有意留空请确认」/非空=强提示「键错位」） -->
+              <span v-if="d.kind === 'keys_drift'" class="drift-advice">
+                <template v-if="d.current_keys?.length">→ 词条库建议 {{ d.draft_keys?.join(', ') }}（配置错位）</template>
+                <template v-else>→ 词条库建议 {{ d.draft_keys?.join(', ') }}（未配置键——请确认是否有意留空〔站方专属标签〕）</template>
+              </span>
               <span v-if="d.auto_false" class="badge auto">auto:false</span>
             </td>
           </tr>
         </tbody>
       </table>
+      <!-- §59.690: drift-only 特殊态（label/value 全对齐·仅键层提示） -->
+      <p v-else-if="driftOnly" class="ok">✓ 站方表单对齐（label/value 层零差异）——键层 {{ diffs.length }} 条分歧提示（§59.690 提示性·不阻塞归零）</p>
       <p v-else class="ok">✓ 全部匹配（基线校准通过——无变化无新增）</p>
       <button v-if="diffs.length >= 0 && merged" class="btn primary" @click="doApply">
         ④ 确认落库（{{ mergedSummary }}）
@@ -223,8 +230,11 @@ const mergedSummary = computed(() => {
 })
 
 function kindLabel(k: string) {
-  return { changed: '改版/错位', added: '新增', removed: '删除', renamed: '文案微调' }[k] ?? k
+  return { changed: '改版/错位', added: '新增', removed: '删除', renamed: '文案微调', keys_drift: '键分歧' }[k] ?? k
 }
+
+// §59.690: drift-only 判定（全部 diff 项都是键层提示——label/value 零差异）
+const driftOnly = computed(() => (diffs.value?.length ?? 0) > 0 && diffs.value!.every((d) => d.kind === 'keys_drift'))
 </script>
 
 <style scoped>
@@ -244,12 +254,15 @@ function kindLabel(k: string) {
 .diff-card table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .diff-card th, .diff-card td { border: 1px solid #eee; padding: 4px 8px; text-align: left; }
 .diff-card td small { color: #888; display: block; }
+tr.keys_drift td { background: #fffde7; } /* §59.690: 键层提示黄白底 */
 tr.changed td { background: #fff8e1; }
 tr.renamed td { background: #f3f9ff; }
 tr.added td { background: #e8f5e9; }
 tr.removed td { background: #fbe9e7; }
 .kind { font-weight: 600; }
 .kind.changed { color: #f57f17; }
+.kind.keys_drift { color: #b08800; } /* §59.690 */
+.drift-advice { display: block; color: #b08800; font-size: 11px; margin-top: 2px; }
 .kind.renamed { color: #1565c0; }
 .kind.added { color: #2e7d32; }
 .kind.removed { color: #c62828; }

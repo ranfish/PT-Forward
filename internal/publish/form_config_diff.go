@@ -465,22 +465,44 @@ func MergeDraftWithCurrent(current, draft *model.PublishFormConfig) (*model.Publ
 				mergedVals = append(mergedVals, inherited)
 				draftValueSeen[dv.Value] = true
 				if cv.Value == dv.Value {
-					continue // matched——匹配项不进 diff（噪音抑制）
+					// §59.690: matched 路径键漂移检测（merged 继承不变·
+					// 纯提示——191 类键错在此显形〔label/value 对 HTML 全
+					// matched 但键∉词条库认知〕）。cv 空走弱提示文案
+					//（前端两文案）。
+					if keysDrift(cv.StandardKeys, dv.StandardKeys) {
+						diffs = append(diffs, FormConfigDiffItem{
+							Domain: domain, Kind: "keys_drift", Label: dv.Label,
+							CurrentValue: cv.Value, DraftValue: dv.Value,
+							CurrentKeys: cv.StandardKeys, DraftKeys: dv.StandardKeys,
+						})
+					}
+					continue // matched——匹配项不进 diff（噪音抑制·drift 独立通道）
 				}
 				diffs = append(diffs, FormConfigDiffItem{ // changed：label 同 value 异（语义错位信号）
 					Domain: domain, Kind: "changed", Label: dv.Label,
 					CurrentValue: cv.Value, DraftValue: dv.Value,
 					CurrentKeys: cv.StandardKeys,
+					DraftKeys: dv.StandardKeys, // §59.690: 顺带补全（键视角信息完备·不双信号）
 				})
 			} else if cv, ok := curByValue[dv.Value]; ok {
 				// 第二级：value 命中（站方 label 文案微调）——keys/Auto 继承
 				inherited := model.FormValueMapping{Label: dv.Label, Value: dv.Value, StandardKeys: cv.StandardKeys, Auto: cv.Auto}
 				mergedVals = append(mergedVals, inherited)
 				draftValueSeen[dv.Value] = true
+				// §59.690: 第二级同款键漂移检测（label 微调场景键盲区
+				// 同在——两级都继承 cv 键）。
+				if keysDrift(cv.StandardKeys, dv.StandardKeys) {
+					diffs = append(diffs, FormConfigDiffItem{
+						Domain: domain, Kind: "keys_drift", Label: cv.Label + " → " + dv.Label,
+						CurrentValue: cv.Value, DraftValue: dv.Value,
+						CurrentKeys: cv.StandardKeys, DraftKeys: dv.StandardKeys,
+					})
+				}
 				diffs = append(diffs, FormConfigDiffItem{
 					Domain: domain, Kind: "renamed", Label: cv.Label + " → " + dv.Label,
 					CurrentValue: cv.Value, DraftValue: dv.Value,
 					CurrentKeys: cv.StandardKeys,
+					DraftKeys: dv.StandardKeys, // §59.690: 顺带补全
 				})
 			} else {
 				// 真 新增选项：draft 松查 keys 过分叉族校验（extended 侧
@@ -533,6 +555,9 @@ func indexByLabel(vals []model.FormValueMapping) map[string]model.FormValueMappi
 
 // domainToCategory §59.164: FormFields 域 → standard_keys 词表 category
 // （parse 词条补 StandardKeys 用）。
+// §59.690 补 source→medium：source 域键体系复用 medium 词条
+// （§59.664 定案——家园/二师兄/海豹 source 值集键=medium.xxx——
+// parse 补键+drift 检测天然覆盖 source 键验证〔§59.682 案正向需求〕）。
 var domainToCategory = map[string]string{
 	model.FieldDomainType:       "type",
 	model.FieldDomainMedium:     "medium",
@@ -541,6 +566,38 @@ var domainToCategory = map[string]string{
 	model.FieldDomainStandard:   "resolution",
 	model.FieldDomainTeam:       "team",
 	model.FieldDomainTags:       "tag",
+	model.FieldDomainSource:     "medium", // §59.690: 键复用 medium 词条
+}
+
+// keysDrift §59.690: 键漂移判定（「draft 反查键 ∈ current 键集」语义）。
+// dv 用原始反查键（不经 pairDivergentKeys——drift 语义纯=词条库认知）：
+//   dv 反查空      → 不报（无权威可比·特化 label 零噪音）
+//   cv 键集空      → 报（弱提示——修道院该补/优堡 §59.664 有意摘键
+//                    〔机器不可分·前端两文案区分〕）
+//   dv 键 ∉ cv 键集 → 报（强提示——键错位〔191 类：青蛙 tag.remux 挂
+//                    HDR 槽·反查 tag.hdr10 ∉ 当场显形〕）
+//   dv 键 ∈ cv 键集 → 不报（复合键覆盖单键认知=健康——HDR 双键
+//                    [tag.hdr10,tag.hdr10_plus] 覆盖反查单键零假警报）
+func keysDrift(cvKeys, dvKeys []string) bool {
+	if len(dvKeys) == 0 {
+		return false
+	}
+	if len(cvKeys) == 0 {
+		return true
+	}
+	for _, dk := range dvKeys {
+		found := false
+		for _, ck := range cvKeys {
+			if dk == ck {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return true
+		}
+	}
+	return false
 }
 
 // fieldNameModeSuffix §59.388: 提取字段名的模式后缀（"audiocodec_sel[8]"→8；
