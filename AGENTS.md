@@ -45,7 +45,7 @@
 
 > **已销案索引**：仓库安全专项九刀（2026-11-18·全案见 docs/31 grep「§仓库安全」）；代码质量审计 01-49（2026-12-03·00-总索引见 docs/代码质量审计/·证据 evidence/）；审计 50-61 十二篇（2026-12-04·docs/31）。
 
-**版本**：v0.0.1883（§59.692 刀1——小组禁转两维架构：109+CatEDU=110 组全局劣质黑名单→default_rules.json+定向 5 站 banned_groups〔瓷器迁移 exact=[HDArea,EPiC]+A 类 4 站〕+文案去出处化+ExtractGroupName 统一 17 处+HDRoute B 补；刀 2 待实施：审核门+checker 匹配改造+辅种门）。
+**版本**：v0.0.1884（§59.692 刀2毕——小组禁转两维架构全案收官：审核门〔盖章两入口+force 硬门〕+物化 group_banned 态〔classify+前端 STATUS_META+筛选桶〕+checker 匹配改造〔Contains→组名提取+EqualFold 后缀语义〕+辅种门〔matchAtSite 消费 complianceChecker〕——两刀合计 109 全局四层拦截+定向三消费点+HDRoute B 补+文案+ExtractGroupName 统一；54 包全量回归绿）。
 
 **主线状态一句话**：代码质量审计 01-85 **全案闭环**（整改+独立复审双闭合·2026-12-12 收官）；NP 62 站适配收官（§59.450）；辅种覆盖六刀/发布链四维治理/音乐发布链均建成（docs/31 索引）。
 
