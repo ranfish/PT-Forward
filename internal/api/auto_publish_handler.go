@@ -349,13 +349,19 @@ func (h *AutoPublishHandler) handleRetryRecord(w http.ResponseWriter, r *http.Re
 	oldStatus := rec.Status
 	if err := h.db.WithContext(r.Context()).Model(&rec).
 		Updates(map[string]interface{}{
-			"status":     "waiting_artifacts",
-			"updated_at": time.Now(),
+			"status": "waiting_artifacts",
+			// §59.689：人工重试=新周期——清零双计数（retry_count+waiting_rounds：
+			// 人工介入后自动额度重新起算·瞬态自愈额度同步重置。用户意志
+			// 覆盖策略：人工重试不套站级过滤〔浓度升了/换账号了用户自判〕）。
+			"retry_count":    0,
+			"waiting_rounds": 0,
+			"updated_at":     time.Now(),
 		}).Error; err != nil {
 		Error(w, http.StatusInternalServerError, 50000, "重试失败")
 		return
 	}
 	auditLog(r, "auto_publish", "retry", "record", fmt.Sprintf("%d", id),
-		fmt.Sprintf("status %s→waiting_artifacts", oldStatus), "success")
+		fmt.Sprintf("status %s→waiting_artifacts（双计数清零 retry=%d rounds=%d）",
+			oldStatus, rec.RetryCount, rec.WaitingRounds), "success")
 	Success(w, map[string]interface{}{"message": "已重置·worker 复查轮将重新处理"})
 }

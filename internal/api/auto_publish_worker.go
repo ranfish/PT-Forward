@@ -279,6 +279,11 @@ func (w *AutoPublishWorker) runOnce(ctx context.Context) {
 		}
 		w.processTask(ctx, &tasks[i])
 	}
+
+	// R. §59.689 重试段（排轮尾——新簇〔B 段〕永远先处理·重试只吃轮的
+	// 剩余时间）：回置式——筛选可重试 failed → 回置 waiting+计数+1
+	//（熔断 ≤2/轮·下轮 A 段消费重走全链）。
+	w.dispatchAutoRetries(ctx)
 }
 
 // recoverPending 17：重启恢复——非终态行（discovered/fetching/waiting/
@@ -412,6 +417,20 @@ func (w *AutoPublishWorker) fetchAndRoute(ctx context.Context, rec *model.AutoPu
 			// 防登记表簇键 hit 拦死瞬态簇）。
 			// §59.671 审计73 V-03：reason code 前缀规范化（busy_deferred/
 			// transient_fetch/missing_async——统计可 LIKE·UI 可读·状态机零改动）。
+			// §59.689：瞬态自愈计数（waiting_rounds 唯一计数点——堵现状
+			// 无限自愈·20 次封顶；满后不再回 waiting 转 failed——R 段 3 次
+			// 快速失败封顶·总尝试 ≤23 无死循环）。
+			if rec.WaitingRounds >= maxWaitingRounds {
+				w.updateStatus(rec, "failed", fmt.Sprintf(
+					"瞬态自愈已 %d 次未成功: %s", maxWaitingRounds, err.Error()))
+				return
+			}
+			rec.WaitingRounds++
+			if err2 := w.db.Model(&model.AutoPublishRecord{}).Where("id = ?", rec.ID).
+				Update("waiting_rounds", rec.WaitingRounds).Error; err2 == nil {
+				// 计数落库成功才回 waiting（失败保 failed 语义由 updateStatus 分流——
+				// 极端形态：计数丢失=多一轮自愈·无害方向）
+			}
 			w.updateStatus(rec, "waiting_artifacts", "transient_fetch: "+err.Error())
 		} else {
 			// 结构性失败：烙印已落（§59.578）→ classify 会给 unsupported → 走 route。
@@ -530,12 +549,21 @@ func (w *AutoPublishWorker) publishCluster(ctx context.Context, rec *model.AutoP
 	// disabled：站未启用发布配置。
 	disabledSites := w.disabledSites(ctx, targetSites)
 
+	// §59.689 站级过滤：重试轮（retry_count>0）目标站收缩——上次不可
+	// 重试失败的站跳过（策略层——防 3 次打扰不可重试站）。covered 置灰
+	// 由下方预判层（⑯a 客观判据）处理·本过滤只管策略层。
+	targetSites = filterRetryTargetSites(rec, targetSites)
+
 	var wg sync.WaitGroup
+	// §59.689 siteOutcome 加 reason——簇终态分流（failed 聚合透传文案）
+	// 的数据源（res.Message/panic 文案）。
 	type siteOutcome struct {
 		site   string
 		status string
+		reason string
 	}
 	outcomes := make([]siteOutcome, len(targetSites))
+	intervalDeferred := false // §59.689 interval 顺延标记（空目标分流）
 	batchCtx, cancel := context.WithTimeout(context.Background(), autoPublishBatchTimeout)
 	defer cancel()
 
@@ -545,21 +573,32 @@ func (w *AutoPublishWorker) publishCluster(ctx context.Context, rec *model.AutoP
 		case bannedSites[site]:
 			recordSiteDetail(w.db, rec, autoPublishSiteDetail{Site: site, Status: "skipped_banned_group",
 				Reason: fmt.Sprintf("小组 %s 黑名单", bannedGroup)}, w.logger)
-			outcomes[i] = siteOutcome{site, "skipped_banned_group"}
+			outcomes[i] = siteOutcome{site, "skipped_banned_group", ""}
 			continue
 		case w.exclusionBlocked(batchCtx, meta, site):
 			recordSiteDetail(w.db, rec, autoPublishSiteDetail{Site: site, Status: "skipped_exclusion"}, w.logger)
-			outcomes[i] = siteOutcome{site, "skipped_exclusion"}
+			outcomes[i] = siteOutcome{site, "skipped_exclusion", ""}
 			continue
 		case covered[site]:
 			recordSiteDetail(w.db, rec, autoPublishSiteDetail{Site: site, Status: "skipped_covered",
 				Reason: "已有（三面：做种/缓存/发布史）"}, w.logger)
-			outcomes[i] = siteOutcome{site, "skipped_covered"}
+			outcomes[i] = siteOutcome{site, "skipped_covered", ""}
 			continue
 		case disabledSites[site]:
 			recordSiteDetail(w.db, rec, autoPublishSiteDetail{Site: site, Status: "skipped_disabled",
 				Reason: "站未启用发布配置"}, w.logger)
-			outcomes[i] = siteOutcome{site, "skipped_disabled"}
+			outcomes[i] = siteOutcome{site, "skipped_disabled", ""}
+			continue
+		}
+		// §59.689 interval 门：站点配置间隔（手动/自动链直接使用·唯一源）
+		// +该站最近任何状态发布记录距今 <间隔 → 本轮跳过（跳过式·
+		// 顺延回 waiting 零计数——间隔等待≠失败尝试）。与重试洪流天然
+		// 削峰互动（站 X 的 N 失败簇重试=串行消化 interval×N）。
+		if w.siteIntervalBlocked(batchCtx, site) {
+			recordSiteDetail(w.db, rec, autoPublishSiteDetail{Site: site, Status: "deferred_interval",
+				Reason: "发布间隔未到（站点配置·下轮再查）"}, w.logger)
+			outcomes[i] = siteOutcome{site, "deferred_interval", ""}
+			intervalDeferred = true
 			continue
 		}
 
@@ -569,7 +608,7 @@ func (w *AutoPublishWorker) publishCluster(ctx context.Context, rec *model.AutoP
 			defer wg.Done()
 			defer func() {
 				if r := recover(); r != nil {
-					outcomes[idx] = siteOutcome{siteName, "failed"}
+					outcomes[idx] = siteOutcome{siteName, "failed", fmt.Sprintf("panic: %v", r)}
 					recordSiteDetail(w.db, rec, autoPublishSiteDetail{Site: siteName, Status: "failed",
 						Reason: fmt.Sprintf("panic: %v", r)}, w.logger)
 				}
@@ -578,7 +617,7 @@ func (w *AutoPublishWorker) publishCluster(ctx context.Context, rec *model.AutoP
 			if pf := w.h.preflightSite(batchCtx, siteName); pf != nil && !pf.Allowed {
 				recordSiteDetail(w.db, rec, autoPublishSiteDetail{Site: siteName, Status: "preflight_blocked",
 					Reason: pf.Reason}, w.logger)
-				outcomes[idx] = siteOutcome{siteName, "preflight_blocked"}
+				outcomes[idx] = siteOutcome{siteName, "preflight_blocked", ""}
 				return
 			}
 			res := w.h.executor.Execute(batchCtx, publish.ExecuteInput{
@@ -588,11 +627,35 @@ func (w *AutoPublishWorker) publishCluster(ctx context.Context, rec *model.AutoP
 			})
 			recordSiteDetail(w.db, rec, autoPublishSiteDetail{Site: siteName, Status: res.Status,
 				Reason: res.Message}, w.logger)
-			outcomes[idx] = siteOutcome{siteName, res.Status}
+			outcomes[idx] = siteOutcome{siteName, res.Status, res.Message}
 		}(i, site)
 	}
 	wg.Wait()
 
+	// §59.689 簇终态分流（原恒 done——发布失败簇不进 failed 池的查证
+	// 发现改造）：任一站 failed → 簇 failed+聚合透传文案（分类器输入·
+	// updateStatus 前置判定 retryable）；否则 done（全成功/全跳过/混合
+	// 无失败）。聚合文案=「站 X: 失败原文；…」（Contains 任一命中=簇
+	// 可重试）。
+	failureParts := []string{}
+	hasFailed := false
+	for _, o := range outcomes {
+		if o.status == "failed" {
+			hasFailed = true
+			failureParts = append(failureParts, o.site+": "+o.reason)
+		}
+	}
+	if hasFailed {
+		w.updateStatus(rec, "failed", strings.Join(failureParts, "；"))
+		return
+	}
+	// §59.689 空目标集形态：站级过滤后无站可发（全 covered/全间隔顺延/
+	// 全过滤）——interval 顺延回 waiting 零计数（下轮重查门）；纯过滤
+	// 形态转 done（站级失败留档——「能发的都发完了」终态）。
+	if intervalDeferred {
+		w.updateStatus(rec, "waiting_artifacts", "deferred_interval: 全站间隔未到·下轮再查")
+		return
+	}
 	// 簇行 done（零成败汇总——站级事实在 ResultRecord+detail）。
 	w.updateStatus(rec, "done", "")
 }
@@ -605,6 +668,16 @@ func (w *AutoPublishWorker) updateStatus(rec *model.AutoPublishRecord, status, n
 	}
 	rec.Status = status
 	updates := map[string]interface{}{"status": status, "updated_at": time.Now()}
+	// §59.689：failed 落库前置判定 retryable（白名单分类器·簇级=聚合
+	// 文案任一站可重试）——R 段 SQL 直筛的数据根基。非 failed 状态不动。
+	if status == "failed" {
+		r := 0
+		if isRetryablePublishFailure(note) {
+			r = 1
+		}
+		updates["retryable"] = r
+		rec.Retryable = r
+	}
 	if note != "" && status != "done" && status != "publishing" {
 		// 备注性 note 落 detail 简单形态（waiting/failed 原因可溯）。
 		details := []autoPublishSiteDetail{}

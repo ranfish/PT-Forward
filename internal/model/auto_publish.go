@@ -55,6 +55,11 @@ type AutoPublishRecord struct {
 	// skipped_banned_group|skipped_disabled；LocalAudit advisory WARN
 	// 存此（持久可溯）；瞬态失败原因记此（waiting 复查参考）。
 	Detail string `json:"detail" gorm:"type:text"`
+
+	// §59.689 失败自动重试三层计数（migration204）：
+	RetryCount    int `json:"retry_count" gorm:"not null;default:0"`     // failed 后自动重试次数（3 次封顶·人工重试清零）
+	WaitingRounds int `json:"waiting_rounds" gorm:"not null;default:0"` // 瞬态自愈次数（20 次封顶·唯一计数点=瞬态分支）
+	Retryable     int `json:"retryable" gorm:"not null;default:0"`      // 前置判定持久化（failed 落库时分类器判定·簇级=任一站可重试）
 }
 
 func (AutoPublishRecord) TableName() string { return "auto_publish_records" }

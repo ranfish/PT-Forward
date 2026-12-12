@@ -99,7 +99,9 @@
             <a-tooltip :title="record.name"><span style="font-size: 12px">{{ record.name.slice(0, 40) }}</span></a-tooltip>
           </template>
           <template v-else-if="column.key === 'status'">
-            <a-tag :color="statusColor(record.status)" size="small">{{ statusLabel(record.status) }}</a-tag>
+            <a-tag :color="statusColor(record.status)" size="small">
+              {{ statusLabel(record.status) }}<template v-if="record.retry_count > 0"> · 重试 {{ record.retry_count }}/3</template>
+            </a-tag>
           </template>
           <template v-else-if="column.key === 'detail'">
             <a-space :size="4" v-if="siteDetailSummary(record.detail).total > 0">
@@ -407,6 +409,7 @@ function statusColor(status: string): string {
     pushed: 'green', existing: 'blue', pushed_existing: 'green',
     skipped_covered: 'default', skipped_exclusion: 'orange', skipped_banned_group: 'volcano',
     skipped_disabled: 'default', preflight_blocked: 'orange', banned_group: 'volcano',
+    deferred_interval: 'blue', // §59.689 间隔顺延（站点配置·下轮再查）
   }
   return map[status] || 'default'
 }

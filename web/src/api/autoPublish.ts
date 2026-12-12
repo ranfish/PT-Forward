@@ -32,6 +32,7 @@ export interface AutoPublishRecord {
   info_hash: string
   status: string
   detail: string // JSON [{site,status,reason}]
+  retry_count?: number // §59.689 自动重试计数（0=未重试）
 }
 
 export const autoPublishApi = {
