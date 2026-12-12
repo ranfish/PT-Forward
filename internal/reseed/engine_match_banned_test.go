@@ -44,9 +44,9 @@ func TestMatchAtSite_BannedGroupFiltered(t *testing.T) {
 
 	// 精确命中（大小写不敏感）
 	e2, logs2 := newEngine()
-	src2 := sourceTorrent{InfoHash: "h2", SiteName: "源头站", Name: "Show.S01.720p.WEB-DL.x264-seehd"}
+	src2 := sourceTorrent{InfoHash: "h2", SiteName: "源头站", Name: "Show.S01.720p.WEB-DL.x264-hdarea"}
 	if c := e2.matchAtSite(mc, src2, siteInfo); c != nil {
-		t.Errorf("seehd（大小写不敏感）应被过滤·实得 %+v", c)
+		t.Errorf("HDArea（大小写不敏感）应被过滤·实得 %+v", c)
 	}
 	found2 := false
 	for _, l := range logs2.All() {
