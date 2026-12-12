@@ -99,7 +99,13 @@ func (h *OrphanHandler) handleScan(w http.ResponseWriter, r *http.Request) {
 
 	res, err := h.scanner.ScanWithSkip(ctx)
 	if err != nil {
-		Error(w, http.StatusInternalServerError, 50001, "扫描失败: "+err.Error())
+		// §59.687（84 篇复审残留）：扫描错误收敛（err.Error() 含本地
+		// 路径/目录细节——与删除/网络错误收敛口径一致〔82 篇同型〕）。
+		if h.logger != nil {
+			h.logger.Warn("orphan scan failed", zap.Error(err))
+		}
+		auditLog(r, "orphan", "scan", "directory", "", "", "fail")
+		Error(w, http.StatusInternalServerError, 50001, "扫描失败，请查看服务端日志")
 		return
 	}
 	orphans := res.Orphans
@@ -258,8 +264,14 @@ func (h *OrphanHandler) handleIgnore(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	h.db.WithContext(r.Context()).Where("key = ? AND value = ?", "orphan_ignored_path", req.Path).
-		FirstOrCreate(&setting.Setting{Key: "orphan_ignored_path", Value: req.Path})
+	if err := h.db.WithContext(r.Context()).Where("key = ? AND value = ?", "orphan_ignored_path", req.Path).
+		FirstOrCreate(&setting.Setting{Key: "orphan_ignored_path", Value: req.Path}).Error; err != nil {
+		// §59.687（84 篇复审残留）：DB 成败分流（原失败静默+审计恒记
+		// success——假成功面）。
+		auditLog(r, "orphan", "ignore", "path", req.Path, "", "fail")
+		Error(w, http.StatusInternalServerError, 50001, "保存忽略路径失败")
+		return
+	}
 
 	// §59.685 审计84 V-01：忽略动作入审计
 	auditLog(r, "orphan", "ignore", "path", req.Path, "", "success")
@@ -335,6 +347,17 @@ func (h *OrphanHandler) handleDelete(w http.ResponseWriter, r *http.Request) {
 	info, err := os.Stat(req.Path)
 	if err != nil {
 		Error(w, http.StatusNotFound, 40400, "路径不存在")
+		return
+	}
+
+	// §59.687（84 篇复审残留）：磁盘实时 size 二次指纹（缓存扫描值已比对
+	// ——此处对删除时刻的磁盘实际值再比对·堵「扫描后文件被替换」窗口；
+	// 目录按扫描口径恒 0 跳过。同大小替换仍不可分〔需 mtime 强化·留观察〕）。
+	if !info.IsDir() && info.Size() != req.Size {
+		auditLog(r, "orphan", "delete", "file", req.Path,
+			fmt.Sprintf("磁盘实时大小不匹配 disk=%d req=%d", info.Size(), req.Size), "fail")
+		Error(w, http.StatusBadRequest, 40001,
+			fmt.Sprintf("磁盘文件大小已变化（当前 %d），目标可能被替换，请重新扫描后再删", info.Size()))
 		return
 	}
 
@@ -420,7 +443,12 @@ func (h *OrphanHandler) handleUnignore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.db.WithContext(r.Context()).Where("key = ? AND value = ?", "orphan_ignored_path", path).Delete(&setting.Setting{})
+	if err := h.db.WithContext(r.Context()).Where("key = ? AND value = ?", "orphan_ignored_path", path).Delete(&setting.Setting{}).Error; err != nil {
+		// §59.687（84 篇复审残留）：DB 成败分流（原失败静默+审计恒记 success）。
+		auditLog(r, "orphan", "unignore", "path", path, "", "fail")
+		Error(w, http.StatusInternalServerError, 50001, "取消忽略失败")
+		return
+	}
 	// §59.685 审计84 V-01：取消忽略入审计
 	auditLog(r, "orphan", "unignore", "path", path, "", "success")
 	Success(w, map[string]interface{}{"unignored": true})
@@ -473,7 +501,13 @@ func (h *OrphanHandler) handleAddScanConfig(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if !cfg.Enabled && req.Enabled {
-		h.db.WithContext(r.Context()).Model(&cfg).Update("enabled", true)
+		// §59.687（84 篇复审残留）：enabled 更新补错误检查（原静默失败）
+		if err := h.db.WithContext(r.Context()).Model(&cfg).Update("enabled", true).Error; err != nil {
+			auditLog(r, "orphan", "add_scan_config", "path", req.ScanPath,
+				fmt.Sprintf("client=%d enabled 更新失败", req.ClientUID), "fail")
+			Error(w, http.StatusInternalServerError, 50001, "启用扫描配置失败")
+			return
+		}
 	}
 	// §59.685 审计84 V-01/V-03：扫描配置新增入审计
 	auditLog(r, "orphan", "add_scan_config", "path", req.ScanPath,
@@ -492,7 +526,12 @@ func (h *OrphanHandler) handleDeleteScanConfig(w http.ResponseWriter, r *http.Re
 		Error(w, http.StatusBadRequest, 40001, "无效的 id")
 		return
 	}
-	h.db.WithContext(r.Context()).Delete(&model.OrphanScanConfig{}, id)
+	if err := h.db.WithContext(r.Context()).Delete(&model.OrphanScanConfig{}, id).Error; err != nil {
+		// §59.687（84 篇复审残留）：DB 成败分流（原失败静默+审计恒记 success）。
+		auditLog(r, "orphan", "delete_scan_config", "config", idStr, "", "fail")
+		Error(w, http.StatusInternalServerError, 50001, "删除扫描配置失败")
+		return
+	}
 	// §59.685 审计84 V-01：扫描配置删除入审计
 	auditLog(r, "orphan", "delete_scan_config", "config", idStr, "", "success")
 	Success(w, map[string]interface{}{"deleted": true})

@@ -73,6 +73,25 @@ func TestOrphanDelete_GateAnchors(t *testing.T) {
 		t.Errorf("response should include is_dir summary: %s", w.Body.String())
 	}
 
+	// ⑧ §59.687 磁盘实时 size 漂移（缓存值匹配但磁盘文件被替换成不同
+	// 大小——扫描后替换窗口）：缓存 5/请求 5 通过一层·磁盘实际 8 → 400
+	reFile, err := os.CreateTemp(t.TempDir(), "orphan-anchor2-*.bin")
+	if err != nil {
+		t.Fatalf("temp file2: %v", err)
+	}
+	if _, err := reFile.WriteString("replaced!"); err != nil { // 8 字节
+		t.Fatalf("write2: %v", err)
+	}
+	reFile.Close()
+	setResults(orphan.Entry{Path: reFile.Name(), Name: "anchor-2", Size: 5, IsDir: false})
+	w = doDelete(`{"path":` + jsonStr(reFile.Name()) + `,"password":"TestP@ss1","size":5}`)
+	if w.Code != http.StatusBadRequest {
+		t.Errorf("disk size drift: expected 400, got %d: %s", w.Code, w.Body.String())
+	}
+	if _, err := os.Stat(reFile.Name()); err != nil {
+		t.Errorf("drifted file must not be deleted: %v", err)
+	}
+
 	// ④ 目录 recursive=false → 400（RemoveAll 显式确认锚）
 	setResults(dirEntry)
 	w = doDelete(`{"path":` + jsonStr(dirEntry.Path) + `,"password":"TestP@ss1","size":0}`)
