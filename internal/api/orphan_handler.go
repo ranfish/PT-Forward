@@ -2,8 +2,10 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -112,6 +114,10 @@ func (h *OrphanHandler) handleScan(w http.ResponseWriter, r *http.Request) {
 	h.scannedAt = scannedAt
 	h.mu.Unlock()
 
+	// §59.685 审计84 V-01：扫描动作入审计（孤儿数+跳过路径数）
+	auditLog(r, "orphan", "scan", "directory", "",
+		fmt.Sprintf("orphans=%d skipped=%d", len(orphans), len(res.SkippedPaths)), "success")
+
 	Success(w, map[string]interface{}{
 		"orphans":       orphans,
 		"count":         len(orphans),
@@ -167,6 +173,12 @@ func (h *OrphanHandler) handleRecover(w http.ResponseWriter, r *http.Request) {
 
 	taskID := h.recoverSeq.Add(1)
 	h.recoverStore.Store(taskID, &orphan.RecoverResult{Orphan: target, Message: "searching..."})
+
+	// §59.685 审计84 V-04：恢复触发入审计（终态已有 §59.196 附二日志闭环·
+	// 瞬时任务设计=§59.568 刀1 定案 Background 5min 批量后台类——
+	// 持久化定性不做·单用户面板 10min 轮询窗+日志为终态权威）
+	auditLog(r, "orphan", "recover", "orphan", target.Path,
+		fmt.Sprintf("task=%d client=%d size=%d", taskID, req.ClientUID, target.Size), "success")
 
 	go func() {
 		// §59.568 刀1: 批量后台类：孤儿恢复 5min——单轮恢复预算·失败=下轮扫描重试
@@ -233,9 +245,24 @@ func (h *OrphanHandler) handleIgnore(w http.ResponseWriter, r *http.Request) {
 		Error(w, http.StatusBadRequest, 40001, "path 必填")
 		return
 	}
+	// §59.685 审计84 V-05：忽略路径规范化（filepath.Clean——不同表示
+	// 形式造成的匹配不一致）+条数上限（防长期堆积无界增长）。
+	req.Path = filepath.Clean(req.Path)
+	if h.db != nil {
+		var count int64
+		h.db.WithContext(r.Context()).Model(&setting.Setting{}).
+			Where("key = ?", "orphan_ignored_path").Count(&count)
+		if count >= 1000 {
+			Error(w, http.StatusBadRequest, 40001, "忽略列表已达上限（1000 条）——请先清理失效项")
+			return
+		}
+	}
 
 	h.db.WithContext(r.Context()).Where("key = ? AND value = ?", "orphan_ignored_path", req.Path).
 		FirstOrCreate(&setting.Setting{Key: "orphan_ignored_path", Value: req.Path})
+
+	// §59.685 审计84 V-01：忽略动作入审计
+	auditLog(r, "orphan", "ignore", "path", req.Path, "", "success")
 
 	h.mu.Lock()
 	var updated []orphan.Entry
@@ -250,10 +277,19 @@ func (h *OrphanHandler) handleIgnore(w http.ResponseWriter, r *http.Request) {
 	Success(w, map[string]interface{}{"ignored": true})
 }
 
+// handleDelete §59.685 审计84 V-02 强化：磁盘删除闸口（原=密码+路径在
+// 扫描结果中——审计指缺对象指纹绑定/目录递归确认/审计/err 收敛）。
+// 本刀四层：①size 指纹（请求必带·与扫描条目比对——扫描后目标被替换
+// =大小漂移即拒）②目录删除显式 recursive=true 确认（RemoveAll 破坏性
+// 高——盲删目录必须二次显式）③auditLog 成败（路径摘要+类型+size）
+// ④删除失败固定文案+Warn 日志（err.Error() 含系统路径细节——82 篇
+// V-03 同型收敛）。
 func (h *OrphanHandler) handleDelete(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Path     string `json:"path"`
-		Password string `json:"password"`
+		Path      string `json:"path"`
+		Password  string `json:"password"`
+		Size      int64  `json:"size"`
+		Recursive bool   `json:"recursive"`
 	}
 	if !decodeJSONBody(w, r, &req) {
 		return
@@ -270,29 +306,42 @@ func (h *OrphanHandler) handleDelete(w http.ResponseWriter, r *http.Request) {
 	// 密码验证
 	if h.authManager != nil {
 		if err := h.authManager.VerifyPassword(r.Context(), req.Password); err != nil {
+			auditLog(r, "orphan", "delete", "file", req.Path, "密码校验失败", "fail")
 			Error(w, http.StatusForbidden, 40301, "密码错误")
 			return
 		}
 	}
 
-	// 安全校验：路径必须在最近扫描结果中
+	// 安全校验：路径必须在最近扫描结果中 + size 指纹比对（目标漂移保护）
 	h.mu.RLock()
-	found := false
-	for _, e := range h.lastResults {
-		if e.Path == req.Path {
-			found = true
+	var target *orphan.Entry
+	for i := range h.lastResults {
+		if h.lastResults[i].Path == req.Path {
+			target = &h.lastResults[i]
 			break
 		}
 	}
 	h.mu.RUnlock()
-	if !found {
+	if target == nil {
 		Error(w, http.StatusBadRequest, 40001, "该路径不在扫描结果中，拒绝删除")
+		return
+	}
+	if target.Size != req.Size {
+		Error(w, http.StatusBadRequest, 40001,
+			fmt.Sprintf("目标大小不匹配（扫描 %d vs 请求 %d）——路径内容可能已变化，请重新扫描后再删", target.Size, req.Size))
 		return
 	}
 
 	info, err := os.Stat(req.Path)
 	if err != nil {
 		Error(w, http.StatusNotFound, 40400, "路径不存在")
+		return
+	}
+
+	if info.IsDir() && !req.Recursive {
+		// §59.685 审计84 V-02：目录 RemoveAll 破坏性高——必须显式
+		// recursive 确认（防盲删目录全树）。
+		Error(w, http.StatusBadRequest, 40001, "删除目录需要显式 recursive=true 确认（将递归删除全部内容）")
 		return
 	}
 
@@ -303,7 +352,13 @@ func (h *OrphanHandler) handleDelete(w http.ResponseWriter, r *http.Request) {
 		err = os.Remove(req.Path)
 	}
 	if err != nil {
-		Error(w, http.StatusInternalServerError, 50001, "删除失败: "+err.Error())
+		// §59.685：err 收敛（原 err.Error() 直传——含系统路径细节）
+		if h.logger != nil {
+			h.logger.Warn("orphan delete failed", zap.String("path", req.Path), zap.Error(err))
+		}
+		auditLog(r, "orphan", "delete", targetTypeName(info.IsDir()), req.Path,
+			fmt.Sprintf("size=%d", target.Size), "fail")
+		Error(w, http.StatusInternalServerError, 50001, "删除失败，请查看服务端日志")
 		return
 	}
 	deleted = 1
@@ -318,8 +373,22 @@ func (h *OrphanHandler) handleDelete(w http.ResponseWriter, r *http.Request) {
 	h.lastResults = updated
 	h.mu.Unlock()
 
+	auditLog(r, "orphan", "delete", targetTypeName(info.IsDir()), req.Path,
+		fmt.Sprintf("size=%d recursive=%v", target.Size, req.Recursive), "success")
 	h.logger.Info("orphan file deleted by user", zap.String("path", req.Path))
-	Success(w, map[string]interface{}{"deleted": deleted})
+	Success(w, map[string]interface{}{
+		"deleted": deleted,
+		"is_dir":  info.IsDir(),
+		"size":    target.Size,
+	})
+}
+
+// targetTypeName §59.685：审计目标的类型名（file/dir）。
+func targetTypeName(isDir bool) string {
+	if isDir {
+		return "dir"
+	}
+	return "file"
 }
 
 func (h *OrphanHandler) handleListIgnored(w http.ResponseWriter, r *http.Request) {
@@ -352,6 +421,8 @@ func (h *OrphanHandler) handleUnignore(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.db.WithContext(r.Context()).Where("key = ? AND value = ?", "orphan_ignored_path", path).Delete(&setting.Setting{})
+	// §59.685 审计84 V-01：取消忽略入审计
+	auditLog(r, "orphan", "unignore", "path", path, "", "success")
 	Success(w, map[string]interface{}{"unignored": true})
 }
 
@@ -374,6 +445,22 @@ func (h *OrphanHandler) handleAddScanConfig(w http.ResponseWriter, r *http.Reque
 		Error(w, http.StatusBadRequest, 40001, "client_id 和 scan_path 必填")
 		return
 	}
+	// §59.685 审计84 V-03：扫描路径边界（原任意字符串直接落库·扫描器按
+	// 配置 ReadDir——异常形态路径提前拦截）：
+	// ①filepath.Clean 规范化（消 ../ 与重复分隔符形态）
+	// ②绝对路径强制（相对路径对进程 CWD 敏感——误扫根源）
+	// ③存在且为目录（打字错误/已删目录即时反馈）
+	// 归属白名单（save_path 前缀校验）定性不做：单用户面板·扫描配置
+	// 本身管理员自建·Clean+Abs+IsDir+审计已收「任意字符串」面。
+	req.ScanPath = filepath.Clean(req.ScanPath)
+	if !filepath.IsAbs(req.ScanPath) {
+		Error(w, http.StatusBadRequest, 40001, "scan_path 必须是绝对路径")
+		return
+	}
+	if info, err := os.Stat(req.ScanPath); err != nil || !info.IsDir() {
+		Error(w, http.StatusBadRequest, 40001, "scan_path 不存在或不是目录")
+		return
+	}
 
 	cfg := model.OrphanScanConfig{
 		ClientUID: req.ClientUID,
@@ -388,6 +475,9 @@ func (h *OrphanHandler) handleAddScanConfig(w http.ResponseWriter, r *http.Reque
 	if !cfg.Enabled && req.Enabled {
 		h.db.WithContext(r.Context()).Model(&cfg).Update("enabled", true)
 	}
+	// §59.685 审计84 V-01/V-03：扫描配置新增入审计
+	auditLog(r, "orphan", "add_scan_config", "path", req.ScanPath,
+		fmt.Sprintf("client=%d enabled=%v", req.ClientUID, req.Enabled), "success")
 	Success(w, cfg)
 }
 
@@ -403,5 +493,7 @@ func (h *OrphanHandler) handleDeleteScanConfig(w http.ResponseWriter, r *http.Re
 		return
 	}
 	h.db.WithContext(r.Context()).Delete(&model.OrphanScanConfig{}, id)
+	// §59.685 审计84 V-01：扫描配置删除入审计
+	auditLog(r, "orphan", "delete_scan_config", "config", idStr, "", "success")
 	Success(w, map[string]interface{}{"deleted": true})
 }

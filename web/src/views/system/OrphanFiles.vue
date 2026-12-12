@@ -181,6 +181,12 @@
       @ok="doDelete"
     >
       <a-alert type="error" style="margin-bottom: 16px" message="此操作将从磁盘永久删除以下文件，不可恢复！" />
+      <a-alert
+        v-if="deleteTarget?.is_dir"
+        type="warning"
+        style="margin-bottom: 16px"
+        message="这是一个目录：将递归删除目录下全部内容"
+      />
       <div style="margin-bottom: 16px; font-size: 12px; color: #999; word-break: break-all">
         {{ deleteTarget?.path }}
       </div>
@@ -635,7 +641,13 @@ async function doDelete() {
     const resp = await fetch('/api/v1/orphans/delete', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...authHeaders() },
-      body: JSON.stringify({ path: deleteTarget.value.path, password: deletePassword.value })
+      body: JSON.stringify({
+        path: deleteTarget.value.path,
+        password: deletePassword.value,
+        // §59.685 审计84 V-02：size 指纹（后端漂移保护）+目录递归显式确认
+        size: deleteTarget.value.size,
+        recursive: deleteTarget.value.is_dir
+      })
     })
     const data = await resp.json()
     if (data.code === 0) {

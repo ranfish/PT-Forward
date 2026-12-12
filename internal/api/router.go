@@ -524,6 +524,19 @@ func (rt *Router) RegisterWithEndpointLimits(mux *http.ServeMux, corsOrigins []s
 		orphanH := rt.chain(rt.rateLimitMW, rt.orphanHandler.ServeHTTP)
 		mux.Handle("/api/v1/orphans", orphanH)
 		mux.Handle("/api/v1/orphans/", orphanH)
+		// §59.685 审计84 V-01：孤儿写链（扫描/恢复/忽略/删除/配置增删）
+		// method pattern 精确挂 writeLimitMW（第十四族·Go 1.22+ ServeMux
+		// 方法模式——POST/DELETE+精确路径优先于 /orphans/ 前缀匹配）。
+		// 读端点（列表/轮询/忽略列表/配置列表）保持 rateLimitMW
+		// （authMW 已在 chain 内层——同 83 篇 V-01 修正口径）。
+		orphanW := rt.chain(writeLimitMW, rt.orphanHandler.ServeHTTP)
+		mux.Handle("POST /api/v1/orphans/scan", orphanW)
+		mux.Handle("POST /api/v1/orphans/recover", orphanW)
+		mux.Handle("POST /api/v1/orphans/ignore", orphanW)
+		mux.Handle("POST /api/v1/orphans/delete", orphanW)
+		mux.Handle("DELETE /api/v1/orphans/ignored", orphanW)
+		mux.Handle("POST /api/v1/orphans/scan-configs", orphanW)
+		mux.Handle("DELETE /api/v1/orphans/scan-configs", orphanW)
 	}
 
 	if rt.debugSiteProvider != nil {
