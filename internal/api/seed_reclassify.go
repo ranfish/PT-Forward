@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/ranfish/pt-forward/internal/model"
-	"github.com/ranfish/pt-forward/internal/publish"
+	"github.com/ranfish/pt-forward/internal/util"
 	"go.uber.org/zap"
 )
 
@@ -191,9 +191,9 @@ func (h *PublishTorrentsHandler) reclassifyRows(ctx context.Context, snaps []mod
 		}
 		isMusic := meta != nil && musicMeta[meta.InfoHash]
 		status := h.classifySeedStatusLite(ctx, survivor.Name, meta, isMusic, survivor.FetchFailedAt != nil)
-		groupName := publish.ExtractGroupName(survivor.Name)
+		groupName := util.ExtractGroupName(survivor.Name)
 		if groupName == "" && meta != nil {
-			groupName = publish.ExtractGroupName(meta.Title)
+			groupName = util.ExtractGroupName(meta.Title)
 			if groupName == "" {
 				groupName = groupFromReleaseGroupSlot(meta.ReleaseGroup)
 			}

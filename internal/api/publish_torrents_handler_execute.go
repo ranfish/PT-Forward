@@ -54,7 +54,7 @@ func (h *PublishTorrentsHandler) handleExecutePublish(w http.ResponseWriter, r *
 		if bg := util.ExtractGroupName(sName); bg != "" && banned.Match(bg) {
 			h.logger.Info("publish single-site banned group blocked",
 				zap.String("site", req.TargetSite), zap.String("group", bg), zap.String("info_hash", req.InfoHash))
-			Error(w, http.StatusBadRequest, 40006, fmt.Sprintf("站方谢绝发布 %s 小组资源（rules.php §6.2 硬编码黑名单）", bg))
+			Error(w, http.StatusBadRequest, 40006, fmt.Sprintf("站方谢绝发布 %s 小组资源", bg))
 			return
 		}
 	}
@@ -215,7 +215,7 @@ func (h *PublishTorrentsHandler) handleExecutePublishBatch(w http.ResponseWriter
 			}()
 			// §59.580: 黑名单小组过滤（一种多站——该站被剔除·其它站照发）
 			if bannedSites[siteName] {
-				results[idx] = siteResult{Site: siteName, Status: "banned_group", Message: fmt.Sprintf("站方谢绝发布 %s 小组资源（rules.php §6.2 硬编码黑名单）", bannedGroup)}
+				results[idx] = siteResult{Site: siteName, Status: "banned_group", Message: fmt.Sprintf("站方谢绝发布 %s 小组资源", bannedGroup)}
 				return
 			}
 			// §59.176: 站点发布前置检查——不可发布仅跳过该站（隔离语义：

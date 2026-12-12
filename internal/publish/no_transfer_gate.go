@@ -6,6 +6,7 @@ import (
 
 	"github.com/ranfish/pt-forward/internal/metadata/extract"
 	"github.com/ranfish/pt-forward/internal/model"
+	"github.com/ranfish/pt-forward/internal/util"
 )
 
 // §59.593（源站/来源站语义重定义·用户九轮定案·v0.0.1677）: 禁转权利族
@@ -88,7 +89,7 @@ func NoTransferGateBlock(detector *SourceSiteDetector, meta *model.TorrentMetada
 	if detector == nil {
 		return true, "源站映射 detector 未装配（保守拦）"
 	}
-	group := ExtractGroupName(meta.Title)
+	group := util.ExtractGroupName(meta.Title)
 	if group == "" {
 		// 组名空退化（发现 2 定案）：官组站拦（个人首发保守）/
 		// 非官组站不拦（无官组物理不可能源站）

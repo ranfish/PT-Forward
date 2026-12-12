@@ -6,6 +6,7 @@ import (
 
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/ranfish/pt-forward/internal/publish"
+	"github.com/ranfish/pt-forward/internal/util"
 	"go.uber.org/zap"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -117,12 +118,12 @@ func TestLookupExternalGroup(t *testing.T) {
 // 剥 .iso 扩展后提取器 @ 归一→官方键 CMCT（LookupGroup 命中不可说）——
 // 该噪音种从 no_mapping 变已知官组（顺修的完整收益链）。
 func TestExtractGroupNameIso(t *testing.T) {
-	got := publish.ExtractGroupName("Some Movie 2020 1080p BluRay AVC-TNND@CMCT.iso")
+	got := util.ExtractGroupName("Some Movie 2020 1080p BluRay AVC-TNND@CMCT.iso")
 	if got != "CMCT" {
 		t.Errorf("got %q, want CMCT（@ 归一官方键）", got)
 	}
 	// 对照：不带 .iso 的同形态（既有行为回归）
-	got2 := publish.ExtractGroupName("Some Movie 2020 1080p BluRay AVC-TNND@CMCT")
+	got2 := util.ExtractGroupName("Some Movie 2020 1080p BluRay AVC-TNND@CMCT")
 	if got2 != "CMCT" {
 		t.Errorf("got %q, want CMCT", got2)
 	}

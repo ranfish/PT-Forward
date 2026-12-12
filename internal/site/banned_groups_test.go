@@ -13,8 +13,8 @@ func TestBannedGroups_Hdwing(t *testing.T) {
 	if bg == nil {
 		t.Fatal("瓷器（hdwing.org）应配置 banned_groups——supported_sites.json 数据缺失")
 	}
-	if len(bg.Exact) < 11 || len(bg.Prefixes) < 2 {
-		t.Errorf("黑名单数据不完整：exact=%d prefixes=%d（站方 12 组+别名展开应 11+2）", len(bg.Exact), len(bg.Prefixes))
+	if len(bg.Exact) < 2 || len(bg.Prefixes) < 2 {
+		t.Errorf("黑名单数据不完整：exact=%d prefixes=%d（§59.692 迁移后至少 HDArea/EPiC+CHD/Hyperay）", len(bg.Exact), len(bg.Prefixes))
 	}
 
 	// 锚2: 双键（站名「瓷器」回查）
@@ -24,15 +24,15 @@ func TestBannedGroups_Hdwing(t *testing.T) {
 	}
 
 	// 锚3: exact 精确（大小写不敏感）
-	for _, g := range []string{"SeeHD", "seehd", "RARBG", "Mp4Ba", "BitsTV", "HQC"} {
+	for _, g := range []string{"HDArea", "hdarea", "EPiC", "epic"} {
 		if !bg.Match(g) {
-			t.Errorf("精确组 %q 应命中黑名单", g)
+			t.Errorf("精确组 %q 应命中黑名单〔§59.692 迁移后 HDArea/EPiC〕", g)
 		}
 	}
 
 	// 锚4: 别名展开（HDArea↔EPiC 站方写法「HDArea（EPiC）」）
 	if !bg.Match("HDArea") || !bg.Match("EPiC") {
-		t.Error("HDArea 与 EPiC 双形态都应命中（站方括号别名展开）")
+		t.Error("HDArea 与 EPiC 都应命中（§59.692 维度二定向）")
 	}
 
 	// 锚5: 前缀族（宁严不宽——彩虹岛官组映射 6 组全 CHD 前缀实证）

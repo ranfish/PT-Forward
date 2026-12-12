@@ -194,7 +194,13 @@
     "api_key_hint": "用户设置页（Settings）API 区块获取：灰色文本框即当前值；只有重置按钮时点重置后刷新显示新值。base64url 长串形态；发布链（api.php）认证用；获取链仍走 Cookie 通道",
     "show_cookie": true,
     "show_apikey": true,
-    "publish_supported": true
+    "publish_supported": true,
+    "banned_groups": {
+      "exact": [
+        "BMDRu"
+      ],
+      "prefixes": []
+    }
   },
   "hdarea.club": {
     "domain": "hdarea.club",
@@ -289,17 +295,8 @@
     "publish_supported": true,
     "banned_groups": {
       "exact": [
-        "SeeHD",
-        "RARBG",
-        "FGT",
         "HDArea",
-        "EPiC",
-        "HQC",
-        "WEBHD",
-        "Mp4Ba",
-        "NSBC",
-        "Xiaomi",
-        "BitsTV"
+        "EPiC"
       ],
       "prefixes": [
         "CHD",
@@ -425,7 +422,13 @@
     "download_url_template": "download.php?id={id}&passkey={passkey}",
     "verification_status": "verified",
     "special_notes": "仅源站",
-    "publish_supported": true
+    "publish_supported": true,
+    "banned_groups": {
+      "exact": [
+        "FRDS"
+      ],
+      "prefixes": []
+    }
   },
   "p.t-baozi.cc": {
     "domain": "p.t-baozi.cc",
@@ -716,7 +719,13 @@
     "cookiecloud_domain": "ptlgs.org",
     "download_url_template": "download.php?id={id}&passkey={passkey}",
     "verification_status": "verified",
-    "publish_supported": true
+    "publish_supported": true,
+    "banned_groups": {
+      "exact": [
+        "GodDramas"
+      ],
+      "prefixes": []
+    }
   },
   "ptsbao.club": {
     "domain": "ptsbao.club",
@@ -775,7 +784,15 @@
     "auth_type": "cookie",
     "cookiecloud_domain": "springsunday.net",
     "download_url_template": "download.php?id={id}&passkey={passkey}",
-    "verification_status": "verified"
+    "verification_status": "verified",
+    "banned_groups": {
+      "exact": [
+        "GodDramas",
+        "FRDS",
+        "13City"
+      ],
+      "prefixes": []
+    }
   },
   "star-space.net": {
     "domain": "star-space.net",

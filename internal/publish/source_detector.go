@@ -31,10 +31,6 @@ func NewSourceSiteDetector(db *gorm.DB, logger *zap.Logger) *SourceSiteDetector 
 }
 
 // ExtractGroupName 从标题末尾提取制作组名（委托至 util.ExtractGroupName）
-func ExtractGroupName(title string) string {
-	return util.ExtractGroupName(title)
-}
-
 type SourceDetectResult struct {
 	SourceSite   string
 	SourceSiteID uint
@@ -67,7 +63,7 @@ func (d *SourceSiteDetector) Detect(ctx context.Context, title, infoHash string,
 		}
 	}
 
-	groupName := ExtractGroupName(title)
+	groupName := util.ExtractGroupName(title)
 	result.GroupName = groupName
 
 	if groupName != "" {
@@ -338,7 +334,7 @@ func (d *SourceSiteDetector) SelectFetchSite(ctx context.Context, title string, 
 	}
 
 	// ① 制作组映射 → 源站（有 cookie AND 在覆盖列表中）
-	groupName := ExtractGroupName(title)
+	groupName := util.ExtractGroupName(title)
 	result.GroupName = groupName
 	if groupName != "" {
 		siteName := d.LookupGroup(ctx, groupName)

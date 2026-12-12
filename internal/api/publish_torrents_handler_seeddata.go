@@ -285,7 +285,7 @@ func (h *PublishTorrentsHandler) BackfillClassifyStatus(ctx context.Context, det
 	}
 	groupSet := make(map[string]struct{})
 	for _, n := range names {
-		if g := publish.ExtractGroupName(n); g != "" {
+		if g := util.ExtractGroupName(n); g != "" {
 			groupSet[g] = struct{}{}
 		}
 	}
@@ -295,7 +295,7 @@ func (h *PublishTorrentsHandler) BackfillClassifyStatus(ctx context.Context, det
 		logger.Warn("classify backfill warmup (titles) failed", zap.Error(err))
 	}
 	for _, t := range titles {
-		if g := publish.ExtractGroupName(t); g != "" {
+		if g := util.ExtractGroupName(t); g != "" {
 			groupSet[g] = struct{}{}
 		}
 	}
@@ -364,12 +364,12 @@ func (h *PublishTorrentsHandler) SweepMaterialization(ctx context.Context, detec
 	}
 	groupSet := make(map[string]struct{})
 	for _, n := range names {
-		if g := publish.ExtractGroupName(n); g != "" {
+		if g := util.ExtractGroupName(n); g != "" {
 			groupSet[g] = struct{}{}
 		}
 	}
 	for _, t := range titles {
-		if g := publish.ExtractGroupName(t); g != "" {
+		if g := util.ExtractGroupName(t); g != "" {
 			groupSet[g] = struct{}{}
 		}
 	}
@@ -659,7 +659,7 @@ func (h *PublishTorrentsHandler) dedupTorrentItems(ctx context.Context, items []
 
 		if idx, ok := seen[key]; ok {
 			if h.sourceDetector != nil {
-				groupName := publish.ExtractGroupName(name)
+				groupName := util.ExtractGroupName(name)
 				if groupName != "" {
 					if officialSite := h.sourceDetector.LookupGroup(ctx, groupName); officialSite != "" {
 						if itemHasSite(item, officialSite) && !itemHasSite(result[idx], officialSite) {

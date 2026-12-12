@@ -38,6 +38,7 @@ import (
 	"github.com/ranfish/pt-forward/internal/model"
 	rulepkg "github.com/ranfish/pt-forward/internal/rule"
 	"github.com/ranfish/pt-forward/internal/publish"
+	"github.com/ranfish/pt-forward/internal/util"
 	"github.com/ranfish/pt-forward/internal/site"
 )
 
@@ -534,7 +535,7 @@ func (w *AutoPublishWorker) publishCluster(ctx context.Context, rec *model.AutoP
 
 	// 预判层（五态置灰——①banned_group ②exclusion ③covered〔⑯a 单次三面
 	// 统一置灰+来源面〕④disabled ⑤其余执行）。
-	bannedGroup := publish.ExtractGroupName(meta.Title)
+	bannedGroup := util.ExtractGroupName(meta.Title)
 	bannedSites := map[string]bool{}
 	if bannedGroup != "" {
 		for _, s := range targetSites {

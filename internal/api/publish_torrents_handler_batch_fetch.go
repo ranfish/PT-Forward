@@ -40,7 +40,7 @@ func interleaveBySourceSite[T any](detector *publish.SourceSiteDetector, ctx con
 	siteOf := make(map[int]string)
 	for i := range items {
 		name := getName(items[i])
-		g := publish.ExtractGroupName(name)
+		g := util.ExtractGroupName(name)
 		if g == "" {
 			continue
 		}
@@ -633,7 +633,7 @@ func (h *PublishTorrentsHandler) selectSourceMeta(metas []model.TorrentMetadata)
 	// 尝试找制作组映射命中行（排序后首个命中=权威最新的匹配行）
 	if h.sourceDetector != nil {
 		for i := range metas {
-			group := publish.ExtractGroupName(metas[i].Title)
+			group := util.ExtractGroupName(metas[i].Title)
 			if group != "" {
 				site := h.sourceDetector.LookupGroup(ctx, group)
 				if site == metas[i].SiteName {
@@ -796,7 +796,7 @@ func checkMetadataRequiredFields(meta *model.TorrentMetadata, isMusicSeed bool, 
 	}
 	// 制作组从标题解析
 	if hasDetector {
-		if g := publish.ExtractGroupName(meta.Title); g == "" {
+		if g := util.ExtractGroupName(meta.Title); g == "" {
 			missing = append(missing, "release_group")
 		}
 	}
@@ -980,7 +980,7 @@ func (h *PublishTorrentsHandler) seedExternalGroupFlag(ctx context.Context, meta
 	if meta == nil || meta.Title == "" || h.sourceDetector == nil {
 		return false
 	}
-	group := publish.ExtractGroupName(meta.Title)
+	group := util.ExtractGroupName(meta.Title)
 	if group == "" {
 		group = groupFromReleaseGroupSlot(meta.ReleaseGroup)
 	}

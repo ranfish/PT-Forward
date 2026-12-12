@@ -1,37 +1,704 @@
 {
   "rules": [
-    {"rule_type": "adult", "pattern": "9KG", "scope": "share"},
-    {"rule_type": "adult", "pattern": "9kg", "scope": "share"},
-    {"rule_type": "adult", "pattern": "色情", "scope": "share"},
-    {"rule_type": "adult", "pattern": "成人内容", "scope": "share"},
-    {"rule_type": "adult", "pattern": "成人影片", "scope": "share"},
-    {"rule_type": "adult", "pattern": "18+", "scope": "share"},
-    {"rule_type": "adult", "pattern": "NSFW", "scope": "share"},
-    {"rule_type": "adult", "pattern": "Adult", "scope": "share"},
-    {"rule_type": "adult", "pattern": "XXX", "scope": "share"},
-    {"rule_type": "adult", "pattern": "Porn", "scope": "share"},
-    {"rule_type": "adult", "pattern": "Erotic", "scope": "share"},
-    {"rule_type": "adult", "pattern": "Hentai", "scope": "share"},
-    {"rule_type": "adult", "pattern": "轮奸", "scope": "share"},
-    {"rule_type": "adult", "pattern": "性处理", "scope": "share"},
-    {"rule_type": "adult", "pattern": "无码", "scope": "share"},
-    {"rule_type": "adult", "pattern": "中出", "scope": "share"},
-    {"rule_type": "adult", "pattern": "痴女", "scope": "share"},
-    {"rule_type": "adult", "pattern": "女优", "scope": "share"},
-
-    {"rule_type": "forbidden_keyword", "pattern": "禁转", "scope": "share"},
-    {"rule_type": "forbidden_keyword", "pattern": "禁轉", "scope": "share"},
-    {"rule_type": "forbidden_keyword", "pattern": "独占", "scope": "share"},
-    {"rule_type": "forbidden_keyword", "pattern": "獨占", "scope": "share"},
-    {"rule_type": "forbidden_keyword", "pattern": "谢绝转载", "scope": "share"},
-    {"rule_type": "forbidden_keyword", "pattern": "謝絕轉載", "scope": "share"},
-    {"rule_type": "forbidden_keyword", "pattern": "限时禁转", "scope": "share"},
-    {"rule_type": "forbidden_keyword", "pattern": "限時禁轉", "scope": "share"},
-    {"rule_type": "forbidden_keyword", "pattern": "严禁转载", "scope": "share"},
-    {"rule_type": "forbidden_keyword", "pattern": "嚴禁轉載", "scope": "share"},
-    {"rule_type": "forbidden_keyword", "pattern": "禁止转载", "scope": "share"},
-    {"rule_type": "forbidden_keyword", "pattern": "谢绝搬运", "scope": "share"},
-
-    {"rule_type": "forbidden_group", "pattern": "CatEDU", "scope": "share"}
+    {
+      "rule_type": "adult",
+      "pattern": "9KG",
+      "scope": "share"
+    },
+    {
+      "rule_type": "adult",
+      "pattern": "9kg",
+      "scope": "share"
+    },
+    {
+      "rule_type": "adult",
+      "pattern": "色情",
+      "scope": "share"
+    },
+    {
+      "rule_type": "adult",
+      "pattern": "成人内容",
+      "scope": "share"
+    },
+    {
+      "rule_type": "adult",
+      "pattern": "成人影片",
+      "scope": "share"
+    },
+    {
+      "rule_type": "adult",
+      "pattern": "18+",
+      "scope": "share"
+    },
+    {
+      "rule_type": "adult",
+      "pattern": "NSFW",
+      "scope": "share"
+    },
+    {
+      "rule_type": "adult",
+      "pattern": "Adult",
+      "scope": "share"
+    },
+    {
+      "rule_type": "adult",
+      "pattern": "XXX",
+      "scope": "share"
+    },
+    {
+      "rule_type": "adult",
+      "pattern": "Porn",
+      "scope": "share"
+    },
+    {
+      "rule_type": "adult",
+      "pattern": "Erotic",
+      "scope": "share"
+    },
+    {
+      "rule_type": "adult",
+      "pattern": "Hentai",
+      "scope": "share"
+    },
+    {
+      "rule_type": "adult",
+      "pattern": "轮奸",
+      "scope": "share"
+    },
+    {
+      "rule_type": "adult",
+      "pattern": "性处理",
+      "scope": "share"
+    },
+    {
+      "rule_type": "adult",
+      "pattern": "无码",
+      "scope": "share"
+    },
+    {
+      "rule_type": "adult",
+      "pattern": "中出",
+      "scope": "share"
+    },
+    {
+      "rule_type": "adult",
+      "pattern": "痴女",
+      "scope": "share"
+    },
+    {
+      "rule_type": "adult",
+      "pattern": "女优",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_keyword",
+      "pattern": "禁转",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_keyword",
+      "pattern": "禁轉",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_keyword",
+      "pattern": "独占",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_keyword",
+      "pattern": "獨占",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_keyword",
+      "pattern": "谢绝转载",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_keyword",
+      "pattern": "謝絕轉載",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_keyword",
+      "pattern": "限时禁转",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_keyword",
+      "pattern": "限時禁轉",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_keyword",
+      "pattern": "严禁转载",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_keyword",
+      "pattern": "嚴禁轉載",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_keyword",
+      "pattern": "禁止转载",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_keyword",
+      "pattern": "谢绝搬运",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "CatEDU",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "FGT",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "NSBC",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "BATWEB",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "GPTHD",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "DreamHD",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "BlackTV",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "CatWEB",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "Xiaomi",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "Huawei",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "MOMOWEB",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "MOMOHD",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "DDHDTV",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "SeeWeb",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "TagWeb",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "SonyHD",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "MiniHD",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "BitsTV",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "ALT",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "NukeHD",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "ZeroTV",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "HotTV",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "EntTV",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "GameHD",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "ParkHD",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "SmY",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "SeeHD",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "VeryPSP",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "DWR",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "XLMV",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "XJCTV",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "Mp4Ba",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "CTRLHD",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "TBMaxUB",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "RARBG",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "Hao4K",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "BestWEB",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "xunlei",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "HotWEB",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "Huluwa",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "LelveTV",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "CnSCG",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "PandaMoon",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "DBD-Raws",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "Skymoon",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "HKACG",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "orion",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "ZAX",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "FZHD",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "toothless",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "YTSMX",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "ZJM",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "ZYM",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "3LT0N",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "PRLxXunlei",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "DBD",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "HaresWEB",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "c-a",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "Raws",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "YMDR",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "11FANS",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "KOUHD",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "TGHD",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "PHD",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "PDAHD",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "DNL",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "WOFEI",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "EVO",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "Mooko",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "RARTV",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "HDVideo",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "HDVbits",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "BMDruCHinYaN",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "YYets",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "CkreleaSe",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "xiabd",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "PublicHD",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "CNXP",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "BestTV",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "ColorTV",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "aXXo",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "BBATTV",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "lackTV",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "CM8",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "CrEwSaDe",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "CTFOH",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "ENTHD",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "FaNGDiNG0",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "HD2DVD",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "ION10",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "iPlanet",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "KiNGDOM",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "Leffe",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "nikt0",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "NhaNc3",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "OFT",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "PRODJi",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "RDN",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "SANTi",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "SM737",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "ViSION",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "VXT",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "WAF",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "x0r",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "YIFY",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "KIMOJI",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "HQC",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "WEBHD",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "ViPHD",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
+      "pattern": "Hyperay",
+      "scope": "share"
+    }
   ]
 }

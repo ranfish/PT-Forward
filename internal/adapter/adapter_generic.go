@@ -267,6 +267,37 @@ func (a *GenericAdapter) GetTorrentDetail(ctx context.Context, config *model.Sit
 		}
 	}
 
+	// §59.692 B 补：HDRoute 全局禁转规则——所有 HDR/R2HD 后缀及其他
+	// 官方资源〔不论是否标注〕均禁转〔站方规则 hdroute.md :349——
+	// is_trans_denied 只覆盖勾选·站规说不论勾选〕。
+	if strings.Contains(config.Domain, "hdroute") {
+		title := detail.Title
+		if title == "" {
+			// detail.Title 可能空——从 <title> 标签兜底提取
+			if m := reGenericTitle.FindStringSubmatch(html); len(m) > 1 {
+				title = strings.TrimSpace(m[1])
+			}
+		}
+		if title != "" {
+			upper := strings.ToUpper(title)
+			for _, suffix := range []string{"-HDR", ".HDR", "_HDR", "-R2HD", ".R2HD", "_R2HD", "@HDR", "@R2HD"} {
+				if strings.HasSuffix(upper, suffix) {
+					already := false
+					for _, f := range detail.Flags {
+						if f == "禁转" {
+							already = true
+							break
+						}
+					}
+					if !already {
+						detail.Flags = append(detail.Flags, "禁转")
+					}
+					break
+				}
+			}
+		}
+	}
+
 	return detail, nil
 }
 
