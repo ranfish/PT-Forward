@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ranfish/pt-forward/internal/model"
+	"github.com/ranfish/pt-forward/internal/util"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
@@ -247,9 +248,13 @@ forbiddenCheck:
 		}
 	}
 
-	for _, g := range group {
-		if matchKeyword(g, title, titleLower) {
-			return &Result{Passed: false, Reason: g, Category: "forbidden_group"}
+	// §59.692 刀2：forbidden_group 匹配改造——Contains→组名提取+EqualFold
+	// 〔标题组名后缀语义——不含标题中间·防误匹配〕。
+	if extracted := util.ExtractGroupName(title); extracted != "" {
+		for _, g := range group {
+			if strings.EqualFold(extracted, g) {
+				return &Result{Passed: false, Reason: g, Category: "forbidden_group"}
+			}
 		}
 	}
 

@@ -39,6 +39,7 @@
           <a-radio-button value="reviewed">已审核</a-radio-button>
           <a-radio-button value="pending">待审核</a-radio-button>
           <a-radio-button value="incomplete">不完整</a-radio-button>
+          <a-radio-button value="group_banned">黑名单组</a-radio-button>
           <a-radio-button value="forbidden">禁转</a-radio-button>
           <a-radio-button value="unfetched">未获取</a-radio-button>
           <a-radio-button value="unsupported">不支持</a-radio-button>

@@ -434,6 +434,7 @@ const STATUS_META: Record<string, { label: string; color: string }> = {
   reviewed: { label: '已审核', color: 'green' },
   pending: { label: '待审核', color: 'blue' },
   incomplete: { label: '配置不完整', color: 'orange' },
+  group_banned: { label: '黑名单组', color: 'volcano' }, // §59.692: 全局劣质黑名单组
   unfetched: { label: '未获取', color: 'default' },
 }
 function statusLabel(st: string): string {

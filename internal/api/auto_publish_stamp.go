@@ -3,12 +3,15 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 
+	"github.com/ranfish/pt-forward/internal/compliance"
 	"github.com/ranfish/pt-forward/internal/model"
+	"github.com/ranfish/pt-forward/internal/util"
 )
 
 // §59.630 刀2：自动盖章四件套公共函数（定案 11/16——人工/自动共用同一实现）。
@@ -26,6 +29,17 @@ import (
 func (h *PublishTorrentsHandler) stampReviewed(ctx context.Context, infoHash string, logger *zap.Logger) error {
 	if h == nil || h.db == nil || infoHash == "" {
 		return nil
+	}
+	// §59.692 刀2：审核门——自动盖章链同样过黑名单〔组名命中→拒绝盖章〕
+	// 判定源=Title 提取〔与手动审核同源——classify pending 态已保证字段齐·
+	// 组名非空——但黑名单数据可能晚于 pending 物化——此处直判保证门在〕。
+	{
+		var title string
+		h.db.WithContext(ctx).Model(&model.TorrentMetadata{}).
+			Where("info_hash = ?", infoHash).Select("title").Limit(1).Scan(&title)
+		if bg := util.ExtractGroupName(title); bg != "" && compliance.IsBannedGroup(bg) {
+			return fmt.Errorf("审核门：制作组 %s 命中全站劣质黑名单——拒绝盖章", bg)
+		}
 	}
 	// ② 权威行置位（meta 存在性由调用方保证——pending 分流已实证 meta 在）
 	if err := h.db.WithContext(ctx).Model(&model.TorrentMetadata{}).

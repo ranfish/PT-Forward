@@ -34,6 +34,7 @@ type Engine struct {
 	contributeReporter    *contributeReporter
 	currentCloudFPCache   *cloudFPCache
 	currentDomainResolver *domainResolver
+	// §59.692 刀2：辅种门 109 全局黑名单检查器〔nil=不检查——测试兼容〕
 	complianceChecker     *compliance.Checker
 }
 
@@ -71,6 +72,7 @@ func (e *Engine) SetTrackerResolver(resolver *TrackerSiteResolver) {
 	e.trackerResolver = resolver
 }
 
+// SetComplianceChecker §59.692 刀2: 辅种门黑名单检查器注入〔main 装配〕。
 func (e *Engine) SetComplianceChecker(c *compliance.Checker) {
 	e.complianceChecker = c
 }

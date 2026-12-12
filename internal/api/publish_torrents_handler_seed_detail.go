@@ -15,6 +15,7 @@ import (
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/ranfish/pt-forward/internal/publish"
 	"github.com/ranfish/pt-forward/internal/titleparser"
+	"github.com/ranfish/pt-forward/internal/compliance"
 	"github.com/ranfish/pt-forward/internal/util"
 	"go.uber.org/zap"
 )
@@ -529,6 +530,14 @@ func (h *PublishTorrentsHandler) handlePutSeed(w http.ResponseWriter, r *http.Re
 	if req.Reviewed {
 		if len(missing) > 0 && !req.Force {
 			Error(w, http.StatusBadRequest, 40001, fmt.Sprintf("审核失败：仍缺 %d 个字段: %s（如确认站方源数据未提供·可 force=true 强制审核）", len(missing), strings.Join(missing, ", ")))
+			return
+		}
+		// §59.692 刀2：审核门——组名命中 109 全局劣质黑名单→拒绝盖章
+		//（黑名单硬门·无 force 通道——force 只旁路字段缺失·不旁路黑名单〕。
+		// 判定源=Title 现场提取〔与 9 字段门槛同源——组名保证非空——
+		// 门槛已过才到这里——组名必非空〕。
+		if bg := util.ExtractGroupName(meta.Title); bg != "" && compliance.IsBannedGroup(bg) {
+			Error(w, http.StatusBadRequest, 40006, fmt.Sprintf("审核失败：制作组 %s 命中全站劣质黑名单——不可审核发布", bg))
 			return
 		}
 		updates["reviewed"] = true

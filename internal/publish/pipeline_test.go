@@ -139,7 +139,7 @@ func TestPipeline_CheckEligibility(t *testing.T) {
 		{"forbidden keyword", "Movie 禁转 2024", false},
 		{"exclusive", "Show 独占 S01", false},
 		{"拒绝转载", "Film 谢绝转载 2024", false},
-		{"CatEDU", "Course CatEDU Lecture", false},
+		{"CatEDU", "Course Lecture-CatEDU", false}, // §59.692: 后缀语义〔组名在尾部才命中〕
 		{"严禁转载", "Doc 严禁转载", false},
 		{"禁止转载", "Anime 禁止转载 EP01", false},
 		{"9KG", "9KG Some Movie", false},

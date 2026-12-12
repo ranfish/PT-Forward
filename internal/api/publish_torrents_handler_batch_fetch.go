@@ -16,6 +16,7 @@ import (
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/ranfish/pt-forward/internal/publish"
 	"github.com/ranfish/pt-forward/internal/titleparser"
+	"github.com/ranfish/pt-forward/internal/compliance"
 	"github.com/ranfish/pt-forward/internal/util"
 	"go.uber.org/zap"
 )
@@ -701,6 +702,15 @@ func (h *PublishTorrentsHandler) classifySeedStatusLite(ctx context.Context, nam
 	// 无 metadata → 未获取
 	if meta == nil {
 		return "unfetched"
+	}
+
+	// §59.692 刀2：group_banned 物化——组名命中 109 全局劣质黑名单。
+	// 插入位置：unsupported 后·reviewed 前〔黑名单组永远优先于 reviewed——
+	// metadata 旁路通道误审的物化纠错点：reviewed=true 的黑名单组
+	// 在下次 classify 重算时被纠正为 group_banned——窗口期由发布纵深
+	// checker 兜底。〕
+	if bg := util.ExtractGroupName(meta.Title); bg != "" && compliance.IsBannedGroup(bg) {
+		return "group_banned"
 	}
 
 	// ④ reviewed=true

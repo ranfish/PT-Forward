@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ranfish/pt-forward/internal/compliance"
 	"github.com/ranfish/pt-forward/internal/httpclient"
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/ranfish/pt-forward/internal/site"
@@ -215,6 +216,23 @@ func (e *Engine) matchAtSite(mc *matchConfig, src sourceTorrent, siteInfo *model
 			zap.String("group", bg),
 			zap.String("info_hash", src.InfoHash))
 		return nil
+	}
+	// §59.692 刀2：109 全局劣质黑名单辅种门——组名命中全局→任何站
+	// 不出候选〔保守防御——同 banned_groups 辅种语义——劣质组资源
+	// 跟将被清理的资源发生关联〕。nil checker=不检查〔测试兼容〕。
+	if e.complianceChecker != nil {
+		if bg := util.ExtractGroupName(src.Name); bg != "" {
+			if r := e.complianceChecker.CheckWithScope(mc.ctx, src.Name, "", compliance.ScopeReseed); r != nil && !r.Passed {
+				if r.Category == "forbidden_group" {
+					e.logger.Debug("reseed global banned group filtered",
+						zap.String("sourceSite", src.SiteName),
+						zap.String("targetSite", siteInfo.Name),
+						zap.String("group", bg),
+						zap.String("info_hash", src.InfoHash))
+					return nil
+				}
+			}
+		}
 	}
 	if mc.nameSites != nil {
 		if sites := mc.nameSites[src.Name]; sites != nil && sites[siteInfo.Name] {

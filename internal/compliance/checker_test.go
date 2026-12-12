@@ -48,9 +48,15 @@ func TestCheck_ForbiddenTransfer(t *testing.T) {
 
 func TestCheck_ForbiddenGroup(t *testing.T) {
 	c := NewChecker(nil, nil)
-	r := c.Check(context.Background(), "CatEDU.Some.Course")
+	// §59.692 刀2：后缀语义——组名在标题尾部才命中〔Contains→EqualFold 改造〕
+	r := c.Check(context.Background(), "Some.Course.2024-CatEDU")
 	if r.Passed || r.Category != "forbidden_group" {
 		t.Errorf("expected forbidden_group, got %v %s", r.Passed, r.Category)
+	}
+	// 标题中间含组名不命中〔后缀语义——不是 Contains〕
+	r2 := c.Check(context.Background(), "CatEDU.Some.Course")
+	if !r2.Passed {
+		t.Errorf("title-middle CatEDU should not hit forbidden_group〔后缀语义〕: %v %s", r2.Passed, r2.Category)
 	}
 }
 
