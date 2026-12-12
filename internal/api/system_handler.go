@@ -3,6 +3,8 @@ package api
 import (
 	"bufio"
 	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -92,15 +94,34 @@ func (h *SystemHandler) HandlePing(w http.ResponseWriter, r *http.Request) {
 	h.handlePing(w, r)
 }
 
+// handleEncryptionKey §59.688 审计85 V-02 重写：加密密钥管理（原 GET
+// 明文回读+POST 裸替换仅 warn 日志——审计指「可读可改·破坏性不可逆
+// 窗口完全暴露」）。本刀三层：
+// ①GET 不回明文——仅返回 configured+指纹（sha256 前 8 位·非密钥
+//   本体·运维核对用）——明文回读面清零
+// ②POST 需 confirm=true 显式确认（密钥替换=旧密文永久不可解——
+//   高破坏操作必须二次确认·前端零调用实证〔纯 API 面〕零兼容破坏）
+// ③auditLog 成败（操作者+指纹——触发可追溯）
+// 密钥轮换流程（密文迁移）超本刀范围——破坏性警示文案保留。
 func (h *SystemHandler) handleEncryptionKey(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		var s setting.Setting
 		h.db.WithContext(r.Context()).Where("`key` = ?", "encryption_key").First(&s)
-		Success(w, map[string]interface{}{"key": s.Value})
+		// §59.688: 明文零回读——指纹=sha256(key) 前 8 位（核对用途）
+		fp := ""
+		if s.Value != "" {
+			sum := sha256.Sum256([]byte(s.Value))
+			fp = hex.EncodeToString(sum[:])[:8]
+		}
+		Success(w, map[string]interface{}{
+			"configured":  s.Value != "",
+			"fingerprint": fp,
+		})
 	case http.MethodPost:
 		var req struct {
-			Key string `json:"key"`
+			Key     string `json:"key"`
+			Confirm bool   `json:"confirm"`
 		}
 		if !decodeJSONBody(w, r, &req) {
 			return
@@ -109,12 +130,25 @@ func (h *SystemHandler) handleEncryptionKey(w http.ResponseWriter, r *http.Reque
 			Error(w, http.StatusBadRequest, 40001, "key 不能为空")
 			return
 		}
+		// §59.688: 二次确认（缺 confirm=误触/脚本盲调——高破坏操作
+		// 不可静默通过）
+		if !req.Confirm {
+			Error(w, http.StatusBadRequest, 40001,
+				"需要 confirm=true 确认：旧密钥加密的数据将无法用新密钥解密（不可逆）")
+			return
+		}
+		sum := sha256.Sum256([]byte(req.Key))
+		fp := hex.EncodeToString(sum[:])[:8]
 		s := setting.Setting{Key: "encryption_key", Value: req.Key}
 		if err := h.db.WithContext(r.Context()).Save(&s).Error; err != nil {
+			auditLog(r, "system", "update", "encryption_key", fp, "", "fail")
 			Error(w, http.StatusInternalServerError, 50001, "保存失败")
 			return
 		}
-		h.logger.Warn("encryption key updated via API", zap.String("actor", actorFromRequest(r)))
+		auditLog(r, "system", "update", "encryption_key", fp,
+			"密钥已更换·旧密文将不可解·需重启生效", "success")
+		h.logger.Warn("encryption key updated via API",
+			zap.String("actor", actorFromRequest(r)), zap.String("fingerprint", fp))
 		Success(w, map[string]interface{}{"message": "密钥已更新,请重启服务生效;注意:旧密钥加密的数据无法用新密钥解密"})
 	default:
 		methodNotAllowed(w)

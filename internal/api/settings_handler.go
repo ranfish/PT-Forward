@@ -1,7 +1,9 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -298,11 +300,27 @@ func (h *SettingsHandler) handleRestore(w http.ResponseWriter, r *http.Request) 
 	if err := h.repo.RestoreAll(r.Context(), filtered); err != nil {
 		// §59.564 刀B: 5xx 业务日志
 		h.logger.Error("restore settings failed", zap.String("op", "restore_settings"), zap.Int("count", len(filtered)), zap.Error(err))
+		// §59.688 审计85 V-04：恢复失败入审计（原静默 500）
+		auditLog(r, "settings", "restore", "batch", "",
+			fmt.Sprintf("count=%d 失败", len(filtered)), "fail")
 		Error(w, http.StatusInternalServerError, 50000, "恢复设置失败")
 		return
 	}
 
 	h.logger.Info("settings restored", zap.Int("count", len(req.Settings)))
+	// §59.688 审计85 V-04：恢复成功入审计（键数量+键名摘要——批量改写
+	// 与单键 update/delete（§59.186/:220 审计在位）同等级审计；键名排序
+	// 摘要前 10 个·操作者自动）。
+	keys := make([]string, 0, len(filtered))
+	for k := range filtered {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	if len(keys) > 10 {
+		keys = append(keys[:10], fmt.Sprintf("…共 %d 键", len(keys)))
+	}
+	auditLog(r, "settings", "restore", "batch", "",
+		fmt.Sprintf("count=%d keys=%s", len(filtered), strings.Join(keys, ",")), "success")
 	Success(w, map[string]interface{}{
 		"restored": true,
 		"count":    len(req.Settings),

@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ranfish/pt-forward/internal/audit"
 	"github.com/ranfish/pt-forward/internal/setting"
 	"go.uber.org/zap"
 )
@@ -201,6 +202,21 @@ func (h *SystemHandler) handleCheckUpdate(w http.ResponseWriter, r *http.Request
 }
 
 func (h *SystemHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
+	// §59.688 审计85 V-03：目标版本显式确认（原裸 POST 即触发——防误触/
+	// 降级：请求必须携带确认的目标版本·与 release 不匹配即拒）。
+	var confirmReq struct {
+		Version string `json:"version"`
+	}
+	if r.ContentLength > 0 {
+		if !decodeJSONBody(w, r, &confirmReq) {
+			return
+		}
+	}
+	if confirmReq.Version == "" {
+		Error(w, http.StatusBadRequest, 40001, "需要 version 字段确认目标版本（先 check-update 获取）")
+		return
+	}
+
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 
@@ -254,6 +270,19 @@ func (h *SystemHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		Error(w, http.StatusNotFound, 40401, "Release 中未找到二进制文件")
 		return
 	}
+	// §59.688 审计85 V-03：确认版本与实际 release 比对（不匹配=版本漂移
+	// 或误触——明确拒绝）
+	if confirmReq.Version != release.TagName {
+		Error(w, http.StatusBadRequest, 40001,
+			fmt.Sprintf("目标版本不匹配：确认 %s vs 最新 %s——请先 check-update 核对", confirmReq.Version, release.TagName))
+		return
+	}
+
+	// §59.688 审计85 V-03：OTA 触发入审计（触发者+当前→目标版本——
+	// 后台下载替换结果的审计在 goroutine 终态补〔actor 快照〕）
+	otaActor := actorFromRequest(r)
+	auditLog(r, "system", "update", "binary", release.TagName,
+		fmt.Sprintf("%s→%s", h.version, release.TagName), "success")
 
 	// Step 2: Send response before starting download
 	Success(w, map[string]interface{}{
@@ -266,11 +295,17 @@ func (h *SystemHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	go func() {
 		if err := h.downloadAndReplace(downloadURL); err != nil {
 			h.logger.Error("OTA update failed", zap.Error(err))
+			// §59.688: 失败终态入审计（actor 快照——触发可追溯）
+			audit.Log(otaActor, "system", "ota_result", "binary", release.TagName,
+				fmt.Sprintf("%s→%s 下载/校验/替换失败", h.version, release.TagName), "fail")
 			return
 		}
 		h.logger.Info("OTA update complete, exiting for restart",
 			zap.String("old_version", h.version),
 			zap.String("new_version", release.TagName))
+		// §59.688: 成功终态入审计（触发者+版本迁移——OTA 动作全链闭环）
+		audit.Log(otaActor, "system", "ota_result", "binary", release.TagName,
+			fmt.Sprintf("%s→%s 校验+替换完成·等待重启", h.version, release.TagName), "success")
 		// §59.281: 重启三加固——
 		// ①任务门控：批量获取/发布在跑时等待（30s 轮询，最长 10 分钟），
 		//   防腰斩（os.Exit 无视一切在途工作）

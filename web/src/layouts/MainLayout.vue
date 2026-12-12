@@ -400,7 +400,9 @@ async function checkUpdate() {
 async function performUpdate() {
   updating.value = true
   try {
-    await systemApi.performUpdate()
+    // §59.688 审计85 V-03：携带确认的目标版本（后端与 release 比对）
+    const targetVersion = updateInfo.value?.latest_version || ''
+    await systemApi.performUpdate(targetVersion)
     antMessage.loading('正在下载并更新，系统将在几秒后重启...', 0)
     setTimeout(() => {
       window.location.reload()

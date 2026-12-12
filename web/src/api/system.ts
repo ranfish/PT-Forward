@@ -41,7 +41,8 @@ export const systemApi = {
   checkUpdate() {
     return client.get<ApiResponse<UpdateInfo>>('/system/check-update')
   },
-  performUpdate() {
-    return client.post<ApiResponse<{ status: string; latest_version: string; current_version: string }>>('/system/update')
+  // §59.688 审计85 V-03：版本显式确认（后端比对 release——不匹配即拒）
+  performUpdate(version: string) {
+    return client.post<ApiResponse<{ status: string; latest_version: string; current_version: string }>>('/system/update', { version })
   },
 }

@@ -430,7 +430,13 @@ func (rt *Router) RegisterWithEndpointLimits(mux *http.ServeMux, corsOrigins []s
 	sseNotifyHandler := rt.chain(rt.rateLimitMW, rt.sseNotifyHandler.ServeHTTP)
 	mux.Handle("/api/v1/notifications/stream", sseNotifyHandler)
 
-	settingsHandler := rt.chain(rt.rateLimitMW, rt.settingsHandler.ServeHTTP)
+	// §59.688 审计85 V-01：设置域全挂 writeLimitMW（含读——list/backup/
+	// get 低频管理操作 60/min 足够）。原计划 method pattern 拆挂与
+	// image-host（第十一族·已在 writeLimit）纯 pattern 注册冲突
+	// （ServeMux 方法模式不可与纯模式在重叠路径共存）——全域收紧
+	// 是零冲突的保守解：restore（V-04 批量改写）/单键 PUT/DELETE
+	// （写）全在 write 限速·读顺带收紧无伤。
+	settingsHandler := rt.chain(writeLimitMW, rt.settingsHandler.ServeHTTP)
 	mux.Handle("/api/v1/settings", settingsHandler)
 	mux.Handle("/api/v1/settings/", settingsHandler)
 
@@ -585,7 +591,6 @@ func (rt *Router) RegisterWithEndpointLimits(mux *http.ServeMux, corsOrigins []s
 	mux.Handle("/api/v1/system/info/", systemHandler)
 	mux.Handle("/api/v1/system/logs", systemHandler)
 	mux.Handle("/api/v1/system/logs/", systemHandler)
-
 	sseLogHandler := rt.chain(rt.rateLimitMW, rt.sseLogHandler.ServeHTTP)
 	mux.Handle("/api/v1/system/logs/stream", sseLogHandler)
 	mux.Handle("/api/v1/system/audit-logs", systemHandler)
@@ -598,6 +603,15 @@ func (rt *Router) RegisterWithEndpointLimits(mux *http.ServeMux, corsOrigins []s
 	mux.Handle("/api/v1/system/encryption-key/", systemHandler)
 	mux.Handle("/api/v1/system/health", publicSystemHandler)
 	mux.Handle("/api/v1/system/health/", publicSystemHandler)
+	// §59.688 审计85 V-01：系统运维高危写链 method pattern 精确挂
+	// writeLimitMW（第十五族）——OTA 替换重启/密钥读写（明文读=高危）/
+	// 日志清理。读端点（info/logs 列表/audit-logs/check-update/health）
+	// 保持原挂载（authMW 已在 chain 内层·83 篇修正口径）。
+	systemWriteH := rt.chain(writeLimitMW, rt.systemHandler.ServeHTTP)
+	mux.Handle("POST /api/v1/system/update", systemWriteH)
+	mux.Handle("GET /api/v1/system/encryption-key", systemWriteH)
+	mux.Handle("POST /api/v1/system/encryption-key", systemWriteH)
+	mux.Handle("DELETE /api/v1/system/logs", systemWriteH)
 
 	if rt.cookiecloudServer != nil {
 		// §59.674 审计76 V-01：内置端点挂公共限流（协议兼容权衡：浏览器插件
