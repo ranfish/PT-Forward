@@ -589,10 +589,17 @@ FROG / FROGE / FROGWeb
 | 10 | 系列合集 | 多季/系列电影打包 |
 | 11 | 原生原盘 | 未经修改的原盘 |
 | 4 | DIY | DIY 资源 |
-| 15 | 杜比视界 | 含杜比视界 |
-| 12 | HDR | 含 HDR10 |
+| 15 | Remux | Remux 资源 |
+| 12 | 杜比视界 | 含杜比视界 |
 | 13 | HDR10+ | 含 HDR10+（须同时选 HDR） |
-| 7 | Remux | Remux 资源 |
+| 7 | HDR | 含 HDR10 |
+
+> ⚠️ §59.686（2026-12-12）值集表权威更正：本表 15/12/7 三行曾与
+> 10-01 upload HTML 夹具相反（旧表 15=杜比视界/12=HDR/7=Remux——
+> migration191 据此误改）。**权威数据源=upload 表单 HTML value-label
+> 配对**（examples/box-send .../qingwa-upload.html 夹具+249 tid 210549
+> 站上实证：投 7→站上显示【HDR】）。Wiki 标签说明页与表单 value
+> 分配不同步——站点值集冲突时以表单 HTML 为准（§59.686 方法论）。
 
 > Wiki 标签页列出的"官方"、"驻站"、"零魔"标签不在 checkbox 中（系统自动判断）。
 
