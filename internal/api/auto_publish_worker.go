@@ -426,11 +426,10 @@ func (w *AutoPublishWorker) fetchAndRoute(ctx context.Context, rec *model.AutoPu
 				return
 			}
 			rec.WaitingRounds++
-			if err2 := w.db.Model(&model.AutoPublishRecord{}).Where("id = ?", rec.ID).
-				Update("waiting_rounds", rec.WaitingRounds).Error; err2 == nil {
-				// 计数落库成功才回 waiting（失败保 failed 语义由 updateStatus 分流——
-				// 极端形态：计数丢失=多一轮自愈·无害方向）
-			}
+			// 计数落库失败容忍（极端形态：计数丢失=多一轮自愈·无害方向）——
+			// 不阻塞回 waiting（自愈优先于计数精确）。
+			_ = w.db.Model(&model.AutoPublishRecord{}).Where("id = ?", rec.ID).
+				Update("waiting_rounds", rec.WaitingRounds).Error
 			w.updateStatus(rec, "waiting_artifacts", "transient_fetch: "+err.Error())
 		} else {
 			// 结构性失败：烙印已落（§59.578）→ classify 会给 unsupported → 走 route。

@@ -100,7 +100,7 @@
           </template>
           <template v-else-if="column.key === 'status'">
             <a-tag :color="statusColor(record.status)" size="small">
-              {{ statusLabel(record.status) }}<template v-if="record.retry_count > 0"> · 重试 {{ record.retry_count }}/3</template>
+              {{ statusLabel(record.status) }}<template v-if="record.retry_count > 0"> · 重试 {{ record.retry_count }}</template>
             </a-tag>
           </template>
           <template v-else-if="column.key === 'detail'">
