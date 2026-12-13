@@ -9,6 +9,8 @@ import (
 	"mime/multipart"
 	"net/http"
 	"regexp"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/ranfish/pt-forward/internal/httpclient"
@@ -27,6 +29,9 @@ type PixhostHost struct {
 	client  *http.Client
 	logger  *zap.Logger
 	domains []string
+	// §59.699: 域名偏好运行时热更（设置页写入）——Upload 并发读/
+	// 设置写——mutex 保护。
+	domainsMu sync.Mutex
 	// transport 09 刀1: SetTransport 注入的 switcher（供 Rehost 的
 	// downloadURL——下载源图与上传同代理链）。
 	transport http.RoundTripper
@@ -48,9 +53,53 @@ func (p *PixhostHost) SetTransport(rt http.RoundTripper) {
 	p.transport = rt
 }
 
+// SetDomainPreference §59.699: 域名偏好热更——值域 {auto, to, cc, st,
+// to-only, cc-only, st-only}。auto=构造硬编码序（零变化）；X=优先 X
+// （失败 fallback 其余·保持原序）；X-only=锁定 X（只试指定域——海豹
+// 站规 2.2.1 白名单场景：锁 to 后不 fallback 到非白名单域）。非法值
+// 静默不动（设置层已校验——防御）。
+func (p *PixhostHost) SetDomainPreference(pref string) {
+	p.domainsMu.Lock()
+	defer p.domainsMu.Unlock()
+	base := []string{"pixhost.cc", "pixhost.to", "pixho.st"}
+	switch pref {
+	case "auto", "":
+		p.domains = base
+		return
+	case "to", "to-only", "cc", "cc-only", "st", "st-only":
+	default:
+		return
+	}
+	primary := strings.TrimSuffix(pref, "-only")
+	// 域名映射：to→pixhost.to / cc→pixhost.cc / st→pixho.st
+	var primaryDomain string
+	switch primary {
+	case "to":
+		primaryDomain = "pixhost.to"
+	case "cc":
+		primaryDomain = "pixhost.cc"
+	case "st":
+		primaryDomain = "pixho.st"
+	}
+	if strings.HasSuffix(pref, "-only") {
+		p.domains = []string{primaryDomain}
+		return
+	}
+	rest := make([]string, 0, 2)
+	for _, d := range base {
+		if d != primaryDomain {
+			rest = append(rest, d)
+		}
+	}
+	p.domains = append([]string{primaryDomain}, rest...)
+}
+
 func (p *PixhostHost) Upload(ctx context.Context, data []byte, filename string) (*UploadResult, error) {
 	var lastErr error
-	for _, domain := range p.domains {
+	p.domainsMu.Lock()
+	domains := append([]string(nil), p.domains...)
+	p.domainsMu.Unlock()
+	for _, domain := range domains {
 		result, err := p.uploadToDomain(ctx, domain, data, filename)
 		if err == nil {
 			return result, nil

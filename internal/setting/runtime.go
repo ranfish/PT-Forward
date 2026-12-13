@@ -61,6 +61,9 @@ const (
 
 	KeyImageHostDefault  = "image_host_default"
 	KeyImageHostStrategy = "image_host_strategy"
+	// §59.699: pixhost 域名偏好——值域 {auto, to, cc, st, to-only, cc-only,
+	// st-only}（auto=硬编码序；X=优先；X-only=锁定）。
+	KeyImageHostPixhostDomain = "image_host_pixhost_domain"
 	KeyAGSVPTEmail       = "agsvpt_email"
 	KeyAGSVPTPassword    = "agsvpt_password"
 	KeyPTGenEndpoints    = "ptgen_endpoints"
@@ -106,6 +109,8 @@ var DefaultSeeds = map[string]string{
 	KeyTransferCooldownSeconds: "30",
 
 	KeyImageHostDefault:  "pixhost",
+	// §59.699: 域名偏好默认 auto〔零行为变化——存量无感〕
+	KeyImageHostPixhostDomain: "auto",
 	KeyImageHostStrategy: "auto",
 	KeyAGSVPTEmail:       "",
 	KeyAGSVPTPassword:    "",

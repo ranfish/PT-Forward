@@ -8,6 +8,8 @@ export interface ImageHostConfig {
   agsvpt_email: string
   agsvpt_configured: boolean
   health: Record<string, string>
+  /** §59.699 pixhost 域名偏好：auto / to / cc / st / to-only / cc-only / st-only */
+  pixhost_domain?: string
 }
 
 export interface ImageHostTestResult {
@@ -25,6 +27,7 @@ export const imageHostApi = {
     strategy?: string
     agsvpt_email?: string
     agsvpt_password?: string
+    pixhost_domain?: string
   }) {
     return client.put<ApiResponse<void>>('/settings/image-host', data)
   },

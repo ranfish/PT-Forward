@@ -414,6 +414,10 @@ func main() {
 			log.Warn("failed to set default image host", zap.String("host", defaultHost), zap.Error(err))
 		}
 	}
+	// §59.699: pixhost 域名偏好启动加载（重启后已存偏好生效）
+	if pref, err := settingsRepo.Get(ctx, setting.KeyImageHostPixhostDomain); err == nil && pref != "" {
+		imageHostMgr.SetPixhostDomainPreference(pref)
+	}
 	// v0.0.256: 图床代理开关（复用系统 HTTP 代理地址）
 	if useProxy, err := settingsRepo.Get(ctx, "image_host_use_proxy"); err == nil && useProxy == "true" {
 		if proxyURL, err := settingsRepo.Get(ctx, "httpProxy"); err == nil && proxyURL != "" {

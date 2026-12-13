@@ -99,6 +99,20 @@ func (m *Manager) Register(host ImageHost) {
 	}
 }
 
+// SetPixhostDomainPreference §59.699: pixhost 域名偏好运行时热更（设置页
+// POST 后调）——非 pixhost host 名静默忽略〔Manager 通用接口不动〕。
+func (m *Manager) SetPixhostDomainPreference(pref string) {
+	m.mu.Lock()
+	host, ok := m.hosts["pixhost"]
+	m.mu.Unlock()
+	if !ok {
+		return
+	}
+	if ph, ok := host.(*PixhostHost); ok {
+		ph.SetDomainPreference(pref)
+	}
+}
+
 func (m *Manager) SetDefault(name string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

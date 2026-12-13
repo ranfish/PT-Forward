@@ -50,6 +50,10 @@ func (h *ImageHostHandler) handleGet(w http.ResponseWriter, r *http.Request) {
 	if v, err := h.settings.Get(ctx, setting.KeyImageHostStrategy); err == nil {
 		result["strategy"] = v
 	}
+	// §59.699: pixhost 域名偏好（auto/to/cc/st/…-only）
+	if v, err := h.settings.Get(ctx, setting.KeyImageHostPixhostDomain); err == nil {
+		result["pixhost_domain"] = v
+	}
 	if v, err := h.settings.Get(ctx, setting.KeyAGSVPTEmail); err == nil {
 		result["agsvpt_email"] = v
 	}
@@ -79,6 +83,8 @@ func (h *ImageHostHandler) handlePut(w http.ResponseWriter, r *http.Request) {
 		Strategy       string `json:"strategy"`
 		AGSVPTEmail    string `json:"agsvpt_email"`
 		AGSVPTPassword string `json:"agsvpt_password"`
+		// §59.699: pixhost 域名偏好
+		PixhostDomain string `json:"pixhost_domain"`
 	}
 	if !decodeJSONBody(w, r, &req) {
 		return
@@ -125,6 +131,24 @@ func (h *ImageHostHandler) handlePut(w http.ResponseWriter, r *http.Request) {
 			Error(w, http.StatusInternalServerError, 50000, "保存截图策略失败")
 			return
 		}
+	}
+
+	// §59.699: pixhost 域名偏好——落库+运行时热更（值域校验：auto/X/X-only）
+	if req.PixhostDomain != "" {
+		valid := map[string]bool{
+			"auto": true, "to": true, "cc": true, "st": true,
+			"to-only": true, "cc-only": true, "st-only": true,
+		}
+		if !valid[req.PixhostDomain] {
+			Error(w, http.StatusBadRequest, 40001, "无效的 pixhost 域名偏好: "+req.PixhostDomain)
+			return
+		}
+		if err := h.settings.Set(ctx, setting.KeyImageHostPixhostDomain, req.PixhostDomain); err != nil {
+			updateResult = "fail"
+			Error(w, http.StatusInternalServerError, 50000, "保存域名偏好失败")
+			return
+		}
+		h.mgr.SetPixhostDomainPreference(req.PixhostDomain)
 	}
 
 	if req.AGSVPTEmail != "" {

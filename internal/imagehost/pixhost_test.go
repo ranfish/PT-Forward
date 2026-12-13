@@ -3,6 +3,8 @@ package imagehost
 import (
 	"context"
 	"testing"
+
+	"go.uber.org/zap"
 )
 
 func TestPixhostRegex(t *testing.T) {
@@ -80,5 +82,39 @@ func TestPixhostHealthCheck(t *testing.T) {
 	// pixhost.cc should be reachable
 	if err != nil {
 		t.Logf("HealthCheck failed (may be network issue): %v", err)
+	}
+}
+
+// §59.699: 域名偏好热更——值域语义锚。
+func TestPixhostDomainPreference(t *testing.T) {
+	p := NewPixhostHost(zap.NewNop())
+	// 构造默认序
+	if len(p.domains) != 3 || p.domains[0] != "pixhost.cc" {
+		t.Fatalf("构造默认序应 cc 优先·got %v", p.domains)
+	}
+	// to-only 锁定〔海豹白名单场景〕
+	p.SetDomainPreference("to-only")
+	if len(p.domains) != 1 || p.domains[0] != "pixhost.to" {
+		t.Errorf("to-only 应锁定 pixhost.to·got %v", p.domains)
+	}
+	// to 优先〔其余保持原序〕
+	p.SetDomainPreference("to")
+	if len(p.domains) != 3 || p.domains[0] != "pixhost.to" || p.domains[1] != "pixhost.cc" {
+		t.Errorf("to 优先应 to→cc→st·got %v", p.domains)
+	}
+	// auto 恢复默认
+	p.SetDomainPreference("auto")
+	if p.domains[0] != "pixhost.cc" {
+		t.Errorf("auto 应恢复构造序·got %v", p.domains)
+	}
+	// 非法值静默
+	p.SetDomainPreference("bogus")
+	if p.domains[0] != "pixhost.cc" {
+		t.Errorf("非法值应静默不动·got %v", p.domains)
+	}
+	// st 域映射〔pixho.st 非 pixhost.st〕
+	p.SetDomainPreference("st-only")
+	if p.domains[0] != "pixho.st" {
+		t.Errorf("st-only 应映射 pixho.st·got %v", p.domains)
 	}
 }

@@ -18,6 +18,18 @@
             <a-select-option value="source_direct">来源站截图直用</a-select-option>
           </a-select>
         </a-form-item>
+        <!-- §59.699 pixhost 域名偏好（海豹站规 2.2.1 白名单只认 pixhost.to——锁 .to 后上传不再 fallback 非白名单域） -->
+        <a-form-item label="pixhost 域名偏好" v-if="config.default === 'pixhost'">
+          <a-select v-model:value="config.pixhost_domain" style="width: 320px">
+            <a-select-option value="auto">自动（cc → to → st 顺序 fallback）</a-select-option>
+            <a-select-option value="to">优先 pixhost.to（失败回退其它）</a-select-option>
+            <a-select-option value="to-only">仅 pixhost.to（锁定·不回退）</a-select-option>
+            <a-select-option value="cc">优先 pixhost.cc（失败回退其它）</a-select-option>
+            <a-select-option value="cc-only">仅 pixhost.cc（锁定·不回退）</a-select-option>
+            <a-select-option value="st">优先 pixho.st（失败回退其它）</a-select-option>
+            <a-select-option value="st-only">仅 pixho.st（锁定·不回退）</a-select-option>
+          </a-select>
+        </a-form-item>
         <!-- v0.0.256 图床代理开关 -->
         <a-form-item label="图床代理">
           <a-switch v-model:checked="useProxy" @change="onProxyChange" />
@@ -108,6 +120,7 @@ const config = reactive<ImageHostConfig>({
   hosts: [],
   default: 'pixhost',
   strategy: 'auto',
+  pixhost_domain: 'auto',
   agsvpt_email: '',
   agsvpt_configured: false,
   health: {},
@@ -121,6 +134,7 @@ async function loadConfig() {
     config.hosts = d.hosts || []
     config.default = d.default || 'pixhost'
     config.strategy = d.strategy || 'auto'
+    config.pixhost_domain = d.pixhost_domain || 'auto'
     config.agsvpt_email = d.agsvpt_email || ''
     config.agsvpt_configured = d.agsvpt_configured || false
     config.health = d.health || {}
@@ -158,6 +172,7 @@ async function handleSave() {
     const payload: Record<string, string> = {
       default: config.default,
       strategy: config.strategy,
+      pixhost_domain: config.pixhost_domain || 'auto',
     }
     if (config.agsvpt_email) payload.agsvpt_email = config.agsvpt_email
     if (agsvptPassword.value) payload.agsvpt_password = agsvptPassword.value
