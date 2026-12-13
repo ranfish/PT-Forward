@@ -238,7 +238,7 @@ func (h *PublishTorrentsHandler) handleBatchReview(w http.ResponseWriter, r *htt
 var backfillRetryInterval = 30 * time.Second
 
 // BackfillClassifyStatus §59.598（migration 首算·用户裁决④）+ §59.599 刀1
-// （P0-A 根修）: classify 六态物化 backfill——启动检测式后台跑。幂等（零
+// （P0-A 根修）: classify 七态物化 backfill（§59.692 增 group_banned）——启动检测式后台跑。幂等（零
 // 标记·count 驱动）。detector 缓存预热（O4：先 Pluck distinct 组名→逐个
 // LookupGroup→行循环·避开 N×LOWER 全表扫）。
 //

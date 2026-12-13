@@ -18,7 +18,7 @@ import (
 	"gorm.io/gorm"
 )
 
-// §59.598（classify 六态物化）: 三层锚——直读物化列/钩子更新/自愈+backfill。
+// §59.598（classify 七态物化·§59.692 增 group_banned）: 三层锚——直读物化列/钩子更新/自愈+backfill。
 //
 // 阴性对照（三阴性）：
 // A=删 buildSeedListItems 的物化列读取（退回恒现场 classify）→ 锚①场景
