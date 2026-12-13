@@ -20,8 +20,10 @@ export function classifySiteDetail(d: { site: string; status: string; reason?: s
 // 〔原两处 status 列举〔classifier+summary 各一份〕——duplicate 在
 // summary 侧漏列→分类 'skipped' 落计数 else 分支计 failed——列举漂移
 // 被复审实证〕。
+// §59.696: 先按站取最新行再统计（detail=累积数组〔§59.689 R 段的
+// 重试历史数据源〕——同站多行〔第一轮+重试轮〕全量统计会双计）。
 export function siteDetailSummary(detail: string): { success: number; timeout: number; failed: number; total: number } {
-  const items = parseSiteDetail(detail)
+  const items = latestSiteDetail(detail)
   const summary = { success: 0, timeout: 0, failed: 0, total: 0 }
   for (const d of items) {
     const cat = classifySiteDetail(d)
@@ -32,6 +34,21 @@ export function siteDetailSummary(detail: string): { success: number; timeout: n
     else summary.failed++
   }
   return summary
+}
+
+// latestSiteDetail §59.696: 按站取最新行（后行覆盖——与后端
+// filterRetryTargetSites 的「数组顺序遍历=后者覆盖=最新」同口径）。
+// detail 是累积 append 数组（recordSiteDetail）——同站多行=多轮执行
+// 轨迹（第一轮+R 段重试轮）——展示/汇总消费「当前态」：每站一行
+// （最新）。簇级行（site=""）同规则取最新。轮次历史轨迹由发布日志
+// 页承载（明细 popover 不再展示多轮叠加）。
+export function latestSiteDetail(detail: string): Array<{ site: string; status: string; reason?: string }> {
+  const items = parseSiteDetail(detail)
+  const latest = new Map<string, { site: string; status: string; reason?: string }>()
+  for (const d of items) {
+    latest.set(d.site, d)
+  }
+  return [...latest.values()]
 }
 
 // truncateReason：长错误截断（>80 字符——tooltip 已含全文）。

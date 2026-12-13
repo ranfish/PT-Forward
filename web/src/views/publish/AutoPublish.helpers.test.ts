@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { classifySiteDetail, siteDetailSummary } from './AutoPublish.helpers'
+import { classifySiteDetail, latestSiteDetail, siteDetailSummary } from './AutoPublish.helpers'
 
 // §59.693: skipped_* 前缀族+deferred_interval 统一归跳过——原只认裸 'skipped'
 // （disabled/covered/banned_group/exclusion 落兜底 error 计入失败汇总）。
@@ -60,5 +60,39 @@ describe('siteDetailSummary §59.693 失败汇总剔除配置态', () => {
     expect(s.success).toBe(3) // existing+pushed_existing+pushed
     expect(s.failed).toBe(1)
     expect(s.timeout).toBe(0)
+  })
+})
+
+// §59.696: 按站取最新行——detail 累积数组的多轮轨迹（第一轮+R 段重试轮）
+// 展示/汇总消费「当前态」。
+describe('latestSiteDetail §59.696 按站取最新', () => {
+  it('同站多行取最新（第一轮 failed+重试轮 duplicate→一行 duplicate）', () => {
+    const detail = JSON.stringify([
+      { site: '站X', status: 'failed', reason: '超时误报' },
+      { site: '站Y', status: 'pushed' },
+      { site: '站X', status: 'duplicate' },
+    ])
+    const rows = latestSiteDetail(detail)
+    expect(rows).toHaveLength(2)
+    const x = rows.find((r) => r.site === '站X')
+    expect(x?.status).toBe('duplicate')
+  })
+  it('summary 不双计同站多行', () => {
+    const detail = JSON.stringify([
+      { site: '站X', status: 'failed', reason: '超时' },
+      { site: '站X', status: 'failed', reason: '超时2' },
+    ])
+    const s = siteDetailSummary(detail)
+    expect(s.failed).toBe(1)
+    expect(s.total).toBe(1)
+  })
+  it('簇级行〔site=""〕同规则取最新', () => {
+    const detail = JSON.stringify([
+      { site: '', status: 'waiting_artifacts', reason: 'missing: screenshots' },
+      { site: '', status: 'skipped', reason: 'forbidden' },
+    ])
+    const rows = latestSiteDetail(detail)
+    const flow = rows.find((r) => r.site === '')
+    expect(flow?.status).toBe('skipped')
   })
 })

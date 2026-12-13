@@ -115,7 +115,7 @@
               <a-popover trigger="click" placement="left">
                 <template #content>
                   <div style="max-width: 420px; max-height: 400px; overflow-y: auto">
-                    <div v-for="(d, i) in parseSiteDetail(record.detail)" :key="i" style="font-size: 12px; line-height: 1.8">
+                    <div v-for="(d, i) in latestSiteDetail(record.detail)" :key="i" style="font-size: 12px; line-height: 1.8">
                       <a-tag :color="statusColor(d.status)" size="small">{{ d.site || '（流程）' }} · {{ d.status }}</a-tag>
                       <a-tooltip v-if="classifySiteDetail(d) === 'timeout'" :title="d.reason">
                         <span style="color: #d48806">站点超时</span>
@@ -191,8 +191,8 @@
 import { ref, computed, onMounted } from 'vue'
 import { message } from 'ant-design-vue'
 import { PlusOutlined } from '@ant-design/icons-vue'
-import { classifySiteDetail, siteDetailSummary, truncateReason } from './AutoPublish.helpers'
-import { autoPublishApi, parseSiteDetail, parseJSONSites, type AutoPublishTask, type AutoPublishRecord } from '@/api/autoPublish'
+import { classifySiteDetail, latestSiteDetail, siteDetailSummary, truncateReason } from './AutoPublish.helpers'
+import { autoPublishApi, parseJSONSites, type AutoPublishTask, type AutoPublishRecord } from '@/api/autoPublish'
 import { executeApi, type PublishTarget } from '@/api/formConfig'
 import { downloadersApi } from '@/api/downloaders'
 import { formatTime } from '@/utils/format'
