@@ -37,6 +37,9 @@ func TestExecutePublishBatch_BannedGroupSiteFiltered(t *testing.T) {
 		Name:      "Movie.2026.1080p.BluRay.x264-CHDBits",
 		SavePath:  "/x",
 	})
+	// §59.697 补：目标站 Site 行（生产形态必有——弹窗数据源即 sites 表；
+	// 原测试构造省略——§59.697 入口过滤把无行站剔除后本锚 40004 翻红）
+	db.Create(&model.Site{Domain: "hdpt.info", Name: "瓷器", PublishFormConfig: `{"enabled":true}`})
 
 	// executor 空壳（黑名单分支早退不触碰）
 	h := &PublishTorrentsHandler{
@@ -144,5 +147,57 @@ func TestExecutePublish_SingleSite_BannedGroupBlocked(t *testing.T) {
 	h.handleExecutePublish(w2, req2)
 	if w2.Code == http.StatusBadRequest && stringContains(w2.Body.String(), "黑名单") {
 		t.Error("合法组不应被黑名单拒绝")
+	}
+}
+
+// §59.697（§59.693 姊妹链）：多站批量入口 disabled 静默过滤锚——
+// 选站残留带关闭站进请求→服务端静默剔除（零动作零日志）·
+// 全关空集 40004 诚实拒。
+func TestExecutePublishBatch_DisabledSilentFiltered(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory&cache=shared"), &gorm.Config{Logger: logger.Discard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := model.AutoMigrate(db); err != nil {
+		t.Fatal(err)
+	}
+	db.Create(&model.Site{Domain: "on.com", Name: "开站", PublishFormConfig: `{"enabled":true}`})
+	db.Create(&model.Site{Domain: "off.com", Name: "关站", PublishFormConfig: `{"enabled":false}`})
+	db.Create(&model.TorrentSnapshot{
+		Hash: "disfilhash0000000000000000000000000000", ClientUID: 1,
+		Name: "Movie.2026-FRDS", SavePath: "/x",
+	})
+	// executor 空壳（§59.580 锚先例——开站进 goroutine 空壳报错落 failed 行
+	// 也是行——关键断言=关站零落库）
+	h := &PublishTorrentsHandler{
+		db:       db,
+		logger:   zap.NewNop(),
+		executor: publish.NewPublishExecutor(&publish.Pipeline{}),
+	}
+
+	body, _ := json.Marshal(map[string]interface{}{
+		"info_hash":    "disfilhash0000000000000000000000000000",
+		"target_sites": []string{"关站", "开站"},
+	})
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/publish/execute", bytes.NewReader(body))
+	h.handleExecutePublishBatch(w, req)
+
+	var n int64
+	db.Model(&model.PublishResultRecord{}).Where("target_site = ?", "关站").Count(&n)
+	if n != 0 {
+		t.Errorf("§59.697: 关站应静默过滤零落库〔发布日志页 disabled 困惑根修〕·实得 %d 行", n)
+	}
+
+	// 全关空集 → 40004 诚实拒
+	body2, _ := json.Marshal(map[string]interface{}{
+		"info_hash":    "disfilhash0000000000000000000000000000",
+		"target_sites": []string{"关站"},
+	})
+	w2 := httptest.NewRecorder()
+	req2 := httptest.NewRequest(http.MethodPost, "/api/v1/publish/execute", bytes.NewReader(body2))
+	h.handleExecutePublishBatch(w2, req2)
+	if w2.Code != http.StatusBadRequest {
+		t.Errorf("§59.697: 全关应 40004·got %d body=%s", w2.Code, w2.Body.String())
 	}
 }

@@ -157,6 +157,34 @@ func (h *PublishTorrentsHandler) handleExecutePublishBatch(w http.ResponseWriter
 		Error(w, http.StatusBadRequest, 40001, "info_hash 与 target_sites 必填")
 		return
 	}
+	// §59.697（§59.693 姊妹链）：多站批量入口 disabled 静默过滤——关=未
+	// 配置=零动作零日志〔用户定案·243 实证 19:35 三颗分享站+天空〕。前端
+	// 弹窗已过滤但选站记忆/会话残留可带关闭站进请求——服务端与自动链
+	// filterDisabledSites 同构：静默剔除·全关空集 40004 诚实拒。单站/
+	// 一站多种入口已有门〔:344/:343〕·Execute 深处门保留〔防御深度〕。
+	// 查询失败 fail-open〔信任深层门兜底〕。
+	{
+		var sites []model.Site
+		if err := h.db.WithContext(r.Context()).Where("name IN ?", req.TargetSites).Find(&sites).Error; err == nil {
+			enabled := make(map[string]bool, len(sites))
+			for _, s := range sites {
+				if cfg := model.ParseFormConfig(s.PublishFormConfig); cfg != nil && cfg.Enabled {
+					enabled[s.Name] = true
+				}
+			}
+			filtered := req.TargetSites[:0]
+			for _, ts := range req.TargetSites {
+				if enabled[ts] {
+					filtered = append(filtered, ts)
+				}
+			}
+			if len(filtered) == 0 {
+				Error(w, http.StatusBadRequest, 40004, "所有目标站均未启用发布配置")
+				return
+			}
+			req.TargetSites = filtered
+		}
+	}
 	if h.executor == nil {
 		Error(w, http.StatusServiceUnavailable, 50301, "执行器未初始化")
 		return
