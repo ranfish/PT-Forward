@@ -37,4 +37,28 @@ describe('siteDetailSummary §59.693 失败汇总剔除配置态', () => {
     const s = siteDetailSummary(detail)
     expect(s.total).toBe(0)
   })
+  // §59.693 复审核 V-1887-01 负锚：duplicate 跳过〔原两处列举漂移——
+  // summary 侧漏列→classifySiteDetail 'skipped' 落计数 else 计 failed〕。
+  it('duplicate 不进失败统计（V-1887-01 负锚）', () => {
+    const detail = JSON.stringify([{ site: 'D站', status: 'duplicate', reason: '站上已有' }])
+    const s = siteDetailSummary(detail)
+    expect(s.total).toBe(0)
+    expect(s.failed).toBe(0)
+  })
+  // 复审核建议 3：多状态混排汇总锚——防跳过/成功终态分类漂移。
+  it('多状态混排汇总（existing/duplicate/failed/pushed 混合）', () => {
+    const detail = JSON.stringify([
+      { site: 'A站', status: 'existing' },
+      { site: 'B站', status: 'duplicate' },
+      { site: 'C站', status: 'pushed_existing' },
+      { site: 'D站', status: 'failed', reason: 'boom' },
+      { site: 'E站', status: 'pushed' },
+      { site: 'F站', status: 'deferred_interval', reason: '间隔' },
+    ])
+    const s = siteDetailSummary(detail)
+    expect(s.total).toBe(4)
+    expect(s.success).toBe(3) // existing+pushed_existing+pushed
+    expect(s.failed).toBe(1)
+    expect(s.timeout).toBe(0)
+  })
 })

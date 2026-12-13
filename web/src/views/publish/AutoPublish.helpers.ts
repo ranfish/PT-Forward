@@ -15,16 +15,18 @@ export function classifySiteDetail(d: { site: string; status: string; reason?: s
   return 'error'
 }
 
-// siteDetailSummary：站级摘要统计（成功/超时/失败——仅统计非跳过族）。
-// §59.693: 跳过判断与 classifySiteDetail 同源（skipped_* 前缀族+顺延）——
-// 原裸 'skipped' 判断漏前缀族（disabled 计失败同源 bug）。
+// siteDetailSummary：站级摘要统计（成功/超时/失败——跳过族不计）。
+// §59.693 复审核 V-1887-01 修复：跳过判断统一走 classifySiteDetail 单源
+// 〔原两处 status 列举〔classifier+summary 各一份〕——duplicate 在
+// summary 侧漏列→分类 'skipped' 落计数 else 分支计 failed——列举漂移
+// 被复审实证〕。
 export function siteDetailSummary(detail: string): { success: number; timeout: number; failed: number; total: number } {
   const items = parseSiteDetail(detail)
   const summary = { success: 0, timeout: 0, failed: 0, total: 0 }
   for (const d of items) {
-    if (d.status === 'skipped' || d.status.startsWith('skipped_') || d.status === 'deferred_interval') continue
-    summary.total++
     const cat = classifySiteDetail(d)
+    if (cat === 'skipped') continue
+    summary.total++
     if (cat === 'success') summary.success++
     else if (cat === 'timeout') summary.timeout++
     else summary.failed++
