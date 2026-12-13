@@ -391,3 +391,47 @@ func TestPublishCluster_AllDisabledSkipped(t *testing.T) {
 		t.Errorf("§59.693: 任务级 skipped note 缺失〔无有效目标语义〕·detail=%s", got.Detail)
 	}
 }
+
+// §59.695（千王案·方案 A）：全站禁转族拦截→簇 skipped(forbidden)〔非 done〕。
+// 真构造复现千王形态：meta 双行〔朋友行干净+织梦行限时禁转+NoTransferUntil
+// nil=拦〕——classify 选行〔组映射优先=干净行〕放行盖章——publishCluster
+// 的 checkFlagsFromMetadata 多行聚合〔织梦行〕全站拦。
+func TestPublishCluster_AllExcludedSkippedForbidden(t *testing.T) {
+	w := &AutoPublishWorker{h: newAutoPublishTestHandler(t), logger: zapNop()}
+	// Pipeline 真构造〔checkFlagsFromMetadata 只消费 db——织梦行限时禁转
+	// 先拦·gate 段不到·detector 不需要〕——导出构造器〔settingsRepo nil
+	// 容错：本链不消费〕
+	pipe := publish.NewPipeline(w.h.db, zap.NewNop(), nil)
+	w.h.executor = publish.NewPublishExecutor(pipe)
+	w.db = w.h.db
+	db := w.h.db
+	now := time.Now()
+
+	db.Create(&model.Site{ID: 1, Domain: "d1.com", Name: "站A", PublishFormConfig: `{"enabled":true}`})
+	db.Create(&model.Site{ID: 2, Domain: "d2.com", Name: "站B", PublishFormConfig: `{"enabled":true}`})
+	db.Create(&model.TorrentSnapshot{Hash: "aeF1", ClientUID: 1, SavePath: "/p", Name: "簇AE",
+		IsHidden: false, Progress: 1.0, Status: "reviewed", CreatedAt: now, UpdatedAt: now})
+	// 双行 meta：朋友行干净〔classify 组映射选它〕+织梦行限时禁转
+	// 〔NoTransferUntil nil=拦——聚合层全站拦〕
+	db.Create(&model.TorrentMetadata{InfoHash: "aeF1", SiteName: "朋友", Title: "Movie.2026-FRDS", Reviewed: true, Flags: "[]"})
+	flagsJSON, _ := json.Marshal([]string{"限时禁转"})
+	db.Create(&model.TorrentMetadata{InfoHash: "aeF1", SiteName: "织梦", Title: "Movie.2026-FRDS", Reviewed: true, Flags: string(flagsJSON)})
+	ts, _ := json.Marshal([]string{"站A", "站B"})
+	db.Create(&model.AutoPublishTask{ID: 88, ClientUID: 1, SavePath: "/p", TargetSites: string(ts), Enabled: true})
+	rec := &model.AutoPublishRecord{TaskID: 88, ClientUID: 1, SavePath: "/p", Name: "簇AE", InfoHash: "aeF1"}
+	db.Create(rec)
+
+	w.publishCluster(context.Background(), rec, &model.TorrentMetadata{InfoHash: "aeF1", SiteName: "朋友", Title: "Movie.2026-FRDS", Reviewed: true, Flags: "[]"})
+
+	var got model.AutoPublishRecord
+	db.First(&got, rec.ID)
+	if got.Status != "skipped" {
+		t.Errorf("§59.695: 全站禁转拦截应 skipped〔非 done——千王案竞态收敛根修〕·got %q", got.Status)
+	}
+	if !strings.Contains(got.Detail, `"reason":"forbidden"`) {
+		t.Errorf("§59.695: detail 应含簇级 forbidden 行〔reactivate 零改动命中形态〕·got %s", got.Detail)
+	}
+	if !strings.Contains(got.Detail, "skipped_exclusion") {
+		t.Errorf("§59.695: detail 应含站级 skipped_exclusion 行〔可溯性〕·got %s", got.Detail)
+	}
+}

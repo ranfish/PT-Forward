@@ -665,6 +665,27 @@ func (w *AutoPublishWorker) publishCluster(ctx context.Context, rec *model.AutoP
 		w.updateStatus(rec, "failed", strings.Join(failureParts, "；"))
 		return
 	}
+	// §59.695（千王案·方案 A）：全站禁转族拦截——outcomes 全 skipped_
+	// exclusion〔互斥〔站对〕/定向〔名单〕数学上不可能全拦——全拦=种子级
+	// 禁转残留的充分判据〕→簇记 skipped(forbidden) 而非 done：「全被禁转
+	// 拦」≠「处理完毕」。禁转解除传导时 §59.633 reactivate 命中此形态二次
+	// 复活——竞态单调收敛〔解除单向传导+每站 cleared 触发复活+复查轮 30s
+	// 扫描重获干净数据→发布〕。detail 簇级行直写〔与 routeCluster 分流同
+	// 形态——reactivate 的 reason=="forbidden" 判定零改动命中〕——不走
+	// updateStatus note 机制〔detail 已有站级行时 note 不 append 的限制〕。
+	allExcluded := len(outcomes) > 0
+	for _, o := range outcomes {
+		if o.status != "skipped_exclusion" {
+			allExcluded = false
+			break
+		}
+	}
+	if allExcluded {
+		w.updateStatus(rec, "skipped", "")
+		recordSiteDetail(w.db, rec, autoPublishSiteDetail{Site: "", Status: "skipped",
+			Reason: "forbidden"}, w.logger)
+		return
+	}
 	// §59.689 空目标集形态：站级过滤后无站可发（全 covered/全间隔顺延/
 	// 全过滤）——interval 顺延回 waiting 零计数（下轮重查门）；纯过滤
 	// 形态转 done（站级失败留档——「能发的都发完了」终态）。

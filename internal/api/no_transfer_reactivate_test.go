@@ -165,3 +165,31 @@ func TestReactivateAutoPublish_ClearedFlow(t *testing.T) {
 	}
 	_ = time.Now
 }
+
+// §59.695（千王案·方案 A）：全站禁转拦截形态的复活命中——
+// detail=65 站 skipped_exclusion 行+簇级 forbidden 行的混合形态
+// 〔publishCluster 直写〕——reactivate 逐行扫 reason=="forbidden"
+// 命中簇级行——第二次解除时二次复活。
+func TestReactivateAutoPublish_AllExcludedForm(t *testing.T) {
+	h := newReactivateTestHandler(t)
+	hash := "aehash00000000000000000000000000000"
+	detail, _ := json.Marshal([]autoPublishSiteDetail{
+		{Site: "站A", Status: "skipped_exclusion"},
+		{Site: "站B", Status: "skipped_exclusion"},
+		{Site: "", Status: "skipped", Reason: "forbidden"},
+	})
+	id := seedReactivatedRecord(t, h, hash, "skipped", string(detail))
+
+	h.reactivateAutoPublishForHash(context.Background(), hash)
+
+	var rec model.AutoPublishRecord
+	if err := h.db.First(&rec, id).Error; err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if rec.Status != "waiting_artifacts" {
+		t.Errorf("§59.695: 全站禁转拦截形态应复活〔混合 detail 簇级行命中〕·got %q", rec.Status)
+	}
+	if rec.Detail != "" {
+		t.Errorf("§59.695: 复活应清 detail·got %q", rec.Detail)
+	}
+}
