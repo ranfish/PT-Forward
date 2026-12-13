@@ -86,16 +86,62 @@ func TestIsEncode_MITitleReencodeArbitration(t *testing.T) {
 		t.Error("§59.694: Remux spec 应受 :194 排除保护——标题标记不得越权覆盖显式 Remux 声明")
 	}
 
-	// ③ 真原生保护：无标题标记+MI 无工具痕 → false〔进原生分支·合取不误伤〕
-	origMI := "General\nFormat           : Matroska\n\nVideo\nFormat           : HEVC\nWidth            : 1920 pixels\n"
-	tp3 := BuildTechProfile("Movie 2026 1080p Blu-ray HEVC TrueHD-GRP", origMI, "", "", "", "")
+	// ③ 真原生保护〔§59.698 改构造〕：BDAV 容器〔原盘 MI 形态〕→ false。
+	// 原构造 Matroska+无痕+无标记——排除法下不成立〔MKV 物理非原盘〕：
+	// 该形态现归升格层〔件②〕判 Encode——真原生仅剩 BDAV/BDInfo。
+	bdavMI := "General\nFormat           : BDAV\n\nVideo\nFormat           : AVC\nWidth            : 1920 pixels\n"
+	tp3 := BuildTechProfile("Movie 2026 1080p Blu-ray AVC DTS-GRP", bdavMI, "", "", "", "")
 	if IsEncode(tp3) {
-		t.Error("§59.694: 真原生〔无标题标记+MI 无工具痕〕应判原生——合取条件误伤")
+		t.Error("§59.698: BDAV 真原生〔原盘容器〕应判原生——升格层误伤原盘")
 	}
 
 	// ④ WEB-DL 保护〔§59.626 十二颗形态〕：WEB-DL spec+标题编码器词 → false
 	tp4 := BuildTechProfile("Show 2024 1080p WEB-DL H.264-GRP", mkvMI, "", "", "", "")
 	if IsEncode(tp4) {
 		t.Error("§59.694: WEB-DL spec 应受 :194 排除保护〔§59.626 WEB-DL 标注语境让位〕")
+	}
+}
+
+// §59.698 排除法四件套锚矩阵。
+func TestIsEncode_ExclusionLadder(t *testing.T) {
+	// ① AV1 词表：标题自报 AV1 → Encode〔原盘恒无 AV1 物理保证〕
+	//   〔MI 无痕+无 x26x——AV1 是唯一信号〕
+	mkvMI := "General\nFormat           : Matroska\nWriting library  : libebml v1.4.7 + libmatroska v1.7.2\n\nVideo\nFormat           : AV1\nBit rate         : 9 100 kb/s\nWidth            : 1920 pixels\n"
+	tp := BuildTechProfile("Black.Snow.1990.CHN.BluRay.1080p.AV1.OPUS.1.0-CMCT", mkvMI, "", "", "", "")
+	if !IsEncode(tp) {
+		t.Error("§59.698①: AV1 自报〔fnos 灰区实案形态〕应判 Encode——词表未生效")
+	}
+
+	// ② 升格层：MKV+spec空+无词形+无铁证+无痕 → Encode〔剩余唯一解〕
+	//   〔lowbr 73 颗形态——三证据全缺但物理排除后唯一解〕
+	plainMI := "General\nFormat           : Matroska\n\nVideo\nFormat           : HEVC\nBit rate         : 7 132 kb/s\nWidth            : 1920 pixels\nHeight           : 960 pixels\n"
+	tp2 := BuildTechProfile("Some.Silent.Movie.2020.1080p.BluRay.FLAC-GRP", plainMI, "", "", "", "")
+	if !IsEncode(tp2) {
+		t.Error("§59.698②: MKV+无声明+无词形+无铁证〔lowbr 形态〕应升格 Encode——排除法升格缺失")
+	}
+
+	// ④ 升格入口词形检查：标题含 WEB-DL〔松散命名·spec 提取 miss〕→
+	//   不升格〔WEB 族排除〕〔242 那颗形态〕
+	tp3 := BuildTechProfile("Once Upon a Time 2026 2160p YK WEB-DL H.265 DV HQ DTS5.1-HHWEB", plainMI, "", "", "", "")
+	if IsEncode(tp3) {
+		t.Error("§59.698④: 标题含 WEB-DL 词形〔242 松散命名实案〕不应升格 Encode——WEB 族排除失效")
+	}
+	// Remux 词形同款：松散含 Remux → 不升格
+	tp4 := BuildTechProfile("Some Movie 2026 1080p BluRay Remux HEVC GRP", plainMI, "", "", "", "")
+	if IsEncode(tp4) {
+		t.Error("§59.698④: 标题含 Remux 词形不应升格——Remux 排除失效")
+	}
+}
+
+// §59.698 ③ WEB 词形 fallback：spec/SourceType 提取 miss 时标题权威。
+func TestWebMediumKeyOfTitle(t *testing.T) {
+	if k := WebMediumKeyOfTitle("Once Upon a Time 2026 2160p YK WEB-DL H.265 DV HQ DTS5.1-HHWEB", ""); k != "medium.webdl" {
+		t.Errorf("§59.698③: WEB-DL 松散词形应 fallback webdl·got %q", k)
+	}
+	if k := WebMediumKeyOfTitle("Show 2024 1080p WEBRip x264-GRP", ""); k != "medium.webrip" {
+		t.Errorf("§59.698③: WEBRip 词形应 fallback webrip·got %q", k)
+	}
+	if k := WebMediumKeyOfTitle("Movie 2026 1080p BluRay x265-GRP", ""); k != "" {
+		t.Errorf("§59.698③: 无 WEB 词形应返回空·got %q", k)
 	}
 }

@@ -342,7 +342,12 @@ func mediumStdKeyOf(tp titleparser.TechProfile, preset string) string {
 	if titleparser.IsEncode(tp) {
 		return "medium.encode"
 	}
-	return extract.LookupStandardKey("medium", tp.SourceType)
+	if k := extract.LookupStandardKey("medium", tp.SourceType); k != "" {
+		return k
+	}
+	// §59.698 ③WEB 族双通道 fallback：spec/SourceType 提取 miss（松散命名
+	// 242 形态）——标题 token 是权威。WebMediumKeyOfTitle 区分 webdl/webrip。
+	return titleparser.WebMediumKeyOfTitle(tp.RawTitle, tp.MainTitle)
 }
 
 // applyMediumSourceFidelity §59.549: 媒介源保真改写（源分立站精确分流）。

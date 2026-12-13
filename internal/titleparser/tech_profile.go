@@ -89,6 +89,48 @@ func hasReencodeMark(p TechProfile) bool {
 	return HasReencodeCodecInTitle(p.MainTitle)
 }
 
+// hasWebOrRemuxTokenInTitle §59.698 ③④WEB/Remux 词形双通道：标题松散含
+// WEB-DL/Remux 族词形 → 已有确定性形态〔不落入 Encode 升格层〕。spec 列
+// 只是标题 token 提取的缓存——原始标题才是权威〔242 实证：空格松散命名
+// spec 提取 miss 但标题 token 在场〕。词形族 Contains 级（松散命名适配）。
+func hasWebOrRemuxTokenInTitle(raw, main string) bool {
+	t := strings.ToLower(raw)
+	if t == "" {
+		t = strings.ToLower(main)
+	}
+	for _, kw := range []string{"remux", "web-dl", "webdl", "web rip", "webrip", "web-rip"} {
+		if strings.Contains(t, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+// WebMediumKeyOfTitle §59.698 ③WEB 词形→medium 键（spec/SourceType 提取
+// miss 的 fallback 消费）：webrip 族→medium.webrip（压制 WEB）；纯 webdl
+// 族→medium.webdl。无 WEB 词形返回空。Remux 词形不归此函数〔spec 提取
+// 的主通道已覆盖 100%——松散 Remux 形态零实证〕。
+func WebMediumKeyOfTitle(raw, main string) string {
+	t := strings.ToLower(raw)
+	if t == "" {
+		t = strings.ToLower(main)
+	}
+	if t == "" {
+		return ""
+	}
+	for _, kw := range []string{"web rip", "webrip", "web-rip"} {
+		if strings.Contains(t, kw) {
+			return "medium.webrip"
+		}
+	}
+	for _, kw := range []string{"web-dl", "webdl"} {
+		if strings.Contains(t, kw) {
+			return "medium.webdl"
+		}
+	}
+	return ""
+}
+
 func MediumCanonicalOf(p TechProfile) string {
 	spec := p.Specification
 	st := p.SourceType
@@ -195,6 +237,16 @@ func IsEncode(p TechProfile) bool {
 	if p.MIHasVideo && !p.MIEncoded && !hasReencodeMark(p) {
 		// MI 存在 Video 层且全域无编码痕迹 = 原生（原盘直流/未重编码 WEB-DL）
 		if p.Specification != "BDRip" && p.Specification != "DVDRip" && p.Specification != "TVRip" {
+			// §59.698 ②排除法升格层：MKV 容器+无 spec 声明+标题无 Remux/WEB
+			// 词形+无压制铁证 → Encode〔剩余唯一解〕。十环境实证：Remux 可
+			// 判别率 1650/1650=100%〔token/spec 双通道零沉默〕——落入此层者
+			// 物理上只剩 Encode〔73 颗 lowbr 码率全<10Mbps 自洽〕。「先排除
+			// 确定的，留下不确定，由不确定升格为确定」——消灭「无证据=默认
+			// 原生」错误源〔HDH 案根因〕。原生仅剩 BDAV/BDInfo 容器〔真原盘〕。
+			if p.ContainerFormat == "Matroska" && p.Specification == "" &&
+				!hasWebOrRemuxTokenInTitle(p.RawTitle, p.MainTitle) {
+				return true
+			}
 			return false
 		}
 	}
@@ -275,7 +327,11 @@ func TechProfileToComponents(p TechProfile) TitleComponents {
 // §59.578 附: 导出（tag_inferer 结构通道复用——MiniBD 排除单源）。
 func HasReencodeCodecInTitle(title string) bool {
 	lower := strings.ToLower(title)
-	for _, codec := range []string{"x264", "x265", "xvid"} {
+	// §59.698 ①AV1 词表扩展：AV1=CLI 编码器名（发布者自报压制）——与
+	// x264/x265 同构。「真原盘恒无 AV1」（碟片标准 AVC/HEVC/MPEG-2）——
+	// 零误伤的物理保证比 x264 更强（243 实测 63 颗族群）。VP9 不加（全库
+	// 零实证——零案例哲学）。
+	for _, codec := range []string{"x264", "x265", "xvid", "av1"} {
 		if strings.Contains(lower, codec) {
 			return true
 		}
