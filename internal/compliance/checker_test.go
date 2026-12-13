@@ -21,7 +21,7 @@ func TestCheck_Adult(t *testing.T) {
 		{"[2024.01.01].Some.Title", "adult"}, // bracket date
 		{"010124_001.Some.Title", "adult"},   // adult date pattern
 		// false positive checks
-		{"Movie.2024.1080p.BluRay.x264.AC3-FGT", ""}, // AC3 codec, not JAV
+		{"Movie.2024.1080p.BluRay.x264.AC3-FRDS", ""}, // AC3 codec, not JAV（§59.692：原 FGT 用例——109 组生效后 FGT 属劣质组会拦·换非 109 组保「adult 不误伤」意图）
 		{"AAEJ-123.Some.Show.S01E02.1080p", ""},      // JAV-like + video markers
 	}
 	for _, tt := range tests {

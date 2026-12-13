@@ -98,8 +98,28 @@ func (c *Checker) getRawRules(ctx context.Context) []model.ComplianceRule {
 	if c.db != nil {
 		c.db.WithContext(ctx).Find(&rules)
 	}
-
 	if len(rules) == 0 {
+		// §59.692 重新回归修复：DB 空 → embed 兜底（default_rules.json 单源）。
+		// 原走 keywords.go 硬编码常量〔ForbiddenGroups 仅 1 组〕——DB 异常态
+		// 黑名单从 110 组缩水到 1 组。embed 与 DB 同走 SyncComplianceRulesToDB
+		// 同源——fallback 后三源收敛单源〔keywords.go 常量仅 embed 解析失败的
+		// 最终兜底——编译期资产损坏态〕。
+		// 不进 rulesCache：DB 规则直写〔无 InvalidateCache 的场景——测试直写
+		// 实证缓存遮蔽 5 分钟盲〕后立即可见——embed 每次现解析（140 条微秒级）。
+		if embedRules, err := LoadDefaultRules(); err == nil && len(embedRules) > 0 {
+			out := make([]model.ComplianceRule, 0, len(embedRules))
+			for _, r := range embedRules {
+				out = append(out, model.ComplianceRule{
+					RuleType: r.RuleType,
+					Pattern:  r.Pattern,
+					Category: r.Category,
+					SiteCode: r.SiteCode,
+					Scope:    r.Scope,
+					Source:   "builtin",
+				})
+			}
+			return out
+		}
 		return nil
 	}
 

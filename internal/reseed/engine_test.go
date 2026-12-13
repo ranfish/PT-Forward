@@ -807,6 +807,7 @@ func TestCheckPublishEligibility(t *testing.T) {
 		{"Title 严禁转载 data", false},
 		{"CatEDU release group", false},
 		{"CatEDU.Something.2023", false},
+		{"Movie.2026.1080p.BluRay.x264-RARBG", false}, // §59.692 补：快筛兜底道 109 组〔原常量仅 1 组——单源化后覆盖〕
 	}
 	for _, tt := range tests {
 		got := checkPublishEligibility(tt.title)

@@ -1,11 +1,13 @@
 package reseed
 
 import (
+	"context"
 	"testing"
 
 	"go.uber.org/zap"
 	"go.uber.org/zap/zaptest/observer"
 
+	"github.com/ranfish/pt-forward/internal/compliance"
 	"github.com/ranfish/pt-forward/internal/model"
 )
 
@@ -65,6 +67,49 @@ func TestMatchAtSite_BannedGroupFiltered(t *testing.T) {
 	for _, l := range logs3.All() {
 		if l.Message == "reseed site banned group filtered" {
 			t.Error("别的站（无黑名单）不应触发门日志")
+		}
+	}
+}
+
+// §59.692 重新回归补：109 全局黑名单辅种门锚（CheckWithScope 路径）——
+// 原测试构造 checker=nil——分支从未执行·门可无声消失（锚缺失）。
+// checker=NewChecker(nil,nil)→DB nil→embed fallback 110 组。
+func TestMatchAtSite_GlobalBannedGroupFiltered(t *testing.T) {
+	core, logs := observer.New(zap.DebugLevel)
+	c := compliance.NewChecker(nil, nil)
+	e := &Engine{logger: zap.New(core), complianceChecker: c}
+	mc := &matchConfig{ctx: context.Background(), ps: &preloadedSites{}}
+
+	src := sourceTorrent{
+		InfoHash: "rarbg1", SiteName: "源头站",
+		Name: "Movie.2026.1080p.BluRay.x264-RARBG",
+	}
+	siteInfo := &model.SiteInfo{Name: "任意目标站"}
+	if cand := e.matchAtSite(mc, src, siteInfo); cand != nil {
+		t.Errorf("RARBG（109 全局黑名单）辅种应被过滤·实得 %+v——辅种门失效", cand)
+	}
+	found := false
+	for _, l := range logs.All() {
+		if l.Message == "reseed global banned group filtered" {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("109 全局门专属日志未出现——门被删/放行形态回归（nil checker 构造的测试盲区）")
+	}
+
+	// 阴性对照：非 109 组不拦（checker 在场不误伤正常辅种）
+	src2 := sourceTorrent{InfoHash: "frds1", SiteName: "源头站", Name: "Show.S01.1080p.WEB-DL.x264-FRDS"}
+	e2, logs2 := func() (*Engine, *observer.ObservedLogs) {
+		core2, l2 := observer.New(zap.DebugLevel)
+		return &Engine{logger: zap.New(core2), complianceChecker: compliance.NewChecker(nil, nil)}, l2
+	}()
+	if cand := e2.matchAtSite(mc, src2, siteInfo); cand == nil {
+		// 候选为 nil 不必然是门拦（nameSites 等其它过滤）——用日志判定未误拦
+		for _, l := range logs2.All() {
+			if l.Message == "reseed global banned group filtered" {
+				t.Error("FRDS 非 109 组被全局门误拦")
+			}
 		}
 	}
 }

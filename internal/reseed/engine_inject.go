@@ -96,7 +96,10 @@ func checkPublishEligibility(title string) bool {
 			return false
 		}
 	}
-	for _, g := range compliance.ForbiddenGroups {
+	for _, g := range compliance.BannedGroupPatterns() {
+		// §59.692 重新回归修复：快筛兜底道数据源——原 ForbiddenGroups 硬编码
+		// 常量〔仅 CatEDU 1 组〕→embed 单源 110 组〔语义保持 MatchKeyword 宽拦
+		//——兜底道宁误拦不漏拦·主链 checker 后缀语义才是权威口径〕。
 		if compliance.MatchKeyword(g, title) {
 			return false
 		}
