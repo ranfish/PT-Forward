@@ -44,7 +44,7 @@ func IsBannedGroup(group string) bool {
 }
 
 // BannedGroupPatterns §59.692 重新回归补: 全局黑名单组名列表〔快筛兜底道消费
-//——engine_inject checkPublishEligibility 的 MatchKeyword 迭代源——原走
+// —— engine_inject checkPublishEligibility 的 MatchKeyword 迭代源——原走
 // keywords.go ForbiddenGroups 常量〔仅 1 组〕——数据单源化对齐 embed〕。
 func BannedGroupPatterns() []string {
 	loadBanSet()
