@@ -185,8 +185,15 @@ func IsEncode(p TechProfile) bool {
 	if p.VideoWLPresent && !strings.EqualFold(p.Specification, "WEB-DL") {
 		return true
 	}
-	if p.MIHasVideo && !p.MIEncoded {
-		// MI 存在 Video 层且无编码痕迹 = 原生（原盘直流/未重编码 WEB-DL）
+	// §59.694（HDH 案·合取标题自报）：全域无编码痕迹〔MI 工具+标题自报〕
+	// 才判原生。原仅查 MI 域——x265 压制的 MI 常双信号缺〔General 仅封装器
+	// libmatroska〔词表正确排除〕+Video 段无 WL〕——「MI 无压制痕迹」≠「视频
+	// 流原生」——标题 x264/x265/Xvid 自报是压制写法铁证〔§59.319 附三十二
+	// 「覆盖一切原盘信号」在 MI 路径的落地——原 :205 位置被本分支先行短路〕。
+	// 仲裁层旁证：arbitrateSTScript 已按标题标记降格 SourceType 连写——本
+	// 分支原形态=无视仲裁结果。Remux/WEB-DL spec 由 :194 排除天然保护。
+	if p.MIHasVideo && !p.MIEncoded && !hasReencodeMark(p) {
+		// MI 存在 Video 层且全域无编码痕迹 = 原生（原盘直流/未重编码 WEB-DL）
 		if p.Specification != "BDRip" && p.Specification != "DVDRip" && p.Specification != "TVRip" {
 			return false
 		}
