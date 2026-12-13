@@ -276,3 +276,53 @@ func TestCoveredGray_PublishHistory(t *testing.T) {
 		t.Error("B8: 发布史（面3）未命中 covered——⑯a 判据断链")
 	}
 }
+
+// §59.692 刀2 补（回归审核发现）：审核门负路径——组名命中 109 黑名单拒盖章。
+func TestStampReviewed_BannedGroupGate(t *testing.T) {
+	h := newAutoPublishTestHandler(t)
+	ctx := context.Background()
+	now := time.Now()
+
+	// 黑名单组（CatEDU∈109）→ stampReviewed 拒签
+	h.db.Create(&model.TorrentSnapshot{Hash: "bgA", ClientUID: 1, SavePath: "/p", Name: "黑名单簇",
+		IsHidden: false, Progress: 1.0, Status: "pending", CreatedAt: now, UpdatedAt: now})
+	h.db.Create(&model.TorrentMetadata{InfoHash: "bgA", SiteName: "站A", Title: "Course.2024-CatEDU", Reviewed: false})
+
+	if err := h.stampReviewed(ctx, "bgA", h.logger); err == nil {
+		t.Fatal("审核门未拦截：CatEDU 命中 109 黑名单仍盖章——硬门失效")
+	}
+	var m model.TorrentMetadata
+	h.db.Where("info_hash = ?", "bgA").First(&m)
+	if m.Reviewed {
+		t.Error("拒签后 reviewed 仍被置位——门形同虚设")
+	}
+
+	// 阴性对照：无组名标题（组名空→门放行——9 字段链主管）
+	h.db.Create(&model.TorrentMetadata{InfoHash: "bgB", SiteName: "站B", Title: "无组名标题", Reviewed: false})
+	if err := h.stampReviewed(ctx, "bgB", h.logger); err != nil {
+		t.Fatalf("阴性对照误拦：无组名应放行·got %v", err)
+	}
+}
+
+// §59.692 刀2 补（回归审核发现）：routeCluster 对 group_banned 终态分流——
+// skipped 而非 default 死循环 waiting_artifacts。
+func TestRouteCluster_GroupBanned(t *testing.T) {
+	w := &AutoPublishWorker{h: newAutoPublishTestHandler(t), logger: zapNop()}
+	w.db = w.h.db
+	db := w.h.db
+	now := time.Now()
+
+	db.Create(&model.TorrentSnapshot{Hash: "gbA", ClientUID: 1, SavePath: "/p", Name: "簇GB",
+		IsHidden: false, Progress: 1.0, Status: "pending", CreatedAt: now, UpdatedAt: now})
+	db.Create(&model.TorrentMetadata{InfoHash: "gbA", SiteName: "站A", Title: "Course.2024-CatEDU", Reviewed: false})
+	rec := &model.AutoPublishRecord{TaskID: 1, ClientUID: 1, SavePath: "/p", Name: "簇GB", InfoHash: "gbA"}
+	db.Create(rec)
+
+	w.routeCluster(context.Background(), rec)
+
+	var got model.AutoPublishRecord
+	db.First(&got, rec.ID)
+	if got.Status != "skipped" {
+		t.Errorf("group_banned 应 skipped 终态·got %s——落 default=waiting_artifacts 死循环复查（刀2 补缺失）", got.Status)
+	}
+}

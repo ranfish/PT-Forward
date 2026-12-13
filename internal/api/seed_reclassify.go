@@ -10,7 +10,7 @@ import (
 	"go.uber.org/zap"
 )
 
-// §59.598（classify 六态物化）: 重算公共单点——八钩子全经此（B1）。
+// §59.598（classify 七态物化·§59.692 增 group_banned）: 重算公共单点——八钩子全经此（B1）。
 //
 // 物化=classifySeedStatusLite（唯一判定源）的缓存结果。本函数对选中的
 // 快照行重算 status/group_name/no_transfer_until 三列并写回。所有失效

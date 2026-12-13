@@ -485,6 +485,12 @@ func (w *AutoPublishWorker) routeCluster(ctx context.Context, rec *model.AutoPub
 		w.updateStatus(rec, "skipped", "forbidden")
 	case "unsupported":
 		w.updateStatus(rec, "skipped", "unsupported（烙印）")
+	case "group_banned":
+		// §59.692 刀2 补：黑名单组终态分流〔回归审核发现——原落 default
+		// waiting_artifacts 死循环复查·语义错位〕。与 forbidden 同款 skipped。
+		// 双保险：stampReviewed 审核门同样拒〔default 分支 publishCluster
+		// 不可达——本 case 先行短路〕。
+		w.updateStatus(rec, "skipped", "group_banned（全局劣质黑名单）")
 	default:
 		// unfetched（复查场景获取又没成？/空 meta）→回 waiting 下轮再获。
 		// §59.671 审计73 V-03：归 missing_async 族（复查轮统一 reason code 口径）。

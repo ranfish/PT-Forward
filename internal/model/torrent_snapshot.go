@@ -27,14 +27,16 @@ type TorrentSnapshot struct {
 	// （②生效在刀2）；快照是未获取颗唯一宿主（无 metadata 行）。
 	FetchFailedAt *time.Time `json:"fetch_failed_at" gorm:"index"`
 	FetchError    string     `json:"fetch_error" gorm:"size:500;default:''"`
-	// §59.598（classify 六态物化）: 列表状态物化列——classifySeedStatusLite
+	// §59.598（classify 七态物化·§59.692 增 group_banned）: 列表状态物化列
+	// ——classifySeedStatusLite
 	// 唯一判定源的缓存结果（reviewed/pending/incomplete/forbidden/unfetched/
-	// unsupported）。直筛走复合索引 idx_snapshots_status (client_uid, save_path,
+	// unsupported/group_banned〔§59.692〕）。直筛走复合索引 idx_snapshots_status (client_uid, save_path,
 	// status)。空值=待算（新建行/漏网钩子）→ 自愈通道直筛时现场补算落库。
 	// 失效触发八钩子全经 api 包 ReclassifySnapshots 公共单点（B1）。
-	// §59.598（classify 六态物化）: 列表状态物化列——classifySeedStatusLite
+	// §59.598（classify 七态物化·§59.692 增 group_banned）: 列表状态物化列
+	// ——classifySeedStatusLite
 	// 唯一判定源的缓存结果（reviewed/pending/incomplete/forbidden/unfetched/
-	// unsupported）。直筛走复合索引 idx_snapshots_status (client_uid, save_path,
+	// unsupported/group_banned〔§59.692〕）。直筛走复合索引 idx_snapshots_status (client_uid, save_path,
 	// status)。空值=待算（新建行/漏网钩子）→ 自愈通道直筛时现场补算落库。
 	// 失效触发八钩子全经 api 包 ReclassifySnapshots 公共单点（B1）。
 	//
