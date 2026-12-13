@@ -4,7 +4,10 @@ import { parseSiteDetail } from '@/api/autoPublish'
 
 export function classifySiteDetail(d: { site: string; status: string; reason?: string }): string {
   if (d.status === 'pushed' || d.status === 'pushed_existing' || d.status === 'existing') return 'success'
-  if (d.status === 'skipped' || d.status === 'duplicate') return 'skipped'
+  // §59.693: skipped_* 前缀族+deferred_interval 统一归跳过——原只认裸 'skipped'，
+  // skipped_disabled/covered/banned_group/exclusion 四形态全落兜底 'error' 计入
+  // 失败汇总（disabled 被计成失败的口径 bug·比明细噪音更深一层）。
+  if (d.status === 'skipped' || d.status.startsWith('skipped_') || d.status === 'deferred_interval' || d.status === 'duplicate') return 'skipped'
   const r = d.reason || ''
   if (r.includes('context deadline') || r.includes('Client.Timeout') || r.includes('上传超时')) return 'timeout'
   if (r.includes('403') || r.includes('authentication')) return 'auth'
@@ -12,12 +15,14 @@ export function classifySiteDetail(d: { site: string; status: string; reason?: s
   return 'error'
 }
 
-// siteDetailSummary：站级摘要统计（成功/超时/失败——仅统计非 skipped）。
+// siteDetailSummary：站级摘要统计（成功/超时/失败——仅统计非跳过族）。
+// §59.693: 跳过判断与 classifySiteDetail 同源（skipped_* 前缀族+顺延）——
+// 原裸 'skipped' 判断漏前缀族（disabled 计失败同源 bug）。
 export function siteDetailSummary(detail: string): { success: number; timeout: number; failed: number; total: number } {
   const items = parseSiteDetail(detail)
   const summary = { success: 0, timeout: 0, failed: 0, total: 0 }
   for (const d of items) {
-    if (d.status === 'skipped') continue
+    if (d.status === 'skipped' || d.status.startsWith('skipped_') || d.status === 'deferred_interval') continue
     summary.total++
     const cat = classifySiteDetail(d)
     if (cat === 'success') summary.success++

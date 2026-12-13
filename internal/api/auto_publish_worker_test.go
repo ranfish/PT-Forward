@@ -6,6 +6,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -324,5 +325,69 @@ func TestRouteCluster_GroupBanned(t *testing.T) {
 	db.First(&got, rec.ID)
 	if got.Status != "skipped" {
 		t.Errorf("group_banned 应 skipped 终态·got %s——落 default=waiting_artifacts 死循环复查（刀2 补缺失）", got.Status)
+	}
+}
+
+// §59.693: disabled=配置态零动作零记账——off 站不进循环〔detail 零行〕。
+// 零值 executor：Execute 失败（recover 兜底）——关键断言=off 站零出现。
+func TestPublishCluster_DisabledSilentFilter(t *testing.T) {
+	w := &AutoPublishWorker{h: newAutoPublishTestHandler(t), logger: zapNop()}
+	w.h.executor = &publish.PublishExecutor{}
+	w.db = w.h.db
+	db := w.h.db
+	now := time.Now()
+
+	db.Create(&model.Site{ID: 1, Domain: "d1.com", Name: "on站", PublishFormConfig: `{"enabled":true}`})
+	db.Create(&model.Site{ID: 2, Domain: "d2.com", Name: "off站", PublishFormConfig: `{"enabled":false}`})
+	db.Create(&model.TorrentSnapshot{Hash: "dfA", ClientUID: 1, SavePath: "/p", Name: "簇DF",
+		IsHidden: false, Progress: 1.0, Status: "reviewed", CreatedAt: now, UpdatedAt: now})
+	db.Create(&model.TorrentMetadata{InfoHash: "dfA", SiteName: "on站", Title: "Movie.2026-Course-FRDS", Reviewed: true})
+	ts, _ := json.Marshal([]string{"on站", "off站"})
+	db.Create(&model.AutoPublishTask{ID: 77, ClientUID: 1, SavePath: "/p", TargetSites: string(ts), Enabled: true})
+	rec := &model.AutoPublishRecord{TaskID: 77, ClientUID: 1, SavePath: "/p", Name: "簇DF", InfoHash: "dfA"}
+	db.Create(rec)
+
+	// meta.SiteName=""——主循环 exclusionBlocked 短路〔preflightNoTransfer :138
+	// sourceSite 空提前 return〕——绕开零值 executor 的 pipe deref；goroutine 内
+	// Execute 零值 panic 由 recover 兜底〔failed 行=on 站进过循环的执行证据〕。
+	w.publishCluster(context.Background(), rec, &model.TorrentMetadata{InfoHash: "dfA", SiteName: "", Title: "Movie.2026-Course-FRDS", Reviewed: true})
+
+	var got model.AutoPublishRecord
+	db.First(&got, rec.ID)
+	if strings.Contains(got.Detail, "off站") {
+		t.Errorf("§59.693: off 站应静默过滤〔detail 零行〕·实得 detail=%s——记账形态回归", got.Detail)
+	}
+	if !strings.Contains(got.Detail, "on站") {
+		t.Error("§59.693: on 站应正常进执行循环〔零值 executor 失败也应有行〕——过滤误伤")
+	}
+}
+
+// §59.693: 全关任务=无有效配置——簇 skipped 终态〔非 done〕+detail 零行。
+func TestPublishCluster_AllDisabledSkipped(t *testing.T) {
+	w := &AutoPublishWorker{h: newAutoPublishTestHandler(t), logger: zapNop()}
+	w.h.executor = &publish.PublishExecutor{}
+	w.db = w.h.db
+	db := w.h.db
+
+	db.Create(&model.Site{ID: 3, Domain: "d3.com", Name: "全关站", PublishFormConfig: `{"enabled":false}`})
+	ts, _ := json.Marshal([]string{"全关站", "不存在站"})
+	db.Create(&model.AutoPublishTask{ID: 78, ClientUID: 1, SavePath: "/p", TargetSites: string(ts), Enabled: true})
+	rec := &model.AutoPublishRecord{TaskID: 78, ClientUID: 1, SavePath: "/p", Name: "簇AD", InfoHash: "adA"}
+	db.Create(rec)
+
+	w.publishCluster(context.Background(), rec, &model.TorrentMetadata{InfoHash: "adA", SiteName: "s", Title: "T", Reviewed: true})
+
+	var got model.AutoPublishRecord
+	db.First(&got, rec.ID)
+	if got.Status != "skipped" {
+		t.Errorf("§59.693: 全关任务簇应 skipped〔无有效目标站〕·got %s——空集终态语义错位", got.Status)
+	}
+	// 站级记账零出现〔disabled 站不进循环〕——任务级 note 走 updateStatus
+	// 的 detail 简单形态〔Site="" 行〕——不算站级记账。
+	if strings.Contains(got.Detail, "全关站") || strings.Contains(got.Detail, "不存在站") {
+		t.Errorf("§59.693: disabled 站级记账回归·detail=%s", got.Detail)
+	}
+	if !strings.Contains(got.Detail, "no enabled target") {
+		t.Errorf("§59.693: 任务级 skipped note 缺失〔无有效目标语义〕·detail=%s", got.Detail)
 	}
 }

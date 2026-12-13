@@ -52,7 +52,9 @@ type AutoPublishRecord struct {
 	// detail JSON：各站明细 [{site,status,reason}]——status: pushed|
 	// existing|failed|skipped_exclusion|skipped_covered（⑯a 单次三面
 	// 统一置灰·reason 记来源面：tracker 做种/覆盖缓存/我方发布史）|
-	// skipped_banned_group|skipped_disabled；LocalAudit advisory WARN
+	// skipped_banned_group（§59.693: 原 skipped_disabled 出列——disabled
+	// 是配置态·改集合过滤零记账——关闭目标站=未配置=零动作零日志）；
+	// LocalAudit advisory WARN
 	// 存此（持久可溯）；瞬态失败原因记此（waiting 复查参考）。
 	Detail string `json:"detail" gorm:"type:text"`
 

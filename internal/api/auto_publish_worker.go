@@ -539,8 +539,9 @@ func (w *AutoPublishWorker) publishCluster(ctx context.Context, rec *model.AutoP
 
 	w.updateStatus(rec, "publishing", "")
 
-	// 预判层（五态置灰——①banned_group ②exclusion ③covered〔⑯a 单次三面
-	// 统一置灰+来源面〕④disabled ⑤其余执行）。
+	// 预判层（四态置灰——①banned_group ②exclusion ③covered〔⑯a 单次三面
+	// 统一置灰+来源面〕④其余执行〕。§59.693: 原⑤disabled 态改集合过滤
+	// 〔配置态零记账——静默收缩在 disabledSites 判定后〕）。
 	bannedGroup := util.ExtractGroupName(meta.Title)
 	bannedSites := map[string]bool{}
 	if bannedGroup != "" {
@@ -553,7 +554,21 @@ func (w *AutoPublishWorker) publishCluster(ctx context.Context, rec *model.AutoP
 	// ⑯a：CoveredSitesOfCluster 单次三面（来源面记 detail reason）。
 	covered := publish.CoveredSitesOfCluster(ctx, w.db, w.newTrackerMatcher(), rec.InfoHash)
 	// disabled：站未启用发布配置。
+	// §59.693（用户定案：关闭目标站=未配置=零动作零日志）：disabled 是
+	// 配置态〔站级静态·与簇无关·每轮恒真〕——与其余四态运行时判据〔簇级
+	// 动态·每次不同·记账=可解释性〕语义分野——静默收缩集合〔filterRetry
+	// TargetSites 先例同构〕——不记 site_detail。弹窗已过滤该站〔handle
+	// Targets〕——执行层同口径：未配置的站不进循环。
 	disabledSites := w.disabledSites(ctx, targetSites)
+	targetSites = filterDisabledSites(disabledSites, targetSites)
+	if len(targetSites) == 0 {
+		// §59.693: 全关/全不存在=任务当前无有效配置——簇 skipped 终态
+		// 〔非 done：零成败是「发完了」语义——全关是「无配置」语义〕。
+		// 非空转 waiting：用户模型下未配置=无动作〔waiting 会每轮重查
+		// +盖章链空跑〕。
+		w.updateStatus(rec, "skipped", "no enabled target sites（目标站全关/不存在）")
+		return
+	}
 
 	// §59.689 站级过滤：重试轮（retry_count>0）目标站收缩——上次不可
 	// 重试失败的站跳过（策略层——防 3 次打扰不可重试站）。covered 置灰
@@ -589,11 +604,6 @@ func (w *AutoPublishWorker) publishCluster(ctx context.Context, rec *model.AutoP
 			recordSiteDetail(w.db, rec, autoPublishSiteDetail{Site: site, Status: "skipped_covered",
 				Reason: "已有（三面：做种/缓存/发布史）"}, w.logger)
 			outcomes[i] = siteOutcome{site, "skipped_covered", ""}
-			continue
-		case disabledSites[site]:
-			recordSiteDetail(w.db, rec, autoPublishSiteDetail{Site: site, Status: "skipped_disabled",
-				Reason: "站未启用发布配置"}, w.logger)
-			outcomes[i] = siteOutcome{site, "skipped_disabled", ""}
 			continue
 		}
 		// §59.689 interval 门：站点配置间隔（手动/自动链直接使用·唯一源）
@@ -801,6 +811,22 @@ func (w *AutoPublishWorker) disabledSites(ctx context.Context, targetSites []str
 		cfg := model.ParseFormConfig(site.PublishFormConfig)
 		if cfg == nil || !cfg.Enabled {
 			out[s] = true
+		}
+	}
+	return out
+}
+
+// filterDisabledSites §59.693: disabled 配置态静默收缩〔filterRetryTarget
+// Sites 先例同构——集合过滤不记账〕。关闭目标站=未配置=零动作零日志
+// 〔用户定案〕——弹窗过滤与执行过滤同口径。
+func filterDisabledSites(disabled map[string]bool, targetSites []string) []string {
+	if len(disabled) == 0 {
+		return targetSites
+	}
+	out := make([]string, 0, len(targetSites))
+	for _, s := range targetSites {
+		if !disabled[s] {
+			out = append(out, s)
 		}
 	}
 	return out
