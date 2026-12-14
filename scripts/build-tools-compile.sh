@@ -78,6 +78,7 @@ else
     --enable-filter=dovi_reshape --enable-filter=zscale \
     --enable-filter=tonemap --enable-filter=scale --enable-filter=format \
     --enable-filter=null --enable-filter=psnr \
+    --enable-filter=palettegen --enable-filter=paletteuse \
     --disable-doc --disable-avdevice \
     --cc=gcc --extra-cflags='-O2' \
     2>&1 | tail -2
@@ -226,6 +227,8 @@ chk filters tonemap
 chk filters scale
 chk filters format
 chk filters buffer
+chk filters palettegen
+chk filters paletteuse
 chk filters buffersink
 chk demuxers matroska
 chk demuxers mov
