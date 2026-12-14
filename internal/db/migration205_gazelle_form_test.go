@@ -197,3 +197,83 @@ func TestMigration205_ValueSetCoverage(t *testing.T) {
 		}
 	}
 }
+
+// TestMigration206_EmptyKeyFix §59.704 刀B 后续锚：空串键修复——
+// 243/29 实测发现 form_fields["medium"]=""（历史残留·migration205 幂等
+// 键存在检查跳过）→ executor `field != ""` 空转 → processing 恒空。
+// 206 覆写空串键；205 加固后新环境不重演。
+func TestMigration206_EmptyKeyFix(t *testing.T) {
+	gormDB, err := gorm.Open(sqlite.Open("file:m206_test?mode=memory&cache=shared"), &gorm.Config{
+		Logger: logger.Default.LogMode(logger.Silent),
+	})
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	if err := gormDB.Exec(`CREATE TABLE sites (name TEXT PRIMARY KEY, publish_form_config TEXT, updated_at DATETIME)`).Error; err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	// 实测形态（243/29 同源）：空串 medium 键+既有 container/type 键
+	seed := `{"enabled":true,"form_fields":{"codec":"codec","container":"container","description":"release_desc","medium":"","processing":"processing","processing_other":"processing_other","source":"source","standard":"resolution","techinfo":"mediainfo","type":""}}`
+	if err := gormDB.Exec(`INSERT INTO sites (name, publish_form_config) VALUES ('海豹', ?)`, seed).Error; err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+
+	var m206 *Migration
+	for i := range registeredMigrations {
+		if registeredMigrations[i].Version == 206 {
+			m206 = &registeredMigrations[i]
+			break
+		}
+	}
+	if m206 == nil {
+		t.Fatal("migration206 未注册")
+	}
+	if err := m206.Up(gormDB); err != nil {
+		t.Fatalf("run 206: %v", err)
+	}
+	var raw string
+	if err := gormDB.Raw("SELECT publish_form_config FROM sites WHERE name='海豹'").Scan(&raw).Error; err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	cfg := map[string]any{}
+	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	ff, _ := cfg["form_fields"].(map[string]any)
+	if ff["medium"] != "processing" {
+		t.Errorf("空串 medium 键应被 206 覆写: %v", ff["medium"])
+	}
+	// container（既有有效值）/type（空串但不在 206 目标集）不动
+	if ff["container"] != "container" {
+		t.Errorf("container 既有有效值不应动: %v", ff["container"])
+	}
+	if _, ok := ff["type"]; !ok {
+		t.Errorf("type 键应保留（不在目标集）")
+	}
+	// 幂等：重跑零变化
+	before := raw
+	if err := m206.Up(gormDB); err != nil {
+		t.Fatalf("rerun: %v", err)
+	}
+	var after string
+	_ = gormDB.Raw("SELECT publish_form_config FROM sites WHERE name='海豹'").Scan(&after).Error
+	if before != after {
+		t.Errorf("幂等破坏")
+	}
+}
+
+// TestMigration205_EmptyKeyTreatedAsUnset 205 加固锚：空串键视为未配置
+// （新环境防线——migration205 源码逻辑修复）。
+func TestMigration205_EmptyKeyTreatedAsUnset(t *testing.T) {
+	cfg := map[string]any{}
+	ff := map[string]any{"medium": "", "codec": "codec"} // 空串+有效值并存
+	cfg["form_fields"] = ff
+	patchGazelleFormFields(cfg)
+	out, _ := cfg["form_fields"].(map[string]any)
+	if out["medium"] != "processing" {
+		t.Errorf("205 加固后空串 medium 应覆写: %v", out["medium"])
+	}
+	if out["codec"] != "codec" {
+		t.Errorf("有效值 codec 不应动: %v", out["codec"])
+	}
+}

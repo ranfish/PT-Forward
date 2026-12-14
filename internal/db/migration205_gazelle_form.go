@@ -77,7 +77,10 @@ func patchGazelleFormFields(cfg map[string]any) {
 		"standard":         "resolution",   // 分辨率（GPW Resolutions 值集）
 	}
 	for k, v := range fields {
-		if _, exists := ff[k]; !exists { // 幂等：已配置键跳过
+		// §59.704 刀B 后续（migration206 同案加固）：空串键=历史残留噪声
+		// 非用户自定义（空串域被运行时 `field != ""` 跳过=配了零行为——
+		// 无「有意关闭」语义）——视为未配置覆写；非空值跳过（保自定义）。
+		if cur, exists := ff[k]; !exists || cur == "" {
 			ff[k] = v
 		}
 	}
