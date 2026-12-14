@@ -1,11 +1,14 @@
 package publish
 
 import (
+	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
 	"github.com/ranfish/pt-forward/internal/util"
+	"go.uber.org/zap"
 )
 
 func TestGenerateTimePoints(t *testing.T) {
@@ -252,5 +255,54 @@ func TestFindLargestVideos(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(dir2, "note.txt"), []byte("x"), 0o644)
 	if _, err := g.findLargestVideos(dir2, 2); err == nil {
 		t.Error("no video files should error")
+	}
+}
+
+// §59.700: png 量化锚——ffmpeg 存在性 skip 兜底〔测试环境不硬绑〕。
+// 断言：产物体积收敛〔<10MB 图床限〕+颜色类型 3〔调色板〕。
+func TestQuantizePNG(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg not in PATH——量化链环境依赖跳过")
+	}
+	g := &PublishArtifactGenerator{logger: zap.NewNop()}
+	// 构造 4K 高熵 png 样本〔ffmpeg 真彩生成——渐变+噪声混合形态〕
+	dir := t.TempDir()
+	src := filepath.Join(dir, "shot_test.png")
+	gen := exec.Command("ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
+		"-f", "lavfi", "-i", "testsrc2=size=3840x2160:duration=1:rate=1",
+		"-frames:v", "1", src)
+	if out, err := gen.CombinedOutput(); err != nil {
+		t.Fatalf("样本生成失败: %v (%s)", err, out)
+	}
+	data, err := g.quantizePNG(context.Background(), src)
+	if err != nil {
+		t.Fatalf("§59.700: 量化失败: %v", err)
+	}
+	if len(data) >= 10*1024*1024 {
+		t.Errorf("§59.700: 量化产物应 <10MB〔图床限〕·got %d bytes", len(data))
+	}
+	if len(data) == 0 {
+		t.Fatal("§59.700: 量化产物空")
+	}
+	// PNG 头解析：颜色类型 3〔调色板〕
+	if len(data) > 26 && data[25] != 3 {
+		t.Errorf("§59.700: 量化产物应为调色板色型 3·got %d", data[25])
+	}
+	// jpeg 链零变化锚：shotUploadData 对非 png 直读
+	jpg := filepath.Join(dir, "shot_test.jpg")
+	if err := os.WriteFile(jpg, []byte("fakejpeg"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d2, err := g.shotUploadData(context.Background(), jpg)
+	if err != nil || string(d2) != "fakejpeg" {
+		t.Errorf("§59.700: jpeg 链应直读零变化·got err=%v data=%q", err, d2)
+	}
+	// 量化失败诚实锚：非 png 路径的 quantizePNG 不被调用——构造坏 png 文件
+	bad := filepath.Join(dir, "bad.png")
+	if err := os.WriteFile(bad, []byte("notapng"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.shotUploadData(context.Background(), bad); err == nil {
+		t.Error("§59.700: 坏 png 应诚实失败〔非量化版不上传〕——错误被吞")
 	}
 }

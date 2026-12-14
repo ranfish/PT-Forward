@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -350,6 +351,38 @@ func (g *PublishArtifactGenerator) uploadCapturedShots(ctx context.Context, loca
 	return uploaded
 }
 
+// quantizePNG §59.700: png 量化〔172 色+bayer 抖动〕——4K 无损 png 20MB+ 超
+// 图床限的体积收敛（用户验收：24.6MB→2-3MB·4K 分辨率保留）。ffmpeg 两 pass
+// （palettegen→paletteuse——手动验证定案形态）。失败=该张诚实失败（非量化
+// 版不上传·用户定案——张数门 ≥3 自然拦·人工重截兜底）。jpeg 链零变化。
+func (g *PublishArtifactGenerator) quantizePNG(ctx context.Context, shotPath string) ([]byte, error) {
+	palPath := shotPath + ".pal.png"
+	cmd1 := exec.CommandContext(ctx, "ffmpeg", "-hide_banner", "-loglevel", "error",
+		"-y", "-i", shotPath, "-vf", "palettegen=max_colors=172", palPath)
+	if out, err := cmd1.CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("palettegen: %w (%s)", err, strings.TrimSpace(string(out)))
+	}
+	defer os.Remove(palPath)
+	qPath := shotPath + ".q.png"
+	cmd2 := exec.CommandContext(ctx, "ffmpeg", "-hide_banner", "-loglevel", "error",
+		"-y", "-i", shotPath, "-i", palPath, "-lavfi",
+		"paletteuse=dither=bayer:bayer_scale=4", qPath)
+	if out, err := cmd2.CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("paletteuse: %w (%s)", err, strings.TrimSpace(string(out)))
+	}
+	defer os.Remove(qPath)
+	return os.ReadFile(qPath)
+}
+
+// shotUploadData §59.700: 产物上传数据〔png→量化/jpeg→直读〕——主循环与
+// 层3 二次补传共用单点（量化只走一次语义：补传重读=重量化——确定性幂等）。
+func (g *PublishArtifactGenerator) shotUploadData(ctx context.Context, shotPath string) ([]byte, error) {
+	if strings.EqualFold(filepath.Ext(shotPath), ".png") {
+		return g.quantizePNG(ctx, shotPath)
+	}
+	return os.ReadFile(shotPath) //nolint:gosec // 截图临时目录内部路径
+}
+
 // uploadShotsWithRetry §59.61 附3: 批量上传 + 重试 + 层3 不足 Min 二次补传。
 // 返回 (成功URL列表, 失败文件路径列表——供补传)。
 func (g *PublishArtifactGenerator) uploadShotsWithRetry(ctx context.Context, localShots []string) ([]string, []string) {
@@ -370,9 +403,12 @@ func (g *PublishArtifactGenerator) uploadShotsWithRetry(ctx context.Context, loc
 	var uploaded []string
 	var failedPaths []string
 	for i, shotPath := range localShots {
-		data, readErr := os.ReadFile(shotPath) //nolint:gosec // 截图临时目录内部路径
+		data, readErr := g.shotUploadData(ctx, shotPath)
 		if readErr != nil {
-			g.logger.Warn("screenshot read failed", zap.String("path", shotPath), zap.Error(readErr))
+			// §59.700: png 量化失败也走此分支（诚实失败——非量化版不上传）
+			g.logger.Warn("screenshot read/quantize failed, honest skip shot",
+				zap.Int("idx", i), zap.String("path", shotPath), zap.Error(readErr))
+			failedPaths = append(failedPaths, shotPath)
 			continue
 		}
 		u, err := uploadWithRetry(ctx, uploader, data, filepath.Base(shotPath), 3)
@@ -396,7 +432,8 @@ func (g *PublishArtifactGenerator) uploadShotsWithRetry(ctx context.Context, loc
 		}
 		var still []string
 		for _, shotPath := range failedPaths {
-			data, readErr := os.ReadFile(shotPath) //nolint:gosec // 截图临时目录内部路径
+			// §59.700: 补传重读走 shotUploadData 单点（png 重量化——确定性幂等）
+			data, readErr := g.shotUploadData(ctx, shotPath)
 			if readErr != nil {
 				continue
 			}
