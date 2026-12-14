@@ -13,10 +13,6 @@ import (
 // ①空壳补全（form_fields 8 键+value_mappings 4 域）②幂等（重跑零变化）
 // ③用户自定义保留（外科式不覆写——已配置键跳过）④无海豹站环境零动作。
 func TestMigration205_GazelleForm(t *testing.T) {
-	type siteRow struct {
-		Name               string
-		PublishFormConfig string
-	}
 	gormDB, err := gorm.Open(sqlite.Open("file:m205_test?mode=memory&cache=shared"), &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Silent),
 	})
