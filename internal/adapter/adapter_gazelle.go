@@ -655,7 +655,13 @@ func (a *GazelleAdapter) UploadTorrent(ctx context.Context, config *model.SiteCo
 	if v := req.FormFields["resolution"]; v != "" {
 		fw.writeField("resolution", v)
 	}
-	if v := req.FormFields["container"]; v != "" {
+	// container §59.704 刀A（方案 B·站方必填字段 '1'——三级推导兜底）：
+	// ①FormFields 直读（未来 form_config 配 container 域——当前无该域）
+	// ②MI General Format 硬映射（Matroska→MKV 等——单文件种常态）
+	// ③processing 语义兜底（原盘→ISO·Remux/Encode→MKV——BDInfo 报告
+	//   形态 MI 空/解析 miss 的兜底；ISO=原盘镜像发布主流形态）
+	// ④Other（GPW $Containers 合法值——必填字段保底不猜）
+	if v := gazelleContainerOf(req.FormFields["container"], req.MediaInfo, req.FormFields["processing"]); v != "" {
 		fw.writeField("container", v)
 	}
 	if v := req.FormFields["processing"]; v != "" {
@@ -743,15 +749,20 @@ func (a *GazelleAdapter) UploadTorrent(ctx context.Context, config *model.SiteCo
 		Status   interface{} `json:"status"`
 		Error    string      `json:"error"`
 		Message  string      `json:"message"`
-		Response struct {
-			TorrentID interface{} `json:"torrent_id"`
-		} `json:"response"`
+		Response interface{} `json:"response"` // §59.703: 错误=[] / 成功={"torrent_id":N}
 	}
 	if err := json.NewDecoder(bytes.NewReader(body[jsonStart:])).Decode(&result); err != nil {
-		return nil, parseError("解析上传响应失败: "+string(body[:min(200, len(body))]), err)
+		return nil, parseError("解析上传响应失败: "+string(body[jsonStart:jsonStart+min(200, len(body)-jsonStart)]), err)
+	}
+	// torrent_id 提取〔成功时 response 是对象〕
+	var torrentID string
+	if respMap, ok := result.Response.(map[string]interface{}); ok {
+		if v, ok := respMap["torrent_id"]; ok {
+			torrentID = toStr(v)
+		}
 	}
 	if fmt.Sprintf("%v", result.Status) == "200" {
-		tid := toStr(result.Response.TorrentID)
+		tid := torrentID
 		return &model.PublishResponse{
 			Success:    true,
 			TorrentID:  tid,
@@ -771,6 +782,71 @@ func firstNonEmpty(ss ...string) string {
 		}
 	}
 	return ""
+}
+
+// gazelleContainerOf §59.704 刀A: GPW container 值推导（站方必填字段——
+// const.php $Containers = ['AVI','MPG','MP4','MKV','VOB IFO','ISO','m2ts',
+// 'Other']）。三级：FormFields 直读 → MI General Format 硬映射 →
+// processing 语义兜底。空串=不投（FormFields 空且 MI/processing 均不可
+// 判——理论上 processing 必填兜底后不达；防御留空）。
+func gazelleContainerOf(formValue, mediaInfo, processing string) string {
+	if formValue != "" {
+		return formValue
+	}
+	if v := gazelleContainerFromMI(mediaInfo); v != "" {
+		return v
+	}
+	// processing 语义兜底：原盘族（Untouched/DIY）→ ISO（BDMV 镜像发布
+	// 主流形态）；Remux/Encode/其它 → MKV（Remux 全量+Encode 绝对主流）。
+	if processing == "Untouched" || processing == "DIY" {
+		return "ISO"
+	}
+	if processing != "" && processing != "---" {
+		return "MKV"
+	}
+	return "Other"
+}
+
+// gazelleContainerFromMI MI General 段 Format 行 → GPW container 值
+// （MI 文本第一个 "Format" 行即 General 段容器格式——MediaInfo 输出
+// 惯例段序 General 在首）。大小写不敏感词形匹配（"MPEG-4"/"MPEG4"
+// 变体、BDAV/m2ts 直名）。
+func gazelleContainerFromMI(mi string) string {
+	if mi == "" {
+		return ""
+	}
+	format := ""
+	for _, line := range strings.Split(mi, "\n") {
+		// MediaInfo 行形态 "Format : Matroska"（全角冒号兼容）
+		l := strings.TrimSpace(line)
+		lower := strings.ToLower(l)
+		if strings.HasPrefix(lower, "format") {
+			// 剥 "Format" 键与冒号
+			rest := strings.TrimSpace(strings.TrimPrefix(lower, "format"))
+			rest = strings.TrimPrefix(rest, ":")
+			rest = strings.TrimPrefix(rest, "：")
+			format = strings.TrimSpace(rest)
+			break // 首个 Format 行=General 容器格式
+		}
+	}
+	if format == "" {
+		return ""
+	}
+	switch {
+	case strings.Contains(format, "matroska"), strings.Contains(format, "mkv"):
+		return "MKV"
+	case strings.Contains(format, "mpeg-4"), strings.Contains(format, "mpeg4"), strings.Contains(format, "mp4"):
+		return "MP4"
+	case strings.Contains(format, "bdav"), strings.Contains(format, "m2ts"), strings.Contains(format, "mpeg-ts"), strings.Contains(format, "mpegts"), strings.Contains(format, "ts"):
+		// TS 族归 m2ts（GPW 值集无独立 TS 项——BDAV/m2ts 最近语义）
+		return "m2ts"
+	case strings.Contains(format, "avi"):
+		return "AVI"
+	case strings.Contains(format, "mpeg-ps"), strings.Contains(format, "mpegps"), strings.Contains(format, "mpg"), strings.Contains(format, "mpeg video"):
+		return "MPG"
+	default:
+		return ""
+	}
 }
 
 // SearchTorrents §59.462: browse AJAX 搜索（sections/ajax/browse.php——

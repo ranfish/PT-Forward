@@ -97,8 +97,16 @@ func (e *PublishExecutor) executeUploadAndDedup(ctx context.Context, uc *execute
 			if r, rErr := e.pipe.imageHostMgr.Rehost(ctx, src); rErr == nil && r != nil && r.URL != "" {
 				pubReq.ExtraFields["gpw_image"] = r.URL
 				e.logger.Info("gpw image rehosted", zap.String("to", r.URL))
+			} else if pubReq.ExtraFields["gpw_groupid"] == "" {
+				// §59.704 刀A（P1b）：建组场景 fail fast——原 URL（豆瓣
+				// 域）不在站方 ImageTools 白名单（Upload.php :147 校验），
+				// 降级保留=注定被拒的「假绿投递」；fail fast 文案给行动
+				// 指引优于三连未知错误。挂组场景（gpw_groupid 在场——
+				// 刀B 查组接线）image 不投，rehost 失败不拦。
+				return nil, "", "failed", "海豹建组海报转存失败（原链接不在站方图床白名单·建组 image 必填）——请检查图床服务可用性后重试"
 			} else {
-				e.logger.Warn("gpw image rehost failed（降级保留原 URL）", zap.Error(rErr))
+				e.logger.Warn("gpw image rehost failed（挂组场景——image 不投·不阻断）", zap.Error(rErr))
+				delete(pubReq.ExtraFields, "gpw_image")
 			}
 		}
 	}

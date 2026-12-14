@@ -79,14 +79,22 @@ func gpwPublishInject(cfg *model.PublishFormConfig, form map[string]string,
 	}
 	if len(genres) > 0 {
 		extra["gpw_tags"] = strings.Join(genres, ",")
+	} else {
+		// §59.704 刀A（P5）：建组 tags ≥1 站方硬校验（Upload.php :150
+		// count<1 拒）——genre 双源全空的无流派影片兜底投 "movie"
+		// （GPW tags 自由文本·仅数量校验无 inarray）。
+		extra["gpw_tags"] = "movie"
 	}
 	// imdb: URL 或 tt 均可（站方正则提取）——列/PTGen URL/PTGen id 三层
 	extra["gpw_imdb"] = gpwFirst(meta.IMDbURL, ptgen.IMDbURL, ptgen.IMDbID)
 	// desc: PTGen 影片简介（列优先——列含簇合并产物）
 	extra["gpw_desc"] = gpwFirst(meta.Description, ptgen.Introduction)
-	// image: 封面（原始 dbposter——executor 层 Rehost 转投白名单域）
-	if meta.Poster != "" {
-		extra["gpw_image"] = meta.Poster
+	// image: 封面（原始 dbposter——executor 层 Rehost 转投白名单域）。
+	// §59.704 刀A（遗漏 1）：三层兜底（meta.Poster → ptgen.PosterURL）
+	// ——原单层 Poster 列空时 gpw_image 缺 → 建组 image 必填失败
+	// （Upload.php :99 SetFields '1' + :147 ImageTools 白名单校验）。
+	if img := gpwFirst(meta.Poster, ptgen.Poster); img != "" {
+		extra["gpw_image"] = img
 	}
 
 	// ===== 剧组四件套 =====
@@ -268,8 +276,11 @@ type gpwPTGenFields struct {
 	// Year §59.462 附七: PTGen 实测 "year":"1980" 字符串形态（非数字）
 	// ——json.Number 双兼容（字符串/数字同解；int 形态遇字符串值
 	// Unmarshal 整体失败致全零值——诊断5 实证）。
-	Year  json.Number
+	Year json.Number
 	Genre []string
+	// Poster §59.704 刀A: 海报兜底层（poster_url 键——model.PTGenResult
+	// 同名字段形态；Poster 列空时建组 image 必填的数据源）。
+	Poster string
 }
 
 func gpwParsePTGen(src string) gpwPTGenFields {
@@ -285,6 +296,7 @@ func gpwParsePTGen(src string) gpwPTGenFields {
 		IMDbID       string      `json:"imdb_id"`
 		Year         json.Number `json:"year"`
 		Genre        []string    `json:"genre"`
+		Poster       string      `json:"poster_url"`
 	}
 	if err := json.Unmarshal([]byte(src), &d); err != nil {
 		return f

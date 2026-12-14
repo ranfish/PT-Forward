@@ -283,6 +283,19 @@ func (e *PublishExecutor) buildExecuteForm(ctx context.Context, in ExecuteInput,
 		if len(gpwSubs) > 0 {
 			form["[gpw]gpw_subtitles"] = strings.Join(gpwSubs, ",")
 		}
+		// §59.704 刀A（F1）：海豹必填域 fail-fast——source/codec/resolution
+		// 站方 SetFields '1'（inarray 硬校验）·映射 miss 时静默不发=站方
+		// 「Invalid 参数」三连未知错误（§59.289 type 域同型——本地精准拒
+		// 发）。container 不拦（adapter 三级推导 Other 兜底）；processing
+		// 不拦（站方可选 '0'——WEB/HDTV 投 "---" 合法）。
+		for _, domain := range []string{model.FieldDomainSource, model.FieldDomainCodec, model.FieldDomainStandard} {
+			if f, ok := cfg.FormFields[domain]; ok && f != "" {
+				if _, filled := form[f]; !filled {
+					return nil, "failed", fmt.Sprintf(
+						"海豹格式映射缺失：必填域 %s（%s）未映射出值——检查站点发布表单配置 %s 域 value_mappings 覆盖度", domain, f, domain), true
+				}
+			}
+		}
 	}
 
 	if in.TargetSite == "肉丝" {

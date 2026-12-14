@@ -766,3 +766,51 @@ func TestGazelleJSONExtraction(t *testing.T) {
 		t.Errorf("正常路径 torrent_id 应 123·got %d", result2.Response.TorrentID)
 	}
 }
+
+// §59.704 刀A: container 值推导三级链锚——站方必填字段（Upload.php
+// SetFields '1'）·const.php $Containers 权威值集形态。
+func TestGazelleContainerOf(t *testing.T) {
+	// ① FormFields 直读优先
+	if v := gazelleContainerOf("MKV", "General\nFormat : Matroska", "Encode"); v != "MKV" {
+		t.Errorf("FormFields 直读优先: %q", v)
+	}
+	// ② MI General Format 硬映射四主形
+	cases := map[string]string{
+		"General\nUnique ID : x\nFormat : Matroska\nFormat version : Version 4": "MKV",
+		"General\nFormat : MPEG-4\nFormat profile : Base Media":                  "MP4",
+		"General\nFormat : BDAV\nFormat profile : BDAV@1.23":                    "m2ts",
+		"General\nFormat : AVI\nFormat info : Audio Video Interleave":           "AVI",
+	}
+	for mi, want := range cases {
+		if v := gazelleContainerFromMI(mi); v != want {
+			t.Errorf("MI %q → %q（want %q）", mi, v, want)
+		}
+	}
+	// ③ MI miss → processing 语义兜底（原盘→ISO·Remux/Encode→MKV）
+	if v := gazelleContainerOf("", "", "Untouched"); v != "ISO" {
+		t.Errorf("原盘兜底 ISO: %q", v)
+	}
+	if v := gazelleContainerOf("", "", "DIY"); v != "ISO" {
+		t.Errorf("DIY 兜底 ISO: %q", v)
+	}
+	if v := gazelleContainerOf("", "", "Remux"); v != "MKV" {
+		t.Errorf("Remux 兜底 MKV: %q", v)
+	}
+	if v := gazelleContainerOf("", "", "Encode"); v != "MKV" {
+		t.Errorf("Encode 兜底 MKV: %q", v)
+	}
+	// ④ 全兜底 Other（WEB/HDTV "---" 形态·MI 空）
+	if v := gazelleContainerOf("", "", "---"); v != "Other" {
+		t.Errorf("全兜底 Other: %q", v)
+	}
+	if v := gazelleContainerOf("", "", ""); v != "Other" {
+		t.Errorf("空 processing 兜底 Other: %q", v)
+	}
+	// ⑤ MI 形态 miss（未知容器）→ 空串 → 走 processing 兜底链
+	if v := gazelleContainerFromMI("General\nFormat : SomeFutureFormat"); v != "" {
+		t.Errorf("未知 MI Format 应空: %q", v)
+	}
+	if v := gazelleContainerOf("", "General\nFormat : SomeFutureFormat", "Remux"); v != "MKV" {
+		t.Errorf("MI miss 后 processing 兜底: %q", v)
+	}
+}

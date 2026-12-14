@@ -162,3 +162,36 @@ func TestGpwScreenshotGate(t *testing.T) {
 		t.Error("URL 不可解析应拦")
 	}
 }
+
+// §59.704 刀A: tags 空→"movie" 兜底锚——建组 tags ≥1 站方硬校验
+// （Upload.php :150 count<1 拒）·genre 双源全空的无流派影片场景。
+func TestGpwPublishInject_TagsFallback(t *testing.T) {
+	meta := &model.TorrentMetadata{Category: "category.movie"} // genre 列+PTGen 均空
+	tp := titleparser.ParseTitleTech("Some Obscure Film 2020 1080p Blu-ray H264-GRP")
+	extra := map[string]string{}
+	var artists []model.PublishArtist
+	var subs []string
+	gpwPublishInject(&model.PublishFormConfig{}, map[string]string{}, meta, tp, 0, extra, &artists, &subs)
+	if extra["gpw_tags"] != "movie" {
+		t.Errorf("gpw_tags 空应兜底 movie: %q", extra["gpw_tags"])
+	}
+}
+
+// §59.704 刀A: gpw_image 三层兜底锚——Poster 列空时 PTGen poster_url
+// 兜底（建组 image 必填——原单层来源缺口）。
+func TestGpwPublishInject_PosterFallback(t *testing.T) {
+	// 真实形态锚：列空+PTGen poster_url 在场
+	ptgenJSON := `{"chinese_title":"某片","poster_url":"https://img1.doubanio.com/view/photo/l/public/p1234.jpg","imdb_url":"https://www.imdb.com/title/tt1234567/"}`
+	meta := &model.TorrentMetadata{
+		Category:        "category.movie",
+		PTGenSourceJSON: ptgenJSON,
+	}
+	tp := titleparser.ParseTitleTech("Some Film 2020 1080p Blu-ray H264-GRP")
+	extra := map[string]string{}
+	var artists []model.PublishArtist
+	var subs []string
+	gpwPublishInject(&model.PublishFormConfig{}, map[string]string{}, meta, tp, 0, extra, &artists, &subs)
+	if extra["gpw_image"] != "https://img1.doubanio.com/view/photo/l/public/p1234.jpg" {
+		t.Errorf("gpw_image 应 PTGen poster_url 兜底: %q", extra["gpw_image"])
+	}
+}
