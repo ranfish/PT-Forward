@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/ranfish/pt-forward/internal/metadata/extract"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -123,5 +124,76 @@ func TestMigration205_GazelleForm(t *testing.T) {
 	}
 	if err := m205.Up(gormDB2); err != nil {
 		t.Errorf("无海豹站环境应零动作: %v", err)
+	}
+}
+
+// TestMigration205_ValueSetCoverage §59.704 刀A 回归锚：典型词形 →
+// canonical 键 → 值集槽位全链覆盖——防 executor 三域 fail-fast 误拦
+// （词形查出的键必须落在某值集项的 standard_keys 内）。
+func TestMigration205_ValueSetCoverage(t *testing.T) {
+	// 全域值集合成（键→命中标记）
+	covers := func(domain []any, key string) bool {
+		for _, it := range domain {
+			m, _ := it.(map[string]any)
+			for _, k := range m["standard_keys"].([]any) {
+				if k == key {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	srcOpts := gazelleSourceOptions()
+	medOpts := gazelleProcessingOptions()
+	codecOpts := gazelleCodecOptions()
+	resOpts := gazelleResolutionOptions()
+
+	// 典型种子形态词形（六轮回归实证集合）：source/medium 域用
+	// SourceType/spec 实际产出词形；codec 用 MI/标题词形；resolution 用
+	// tp.Resolution 形态。每词形经 LookupStandardKey 查出的键必须被
+	// 对应值集覆盖（查不出=键空=miss 可接受——但查出必覆盖）。
+	type form struct {
+		category, raw string
+		opts          []any
+	}
+	forms := []form{
+		// source 域（sourceStdKeyOf 的 SourceType 通道）
+		{"medium", "UHD BluRay", srcOpts},
+		{"medium", "UHD Blu-ray", srcOpts},
+		{"medium", "Blu-ray", srcOpts},
+		{"medium", "BluRay", srcOpts},
+		{"medium", "WEB-DL", srcOpts},
+		{"medium", "HDTV", srcOpts},
+		{"medium", "DVD", srcOpts},
+		{"medium", "HD DVD", srcOpts},
+		{"medium", "Blu-ray DIY", srcOpts}, // DIY 组合词形（parser 产出形态）
+		// medium 域（mediumStdKeyOf 的 SourceType/spec 通道）
+		{"medium", "UHD Blu-ray", medOpts},
+		{"medium", "Blu-ray", medOpts},
+		{"medium", "Blu-ray DIY", medOpts}, // 包含匹配最长→bluray→Untouched；DIY 分发走 diyMediumOption label
+		{"codec", "x264", codecOpts},
+		{"codec", "x265", codecOpts},
+		{"codec", "H.264", codecOpts},
+		{"codec", "H.265", codecOpts},
+		{"codec", "AVC", codecOpts},
+		{"codec", "HEVC", codecOpts},
+		{"codec", "XviD", codecOpts},
+		{"codec", "MPEG-2 Video", codecOpts}, // 原盘视频流
+		{"resolution", "2160p", resOpts},
+		{"resolution", "1080p", resOpts},
+		{"resolution", "1080i", resOpts},
+		{"resolution", "720p", resOpts},
+		{"resolution", "480p", resOpts},
+		{"resolution", "576p", resOpts},
+	}
+	for _, f := range forms {
+		key := extract.LookupStandardKey(f.category, f.raw)
+		if key == "" {
+			t.Logf("词形 %q 无 canonical 键（miss 可接受——运行时 fail-fast 兜底）", f.raw)
+			continue
+		}
+		if !covers(f.opts, key) {
+			t.Errorf("词形 %q → 键 %q 未被值集覆盖（fail-fast 将误拦）", f.raw, key)
+		}
 	}
 }
