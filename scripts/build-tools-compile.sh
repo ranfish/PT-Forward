@@ -79,6 +79,7 @@ else
     --enable-filter=tonemap --enable-filter=scale --enable-filter=format \
     --enable-filter=null --enable-filter=psnr \
     --enable-filter=palettegen --enable-filter=paletteuse \
+    --enable-filter=lutrgb \
     --disable-doc --disable-avdevice \
     --cc=gcc --extra-cflags='-O2' \
     2>&1 | tail -2
@@ -229,6 +230,7 @@ chk filters format
 chk filters buffer
 chk filters palettegen
 chk filters paletteuse
+chk filters lutrgb
 chk filters buffersink
 chk demuxers matroska
 chk demuxers mov

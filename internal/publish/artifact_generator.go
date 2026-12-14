@@ -357,8 +357,12 @@ func (g *PublishArtifactGenerator) uploadCapturedShots(ctx context.Context, loca
 // 版不上传·用户定案——张数门 ≥3 自然拦·人工重截兜底）。jpeg 链零变化。
 func (g *PublishArtifactGenerator) quantizePNG(ctx context.Context, shotPath string) ([]byte, error) {
 	palPath := shotPath + ".pal.png"
+	// §59.702: 提亮 10% 前置（用户画质定案——HDR tonemap 后观感偏暗·lutrgb
+	// 非 GPL）。val*1.1 乘法形式（无逗号/冒号——ffmpeg filter chain 语法
+	// 兼容·语义≈eq additive 10%——乘法低值少提/高值多提·HDR 暗部场景
+	// 观感差异微）。
 	cmd1 := exec.CommandContext(ctx, "ffmpeg", "-hide_banner", "-loglevel", "error",
-		"-y", "-i", shotPath, "-vf", "palettegen=max_colors=172", palPath) //nolint:gosec // 截图临时目录内部路径
+		"-y", "-i", shotPath, "-vf", "lutrgb=r=val*1.1:g=val*1.1:b=val*1.1,palettegen=max_colors=172", palPath) //nolint:gosec // 截图临时目录内部路径
 	if out, err := cmd1.CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("palettegen: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
@@ -366,7 +370,7 @@ func (g *PublishArtifactGenerator) quantizePNG(ctx context.Context, shotPath str
 	qPath := shotPath + ".q.png"
 	cmd2 := exec.CommandContext(ctx, "ffmpeg", "-hide_banner", "-loglevel", "error",
 		"-y", "-i", shotPath, "-i", palPath, "-lavfi",
-		"paletteuse=dither=bayer:bayer_scale=4", qPath) //nolint:gosec // 截图临时目录内部路径
+		"lutrgb=r=val*1.1:g=val*1.1:b=val*1.1,paletteuse=dither=bayer:bayer_scale=4", qPath) //nolint:gosec // 截图临时目录内部路径
 	if out, err := cmd2.CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("paletteuse: %w (%s)", err, strings.TrimSpace(string(out)))
 	}

@@ -3,6 +3,7 @@ package publish
 import (
 	"context"
 	"os"
+	"strings"
 	"os/exec"
 	"path/filepath"
 	"testing"
@@ -258,6 +259,15 @@ func TestFindLargestVideos(t *testing.T) {
 	}
 }
 
+func readSource(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile("artifact_generator.go")
+	if err != nil {
+		t.Fatalf("read source: %v", err)
+	}
+	return string(b)
+}
+
 // §59.700: png 量化锚——ffmpeg 存在性 skip 兜底〔测试环境不硬绑〕。
 // 断言：产物体积收敛〔<10MB 图床限〕+颜色类型 3〔调色板〕。
 func TestQuantizePNG(t *testing.T) {
@@ -287,6 +297,12 @@ func TestQuantizePNG(t *testing.T) {
 	// PNG 头解析：颜色类型 3〔调色板〕
 	if len(data) > 26 && data[25] != 3 {
 		t.Errorf("§59.700: 量化产物应为调色板色型 3·got %d", data[25])
+	}
+	// §59.702: 提亮链锚——quantizePNG 的 vf/lavfi 链含 eq=brightness=0.10
+	// （源码级断言——运行级由 CI ffmpeg 真跑覆盖）
+	srcData := readSource(t)
+	if !strings.Contains(srcData, "lutrgb=r=val*1.1,palettegen") || !strings.Contains(srcData, "lutrgb=r=val*1.1,paletteuse") {
+		t.Error("§59.702: quantizePNG 滤镜链缺 lutrgb 提亮前置——提亮回归")
 	}
 	// jpeg 链零变化锚：shotUploadData 对非 png 直读
 	jpg := filepath.Join(dir, "shot_test.jpg")
