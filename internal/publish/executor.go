@@ -347,6 +347,14 @@ func (e *PublishExecutor) Execute(ctx context.Context, in ExecuteInput) *Execute
 			// §59.159 existing 终态：信文案不信页面 ID（recordResult 已在函数内落库）
 			return &ExecuteResult{Status: "existing", Message: fm, TargetTorrentURL: resp.DetailURL}
 		}
+		// §59.704 刀B 回归发现修复：duplicate 终态的四个调点（本地记忆/
+		// pieces-hash/check 预查重/海豹查格式 15002）全部先 recordResult
+		// 落库再返回 failStatus——走 failRec=二次落库（表无唯一索引·
+		// CreateResult 纯 insert）→ 每次去重命中产生双份记录。特判绕过
+		// failRec（existing 哨兵同语义：函数内已落库·主函数只构造结果）。
+		if fs == "duplicate" {
+			return fail(fs, fm)
+		}
 		return failRec(fs, fm)
 	}
 	uploadedStatus := "uploaded"
