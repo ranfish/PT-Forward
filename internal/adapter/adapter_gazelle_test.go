@@ -974,3 +974,44 @@ func TestGpwFormatDuplicate(t *testing.T) {
 		t.Errorf("归一化形态")
 	}
 }
+
+// §59.704 刀A+B 联合回归锚：建组 image 前置门三形态（方案 d' 全链——
+// executor rehost 失败标记/数据双空/挂组豁免）。
+func TestGazelle_UploadGroupImageGate(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"status":200,"response":{"torrent_id":777}}`))
+	}))
+	defer srv.Close()
+	a := NewGazelleAdapter(&HTTPDoer{Client: srv.Client()}, zap.NewNop())
+	cfg := &model.SiteConfig{Domain: srv.URL, APIKey: "k1"}
+
+	// ① 数据双空〔inject 三层兜底后仍缺〕→ 15001 海报缺失
+	_, err := a.UploadTorrent(context.Background(), cfg, &model.PublishRequest{
+		TorrentData: []byte("d4:infod...e"), Title: "T", Description: "D",
+		ExtraFields: map[string]string{},
+	})
+	var appErr *model.AppError
+	if !errors.As(err, &appErr) || appErr.Code != 15001 || !strings.Contains(appErr.Message, "海报缺失") {
+		t.Fatalf("双空应报海报缺失: %v", err)
+	}
+
+	// ② rehost 失败标记〔executor 方案 d' 写入〕→ 15001 转存失败
+	_, err2 := a.UploadTorrent(context.Background(), cfg, &model.PublishRequest{
+		TorrentData: []byte("d4:infod...e"), Title: "T", Description: "D",
+		ExtraFields: map[string]string{"gpw_image_failed": "1", "gpw_image": "https://img.example/p.jpg"},
+	})
+	var appErr2 *model.AppError
+	if !errors.As(err2, &appErr2) || appErr2.Code != 15001 || !strings.Contains(appErr2.Message, "转存失败") {
+		t.Fatalf("标记应报转存失败: %v", err2)
+	}
+
+	// ③ 挂组豁免〔groupID 在场——image 门只在建组分支〕→ 正常投递成功
+	resp, err3 := a.UploadTorrent(context.Background(), cfg, &model.PublishRequest{
+		TorrentData: []byte("d4:infod...e"), Title: "T", Description: "D",
+		ExtraFields: map[string]string{"gpw_groupid": "500", "gpw_image_failed": "1"},
+	})
+	if err3 != nil || resp == nil || !resp.Success || resp.TorrentID != "777" {
+		t.Fatalf("挂组豁免应成功: err=%v resp=%+v", err3, resp)
+	}
+}
