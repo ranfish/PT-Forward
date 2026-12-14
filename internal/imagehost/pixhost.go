@@ -180,7 +180,9 @@ func (p *PixhostHost) uploadToDomain(ctx context.Context, domain string, data []
 }
 
 func (p *PixhostHost) Rehost(ctx context.Context, sourceURL string) (*UploadResult, error) {
-	data, filename, err := downloadURL(ctx, sourceURL, p.transport)
+	// §59.704 方案 A: 下载恒直连（downloadURL 内部 downloadClient——与
+	// image_host_use_proxy 状态解耦）；上传保持 p.transport〔代理〕。
+	data, filename, err := downloadURL(ctx, sourceURL)
 	if err != nil {
 		return nil, fmt.Errorf("rehost download: %w", err)
 	}

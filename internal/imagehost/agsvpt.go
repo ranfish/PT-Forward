@@ -143,7 +143,8 @@ func (a *AGSVPTHost) doUpload(ctx context.Context, data []byte, filename string)
 }
 
 func (a *AGSVPTHost) Rehost(ctx context.Context, sourceURL string) (*UploadResult, error) {
-	data, filename, err := downloadURL(ctx, sourceURL, a.transport)
+	// §59.704 方案 A: 下载恒直连（同 pixhost——downloadClient 解耦代理）。
+	data, filename, err := downloadURL(ctx, sourceURL)
 	if err != nil {
 		return nil, fmt.Errorf("agsvpt rehost download: %w", err)
 	}

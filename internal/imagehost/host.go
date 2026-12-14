@@ -39,23 +39,41 @@ type UploadResult struct {
 	HostName  string `json:"host_name"`
 }
 
-// downloadURL 09 刀1: rt 入参（host 的 switcher 注入——Rehost 下载源图
-// 走代理与上传同链·不再依赖全局 DefaultTransport 被临时替换的副作用）。
-func downloadURL(ctx context.Context, url string, rt http.RoundTripper) ([]byte, string, error) {
-	// §59.678 审计80 V-03：scheme 校验（76 定案 A 口径——ValidateSafeURL=
-	// scheme+host+userinfo 拒绝。sourceURL 上游=PTGen 海报〔公网〕+手动
-	// 转发〔管理员〕+截图产物——单管理员信任模型·scheme 面拦截）。
+// downloadClient §59.704 方案 A: rehost 源图下载专用直连 client——显式
+// 零代理 Transport（不设 Proxy 字段=不吃环境变量代理，与 http.DefaultTransport
+// 的 ProxyFromEnvironment 行为差异是关键）。§59.699 案 dbposter
+// 〔doubaninfo.com〕直连域作源后，单 transportSwitcher〔image_host_
+// use_proxy〕同时承担 download+upload 两向的矛盾暴露：上传 pixhost 需代理
+// ×下载 doubaninfo 代理失效〔EOF〕。方案 A〔用户定案〕：下载/上传 transport
+// 分离——下载恒直连〔与 PTGen 采集同模式：ptgen Provider 默认 client 直连
+// 访问 doubaninfo API——采集通/下载不通的历史差异根源〕；上传保持
+// switcher〔image_host_use_proxy 语义收窄为「图床上传代理」〕。
+var downloadClient = &http.Client{
+	Timeout: 60 * time.Second,
+	Transport: &http.Transport{
+		// 显式零代理：字段留空=不走任何代理（含环境变量）
+		MaxIdleConns:        10,
+		IdleConnTimeout:     90 * time.Second,
+		TLSHandshakeTimeout: 15 * time.Second,
+	},
+}
+
+// downloadURL §59.704 方案 A: 源图下载恒直连（downloadClient 包级单例——
+// 连接复用；签名去除 rt 入参——下载路径与代理状态彻底解耦）。
+// §59.678 审计80 V-03：scheme 校验（76 定案 A 口径——ValidateSafeURL=
+// scheme+host+userinfo 拒绝。sourceURL 上游=PTGen 海报〔公网〕+手动
+// 转发〔管理员〕+截图产物——单管理员信任模型·scheme 面拦截）。
+func downloadURL(ctx context.Context, url string) ([]byte, string, error) {
 	if err := middleware.ValidateSafeURL(url); err != nil {
 		return nil, "", fmt.Errorf("url rejected: %w", err)
 	}
-	client := &http.Client{Timeout: 60 * time.Second, Transport: rt}
 	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
 		return nil, "", fmt.Errorf("create request: %w", err)
 	}
 	req.Header.Set("User-Agent", httpclient.BrowserUserAgent())
 
-	resp, err := client.Do(req)
+	resp, err := downloadClient.Do(req)
 	if err != nil {
 		return nil, "", fmt.Errorf("download: %w", err)
 	}
