@@ -716,7 +716,7 @@ func TestGazelle_GetTorrentDetail_GroupFlagsTransfer(t *testing.T) {
 func TestGazelleJSONExtraction(t *testing.T) {
 	// HTML 前缀+JSON 尾巴
 	body := []byte("<!DOCTYPE html><html><head><title>错误</title></head><body><script>...</script>{\"status\":\"failure\",\"error\":\"internal error\"}")
-	i := bytes.IndexByte(body, '{')
+	i := bytes.Index(body, []byte(`{"status"`))
 	if i < 0 {
 		t.Fatal("应找到 JSON 起点")
 	}
@@ -733,9 +733,26 @@ func TestGazelleJSONExtraction(t *testing.T) {
 	if fmt.Sprintf("%v", result.Status) != "failure" {
 		t.Errorf("status 应提取 failure·got %v", result.Status)
 	}
+	// CSS/JS 干扰形态——HTML 含 { } 的样式/脚本〔v1 教训〕
+	body3 := []byte(`<!DOCTYPE html><html><head><style>body { background: #111; color: #aaa; }</style><script>var x = {a:1};</script></head><body>错误页</body></html>{"status":"failure","error":"specific error"}`)
+	i3 := bytes.Index(body3, []byte(`{"status"`))
+	if i3 < 0 {
+		t.Fatal("CSS/JS 干扰形态应找到 JSON 起点")
+	}
+	var result3 struct {
+		Status interface{} `json:"status"`
+		Error  string      `json:"error"`
+	}
+	if err := json.NewDecoder(bytes.NewReader(body3[i3:])).Decode(&result3); err != nil {
+		t.Fatalf("CSS/JS 干扰形态解码应成功: %v", err)
+	}
+	if result3.Error != "specific error" {
+		t.Errorf("CSS/JS 干扰形态应提取 error·got %q", result3.Error)
+	}
+
 	// 纯 JSON〔正常路径不回归〕
 	body2 := []byte(`{"status":200,"response":{"torrent_id":123}}`)
-	i2 := bytes.IndexByte(body2, '{')
+	i2 := bytes.Index(body2, []byte(`{"status"`))
 	var result2 struct {
 		Status   int `json:"status"`
 		Response struct {

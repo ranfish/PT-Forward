@@ -731,10 +731,11 @@ func (a *GazelleAdapter) UploadTorrent(ctx context.Context, config *model.SiteCo
 
 	// 响应 JSON：{"status":200,"response":{"torrent_id":N}} 或错误
 	// §59.703: GazellePW API 错误响应=HTML 页面+JSON 尾巴〔json_error() 前
-	// 已有页面输出〕——JSON 解码需容错：从 body 中搜索第一个 '{' 开始解码。
-	// 〔243 实证：真实 API Key 认证通过→Upload 处理失败→HTML 5.7KB+JSON
-	// 尾巴——json.NewDecoder 读到 '<' 即炸。〕
-	jsonStart := bytes.IndexByte(body, '{')
+	// 已有页面输出〕——JSON 解码需容错：搜 '{"status"' 精确定位 JSON 起点。
+	// 〔v1 教训：搜第一个 '{' 命中 CSS/JS 的 { }——"invalid character 'b'"。
+	// v2：搜 GazellePW JSON 特征串 '{"status"'——跳过全部 HTML/CSS/JS。〕
+	jsonMarker := []byte(`{"status"`)
+	jsonStart := bytes.Index(body, jsonMarker)
 	if jsonStart < 0 {
 		return nil, parseError("上传响应无 JSON〔纯 HTML "+string(body[:min(200, len(body))])+"〕", nil)
 	}
