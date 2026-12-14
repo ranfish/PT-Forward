@@ -1,6 +1,8 @@
 package adapter
 
 import (
+	"bytes"
+	"fmt"
 	"context"
 	"encoding/json"
 	"errors"
@@ -707,5 +709,43 @@ func TestGazelle_GetTorrentDetail_GroupFlagsTransfer(t *testing.T) {
 	}
 	if !strings.Contains(detail.Music.ShareRule, "转载") {
 		t.Errorf("ShareRule 转载语义: %q", detail.Music.ShareRule)
+	}
+}
+
+// §59.703: JSON 提取容错——GazellePW API 错误响应=HTML+JSON 尾巴。
+func TestGazelleJSONExtraction(t *testing.T) {
+	// HTML 前缀+JSON 尾巴
+	body := []byte("<!DOCTYPE html><html><head><title>错误</title></head><body><script>...</script>{\"status\":\"failure\",\"error\":\"internal error\"}")
+	i := bytes.IndexByte(body, '{')
+	if i < 0 {
+		t.Fatal("应找到 JSON 起点")
+	}
+	var result struct {
+		Status interface{} `json:"status"`
+		Error  string      `json:"error"`
+	}
+	if err := json.NewDecoder(bytes.NewReader(body[i:])).Decode(&result); err != nil {
+		t.Fatalf("解码应成功: %v", err)
+	}
+	if result.Error != "internal error" {
+		t.Errorf("应提取 error·got %q", result.Error)
+	}
+	if fmt.Sprintf("%v", result.Status) != "failure" {
+		t.Errorf("status 应提取 failure·got %v", result.Status)
+	}
+	// 纯 JSON〔正常路径不回归〕
+	body2 := []byte(`{"status":200,"response":{"torrent_id":123}}`)
+	i2 := bytes.IndexByte(body2, '{')
+	var result2 struct {
+		Status   int `json:"status"`
+		Response struct {
+			TorrentID int `json:"torrent_id"`
+		} `json:"response"`
+	}
+	if err := json.NewDecoder(bytes.NewReader(body2[i2:])).Decode(&result2); err != nil {
+		t.Fatalf("纯 JSON 解码应成功: %v", err)
+	}
+	if result2.Response.TorrentID != 123 {
+		t.Errorf("正常路径 torrent_id 应 123·got %d", result2.Response.TorrentID)
 	}
 }

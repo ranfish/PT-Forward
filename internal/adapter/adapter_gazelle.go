@@ -730,18 +730,26 @@ func (a *GazelleAdapter) UploadTorrent(ctx context.Context, config *model.SiteCo
 	}
 
 	// 响应 JSON：{"status":200,"response":{"torrent_id":N}} 或错误
+	// §59.703: GazellePW API 错误响应=HTML 页面+JSON 尾巴〔json_error() 前
+	// 已有页面输出〕——JSON 解码需容错：从 body 中搜索第一个 '{' 开始解码。
+	// 〔243 实证：真实 API Key 认证通过→Upload 处理失败→HTML 5.7KB+JSON
+	// 尾巴——json.NewDecoder 读到 '<' 即炸。〕
+	jsonStart := bytes.IndexByte(body, '{')
+	if jsonStart < 0 {
+		return nil, parseError("上传响应无 JSON〔纯 HTML "+string(body[:min(200, len(body))])+"〕", nil)
+	}
 	var result struct {
-		Status   int    `json:"status"`
-		Error    string `json:"error"`
-		Message  string `json:"message"`
+		Status   interface{} `json:"status"`
+		Error    string      `json:"error"`
+		Message  string      `json:"message"`
 		Response struct {
 			TorrentID interface{} `json:"torrent_id"`
 		} `json:"response"`
 	}
-	if err := json.NewDecoder(bytes.NewReader(body)).Decode(&result); err != nil {
+	if err := json.NewDecoder(bytes.NewReader(body[jsonStart:])).Decode(&result); err != nil {
 		return nil, parseError("解析上传响应失败: "+string(body[:min(200, len(body))]), err)
 	}
-	if result.Status == 200 {
+	if fmt.Sprintf("%v", result.Status) == "200" {
 		tid := toStr(result.Response.TorrentID)
 		return &model.PublishResponse{
 			Success:    true,
