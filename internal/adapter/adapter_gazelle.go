@@ -597,8 +597,41 @@ func (a *GazelleAdapter) UploadTorrent(ctx context.Context, config *model.SiteCo
 	}
 	uploadURL := baseURL + "/api.php?api_key=" + url.QueryEscape(config.APIKey) + "&action=upload"
 
-	// 2a 查组：ExtraFields[gpw_groupid] 命中 → 挂组；miss → 建组
+	// 2a 查组 §59.704 刀B（gpw_groupid 全仓零生产端的空转消除）：
+	// IMDb 提取 → movie_info 查组〔GET 只读〕：
+	//   ·Dupe=true → 挂组〔groupID 接管——建组八字段全部跳过〕
+	//   ·组不存在〔response 键〕→ 建组
+	//   ·查询失败/形态异常 → 放行建组〔F5 站方兜底：Upload.php :428-434
+	//     建组时服务端自动按 IMDBID 转挂组——查组失败不阻断发布〕
+	// 查询用 60s 超时（独立于上传请求 ctx——复用 ctx 取消语义）。
 	groupID := req.ExtraFields["gpw_groupid"]
+	if groupID == "" {
+		if imdb := gpwIMDbIDOf(req); imdb != "" {
+			if gid, gErr := a.gpwLookupGroup(ctx, config, baseURL, imdb); gErr == nil && gid != "" {
+				groupID = gid
+			} else if gErr != nil {
+				// 查组失败放行建组〔F5 兜底〕——Warn 不阻断（错误无
+				// 上抛路径：UploadTorrent 返回 error=发布失败，语义错）
+				// a.doer.Client 无 logger 挂点——静默放行+后续站方兜底。
+				_ = gErr
+			}
+		}
+	}
+
+	// 2a-② 查格式去重 §59.704 刀B（P4=a 口径：同格式+同版本标签才拦）：
+	// 挂组成功 → torrent API 拉组内全部种子〔GET 只读〕→ 6 字段集合比对
+	// 〔Source/Processing/Resolution/Codec/Container/RemasterTitle——
+	// 与站方 torrents 表列同源〕→ 命中=AppError 15002 → executor 映射
+	// duplicate 终态〔F2：与本地记忆/pieces-hash/check 三处既有去重同族
+	// ·List+Skip 双含出清口径〕。API 失败/形态异常 → 放行（漏拦一次
+	// 可接受——下颗发布还会查）。
+	if groupID != "" {
+		if imdb := gpwIMDbIDOf(req); imdb != "" {
+			if dup, dErr := a.gpwFormatDuplicate(ctx, config, baseURL, imdb, req); dErr == nil && dup {
+				return nil, &model.AppError{Code: 15002, Message: "海豹组内已有同格式同版本种子（source/processing/resolution/codec/container/版本标签组合全同——查格式 API 响应无种子级 ID·无法定位站内 tid）"}
+			}
+		}
+	}
 
 	var buf bytes.Buffer
 	writer := multipart.NewWriter(&buf)
@@ -614,6 +647,16 @@ func (a *GazelleAdapter) UploadTorrent(ctx context.Context, config *model.SiteCo
 
 	// ===== 2b-1 影片层（isNewGroup 时必填）=====
 	if groupID == "" {
+		// §59.704 刀B（方案 d'）：建组 image 必填前置门——rehost 失败
+		// 〔gpw_image_failed 标记——executor 层转存失败·投原 URL=站方
+		// ImageTools 白名单必拒的假绿〕或海报数据双空〔inject 三层兜
+		// 底后仍缺〕——本地精准文案优于站方必填报错。
+		if pubReq, ok := req.ExtraFields["gpw_image_failed"]; ok && pubReq == "1" {
+			return nil, &model.AppError{Code: 15001, Message: "海豹建组海报转存失败（原链接不在站方图床白名单·建组 image 必填）——请检查图床服务可用性后重试"}
+		}
+		if req.ExtraFields["gpw_image"] == "" {
+			return nil, &model.AppError{Code: 15001, Message: "海豹建组海报缺失（元数据 Poster 列与 PT-Gen 海报均空）——请先完善种子海报信息（重新获取数据）后再发布"}
+		}
 		// name=影片名（英文优先）/subname=中文/year/releasetype/tags/imdb
 		fw.writeField("name", firstNonEmpty(req.ExtraFields["gpw_name"], req.Title))
 		fw.writeField("subname", req.ExtraFields["gpw_subname"])
@@ -847,6 +890,212 @@ func gazelleContainerFromMI(mi string) string {
 	default:
 		return ""
 	}
+}
+
+// reGPWIMDbID IMDb 编号提取（tt\d+——URL/纯编号两形态）。
+var reGPWIMDbID = regexp.MustCompile(`tt\d+`)
+
+// gpwIMDbIDOf §59.704 刀B: 发布请求的 IMDb 编号提取（P3 定案链数据源——
+// IMDbLink〔meta 列→PTGen 缓存兜底后〕优先·ExtraFields gpw_imdb 次之）。
+func gpwIMDbIDOf(req *model.PublishRequest) string {
+	for _, s := range []string{req.IMDbLink, req.ExtraFields["gpw_imdb"]} {
+		if s == "" {
+			continue
+		}
+		if m := reGPWIMDbID.FindString(s); m != "" {
+			return m
+		}
+	}
+	return ""
+}
+
+// gpwLookupGroup §59.704 刀B: movie_info 查组〔GET 只读·api_key 认证〕。
+// 响应形态（public/api.php+sections/api/index.php 权威——双层包裹）：
+//   外层 {"status":200,"response":<run()>}
+//   run() 组存在 {"status":"success","message":{"Dupe":true,"GroupID":N}}
+//   run() 组不存在 {"status":"success","response":<fill_info>}〔内容忽略〕
+//   run() 站方抓取失败 {"status":"error","message":"Internal Error"}
+// 返回：组 ID（Dupe=true）/空串（组不存在·含 error 形态——放行建组走
+// F5 服务端兜底）/error（网络失败——调用方同样放行建组）。
+func (a *GazelleAdapter) gpwLookupGroup(ctx context.Context, config *model.SiteConfig, baseURL, imdbID string) (string, error) {
+	u := baseURL + "/api.php?api_key=" + url.QueryEscape(config.APIKey) + "&action=movie_info&imdbid=" + url.QueryEscape(imdbID)
+	httpReq, err := http.NewRequestWithContext(ctx, "GET", u, nil)
+	if err != nil {
+		return "", networkError("构造查组请求失败", err)
+	}
+	httpReq.Header.Set("Accept", "application/json")
+	setCommonHeaders(httpReq, "")
+	resp, err := a.doer.Client.Do(httpReq)
+	if err != nil {
+		return "", networkError("查组请求失败", err)
+	}
+	defer func() { drainBody(resp) }()
+	body, err := readBody(resp)
+	if err != nil {
+		return "", err
+	}
+	// §59.703 同款容错：JSON 尾巴定位（HTML 前缀跳过）
+	jsonStart := bytes.Index(body, []byte(`{"status"`))
+	if jsonStart < 0 {
+		return "", nil // 非 JSON 形态——放行建组（F5 兜底）
+	}
+	var outer struct {
+		Response struct {
+			Message struct {
+				Dupe    bool        `json:"Dupe"`
+				GroupID interface{} `json:"GroupID"`
+			} `json:"message"`
+		} `json:"response"`
+	}
+	if err := json.NewDecoder(bytes.NewReader(body[jsonStart:])).Decode(&outer); err != nil {
+		return "", nil // 形态异常——放行建组
+	}
+	if outer.Response.Message.Dupe {
+		return toStr(outer.Response.Message.GroupID), nil
+	}
+	return "", nil // 组不存在（message 无 Dupe 或 response 键形态）
+}
+
+// gpwSiteTorrent 站内种子行（查格式 API 响应——torrents 表列名原样键）。
+// 注意：响应 ID 列是 tg.ID（组 ID——SQL select 首列·torrent 级 ID 不在
+// 响应内——不采集该列）。
+type gpwSiteTorrent struct {
+	Source        string `json:"Source"`
+	Processing    string `json:"Processing"`
+	Resolution    string `json:"Resolution"`
+	Codec         string `json:"Codec"`
+	Container     string `json:"Container"`
+	RemasterTitle string `json:"RemasterTitle"`
+}
+
+// gpwFormatSig §59.704 刀B: 6 维格式签名（P4=a 口径——同格式+同版本标签
+// 才拦）。RemasterTitle 集合语义（P5b：站内存 merge 后斜杠拼接串
+// "remaster / 10_bit"——split 后键集合比较·非字符串精确比）。
+type gpwFormatSig struct {
+	Source     string
+	Processing string // 归一化："---"↔"" 同义（WEB/HDTV 无处理）
+	Resolution string
+	Codec      string
+	Container  string
+	Remaster   map[string]bool
+}
+
+// gpwNormalizeProcessing Processing 归一化（"---" 与空同义——F6/归一化定案）。
+func gpwNormalizeProcessing(p string) string {
+	if strings.TrimSpace(p) == "---" {
+		return ""
+	}
+	return strings.TrimSpace(p)
+}
+
+// gpwRemasterSet RemasterTitle 串 → 键集合（斜杠 split·空串=空集）。
+func gpwRemasterSet(s string) map[string]bool {
+	set := map[string]bool{}
+	for _, part := range strings.Split(s, "/") {
+		if k := strings.TrimSpace(part); k != "" {
+			set[k] = true
+		}
+	}
+	return set
+}
+
+// gpwRemasterEqual 键集合相等（空集=空集相等）。
+func gpwRemasterEqual(a, b map[string]bool) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k := range a {
+		if !b[k] {
+			return false
+		}
+	}
+	return true
+}
+
+// gpwOursFormatSig 我方 6 维签名组装（与实际投递完全同源：FormFields
+// 翻译值+container 推导+remaster 键集〔gpw_remaster_title+6 特性 checkbox
+// 键——站方 mergeAdvanceFeature 只合并这 6 个进 RemasterTitle·
+// chinese_dubbed/special_effects_subtitles 是独立列不进集合〕）。
+func gpwOursFormatSig(req *model.PublishRequest) gpwFormatSig {
+	remaster := gpwRemasterSet(req.ExtraFields["gpw_remaster_title"])
+	for _, cb := range []string{"10_bit", "hdr10", "hdr10plus", "dolby_vision", "dolby_atmos", "dts_x"} {
+		if req.ExtraFields["gpw_"+cb] == "1" {
+			remaster[cb] = true
+		}
+	}
+	return gpwFormatSig{
+		Source:     req.FormFields["source"],
+		Processing: gpwNormalizeProcessing(req.FormFields["processing"]),
+		Resolution: req.FormFields["resolution"],
+		Codec:      req.FormFields["codec"],
+		Container:  gazelleContainerOf(req.FormFields["container"], req.MediaInfo, req.FormFields["processing"]),
+		Remaster:   remaster,
+	}
+}
+
+// gpwSiteFormatSig 站内种子行 → 6 维签名。
+func gpwSiteFormatSig(t gpwSiteTorrent) gpwFormatSig {
+	return gpwFormatSig{
+		Source:     strings.TrimSpace(t.Source),
+		Processing: gpwNormalizeProcessing(t.Processing),
+		Resolution: strings.TrimSpace(t.Resolution),
+		Codec:      strings.TrimSpace(t.Codec),
+		Container:  strings.TrimSpace(t.Container),
+		Remaster:   gpwRemasterSet(t.RemasterTitle),
+	}
+}
+
+// gpwFormatDuplicate §59.704 刀B: 查格式+6 维集合比对。
+// 返回：命中=true（站内已有同格式同版本——拦）；false=无重复可发布。
+// error=API 失败〔调用方放行——漏拦一次可接受〕。
+// 注意（实测实证 2026-12-14）：API 响应的 ID 列是 tg.ID（组 ID——
+// Torrent.php SQL select 首列·torrent 级 ID 不在响应内）——无法定位
+// 命中种 tid·duplicate 记录不带站内 ID（与「未定位站内 ID」既有语义
+// 同族）。我方必填维空时（翻译 miss——fail-fast 上游已拦的防御路径）
+// 不参与拦——防误拦保守跳过。
+func (a *GazelleAdapter) gpwFormatDuplicate(ctx context.Context, config *model.SiteConfig, baseURL, imdbID string, req *model.PublishRequest) (bool, error) {
+	u := baseURL + "/api.php?api_key=" + url.QueryEscape(config.APIKey) + "&action=torrent&req=torrent&imdbID=" + url.QueryEscape(imdbID)
+	httpReq, err := http.NewRequestWithContext(ctx, "GET", u, nil)
+	if err != nil {
+		return false, networkError("构造查格式请求失败", err)
+	}
+	httpReq.Header.Set("Accept", "application/json")
+	setCommonHeaders(httpReq, "")
+	resp, err := a.doer.Client.Do(httpReq)
+	if err != nil {
+		return false, networkError("查格式请求失败", err)
+	}
+	defer func() { drainBody(resp) }()
+	body, err := readBody(resp)
+	if err != nil {
+		return false, err
+	}
+	jsonStart := bytes.Index(body, []byte(`{"status"`))
+	if jsonStart < 0 {
+		return false, nil // 非 JSON——放行
+	}
+	var outer struct {
+		Response []gpwSiteTorrent `json:"response"`
+	}
+	if err := json.NewDecoder(bytes.NewReader(body[jsonStart:])).Decode(&outer); err != nil {
+		return false, nil // 形态异常——放行
+	}
+	ours := gpwOursFormatSig(req)
+	if ours.Source == "" || ours.Codec == "" || ours.Resolution == "" || ours.Container == "" {
+		return false, nil // 我方必填维空——比对语义弱·防误拦跳过
+	}
+	for _, t := range outer.Response {
+		theirs := gpwSiteFormatSig(t)
+		if ours.Source == theirs.Source &&
+			ours.Processing == theirs.Processing &&
+			ours.Resolution == theirs.Resolution &&
+			ours.Codec == theirs.Codec &&
+			ours.Container == theirs.Container &&
+			gpwRemasterEqual(ours.Remaster, theirs.Remaster) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // SearchTorrents §59.462: browse AJAX 搜索（sections/ajax/browse.php——

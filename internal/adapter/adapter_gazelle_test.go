@@ -279,6 +279,9 @@ func TestGazelle_UploadTorrent_Success(t *testing.T) {
 		TorrentData: []byte("d4:infod...e"),
 		Title:       "Test Movie",
 		Description: "A test",
+		// §59.704 刀B: 建组 image 必填前置门——真实场景海报经 rehost 后
+		// 在场（挂组/建组分支前值就绪）
+		ExtraFields: map[string]string{"gpw_image": "https://img.example/p.jpg"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -311,7 +314,12 @@ func TestGazelle_UploadTorrent_Fail(t *testing.T) {
 	a := NewGazelleAdapter(doer, zap.NewNop())
 	config := &model.SiteConfig{Domain: srv.URL, APIKey: "test-api-key"}
 
-	result, err := a.UploadTorrent(context.Background(), config, &model.PublishRequest{TorrentData: []byte("data")})
+	result, err := a.UploadTorrent(context.Background(), config, &model.PublishRequest{
+		TorrentData: []byte("data"),
+		// §59.704 刀B: 建组 image 前置门放行（本测试锚=站方 JSON 错误
+		// 响应路径——保持原语义）
+		ExtraFields: map[string]string{"gpw_image": "https://img.example/p.jpg"},
+	})
 	if err == nil {
 		t.Fatal("expected error for upload failure")
 	}
@@ -812,5 +820,157 @@ func TestGazelleContainerOf(t *testing.T) {
 	}
 	if v := gazelleContainerOf("", "General\nFormat : SomeFutureFormat", "Remux"); v != "MKV" {
 		t.Errorf("MI miss 后 processing 兜底: %q", v)
+	}
+}
+
+// §59.704 刀B: IMDb 提取三形态（URL/纯编号/双层源优先级）。
+func TestGpwIMDbIDOf(t *testing.T) {
+	req := &model.PublishRequest{
+		IMDbLink:     "https://www.imdb.com/title/tt1135487/",
+		ExtraFields: map[string]string{"gpw_imdb": "tt9999999"},
+	}
+	if v := gpwIMDbIDOf(req); v != "tt1135487" {
+		t.Errorf("IMDbLink 优先: %q", v)
+	}
+	req2 := &model.PublishRequest{ExtraFields: map[string]string{"gpw_imdb": "tt1234567"}}
+	if v := gpwIMDbIDOf(req2); v != "tt1234567" {
+		t.Errorf("gpw_imdb 兜底: %q", v)
+	}
+	if v := gpwIMDbIDOf(&model.PublishRequest{}); v != "" {
+		t.Errorf("双源缺=空: %q", v)
+	}
+}
+
+// §59.704 刀B: 查组响应解析（双层包裹·实测形态 2026-12-14——
+// {"status":200,"response":{"status":"success","message":{"Dupe":true,"GroupID":"50375"}}}）。
+func TestGpwLookupGroup(t *testing.T) {
+	// ① 组存在（Dupe=true）
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"status":200,"response":{"status":"success","message":{"Dupe":true,"GroupID":"50375"}}}`))
+	}))
+	defer srv.Close()
+	a := NewGazelleAdapter(&HTTPDoer{Client: srv.Client()}, zap.NewNop())
+	cfg := &model.SiteConfig{Domain: srv.URL, APIKey: "k1"}
+	gid, err := a.gpwLookupGroup(context.Background(), cfg, srv.URL, "tt1135487")
+	if err != nil || gid != "50375" {
+		t.Errorf("组存在: gid=%q err=%v", gid, err)
+	}
+
+	// ② 组不存在（response 键形态——message 无 Dupe）
+	srv2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"status":200,"response":{"status":"success","response":{"Title":"Some Movie"}}}`))
+	}))
+	defer srv2.Close()
+	a2 := NewGazelleAdapter(&HTTPDoer{Client: srv2.Client()}, zap.NewNop())
+	gid2, err2 := a2.gpwLookupGroup(context.Background(), cfg, srv2.URL, "tt1")
+	if err2 != nil || gid2 != "" {
+		t.Errorf("组不存在应空串放行: gid=%q err=%v", gid2, err2)
+	}
+
+	// ③ HTML+JSON 尾巴容错（§59.703 同型——错误页前缀后接 JSON）
+	srv3 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`<html>err page</html>{"status":200,"response":{"status":"success","message":{"Dupe":true,"GroupID":7}}}`))
+	}))
+	defer srv3.Close()
+	a3 := NewGazelleAdapter(&HTTPDoer{Client: srv3.Client()}, zap.NewNop())
+	gid3, err3 := a3.gpwLookupGroup(context.Background(), cfg, srv3.URL, "tt2")
+	if err3 != nil || gid3 != "7" {
+		t.Errorf("JSON 尾巴容错: gid=%q err=%v", gid3, err3)
+	}
+
+	// ④ 纯 HTML 无 JSON——放行建组（F5 兜底）
+	srv4 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("<html>only html</html>"))
+	}))
+	defer srv4.Close()
+	a4 := NewGazelleAdapter(&HTTPDoer{Client: srv4.Client()}, zap.NewNop())
+	gid4, err4 := a4.gpwLookupGroup(context.Background(), cfg, srv4.URL, "tt3")
+	if err4 != nil || gid4 != "" {
+		t.Errorf("纯 HTML 放行: gid=%q err=%v", gid4, err4)
+	}
+}
+
+// §59.704 刀B: 查格式 6 维集合比对（实测形态锚——50375 组四行·
+// P4=a 口径+P5b 集合语义+F6 归一化+我方空维防误拦）。
+func TestGpwFormatDuplicate(t *testing.T) {
+	// 实测组内数据（2026-12-14 dump——组 50375 四颗）
+	body := `{"status":200,"response":[
+		{"ID":50375,"Source":"Blu-ray","Processing":"Encode","Resolution":"1080p","Codec":"x265","Container":"MKV","RemasterTitle":"with_commentary / hdr10 / dolby_vision"},
+		{"ID":50375,"Source":"WEB","Processing":"","Resolution":"1080p","Codec":"x264","Container":"MKV","RemasterTitle":""},
+		{"ID":50375,"Source":"Blu-ray","Processing":"DIY","Resolution":"2160p","Codec":"H.265","Container":"m2ts","RemasterTitle":"hdr10 / dolby_vision"},
+		{"ID":50375,"Source":"Blu-ray","Processing":"Untouched","Resolution":"2160p","Codec":"x265","Container":"m2ts","RemasterTitle":""}
+	]}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(body))
+	}))
+	defer srv.Close()
+	a := NewGazelleAdapter(&HTTPDoer{Client: srv.Client()}, zap.NewNop())
+	cfg := &model.SiteConfig{Domain: srv.URL, APIKey: "k1"}
+
+	mkReq := func(src, proc, codec, res, mi, remaster string, extras map[string]string) *model.PublishRequest {
+		if extras == nil {
+			extras = map[string]string{}
+		}
+		if remaster != "" {
+			extras["gpw_remaster_title"] = remaster
+		}
+		return &model.PublishRequest{
+			FormFields:  map[string]string{"source": src, "processing": proc, "codec": codec, "resolution": res},
+			MediaInfo:   mi,
+			ExtraFields: extras,
+		}
+	}
+
+	// ① 完全同格式同版本命中（Untouched 2160p x265 m2ts 无版本标签）
+	dup, err := a.gpwFormatDuplicate(context.Background(), cfg, srv.URL, "tt1135487",
+		mkReq("Blu-ray", "Untouched", "x265", "2160p", "General\nFormat : BDAV", "", nil))
+	if err != nil || !dup {
+		t.Errorf("全同应命中: dup=%v err=%v", dup, err)
+	}
+	// ② remaster 集合语义：站内 "with_commentary / hdr10 / dolby_vision" vs
+	// 我方同格式+同三键集合（with_commentary 经 remaster_title 串·hdr10/
+	// dolby_vision 经 checkbox——两通道合流·顺序无关）——命中
+	dup2, err2 := a.gpwFormatDuplicate(context.Background(), cfg, srv.URL, "tt1135487",
+		mkReq("Blu-ray", "Encode", "x265", "1080p", "General\nFormat : Matroska", "with_commentary", map[string]string{
+			"gpw_hdr10": "1", "gpw_dolby_vision": "1"}))
+	if err2 != nil || !dup2 {
+		t.Errorf("集合语义应命中: dup=%v err=%v", dup2, err2)
+	}
+	// ③ 版本标签差一颗键——不命中（a 口径：同格式+同版本才拦）
+	dup3, err3 := a.gpwFormatDuplicate(context.Background(), cfg, srv.URL, "tt1135487",
+		mkReq("Blu-ray", "Encode", "x265", "1080p", "General\nFormat : Matroska", "", map[string]string{
+			"gpw_hdr10": "1"})) // 我方仅 hdr10——站内三键
+	if err3 != nil || dup3 {
+		t.Errorf("版本集不同不应拦: dup=%v err=%v", dup3, err3)
+	}
+	// ④ 归一化：我方 "---" vs 站内空 Processing——同义命中（WEB 行）
+	dup4, err4 := a.gpwFormatDuplicate(context.Background(), cfg, srv.URL, "tt1135487",
+		mkReq("WEB", "---", "x264", "1080p", "General\nFormat : Matroska", "", nil))
+	if err4 != nil || !dup4 {
+		t.Errorf("归一化应命中: dup=%v err=%v", dup4, err4)
+	}
+	// ⑤ 格式不同（不同 codec）——不命中
+	dup5, err5 := a.gpwFormatDuplicate(context.Background(), cfg, srv.URL, "tt1135487",
+		mkReq("Blu-ray", "Untouched", "H.265", "2160p", "General\nFormat : BDAV", "", nil))
+	if err5 != nil || dup5 {
+		t.Errorf("codec 不同不应拦: dup=%v err=%v", dup5, err5)
+	}
+	// ⑥ 我方必填维空（source 翻译 miss）——防误拦跳过
+	dup6, err6 := a.gpwFormatDuplicate(context.Background(), cfg, srv.URL, "tt1135487",
+		mkReq("", "Untouched", "x265", "2160p", "General\nFormat : BDAV", "", nil))
+	if err6 != nil || dup6 {
+		t.Errorf("我方空维不拦: dup=%v err=%v", dup6, err6)
+	}
+	// ⑦ remaster 键顺序无关（我方 "dolby_vision / with_commentary / hdr10" 串形态）
+	set := gpwRemasterSet("dolby_vision / with_commentary / hdr10")
+	theirs := gpwRemasterSet("with_commentary / hdr10 / dolby_vision")
+	if !gpwRemasterEqual(set, theirs) {
+		t.Errorf("键集合顺序无关")
+	}
+	if !gpwRemasterEqual(map[string]bool{}, gpwRemasterSet("")) {
+		t.Errorf("空集=空串")
+	}
+	if gpwNormalizeProcessing("---") != "" || gpwNormalizeProcessing(" Untouched ") != "Untouched" {
+		t.Errorf("归一化形态")
 	}
 }

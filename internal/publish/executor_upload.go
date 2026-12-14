@@ -6,6 +6,7 @@ package publish
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -97,16 +98,15 @@ func (e *PublishExecutor) executeUploadAndDedup(ctx context.Context, uc *execute
 			if r, rErr := e.pipe.imageHostMgr.Rehost(ctx, src); rErr == nil && r != nil && r.URL != "" {
 				pubReq.ExtraFields["gpw_image"] = r.URL
 				e.logger.Info("gpw image rehosted", zap.String("to", r.URL))
-			} else if pubReq.ExtraFields["gpw_groupid"] == "" {
-				// §59.704 刀A（P1b）：建组场景 fail fast——原 URL（豆瓣
-				// 域）不在站方 ImageTools 白名单（Upload.php :147 校验），
-				// 降级保留=注定被拒的「假绿投递」；fail fast 文案给行动
-				// 指引优于三连未知错误。挂组场景（gpw_groupid 在场——
-				// 刀B 查组接线）image 不投，rehost 失败不拦。
-				return nil, "", "failed", "海豹建组海报转存失败（原链接不在站方图床白名单·建组 image 必填）——请检查图床服务可用性后重试"
 			} else {
-				e.logger.Warn("gpw image rehost failed（挂组场景——image 不投·不阻断）", zap.Error(rErr))
+				// §59.704 刀B（方案 d'）：rehost 失败不在此拦——挂组场景
+				// image 不投（刀B 查组后 groupID 接管建组分支跳过）·此
+				// 处拦会误杀挂组发布。改 delete+失败标记：建组时 adapter
+				// 分支按标记给精准文案（站方 ImageTools 白名单拒绝原
+				// URL——降级投原 URL=注定被拒的假绿投递）。
 				delete(pubReq.ExtraFields, "gpw_image")
+				pubReq.ExtraFields["gpw_image_failed"] = "1"
+				e.logger.Warn("gpw image rehost failed（挂组无碍·建组时 adapter 精准报错）", zap.Error(rErr))
 			}
 		}
 	}
@@ -200,6 +200,17 @@ func (e *PublishExecutor) executeUploadAndDedup(ctx context.Context, uc *execute
 	timeoutRecheckMsg := ""
 	anonDegradeMsg := "" // §59.640 件③ B：匿名降级成功附注（走 msg 通道·对齐 timeoutRecheckMsg 模式——不早退·resp 正常落穿推种链）
 	if upErr != nil {
+		// §59.704 刀B（F2）：海豹查格式去重命中（adapter 前置拦截·
+		// AppError 15002）→ duplicate 终态——与本地记忆/pieces-hash/
+		// check 三处既有去重同族（List+Skip 双含出清口径：该站该
+		// 资源同格式同版本已存在·换种重发无意义）。tid 空（查格式
+		// API 响应无种子级 ID——组 ID 不可冒充 torrentid 链接）。
+		var gpwDup *model.AppError
+		if errors.As(upErr, &gpwDup) && gpwDup.Code == 15002 {
+			msg := "站方 check 拦截: " + gpwDup.Message
+			e.recordResult(ctx, in, meta, rv, "duplicate", msg, "", "", piecesHash)
+			return nil, "", "duplicate", msg
+		}
 		if isUploadTimeoutErr(upErr) {
 			recheckCtx, recheckCancel := context.WithTimeout(context.WithoutCancel(ctx), 60*1e9)
 			dup, dupMsg, mTID := e.pipe.dedupByPiecesHashFull(recheckCtx, adapter, siteConfig, uc.torrentData)

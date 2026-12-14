@@ -269,6 +269,14 @@ func (e *PublishExecutor) buildExecuteForm(ctx context.Context, in ExecuteInput,
 		if blocked, reason := gpwScreenshotGate(parseScreenshotsCol(meta.Screenshots)); blocked {
 			return nil, "ineligible", reason, true
 		}
+		// 2d-③ IMDb 前置门 §59.704 刀B（P3 定案：IMDb 缺→跳过优于盲建）：
+		// 查组链唯一标识（GazellePW torrents_group 以 IMDBID 组织）。
+		// 数据源=meta.IMDbURL〔列+applyPTGenLinkFallback PTGen 缓存兜底
+		// 已前置〕+gpw_imdb 三层——全缺时站方建组必拒（imdb 必填+
+		// fetchMovieData OMDB 无 ID 可抓）→ ineligible 本地精准跳过。
+		if meta.IMDbURL == "" {
+			return nil, "ineligible", "海豹发布需要 IMDb 标识（查组+建组必填）——种子元数据 IMDb 列与 PT-Gen 缓存均缺，请先完善元数据（重新获取/词条区补录）后再发布", true
+		}
 		// 翻译注入（三层通道：form 特化覆盖/ExtraFields gpw_/ExtraArtists+SubtitleLangs）
 		gpwExtra = map[string]string{}
 		gpwSize := e.gpwLookupSize(ctx, in.InfoHash)
