@@ -358,20 +358,20 @@ func (g *PublishArtifactGenerator) uploadCapturedShots(ctx context.Context, loca
 func (g *PublishArtifactGenerator) quantizePNG(ctx context.Context, shotPath string) ([]byte, error) {
 	palPath := shotPath + ".pal.png"
 	cmd1 := exec.CommandContext(ctx, "ffmpeg", "-hide_banner", "-loglevel", "error",
-		"-y", "-i", shotPath, "-vf", "palettegen=max_colors=172", palPath)
+		"-y", "-i", shotPath, "-vf", "palettegen=max_colors=172", palPath) //nolint:gosec // 截图临时目录内部路径
 	if out, err := cmd1.CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("palettegen: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
-	defer os.Remove(palPath)
+	defer func() { _ = os.Remove(palPath) }() // update_handler.go 同款惯例
 	qPath := shotPath + ".q.png"
 	cmd2 := exec.CommandContext(ctx, "ffmpeg", "-hide_banner", "-loglevel", "error",
 		"-y", "-i", shotPath, "-i", palPath, "-lavfi",
-		"paletteuse=dither=bayer:bayer_scale=4", qPath)
+		"paletteuse=dither=bayer:bayer_scale=4", qPath) //nolint:gosec // 截图临时目录内部路径
 	if out, err := cmd2.CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("paletteuse: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
-	defer os.Remove(qPath)
-	return os.ReadFile(qPath)
+	defer func() { _ = os.Remove(qPath) }()
+	return os.ReadFile(qPath) //nolint:gosec // 截图临时目录内部路径
 }
 
 // shotUploadData §59.700: 产物上传数据〔png→量化/jpeg→直读〕——主循环与
