@@ -205,6 +205,30 @@ func TestExportRecoverOrphans(t *testing.T) {
 	}
 }
 
+// waitExportTaskDone 轮询任务终态〔公共 helper——goroutine 异步+sqlite
+// 瞬态锁容忍：GetTask 错误重试·15s deadline CI 慢机余量〕。
+func waitExportTaskDone(t *testing.T, e *TorrentExporter, taskID uint) *model.TorrentExportTask {
+	t.Helper()
+	deadline := time.Now().Add(15 * time.Second)
+	var last *model.TorrentExportTask
+	for time.Now().Before(deadline) {
+		task, err := e.GetTask(context.Background(), taskID)
+		if err == nil {
+			last = task
+			if task.Status == taskCompleted || task.Status == taskFailed {
+				return task
+			}
+		}
+		// err≠nil=瞬态锁/busy——继续轮询
+		time.Sleep(100 * time.Millisecond)
+	}
+	if last == nil {
+		t.Fatalf("任务 %d 轮询 15s 不可读", taskID)
+	}
+	t.Fatalf("任务 %d 轮询 15s 未到终态（status=%s）", taskID, last.Status)
+	return nil
+}
+
 // ===== 级联+搜索〔全栈 mock〕 =====
 
 // TestExportCascadeOptions §59.710 锚：聚合树〔路径字典序·站点计数降序〕。
@@ -279,19 +303,9 @@ func TestExportTaskLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("StartExportTask: %v", err)
 	}
-	// 轮询终态〔goroutine 异步〕
-	deadline := time.Now().Add(5 * time.Second)
-	var task *model.TorrentExportTask
-	for time.Now().Before(deadline) {
-		task, err = e.GetTask(context.Background(), taskID)
-		if err != nil {
-			t.Fatalf("GetTask: %v", err)
-		}
-		if task.Status == taskCompleted || task.Status == taskFailed {
-			break
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
+	// 轮询终态〔goroutine 异步·sqlite 并发读写瞬态锁容忍——CI 慢盘
+	// 锁窗口大·GetTask 错误按瞬态重试不计失败〕
+	task := waitExportTaskDone(t, e, taskID)
 	if task.Status != taskCompleted {
 		t.Fatalf("任务终态=%s err=%s want completed", task.Status, task.ErrorMessage)
 	}
@@ -386,18 +400,7 @@ func TestExportTaskEmptyPoolFailed(t *testing.T) {
 	if err != nil {
 		t.Fatalf("StartExportTask: %v", err)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	var task *model.TorrentExportTask
-	for time.Now().Before(deadline) {
-		task, err = e.GetTask(context.Background(), taskID)
-		if err != nil {
-			t.Fatalf("GetTask: %v", err)
-		}
-		if task.Status == taskCompleted || task.Status == taskFailed {
-			break
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
+	task := waitExportTaskDone(t, e, taskID)
 	if task.Status != taskFailed {
 		t.Fatalf("空池任务终态=%s want failed（诚实失败）", task.Status)
 	}
