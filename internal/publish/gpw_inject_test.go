@@ -151,15 +151,19 @@ func TestGpwScreenshotGate(t *testing.T) {
 	if b, r := gpwScreenshotGate(jpg); !b || !strings.Contains(r, "PNG") {
 		t.Errorf("jpeg 应拦+含指引: b=%v r=%q", b, r)
 	}
-	// §59.707: 图床域自由锚〔pixhost.cc 采集存量形态放行〕
+	// §59.707 修正〔用户指令〕: pixhost 全系域放行〔to/cc/st〕
 	ccShots := []string{"https://img3.pixhost.cc/a.png", "https://img3.pixhost.cc/b.png", "https://img3.pixhost.cc/c.png"}
 	if b, r := gpwScreenshotGate(ccShots); b {
-		t.Errorf("pixhost.cc 域应放行〔§59.707 摘除图床检查〕: b=%v r=%q", b, r)
+		t.Errorf("pixhost.cc 域应放行〔§59.707 全系〕: b=%v r=%q", b, r)
 	}
-	// 任意域 png 放行
-	any := []string{"https://img.example.com/a.png", "https://ptpimg.me/b.png", "https://ptpimg.me/c.png"}
-	if b, r := gpwScreenshotGate(any); b {
-		t.Errorf("任意域 png 应放行〔§59.707〕: b=%v r=%q", b, r)
+	stShots := []string{"https://img3.pixho.st/a.png", "https://img3.pixho.st/b.png", "https://img3.pixho.st/c.png"}
+	if b, r := gpwScreenshotGate(stShots); b {
+		t.Errorf("pixho.st 域应放行〔§59.707 全系〕: b=%v r=%q", b, r)
+	}
+	// 非白名单域仍拦〔非完全跳过〕
+	bad := []string{"https://img.example.com/a.png", "https://ptpimg.me/b.png", "https://ptpimg.me/c.png"}
+	if b, r := gpwScreenshotGate(bad); !b || !strings.Contains(r, "白名单") {
+		t.Errorf("非白名单域应拦: b=%v r=%q", b, r)
 	}
 	// URL 不可解析
 	ugly := []string{"not-a-url", "https://ptpimg.me/b.png", "https://ptpimg.me/c.png"}

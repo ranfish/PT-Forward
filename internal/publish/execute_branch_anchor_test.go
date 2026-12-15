@@ -44,12 +44,17 @@ func TestGPWScreenshotGate(t *testing.T) {
 	if blocked, _ := gpwScreenshotGate([]string{"https://ptpimg.me/1.jpg", "https://ptpimg.me/2.jpg", "https://ptpimg.me/3.jpg"}); !blocked {
 		t.Error("非 PNG 应拦截")
 	}
-	// 3 张 PNG 任意域〔§59.707: 域自由〕
+	// 3 张 PNG 白名单域放行
 	if blocked, _ := gpwScreenshotGate([]string{"https://ptpimg.me/1.png", "https://ptpimg.me/2.png", "https://ptpimg.me/3.png"}); blocked {
-		t.Error("3 张 PNG 应放行")
+		t.Error("3 张白名单域 PNG 应放行")
 	}
-	if blocked, _ := gpwScreenshotGate([]string{"https://x.com/1.png", "https://x.com/2.png", "https://x.com/3.png"}); blocked {
-		t.Error("任意域 3 张 PNG 应放行〔§59.707 域自由〕")
+	// pixhost 全系放行〔§59.707 修正：cc/st 同 to〕
+	if blocked, _ := gpwScreenshotGate([]string{"https://img3.pixhost.cc/1.png", "https://img3.pixhost.cc/2.png", "https://img3.pixhost.cc/3.png"}); blocked {
+		t.Error("pixhost.cc 3 张 PNG 应放行〔§59.707 全系〕")
+	}
+	// 非白名单域仍拦〔非完全跳过〕
+	if blocked, _ := gpwScreenshotGate([]string{"https://x.com/1.png", "https://x.com/2.png", "https://x.com/3.png"}); !blocked {
+		t.Error("非白名单域应拦〔§59.707 非跳过〕")
 	}
 }
 
