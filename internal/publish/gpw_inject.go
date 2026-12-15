@@ -415,3 +415,31 @@ func (e *PublishExecutor) gpwLookupSize(ctx context.Context, hash string) int64 
 	e.db.WithContext(ctx).Raw("SELECT size FROM torrent_snapshots WHERE hash = ? LIMIT 1", hash).Scan(&snap)
 	return snap.Size
 }
+
+// gpwFRDSRemuxGate §59.709: 站方发布规则「FRDS (Remux 允许)」——FRDS
+// 组仅 Remux spec 可发〔Encode/Untouched/WEB-DL/WEBRip/HDTV 等拦截〕。
+// 站方实证：tid=123099〔Untouched〕+123138〔Encode〕均被删「Rules
+// Broken frds」。组检测=ReleaseGroup 列〔team.frds 形态·243 实测〕+
+// 标题 FRDS 词〔-MNHD-FRDS/-mUHD-FRDS/@FRDS 等尾部形态宽匹配〕。
+// DryRun 同拦〔预览可见〕。
+func gpwFRDSRemuxGate(meta *model.TorrentMetadata, tp titleparser.TechProfile) (bool, string) {
+	group := strings.ToUpper(meta.ReleaseGroup)
+	title := strings.ToUpper(meta.Title)
+	if !strings.Contains(group, "FRDS") && !strings.Contains(title, "FRDS") {
+		return false, ""
+	}
+	// Remux 唯一放行 spec〔站方规则原文「FRDS (Remux 允许)」〕
+	if strings.EqualFold(strings.TrimSpace(tp.Specification), "remux") {
+		return false, ""
+	}
+	// spec 空的形态描述〔原盘=Untouched 形态〕
+	form := strings.TrimSpace(tp.Specification)
+	if form == "" {
+		if strings.Contains(titleparser.MediumCanonicalOf(tp), "原盘") {
+			form = "原盘/Untouched"
+		} else {
+			form = "未标注"
+		}
+	}
+	return true, "海豹发布规则：FRDS 组仅 Remux 允许发布（当前形态: " + form + "）——该组的压制/原盘/WEB 类种子不允许转载〔站方规则原文「FRDS (Remux 允许)」·123099/123138 删除实证〕"
+}

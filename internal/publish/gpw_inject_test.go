@@ -204,3 +204,32 @@ func TestGpwPublishInject_PosterFallback(t *testing.T) {
 		t.Errorf("gpw_image 应 PTGen poster_url 兜底: %q", extra["gpw_image"])
 	}
 }
+
+// TestGpwFRDSRemuxGate §59.709 锚：站方规则「FRDS (Remux 允许)」——
+// FRDS 组仅 Remux 放行〔Encode/原盘/未标注拦截·非 FRDS 全放行〕。
+func TestGpwFRDSRemuxGate(t *testing.T) {
+	// FRDS + Encode → 拦〔123138 删除实证形态〕
+	m := &model.TorrentMetadata{Title: "刀不留人 1971 1080p x265 MNHD-FRDS", ReleaseGroup: "team.frds"}
+	tp := titleparser.ParseTitleTech("刀不留人 1971 1080p x265 MNHD-FRDS")
+	if blocked, reason := gpwFRDSRemuxGate(m, tp); !blocked || !strings.Contains(reason, "Remux 允许") {
+		t.Errorf("FRDS+Encode 应拦: blocked=%v reason=%q", blocked, reason)
+	}
+	// FRDS + Remux → 放行
+	m2 := &model.TorrentMetadata{Title: "Some Movie 2020 1080p Remux MNHD-FRDS", ReleaseGroup: "team.frds"}
+	tp2 := titleparser.ParseTitleTech("Some Movie 2020 1080p BluRay Remux MNHD-FRDS")
+	if blocked, _ := gpwFRDSRemuxGate(m2, tp2); blocked {
+		t.Error("FRDS+Remux 应放行")
+	}
+	// FRDS + 原盘〔spec 空〕→ 拦〔123099 Untouched 实证〕
+	m3 := &model.TorrentMetadata{Title: "Duplicity 2009 UHD BluRay x265 mUHD-FRDS", ReleaseGroup: ""}
+	tp3 := titleparser.ParseTitleTech("Duplicity 2009 2160p UHD BluRay x265 mUHD-FRDS")
+	if blocked, reason := gpwFRDSRemuxGate(m3, tp3); !blocked || !strings.Contains(reason, "原盘") {
+		t.Errorf("FRDS+原盘 应拦含原盘: blocked=%v reason=%q", blocked, reason)
+	}
+	// 非 FRDS + Encode → 放行
+	m4 := &model.TorrentMetadata{Title: "Some Movie 2020 1080p x265-GRP", ReleaseGroup: "team.other"}
+	tp4 := titleparser.ParseTitleTech("Some Movie 2020 1080p BluRay x265-GRP")
+	if blocked, _ := gpwFRDSRemuxGate(m4, tp4); blocked {
+		t.Error("非 FRDS 应放行")
+	}
+}

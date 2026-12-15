@@ -269,6 +269,11 @@ func (e *PublishExecutor) buildExecuteForm(ctx context.Context, in ExecuteInput,
 		if blocked, reason := gpwScreenshotGate(parseScreenshotsCol(meta.Screenshots)); blocked {
 			return nil, "ineligible", reason, true
 		}
+		// 2d-②b FRDS Remux 门 §59.709（站方规则「FRDS (Remux 允许)」——
+		// FRDS 组仅 Remux 可发·123099/123138 删除实证〕。DryRun 同拦。
+		if blocked, reason := gpwFRDSRemuxGate(meta, tp); blocked {
+			return nil, "ineligible", reason, true
+		}
 		// 2d-③ IMDb 前置门 §59.704 刀B（P3 定案：IMDb 缺→跳过优于盲建）：
 		// 查组链唯一标识（GazellePW torrents_group 以 IMDBID 组织）。
 		// 数据源=meta.IMDbURL〔列+applyPTGenLinkFallback PTGen 缓存兜底
