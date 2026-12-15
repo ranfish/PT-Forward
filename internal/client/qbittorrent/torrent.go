@@ -706,7 +706,10 @@ func (c *QBClient) ExportTorrentWithTracker(ctx context.Context, hash string, tr
 				prefix := append([]byte("d8:announce"), []byte(strconv.Itoa(len(urlB)))...)
 				prefix = append(prefix, ':')
 				prefix = append(prefix, urlB...)
-				out := append(prefix, data[1:]...) // 剥原 d 头拼在后面
+				// 剥原 d 头拼在后面〔out 独立缓冲——appendAssign 别名防线〕
+				out := make([]byte, 0, len(prefix)+len(data)-1)
+				out = append(out, prefix...)
+				out = append(out, data[1:]...)
 				return out, nil
 			}
 		}

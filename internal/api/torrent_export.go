@@ -64,7 +64,7 @@ func (e *TorrentExporter) resolveSiteName(trackerURL string) string {
 	return e.trackerRes.Resolve(trackerURL)
 }
 
-//===== 级联聚合 =====
+// ===== 级联聚合 =====
 
 // unknownSite 未知站归类〔TrackerMatcher 未解析的 tracker——级联/过滤/zip 三处共用〕。
 const unknownSite = "未知站"
@@ -79,7 +79,8 @@ func (e *TorrentExporter) filterTorrents(torrents []*model.TorrentInfo, savePath
 		}
 		if siteName != "" {
 			s := e.resolveSiteName(t.TrackerURL)
-			if s != siteName && !(siteName == unknownSite && s == "") {
+			// De Morgan 展开〔QF1001〕：不匹配 且 非（未知站过滤+未解析种子）
+			if s != siteName && (siteName != unknownSite || s != "") {
 				continue
 			}
 		}
@@ -153,7 +154,7 @@ func (e *TorrentExporter) CascadeOptions(ctx context.Context, clientUID uint) ([
 	return result, len(torrents), nil
 }
 
-//===== 搜索 =====
+// ===== 搜索 =====
 
 // exportSeedItem 搜索匹配项〔hash/name 二维——用户裁定〕。
 type exportSeedItem struct {
@@ -189,7 +190,7 @@ func (e *TorrentExporter) SearchSeeds(ctx context.Context, clientUID uint, saveP
 	return result, total, nil
 }
 
-//===== 异步任务 =====
+// ===== 异步任务 =====
 
 // ExportTaskStatus 任务状态机。
 const (
@@ -268,17 +269,18 @@ func (e *TorrentExporter) runExportTask(taskID uint, clientUID uint, savePath, s
 		Update("total", total)
 
 	zipDir := "data/exports"
-	_ = os.MkdirAll(zipDir, 0o755)
+	_ = os.MkdirAll(zipDir, 0o750)
 	zipPath := filepath.Join(zipDir, strconv.FormatUint(uint64(taskID), 10)+".zip")
-	zf, err := os.Create(zipPath)
+	zf, err := os.Create(zipPath) //nolint:gosec // zipPath 服务端构造（data/exports/{taskID}.zip·零用户输入）
 	if err != nil {
 		failMsg(fmt.Sprintf("zip 创建失败: %v", err))
 		return
 	}
 	zw := zip.NewWriter(zf)
-	// 资源兜底关闭〔正常路径显式 Close+err 检查——defer 只兜异常分支〕
-	defer zf.Close()
-	defer zw.Close()
+	// 资源兜底关闭〔正常路径显式 Close+err 检查——defer 只兜异常分支；
+	// 形态=errcheck 惯例 defer func() { _ = ... }()〕
+	defer func() { _ = zf.Close() }()
+	defer func() { _ = zw.Close() }()
 
 	exported, refetched, skipped := 0, 0, 0
 	reportRows := make([]model.ExportReportRow, 0, total)
@@ -393,7 +395,7 @@ func (e *TorrentExporter) exportSingle(ctx context.Context, clientUID uint, seed
 	return nil, "skipped", fmt.Sprintf("L1 导出失败+L2 重拉不可用（%s/%s）", seed.TrackerURL, seed.Hash)
 }
 
-//===== zip 打包 =====
+// ===== zip 打包 =====
 
 // sanitizeFileRe 包级编译一次〔性能——大库逐颗调用〕。
 var sanitizeFileRe = regexp.MustCompile(`[/\\:*?"<>|]`)
@@ -424,7 +426,7 @@ func (e *TorrentExporter) writeZipEntry(zw *zip.Writer, seed *model.TorrentInfo,
 	return err
 }
 
-//===== 任务查询 =====
+// ===== 任务查询 =====
 
 // RecoverOrphans §59.710 启动孤儿恢复——进程重启后 pending/running 态
 // 任务的 goroutine 已死永不终态——重置 failed 显性呈现〔§59.182 孤儿
@@ -480,7 +482,7 @@ func (e *TorrentExporter) DeleteTask(ctx context.Context, taskID uint) error {
 	return e.db.WithContext(ctx).Delete(&model.TorrentExportTask{}, taskID).Error
 }
 
-//===== 产物下载 =====
+// ===== 产物下载 =====
 
 // OpenZip §59.710: 产物文件流式打开〔零全量读内存——大库 GB 级 zip
 // OOM 防线·io.Copy 流式下发〕。
@@ -492,13 +494,13 @@ func (e *TorrentExporter) OpenZip(taskID uint) (*os.File, int64, string, error) 
 	if task.Status != taskCompleted || task.ZipPath == "" {
 		return nil, 0, "", fmt.Errorf("任务未完成或无产物")
 	}
-	f, err := os.Open(task.ZipPath)
+	f, err := os.Open(task.ZipPath) //nolint:gosec // ZipPath 服务端写入（零用户输入）
 	if err != nil {
 		return nil, 0, "", err
 	}
 	fi, err := f.Stat()
 	if err != nil {
-		f.Close()
+		_ = f.Close()
 		return nil, 0, "", err
 	}
 	filename := fmt.Sprintf("torrents-export-%d.zip", taskID)

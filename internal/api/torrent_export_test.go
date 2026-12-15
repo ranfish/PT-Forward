@@ -78,7 +78,7 @@ func newExportEnv(t *testing.T) (*TorrentExporter, *gorm.DB) {
 	return NewTorrentExporter(db, client.NewManager(db, zap.NewNop()), buildExportResolver(t, db), nil, zap.NewNop()), db
 }
 
-//===== mock qB 服务器 =====
+// ===== mock qB 服务器 =====
 
 // exportMockTorrents mock 种子集。
 var exportMockTorrents = []map[string]interface{}{
@@ -133,7 +133,7 @@ func newExportEnvWithQB(t *testing.T) (*TorrentExporter, *client.Manager, *gorm.
 	return NewTorrentExporter(db, mgr, buildExportResolver(t, db), nil, zap.NewNop()), mgr, db
 }
 
-//===== 纯函数锚 =====
+// ===== 纯函数锚 =====
 
 // TestExportFilterTorrents §59.710 锚：三维过滤矩阵〔含未知站维度〕。
 func TestExportFilterTorrents(t *testing.T) {
@@ -205,7 +205,7 @@ func TestExportRecoverOrphans(t *testing.T) {
 	}
 }
 
-//===== 级联+搜索〔全栈 mock〕 =====
+// ===== 级联+搜索〔全栈 mock〕 =====
 
 // TestExportCascadeOptions §59.710 锚：聚合树〔路径字典序·站点计数降序〕。
 func TestExportCascadeOptions(t *testing.T) {
@@ -266,7 +266,7 @@ func TestExportSearchSeeds(t *testing.T) {
 	}
 }
 
-//===== 任务生命周期〔端到端〕 =====
+// ===== 任务生命周期〔端到端〕 =====
 
 // TestExportTaskLifecycle §59.710 锚：任务→completed+zip 产物+报告。
 func TestExportTaskLifecycle(t *testing.T) {
@@ -344,7 +344,7 @@ func TestExportTaskLifecycle(t *testing.T) {
 	}
 }
 
-//===== handler dispatch =====
+// ===== handler dispatch =====
 
 // TestExportHandlerDispatch §59.710 锚：路由矩阵〔404/400/405〕。
 func TestExportHandlerDispatch(t *testing.T) {
