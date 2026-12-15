@@ -1215,3 +1215,33 @@ func TestGpwGenreToTags(t *testing.T) {
 		}
 	}
 }
+
+// TestGpwWebUpload_NoticePage §59.708 锚：注意页形态成功〔公开种——
+// HTTP 200+「种子已经上传成功」+页内 torrentid=Y 链接直取 tid〕。
+func TestGpwWebUpload_NoticePage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" {
+			if strings.Contains(r.URL.Path, "upload.php") {
+				_, _ = w.Write([]byte(`<input type="hidden" name="auth" value="aaaabbbbccccddddeeeeffff00001111"/><form id="upload_table">x</form>`))
+				return
+			}
+			_, _ = w.Write([]byte(`<tr id="torrent999">x</tr>`))
+			return
+		}
+		// POST 成功→注意页形态〔公开种警告〕
+		_, _ = w.Write([]byte(`<html><body><div class="LayoutBody"> 注意 你的种子已经上传成功；但你需要从<a href="torrents.php?id=50375&amp;torrentid=888">重新下载种子并开始做种</a>。</div></body></html>`))
+	}))
+	defer srv.Close()
+	a := NewGazelleAdapter(&HTTPDoer{Client: srv.Client()}, zap.NewNop())
+	resp, err := a.UploadTorrent(context.Background(), &model.SiteConfig{Domain: srv.URL, Cookie: "sid=t"}, &model.PublishRequest{
+		TorrentData: []byte("d4:infod...e"),
+		Title:       "T", Description: "D",
+		ExtraFields: map[string]string{"gpw_image": "https://img.example/p.jpg", "gpw_groupid": "50375"},
+	})
+	if err != nil {
+		t.Fatalf("注意页成功链: %v", err)
+	}
+	if !resp.Success || resp.TorrentID != "888" {
+		t.Errorf("注意页应成功 tid=888: %+v", resp)
+	}
+}

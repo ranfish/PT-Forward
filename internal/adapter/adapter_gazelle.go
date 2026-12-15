@@ -815,14 +815,15 @@ func (a *GazelleAdapter) UploadTorrent(ctx context.Context, config *model.SiteCo
 	fw.writeField("auth", authToken)
 	fw.writeField("submit", "true")
 	fw.writeField("type", "0")
-	// §59.706 追记（部署版字段契约·app bundle 源码破译+零副作用实测）：
-	// 数据来源组件三件——data_source（hidden·四态 tab）+identifier（查询
-	// ID 输入框）。建组校验链：data_source=imdb→identifier 必须可查→
-	// artist_ids 非空（nm 号——「Invalid artist imdb id」）。全字段契约
-	// 通过的实证=「No torrent file uploaded」（校验层绿·只差种子）。
-	fw.writeField("data_source", "imdb")
-	if imdb := gpwIMDbIDOf(req); imdb != "" {
-		fw.writeField("identifier", imdb)
+	// §59.706/§59.708 追记（部署版字段契约）：数据来源组件三件——
+	// data_source+identifier。**仅建组投递**〔挂组〔groupID 在场〕跳过——
+	// 10642 实证：挂组+data_source=imdb→站方数据源处理与组已存在冲突
+	// →internal error；123155 实证：挂组+无 data_source→成功〕。
+	if groupID == "" {
+		fw.writeField("data_source", "imdb")
+		if imdb := gpwIMDbIDOf(req); imdb != "" {
+			fw.writeField("identifier", imdb)
+		}
 	}
 
 	if err := fw.hasError(); err != nil {
@@ -847,9 +848,11 @@ func (a *GazelleAdapter) UploadTorrent(ctx context.Context, config *model.SiteCo
 	}
 	defer func() { drainBody(resp) }()
 
-	// 〔Web 通道〕成功=HTTP 302 + Location: torrents.php?id={GroupID}
-	// （upload_handle_v2 :40-41——私有种子跳组页）。302 无 torrentid——
-	// 反查组页取最新种 tid（自增 id 最大=发布后组内最新=我们的种）。
+	// 〔Web 通道〕成功双形态（§59.708——upload_handle_v2 源码）：
+	//   ① 私有种子：HTTP 302 + Location: torrents.php?id={GroupID}（:40-41）
+	//   ② 公开种子：HTTP 200「注意页」（:30-36——「种子已经上传成功；
+	//     但你需要重新下载种子」警告页+页内下载链接含 torrentid）
+	// 302 无 torrentid——反查组页取最新种 tid；注意页从链接直取 tid。
 	if resp.StatusCode == http.StatusFound {
 		loc := resp.Header.Get("Location")
 		gid := gpwGroupIDFromLocation(loc)
@@ -874,6 +877,25 @@ func (a *GazelleAdapter) UploadTorrent(ctx context.Context, config *model.SiteCo
 			DetailURL:  baseURL + "/torrents.php?torrentid=" + tid,
 			TargetSite: config.Domain,
 		}, nil
+	}
+	// ② 注意页形态〔公开种——页内「重新下载种子」链接直取 tid〕
+	body2, err := readBody(resp)
+	if err != nil {
+		return nil, err
+	}
+	page := string(body2)
+	if strings.Contains(page, "种子已经上传成功") {
+		// 注意页链接形态 torrents.php?id=X&torrentid=Y〔&amp; 转义〕——宽匹配
+		if m := regexp.MustCompile(`torrentid=(\d+)`).FindStringSubmatch(page); m != nil {
+			tid := m[1]
+			return &model.PublishResponse{
+				Success:    true,
+				TorrentID:  tid,
+				DetailURL:  baseURL + "/torrents.php?torrentid=" + tid,
+				TargetSite: config.Domain,
+			}, nil
+		}
+		return nil, parseError("Web 发布成功〔注意页〕但 tid 提取失败——请到站点确认", nil)
 	}
 
 	body, err := readBody(resp)
