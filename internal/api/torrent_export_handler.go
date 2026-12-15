@@ -190,7 +190,7 @@ func (h *TorrentExportHandler) handleDownload(w http.ResponseWriter, r *http.Req
 		Error(w, http.StatusInternalServerError, 50001, err.Error())
 		return
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", filename))
