@@ -612,16 +612,44 @@ func (a *GazelleAdapter) UploadTorrent(ctx context.Context, config *model.SiteCo
 	//     建组时服务端自动按 IMDBID 转挂组——查组失败不阻断发布〕
 	// 查询用 60s 超时（独立于上传请求 ctx——复用 ctx 取消语义）。
 	groupID := req.ExtraFields["gpw_groupid"]
+	var groupFill gpwGroupFill
 	if groupID == "" {
 		if imdb := gpwIMDbIDOf(req); imdb != "" {
-			if gid, gErr := a.gpwLookupGroup(ctx, config, baseURL, imdb); gErr == nil && gid != "" {
+			gid, fill, gErr := a.gpwLookupGroup(ctx, config, baseURL, imdb)
+			if gErr == nil && gid != "" {
 				groupID = gid
 			} else if gErr != nil {
 				// 查组失败放行建组〔F5 兜底〕——Warn 不阻断（错误无
 				// 上抛路径：UploadTorrent 返回 error=发布失败，语义错）
-				// a.doer.Client 无 logger 挂点——静默放行+后续站方兜底。
 				_ = gErr
 			}
+			groupFill = fill
+		}
+	}
+	// §59.706: fill 数据注入 ExtraFields〔建组八字段+artists 数据源——
+	// fill 优先·PTGen 兜底〕——组已存在〔groupID 在场〕时跳过〔挂组无
+	// 建组投递〕。
+	if groupID == "" && groupFill.Title != "" {
+		if req.ExtraFields == nil {
+			req.ExtraFields = map[string]string{}
+		}
+		if v := firstNonEmpty(groupFill.Title, req.ExtraFields["gpw_name"]); v != "" {
+			req.ExtraFields["gpw_name"] = v
+		}
+		if v := firstNonEmpty(groupFill.SubTitle, req.ExtraFields["gpw_subname"]); v != "" {
+			req.ExtraFields["gpw_subname"] = v
+		}
+		if v := firstNonEmpty(groupFill.Plot, req.ExtraFields["gpw_desc"]); v != "" {
+			req.ExtraFields["gpw_desc"] = v
+		}
+		if v := firstNonEmpty(groupFill.Year, req.ExtraFields["gpw_year"]); v != "" {
+			req.ExtraFields["gpw_year"] = v
+		}
+		if groupFill.Poster != "" {
+			req.ExtraFields["gpw_image"] = groupFill.Poster
+		}
+		if groupFill.ArtistsFill != "" {
+			req.ExtraFields["gpw_fill_artists"] = groupFill.ArtistsFill
 		}
 	}
 
@@ -654,15 +682,15 @@ func (a *GazelleAdapter) UploadTorrent(ctx context.Context, config *model.SiteCo
 
 	// ===== 2b-1 影片层（isNewGroup 时必填）=====
 	if groupID == "" {
-		// §59.704 刀B（方案 d'）：建组 image 必填前置门——rehost 失败
-		// 〔gpw_image_failed 标记——executor 层转存失败·投原 URL=站方
-		// ImageTools 白名单必拒的假绿〕或海报数据双空〔inject 三层兜
-		// 底后仍缺〕——本地精准文案优于站方必填报错。
+		// §59.706: 建组 image 前置门——fill Poster〔查组注入〕或 PTGen
+		// 海报〔gpw_image〕双空时本地精准文案〔fill 失败+PTGen 双空
+		// 罕见场景〕。〔rehost 已跳过——gpw_image_failed 标记不再产生·
+		// 保留兼容一轮。〕
 		if pubReq, ok := req.ExtraFields["gpw_image_failed"]; ok && pubReq == "1" {
 			return nil, &model.AppError{Code: 15001, Message: "海豹建组海报转存失败（原链接不在站方图床白名单·建组 image 必填）——请检查图床服务可用性后重试"}
 		}
 		if req.ExtraFields["gpw_image"] == "" {
-			return nil, &model.AppError{Code: 15001, Message: "海豹建组海报缺失（元数据 Poster 列与 PT-Gen 海报均空）——请先完善种子海报信息（重新获取数据）后再发布"}
+			return nil, &model.AppError{Code: 15001, Message: "海豹建组海报缺失（fill Poster 与 PT-Gen 海报均空）——请先完善种子海报信息（重新获取数据）后再发布"}
 		}
 		// name=影片名（英文优先）/subname=中文/year/releasetype/tags/imdb
 		fw.writeField("name", firstNonEmpty(req.ExtraFields["gpw_name"], req.Title))
@@ -683,11 +711,28 @@ func (a *GazelleAdapter) UploadTorrent(ctx context.Context, config *model.SiteCo
 		}
 
 		// ===== 2c 剧组四件套（平行数组——至少 1 导演）=====
-		for _, art := range req.ExtraArtists {
-			fw.writeField("artists[]", art.Name)
-			fw.writeField("importance[]", art.Role)
-			fw.writeField("artist_ids[]", art.ID)
-			fw.writeField("artists_sub[]", art.SubName)
+		// §59.706 追记：artist_ids 非空门（「Invalid artist imdb id」）——
+		// §59.706 终版：artists 改用 fill 数据〔FullCredits 真实 nm 号〕
+		// 〔占位号方案实测无效——123138 案 artists 栏位空〕——fill 失败
+		// 兜底走 req.ExtraArtists〔PTGen〕。
+		if fillArtists := req.ExtraFields["gpw_fill_artists"]; fillArtists != "" {
+			// fill 形态："nm0947319|1|Teddy Yip Wing-Cho;nm0583963|6|Nora Miao;..."
+			for _, row := range strings.Split(fillArtists, ";") {
+				parts := strings.SplitN(row, "|", 3)
+				if len(parts) == 3 && parts[0] != "" && parts[2] != "" {
+					fw.writeField("artists[]", parts[2])
+					fw.writeField("importance[]", parts[1])
+					fw.writeField("artist_ids[]", parts[0])
+					fw.writeField("artists_sub[]", "")
+				}
+			}
+		} else {
+			for _, art := range req.ExtraArtists {
+				fw.writeField("artists[]", art.Name)
+				fw.writeField("importance[]", art.Role)
+				fw.writeField("artist_ids[]", art.ID)
+				fw.writeField("artists_sub[]", art.SubName)
+			}
 		}
 	} else {
 		fw.writeField("groupid", groupID)
@@ -761,6 +806,15 @@ func (a *GazelleAdapter) UploadTorrent(ctx context.Context, config *model.SiteCo
 	fw.writeField("auth", authToken)
 	fw.writeField("submit", "true")
 	fw.writeField("type", "0")
+	// §59.706 追记（部署版字段契约·app bundle 源码破译+零副作用实测）：
+	// 数据来源组件三件——data_source（hidden·四态 tab）+identifier（查询
+	// ID 输入框）。建组校验链：data_source=imdb→identifier 必须可查→
+	// artist_ids 非空（nm 号——「Invalid artist imdb id」）。全字段契约
+	// 通过的实证=「No torrent file uploaded」（校验层绿·只差种子）。
+	fw.writeField("data_source", "imdb")
+	if imdb := gpwIMDbIDOf(req); imdb != "" {
+		fw.writeField("identifier", imdb)
+	}
 
 	if err := fw.hasError(); err != nil {
 		return nil, fmt.Errorf("write form field: %w", err)
@@ -920,35 +974,49 @@ func gpwIMDbIDOf(req *model.PublishRequest) string {
 	return ""
 }
 
+// gpwGroupFill §59.706: movie_info 的 fill 数据〔组不存在时响应——建组
+// 数据源：与 Web 发布 JS 自动填充同源〕。字段：Title/SubTitle/Plot/
+// MainPlot/Year/Genre/Poster/FullCredits〔36 条 crew·role/name/imdbId〕。
+type gpwGroupFill struct {
+	Title       string
+	SubTitle    string
+	Plot        string
+	MainPlot    string
+	Year        string
+	Genre       string
+	Poster      string
+	ArtistsFill string // "nm|importance|name;..." 序列化——adapter 投递用
+}
+
 // gpwLookupGroup §59.704 刀B: movie_info 查组〔GET 只读·api_key 认证〕。
 // 响应形态（public/api.php+sections/api/index.php 权威——双层包裹）：
 //   外层 {"status":200,"response":<run()>}
 //   run() 组存在 {"status":"success","message":{"Dupe":true,"GroupID":N}}
-//   run() 组不存在 {"status":"success","response":<fill_info>}〔内容忽略〕
+//   run() 组不存在 {"status":"success","response":<fill_info>}〔fill 数据〕
 //   run() 站方抓取失败 {"status":"error","message":"Internal Error"}
-// 返回：组 ID（Dupe=true）/空串（组不存在·含 error 形态——放行建组走
-// F5 服务端兜底）/error（网络失败——调用方同样放行建组）。
-func (a *GazelleAdapter) gpwLookupGroup(ctx context.Context, config *model.SiteConfig, baseURL, imdbID string) (string, error) {
+// 返回：组 ID（Dupe=true）/空串（组不存在——fill 数据经第三返回值带出
+// 供建组使用）/error（网络失败——调用方同样放行建组）。
+func (a *GazelleAdapter) gpwLookupGroup(ctx context.Context, config *model.SiteConfig, baseURL, imdbID string) (string, gpwGroupFill, error) {
 	u := baseURL + "/api.php?api_key=" + url.QueryEscape(config.APIKey) + "&action=movie_info&imdbid=" + url.QueryEscape(imdbID)
 	httpReq, err := http.NewRequestWithContext(ctx, "GET", u, nil)
 	if err != nil {
-		return "", networkError("构造查组请求失败", err)
+		return "", gpwGroupFill{}, networkError("构造查组请求失败", err)
 	}
 	httpReq.Header.Set("Accept", "application/json")
 	setCommonHeaders(httpReq, "")
 	resp, err := a.doer.Client.Do(httpReq)
 	if err != nil {
-		return "", networkError("查组请求失败", err)
+		return "", gpwGroupFill{}, networkError("查组请求失败", err)
 	}
 	defer func() { drainBody(resp) }()
 	body, err := readBody(resp)
 	if err != nil {
-		return "", err
+		return "", gpwGroupFill{}, err
 	}
 	// §59.703 同款容错：JSON 尾巴定位（HTML 前缀跳过）
 	jsonStart := bytes.Index(body, []byte(`{"status"`))
 	if jsonStart < 0 {
-		return "", nil // 非 JSON 形态——放行建组（F5 兜底）
+		return "", gpwGroupFill{}, nil // 非 JSON 形态——放行建组（F5 兜底）
 	}
 	var outer struct {
 		Response struct {
@@ -956,15 +1024,64 @@ func (a *GazelleAdapter) gpwLookupGroup(ctx context.Context, config *model.SiteC
 				Dupe    bool        `json:"Dupe"`
 				GroupID interface{} `json:"GroupID"`
 			} `json:"message"`
+			// §59.706: fill 响应形态 B（组不存在）——建组数据源
+			Fill struct {
+				Title       string `json:"Title"`
+				SubTitle    string `json:"SubTitle"`
+				Plot        string `json:"Plot"`
+				MainPlot    string `json:"MainPlot"`
+				Year        interface{} `json:"Year"`
+				Genre       []string `json:"Genre"`
+				Poster      string `json:"Poster"`
+				FullCredits []struct {
+					Role   string `json:"role"`
+					Name   string `json:"name"`
+					ImdbID string `json:"imdbId"`
+				} `json:"FullCredits"`
+			} `json:"response"`
 		} `json:"response"`
 	}
 	if err := json.NewDecoder(bytes.NewReader(body[jsonStart:])).Decode(&outer); err != nil {
-		return "", nil // 形态异常——放行建组
+		return "", gpwGroupFill{}, nil // 形态异常——放行建组
 	}
 	if outer.Response.Message.Dupe {
-		return toStr(outer.Response.Message.GroupID), nil
+		return toStr(outer.Response.Message.GroupID), gpwGroupFill{}, nil
 	}
-	return "", nil // 组不存在（message 无 Dupe 或 response 键形态）
+	// §59.706: 组不存在——fill 数据提取（建组数据源）
+	f := outer.Response.Fill
+	if f.Title == "" && f.Poster == "" {
+		return "", gpwGroupFill{}, nil // fill 形态异常——空 fill（F5 兜底走 PTGen）
+	}
+	fill := gpwGroupFill{
+		Title:    f.Title,
+		SubTitle: f.SubTitle,
+		Plot:     f.Plot,
+		MainPlot: f.MainPlot,
+		Year:     toStr(f.Year),
+		Genre:    strings.Join(f.Genre, ","),
+		Poster:   f.Poster,
+	}
+	// FullCredits → "nm|importance|name;..." 〔Director→1/Cast→6 取前 12 位〕
+	roleMap := map[string]string{
+		"Director": "1", "Writer": "2", "Story": "2", "Producer": "3",
+		"Original Music Composer": "4", "Composer": "4",
+		"Director of Photography": "5", "Cinematographer": "5",
+	}
+	var rows []string
+	for _, c := range f.FullCredits {
+		imp := "6" // Cast 默认
+		if v, ok := roleMap[c.Role]; ok {
+			imp = v
+		}
+		if c.ImdbID != "" && c.Name != "" {
+			rows = append(rows, c.ImdbID+"|"+imp+"|"+c.Name)
+		}
+		if len(rows) >= 12 {
+			break
+		}
+	}
+	fill.ArtistsFill = strings.Join(rows, ";")
+	return "", fill, nil
 }
 
 // gpwSiteTorrent 站内种子行（查格式 API 响应——torrents 表列名原样键）。
@@ -1655,3 +1772,4 @@ func (a *GazelleAdapter) gpwLookupLatestTorrentID(ctx context.Context, config *m
 	}
 	return strconv.Itoa(maxID), nil
 }
+

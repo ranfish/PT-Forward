@@ -86,28 +86,19 @@ func (e *PublishExecutor) executeUploadAndDedup(ctx context.Context, uc *execute
 		}
 	}
 	// §59.462 刀⑤: 海豹 ExtraFields 注入+gpw_image Rehost
+	// §59.706: 海豹 rehost 跳过——部署版 image 白名单只认站方数据源域
+	// 〔fill Poster〔Amazon〕/kshare〕，pixhost rehost 产物会被站方拒
+	// 〔「Image host is not allowed」——白名单实测矩阵〕。fill Poster
+	// 直接投递〔站方服务端自动转存 kshare——123138 实证〕；PTGen 海报
+	// 直链由 adapter fill 兜底逻辑处理〔fill 失败时 gpw_image 保 PTGen
+	// 原值——站方拒时错误文案可见〕。desc 截图〔pixhost〕不受影响
+	// 〔站方不校验 desc 图域——tid=123137 站内实证〕。
 	if in.TargetSite == "海豹" && len(fb.gpwExtra) > 0 {
 		if pubReq.ExtraFields == nil {
 			pubReq.ExtraFields = map[string]string{}
 		}
 		for k, v := range fb.gpwExtra {
 			pubReq.ExtraFields[k] = v
-		}
-		if src := pubReq.ExtraFields["gpw_image"]; src != "" &&
-			e.pipe != nil && e.pipe.imageHostMgr != nil {
-			if r, rErr := e.pipe.imageHostMgr.Rehost(ctx, src); rErr == nil && r != nil && r.URL != "" {
-				pubReq.ExtraFields["gpw_image"] = r.URL
-				e.logger.Info("gpw image rehosted", zap.String("to", r.URL))
-			} else {
-				// §59.704 刀B（方案 d'）：rehost 失败不在此拦——挂组场景
-				// image 不投（刀B 查组后 groupID 接管建组分支跳过）·此
-				// 处拦会误杀挂组发布。改 delete+失败标记：建组时 adapter
-				// 分支按标记给精准文案（站方 ImageTools 白名单拒绝原
-				// URL——降级投原 URL=注定被拒的假绿投递）。
-				delete(pubReq.ExtraFields, "gpw_image")
-				pubReq.ExtraFields["gpw_image_failed"] = "1"
-				e.logger.Warn("gpw image rehost failed（挂组无碍·建组时 adapter 精准报错）", zap.Error(rErr))
-			}
 		}
 	}
 	// §59.458: 肉丝 ExtraFields 搬运

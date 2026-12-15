@@ -860,7 +860,7 @@ func TestGpwLookupGroup(t *testing.T) {
 	defer srv.Close()
 	a := NewGazelleAdapter(&HTTPDoer{Client: srv.Client()}, zap.NewNop())
 	cfg := &model.SiteConfig{Domain: srv.URL, APIKey: "k1"}
-	gid, err := a.gpwLookupGroup(context.Background(), cfg, srv.URL, "tt1135487")
+	gid, _, err := a.gpwLookupGroup(context.Background(), cfg, srv.URL, "tt1135487")
 	if err != nil || gid != "50375" {
 		t.Errorf("组存在: gid=%q err=%v", gid, err)
 	}
@@ -871,7 +871,7 @@ func TestGpwLookupGroup(t *testing.T) {
 	}))
 	defer srv2.Close()
 	a2 := NewGazelleAdapter(&HTTPDoer{Client: srv2.Client()}, zap.NewNop())
-	gid2, err2 := a2.gpwLookupGroup(context.Background(), cfg, srv2.URL, "tt1")
+	gid2, _, err2 := a2.gpwLookupGroup(context.Background(), cfg, srv2.URL, "tt1")
 	if err2 != nil || gid2 != "" {
 		t.Errorf("组不存在应空串放行: gid=%q err=%v", gid2, err2)
 	}
@@ -882,7 +882,7 @@ func TestGpwLookupGroup(t *testing.T) {
 	}))
 	defer srv3.Close()
 	a3 := NewGazelleAdapter(&HTTPDoer{Client: srv3.Client()}, zap.NewNop())
-	gid3, err3 := a3.gpwLookupGroup(context.Background(), cfg, srv3.URL, "tt2")
+	gid3, _, err3 := a3.gpwLookupGroup(context.Background(), cfg, srv3.URL, "tt2")
 	if err3 != nil || gid3 != "7" {
 		t.Errorf("JSON 尾巴容错: gid=%q err=%v", gid3, err3)
 	}
@@ -893,7 +893,7 @@ func TestGpwLookupGroup(t *testing.T) {
 	}))
 	defer srv4.Close()
 	a4 := NewGazelleAdapter(&HTTPDoer{Client: srv4.Client()}, zap.NewNop())
-	gid4, err4 := a4.gpwLookupGroup(context.Background(), cfg, srv4.URL, "tt3")
+	gid4, _, err4 := a4.gpwLookupGroup(context.Background(), cfg, srv4.URL, "tt3")
 	if err4 != nil || gid4 != "" {
 		t.Errorf("纯 HTML 放行: gid=%q err=%v", gid4, err4)
 	}
@@ -1141,4 +1141,59 @@ func TestGpwWebUpload_Success302(t *testing.T) {
 		t.Errorf("应成功")
 	}
 	_ = hitPath
+}
+
+// TestGpwLookupGroupFill §59.706 锚：fill 数据提取〔组不存在形态 B〕+
+// FullCredits→ArtistsFill 映射 + 建组字段优先级注入。
+func TestGpwLookupGroupFill(t *testing.T) {
+	// fill 响应形态〔实测 tt0164524 数据精简〕
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"status":200,"response":{"status":"success","response":{
+			"Title":"The Blade Spares None","SubTitle":"刀不留人",
+			"Plot":"外号刀不留人的何丽君参加擂台比赛","MainPlot":"A young martial artist",
+			"Year":1971,"Genre":["Action"," Adventure"],
+			"Poster":"https://m.media-amazon.com/images/poster.jpg",
+			"FullCredits":[
+				{"role":"Director","name":"Teddy Yip Wing-Cho","imdbId":"nm0947319"},
+				{"role":"Cast","name":"Nora Miao","imdbId":"nm0583963"},
+				{"role":"Story","name":"Someone","imdbId":"nm0000011"}
+			]
+		}}}`))
+	}))
+	defer srv.Close()
+	a := NewGazelleAdapter(&HTTPDoer{Client: srv.Client()}, zap.NewNop())
+	cfg := &model.SiteConfig{Domain: srv.URL, APIKey: "k1"}
+
+	gid, fill, err := a.gpwLookupGroup(context.Background(), cfg, srv.URL, "tt0164524")
+	if err != nil || gid != "" {
+		t.Fatalf("组不存在应返回空 gid: gid=%q err=%v", gid, err)
+	}
+	// fill 字段提取
+	if fill.Title != "The Blade Spares None" || fill.SubTitle != "刀不留人" {
+		t.Errorf("Title/SubTitle: %+v", fill)
+	}
+	if fill.Poster != "https://m.media-amazon.com/images/poster.jpg" {
+		t.Errorf("Poster: %q", fill.Poster)
+	}
+	if fill.Year != "1971" || fill.Genre != "Action, Adventure" {
+		t.Errorf("Year/Genre: %q/%q", fill.Year, fill.Genre)
+	}
+	// ArtistsFill 映射：Director→1/Cast→6/Story→2
+	expected := "nm0947319|1|Teddy Yip Wing-Cho;nm0583963|6|Nora Miao;nm0000011|2|Someone"
+	if fill.ArtistsFill != expected {
+		t.Errorf("ArtistsFill: %q\nexpect:  %q", fill.ArtistsFill, expected)
+	}
+}
+
+// TestGpwLookupGroupDupe §59.706 锚：组存在形态〔Dupe=true——fill 为零值〕。
+func TestGpwLookupGroupDupe(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"status":200,"response":{"status":"success","message":{"Dupe":true,"GroupID":"50375"}}}`))
+	}))
+	defer srv.Close()
+	a := NewGazelleAdapter(&HTTPDoer{Client: srv.Client()}, zap.NewNop())
+	gid, fill, err := a.gpwLookupGroup(context.Background(), &model.SiteConfig{Domain: srv.URL, APIKey: "k1"}, srv.URL, "tt1")
+	if err != nil || gid != "50375" || fill.Title != "" {
+		t.Fatalf("Dupe 形态: gid=%q fill=%+v err=%v", gid, fill, err)
+	}
 }
