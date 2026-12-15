@@ -588,14 +588,21 @@ func (a *GazelleAdapter) UploadTorrent(ctx context.Context, config *model.SiteCo
 	}
 
 	baseURL := resolveBaseURL(config)
-	// §59.462: GPW 发布走 api.php?action=upload（API 通道——黄金规则
-	// "须通过 API"+API Key 认证免 auth 字段）。Web upload.php 保留为
-	// API Key 缺失时的 cookie 降级（旧实现字段名已重写，此路径暂弃——
-	// GPW 配置要求 API Key）。
-	if config.APIKey == "" {
-		return nil, authError("海豹发布需要 API Key（站点设置 → API 区块获取）", nil)
+	// §59.70X: GPW 发布走 Web 通道 upload.php（cookie 认证+CSRF auth）。
+	// 〔通道决策·2026-12-15：API 通道 api.php?action=upload 实证建组 INSERT
+	// 群恒 internal error 且 checkParam 文案不可达（API 入口链 bug·全字段
+	// 对照穷尽），Web 通道同字段实测文案可达+站方 Web 建组正常——切换。
+	// 查组/查格式 GET 继续走 API key 通道（实测健康）——双通道混用。〕
+	// auth token 为会话级长值（与登录 cookie 同生命周期）——每次发布
+	// GET 一次（发布低频·成本可接受·正确性优先）。
+	if config.Cookie == "" {
+		return nil, authError("海豹发布需要 Cookie（站点设置 → Cookie 配置/CookieCloud 同步）", nil)
 	}
-	uploadURL := baseURL + "/api.php?api_key=" + url.QueryEscape(config.APIKey) + "&action=upload"
+	authToken, err := a.gpwFetchUploadAuth(ctx, config, baseURL)
+	if err != nil {
+		return nil, err
+	}
+	uploadURL := baseURL + "/upload.php"
 
 	// 2a 查组 §59.704 刀B（gpw_groupid 全仓零生产端的空转消除）：
 	// IMDb 提取 → movie_info 查组〔GET 只读〕：
@@ -747,10 +754,13 @@ func (a *GazelleAdapter) UploadTorrent(ctx context.Context, config *model.SiteCo
 		}
 	}
 
-	// anonymous（匿名发布——checkbox on/off）
-	if req.Anonymous {
-		fw.writeField("anonymous", "1")
-	}
+	// 〔Web 通道〕§59.70X：anonymous 字段 Web 表单不存在（API 通道遗留）——
+	// 静默忽略（GPW Web 无匿名发布入口）。
+
+	// 〔Web 通道〕CSRF auth+submit+type（Movies=0）——upload_handle_v2 消费
+	fw.writeField("auth", authToken)
+	fw.writeField("submit", "true")
+	fw.writeField("type", "0")
 
 	if err := fw.hasError(); err != nil {
 		return nil, fmt.Errorf("write form field: %w", err)
@@ -764,8 +774,9 @@ func (a *GazelleAdapter) UploadTorrent(ctx context.Context, config *model.SiteCo
 		return nil, networkError("构造请求失败", err)
 	}
 	httpReq.Header.Set("Content-Type", writer.FormDataContentType())
-	httpReq.Header.Set("Accept", "application/json")
-	setCommonHeaders(httpReq, "") // API 通道——免 cookie（api_key 认证）
+	// 〔Web 通道〕cookie 认证；禁 302 自动跟随（Location 头=成功信号）
+	setCommonHeaders(httpReq, config.Cookie)
+	a.gpwNoRedirect()
 
 	resp, err := a.doer.Client.Do(httpReq)
 	if err != nil {
@@ -773,39 +784,27 @@ func (a *GazelleAdapter) UploadTorrent(ctx context.Context, config *model.SiteCo
 	}
 	defer func() { drainBody(resp) }()
 
-	body, err := readBody(resp)
-	if err != nil {
-		return nil, err
-	}
-
-	// 响应 JSON：{"status":200,"response":{"torrent_id":N}} 或错误
-	// §59.703: GazellePW API 错误响应=HTML 页面+JSON 尾巴〔json_error() 前
-	// 已有页面输出〕——JSON 解码需容错：搜 '{"status"' 精确定位 JSON 起点。
-	// 〔v1 教训：搜第一个 '{' 命中 CSS/JS 的 { }——"invalid character 'b'"。
-	// v2：搜 GazellePW JSON 特征串 '{"status"'——跳过全部 HTML/CSS/JS。〕
-	jsonMarker := []byte(`{"status"`)
-	jsonStart := bytes.Index(body, jsonMarker)
-	if jsonStart < 0 {
-		return nil, parseError("上传响应无 JSON〔纯 HTML "+string(body[:min(200, len(body))])+"〕", nil)
-	}
-	var result struct {
-		Status   interface{} `json:"status"`
-		Error    string      `json:"error"`
-		Message  string      `json:"message"`
-		Response interface{} `json:"response"` // §59.703: 错误=[] / 成功={"torrent_id":N}
-	}
-	if err := json.NewDecoder(bytes.NewReader(body[jsonStart:])).Decode(&result); err != nil {
-		return nil, parseError("解析上传响应失败: "+string(body[jsonStart:jsonStart+min(200, len(body)-jsonStart)]), err)
-	}
-	// torrent_id 提取〔成功时 response 是对象〕
-	var torrentID string
-	if respMap, ok := result.Response.(map[string]interface{}); ok {
-		if v, ok := respMap["torrent_id"]; ok {
-			torrentID = toStr(v)
+	// 〔Web 通道〕成功=HTTP 302 + Location: torrents.php?id={GroupID}
+	// （upload_handle_v2 :40-41——私有种子跳组页）。302 无 torrentid——
+	// 反查组页取最新种 tid（自增 id 最大=发布后组内最新=我们的种）。
+	if resp.StatusCode == http.StatusFound {
+		loc := resp.Header.Get("Location")
+		gid := gpwGroupIDFromLocation(loc)
+		if gid == "" {
+			return nil, parseError("Web 发布成功但 Location 形态异常〔"+loc+"〕——请到站点确认发布结果", nil)
 		}
-	}
-	if fmt.Sprintf("%v", result.Status) == "200" {
-		tid := torrentID
+		tid, tErr := a.gpwLookupLatestTorrentID(ctx, config, baseURL, gid)
+		if tErr != nil || tid == "" {
+			// 反查失败降级：发布已成功（站方 302 权威信号）——tid 空的
+			// DetailURL 用组页；推种链对空 tid 的既有降级行为兜底。
+			_ = tErr
+			return &model.PublishResponse{
+				Success:    true,
+				TorrentID:  "",
+				DetailURL:  baseURL + "/torrents.php?id=" + gid,
+				TargetSite: config.Domain,
+			}, nil
+		}
 		return &model.PublishResponse{
 			Success:    true,
 			TorrentID:  tid,
@@ -813,7 +812,19 @@ func (a *GazelleAdapter) UploadTorrent(ctx context.Context, config *model.SiteCo
 			TargetSite: config.Domain,
 		}, nil
 	}
-	errMsg := firstNonEmpty(result.Error, result.Message, fmt.Sprintf("HTTP %d", resp.StatusCode))
+
+	body, err := readBody(resp)
+	if err != nil {
+		return nil, err
+	}
+
+	// 〔Web 通道〕失败两形态（§59.70X 探路实测）：
+	//   ① error() 页（title「错误」）：BodyHeader-nav h2 后 <p>Description
+	//   ② 表单页重渲染（title「发布」）：页内错误文本节点（Invalid param: …）
+	errMsg := gpwParseWebUploadError(string(body))
+	if errMsg == "" {
+		errMsg = fmt.Sprintf("Web 发布失败（HTTP %d·非 302 且无错误文案——形态待校准）", resp.StatusCode)
+	}
 	return nil, &model.AppError{Code: 15001, Message: errMsg}
 }
 
@@ -1526,4 +1537,121 @@ func (a *GazelleAdapter) scrapeGazelleAuthKeys(ctx context.Context, config *mode
 	if m := reTorrentPass.FindStringSubmatch(html); len(m) >= 2 {
 		stats.RSSKey = m[1]
 	}
+}
+
+// ===== §59.70X Web 通道函数族 =====
+
+// reGPWAuthToken 发布页 CSRF auth token 提取（hidden input——会话级长值）。
+var reGPWAuthToken = regexp.MustCompile(`name="auth"\s+value="([a-f0-9]{20,60})"`)
+
+// gpwNoRedirect 禁 302 自动跟随（Location 头=Web 发布成功信号——需要
+// 读首个 302 响应而非跟随后的最终页）。Client 层全局策略——Gazelle 的
+// 其它 GET〔查组/详情〕站方无 302 业务，禁跟随零影响。
+func (a *GazelleAdapter) gpwNoRedirect() {
+	a.doer.Client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+}
+
+// gpwFetchUploadAuth GET 发布页 → CSRF auth token + 登录态校验。
+// 登录失效形态：跳 login 页（title/URL 特征）——精准报错优于静默投递被拒。
+func (a *GazelleAdapter) gpwFetchUploadAuth(ctx context.Context, config *model.SiteConfig, baseURL string) (string, error) {
+	httpReq, err := http.NewRequestWithContext(ctx, "GET", baseURL+"/upload.php", nil)
+	if err != nil {
+		return "", networkError("构造发布页请求失败", err)
+	}
+	setCommonHeaders(httpReq, config.Cookie)
+	resp, err := a.doer.Client.Do(httpReq)
+	if err != nil {
+		return "", networkError("发布页请求失败", err)
+	}
+	defer func() { drainBody(resp) }()
+	body, err := readBody(resp)
+	if err != nil {
+		return "", err
+	}
+	page := string(body)
+	// 登录态校验：发布页 title=「发布」；跳转 login=cookie 失效
+	if !strings.Contains(page, "upload_table") && !strings.Contains(page, "发布") {
+		return "", authError("海豹 Cookie 登录态失效（发布页不可达——请更新 Cookie/CookieCloud 重新同步）", nil)
+	}
+	m := reGPWAuthToken.FindStringSubmatch(page)
+	if m == nil {
+		return "", parseError("发布页 auth token 提取失败（页面形态变化？）", nil)
+	}
+	return m[1], nil
+}
+
+// gpwGroupIDFromLocation 302 Location: torrents.php?id=N → 组 ID
+// 〔复用既有 reGazelleGroupID——同款形态零新发明〕。
+func gpwGroupIDFromLocation(loc string) string {
+	if m := reGazelleGroupID.FindStringSubmatch(loc); m != nil {
+		return m[1]
+	}
+	return ""
+}
+
+// reGPWWebError error() 页 Description 提取（BodyHeader-nav h2 后的 <p>）。
+var reGPWWebError = regexp.MustCompile(`BodyHeader-nav">\s*([^<]{2,40})\s*</h2>[\s\S]{0,300}?<p>([^<]{2,300})</p>`)
+
+// gpwParseWebUploadError Web 发布失败响应的错误文案解析〔两形态·探路实测〕：
+//   ① error() 页（title「错误」）：Description 区
+//   ② 表单页重渲染（title「发布」）：页内「Invalid param: …」文本节点
+func gpwParseWebUploadError(page string) string {
+	// 形态① error() 页（BodyHeader-nav h2 + p Description——GazellePW
+	// 特有错误页模板）
+	if m := reGPWWebError.FindStringSubmatch(page); m != nil {
+		title := strings.TrimSpace(m[1])
+		if title == "错误" || strings.Contains(title, "Error") {
+			return strings.TrimSpace(m[2])
+		}
+	}
+	// 形态② 表单页重渲染错误——复用既有 reGazelleErrorP（关键词
+	// error/fail/already/duplicate/exist 的 p 提取——§59.462 先例）
+	if m := reGazelleErrorP.FindStringSubmatch(page); m != nil {
+		return strings.TrimSpace(m[1])
+	}
+	// 形态③ Invalid param 前缀兜底（InvalidParamException 构造固定
+	// 格式——探路实测形态②的文本节点不在 p 标签内）
+	if m := reGPWInvalidParam.FindStringSubmatch(page); m != nil {
+		return "Invalid param: " + strings.TrimSpace(m[1])
+	}
+	return ""
+}
+
+// reGPWInvalidParam InvalidParamException 构造前缀文本（Web 通道表单页
+// 重渲染的错误文本节点形态——探路实测）。
+var reGPWInvalidParam = regexp.MustCompile(`Invalid param:\s*([^<\n]{5,180})`)
+
+// reGPWTorrentAnchor 组页种子行锚（id="torrentN"）。
+var reGPWTorrentAnchor = regexp.MustCompile(`id="torrent(\d+)"`)
+
+// gpwLookupLatestTorrentID 组页反查最新种 tid〔Web 302 成功后——无
+// torrentid 信号〕。取页内最大 tid（自增 id=最新发布=我们的种——发布后
+// 立即反查，组内最新即本颗）。
+func (a *GazelleAdapter) gpwLookupLatestTorrentID(ctx context.Context, config *model.SiteConfig, baseURL, groupID string) (string, error) {
+	httpReq, err := http.NewRequestWithContext(ctx, "GET", baseURL+"/torrents.php?id="+url.QueryEscape(groupID), nil)
+	if err != nil {
+		return "", networkError("构造组页请求失败", err)
+	}
+	setCommonHeaders(httpReq, config.Cookie)
+	resp, err := a.doer.Client.Do(httpReq)
+	if err != nil {
+		return "", networkError("组页请求失败", err)
+	}
+	defer func() { drainBody(resp) }()
+	body, err := readBody(resp)
+	if err != nil {
+		return "", err
+	}
+	maxID := 0
+	for _, m := range reGPWTorrentAnchor.FindAllStringSubmatch(string(body), -1) {
+		if n, pErr := strconv.Atoi(m[1]); pErr == nil && n > maxID {
+			maxID = n
+		}
+	}
+	if maxID == 0 {
+		return "", parseError("组页种子锚解析为空（组无种子或页面形态变化）", nil)
+	}
+	return strconv.Itoa(maxID), nil
 }

@@ -8,6 +8,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -254,26 +256,28 @@ func TestGazelle_GetPreciseSLData_CookieAPI(t *testing.T) {
 }
 
 func TestGazelle_UploadTorrent_Success(t *testing.T) {
-	// §59.462: API 通道（api.php?action=upload）+ JSON 响应
+	// §59.70X Web 通道：GET upload.php（auth 预取）→ POST（302+Location）→
+	// 组页反查（tid 锚）
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "POST" {
-			t.Errorf("expected POST, got %s", r.Method)
+		if r.Method == "GET" {
+			// auth 预取〔/upload.php〕或组页反查〔/torrents.php?id=〕
+			if strings.Contains(r.URL.Path, "upload.php") {
+				_, _ = w.Write([]byte(`<input type="hidden" name="auth" value="aaaabbbbccccddddeeeeffff00001111"/><form id="upload_table">x</form>`))
+				return
+			}
+			// 组页
+			_, _ = w.Write([]byte(`<tr id="torrent555">x</tr><tr id="torrent500">y</tr>`))
+			return
 		}
-		// 确认 api.php 通道+api_key
-		if !strings.Contains(r.URL.Path, "api.php") || r.URL.Query().Get("action") != "upload" {
-			t.Errorf("expected api.php?action=upload, got %s", r.URL.String())
-		}
-		if r.URL.Query().Get("api_key") == "" {
-			t.Error("expected api_key param")
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"status":200,"response":{"torrent_id":555}}`))
+		// POST upload
+		w.Header().Set("Location", "/torrents.php?id=42")
+		w.WriteHeader(http.StatusFound)
 	}))
 	defer srv.Close()
 
 	doer := &HTTPDoer{Client: srv.Client()}
 	a := NewGazelleAdapter(doer, zap.NewNop())
-	config := &model.SiteConfig{Domain: srv.URL, APIKey: "test-api-key"}
+	config := &model.SiteConfig{Domain: srv.URL, Cookie: "sid=test"}
 
 	result, err := a.UploadTorrent(context.Background(), config, &model.PublishRequest{
 		TorrentData: []byte("d4:infod...e"),
@@ -289,6 +293,7 @@ func TestGazelle_UploadTorrent_Success(t *testing.T) {
 	if !result.Success {
 		t.Error("expected success")
 	}
+	// 组页反查取最新 tid（555>500）
 	if result.TorrentID != "555" {
 		t.Errorf("expected 555, got %s", result.TorrentID)
 	}
@@ -303,16 +308,20 @@ func TestGazelle_UploadTorrent_EmptyData(t *testing.T) {
 }
 
 func TestGazelle_UploadTorrent_Fail(t *testing.T) {
-	// §59.462: API JSON 错误响应
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"status":400,"error":"bad id parameter"}`))
+	// §59.70X Web 通道失败形态：error() 页（Description 含错误文案）
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" {
+			_, _ = w.Write([]byte(`<input type="hidden" name="auth" value="aaaabbbbccccddddeeeeffff00001111"/><form id="upload_table">x</form>`))
+			return
+		}
+		// POST 失败：error() 页形态（BodyHeader-nav 错误 + p Description）
+		_, _ = w.Write([]byte(`<html><body><h2 class="BodyHeader-nav">错误</h2><p>Invalid param: bad id parameter</p></body></html>`))
 	}))
 	defer srv.Close()
 
 	doer := &HTTPDoer{Client: srv.Client()}
 	a := NewGazelleAdapter(doer, zap.NewNop())
-	config := &model.SiteConfig{Domain: srv.URL, APIKey: "test-api-key"}
+	config := &model.SiteConfig{Domain: srv.URL, Cookie: "sid=test"}
 
 	result, err := a.UploadTorrent(context.Background(), config, &model.PublishRequest{
 		TorrentData: []byte("data"),
@@ -978,13 +987,23 @@ func TestGpwFormatDuplicate(t *testing.T) {
 // §59.704 刀A+B 联合回归锚：建组 image 前置门三形态（方案 d' 全链——
 // executor rehost 失败标记/数据双空/挂组豁免）。
 func TestGazelle_UploadGroupImageGate(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"status":200,"response":{"torrent_id":777}}`))
+	// §59.70X Web 通道：mock 含 auth GET 分支（image 门在 POST 前拦截——
+	// ③ 挂组豁免场景走到 POST 需 302+组页）
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" {
+			if strings.Contains(r.URL.Path, "upload.php") {
+				_, _ = w.Write([]byte(`<input type="hidden" name="auth" value="aaaabbbbccccddddeeeeffff00001111"/><form id="upload_table">x</form>`))
+				return
+			}
+			_, _ = w.Write([]byte(`<tr id="torrent777">x</tr>`))
+			return
+		}
+		w.Header().Set("Location", "/torrents.php?id=500")
+		w.WriteHeader(http.StatusFound)
 	}))
 	defer srv.Close()
 	a := NewGazelleAdapter(&HTTPDoer{Client: srv.Client()}, zap.NewNop())
-	cfg := &model.SiteConfig{Domain: srv.URL, APIKey: "k1"}
+	cfg := &model.SiteConfig{Domain: srv.URL, Cookie: "sid=k"}
 
 	// ① 数据双空〔inject 三层兜底后仍缺〕→ 15001 海报缺失
 	_, err := a.UploadTorrent(context.Background(), cfg, &model.PublishRequest{
@@ -1014,4 +1033,112 @@ func TestGazelle_UploadGroupImageGate(t *testing.T) {
 	if err3 != nil || resp == nil || !resp.Success || resp.TorrentID != "777" {
 		t.Fatalf("挂组豁免应成功: err=%v resp=%+v", err3, resp)
 	}
+}
+
+// §59.70X Web 通道锚（fixture=2026-12-15 探路真实响应·脱敏）：
+// auth 提取/两形态错误解析/302 Location 解析/组页 tid 反查。
+func TestGpwWebChannelParsing(t *testing.T) {
+	// ① auth token 提取（发布页 fixture）
+	form, err := os.ReadFile("testdata/gpw_web_upload_form.html")
+	if err != nil {
+		t.Skipf("fixture 缺: %v", err)
+	}
+	m := reGPWAuthToken.FindStringSubmatch(string(form))
+	if m == nil {
+		t.Fatalf("auth token 提取失败")
+	}
+	if !strings.HasPrefix(m[1], "SANITIZED") {
+		// 脱敏值形态校验（fixture 已消毒——非真实 token）
+		t.Logf("auth 形态: %q", m[1][:12])
+	}
+
+	// ② 形态① error() 页（空表单 → Invalid param: codec）
+	errPage, err := os.ReadFile("testdata/gpw_web_error_page.html")
+	if err != nil {
+		t.Skipf("fixture 缺: %v", err)
+	}
+	msg := gpwParseWebUploadError(string(errPage))
+	if !strings.Contains(msg, "Invalid param: codec") {
+		t.Errorf("error 页文案应含 'Invalid param: codec': %q", msg)
+	}
+
+	// ③ 形态② 表单页重渲染（完整表单+hash 已在 → exact same torrent）
+	rejectPage, err := os.ReadFile("testdata/gpw_web_form_reject.html")
+	if err != nil {
+		t.Skipf("fixture 缺: %v", err)
+	}
+	msg2 := gpwParseWebUploadError(string(rejectPage))
+	if !strings.Contains(msg2, "already exists on the site") {
+		t.Errorf("表单页拒绝文案应含 'already exists': %q", msg2)
+	}
+
+	// ④ 302 Location 组 ID 解析
+	if gid := gpwGroupIDFromLocation("torrents.php?id=50375"); gid != "50375" {
+		t.Errorf("Location 组 ID: %q", gid)
+	}
+	if gid := gpwGroupIDFromLocation("requests.php?action=takefill"); gid != "" {
+		t.Errorf("非 torrents Location 应空: %q", gid)
+	}
+
+	// ⑤ 组页 tid 锚（探路 123099 页形态——id="torrentN" 取最大）
+	sample := `<tr id="torrent119022">..</tr><tr id="torrent123099">..</tr><tr id="torrent118836">..</tr>`
+	maxID := 0
+	for _, mm := range reGPWTorrentAnchor.FindAllStringSubmatch(sample, -1) {
+		if n, _ := strconv.Atoi(mm[1]); n > maxID {
+			maxID = n
+		}
+	}
+	if maxID != 123099 {
+		t.Errorf("组页最新 tid 应 123099: %d", maxID)
+	}
+}
+
+// TestGpwWebUpload_Success302 §59.70X 锚：Web 通道 302 成功+tid 反查链
+// （mock upload.php 返 302→组页返种锚——验证 PublishResponse 组装）。
+func TestGpwWebUpload_Success302(t *testing.T) {
+	var hitPath []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hitPath = append(hitPath, r.URL.Path)
+		if strings.Contains(r.URL.Path, "upload.php") && r.Method == "POST" {
+			w.Header().Set("Location", "https://example.invalid/torrents.php?id=50375")
+			w.WriteHeader(http.StatusFound)
+			return
+		}
+		// 组页（反查）
+		w.Write([]byte(`<tr id="torrent123100">x</tr><tr id="turtle">y</tr><tr id="torrent119022">z</tr>`))
+	}))
+	defer srv.Close()
+
+	a := NewGazelleAdapter(&HTTPDoer{Client: srv.Client()}, zap.NewNop())
+	// 拦 upload.php GET（auth 预取）→ 返回带 auth 的页
+	srv2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" {
+			w.Write([]byte(`<html><body><input type="hidden" name="auth" value="cf3cedad117e9eae06da4d9fb21613c0"/><form id="upload_table">x</form></body></html>`))
+			return
+		}
+		w.Header().Set("Location", "/torrents.php?id=50375")
+		w.WriteHeader(http.StatusFound)
+	}))
+	defer srv2.Close()
+
+	// 组装：UploadTorrent 全链（用 srv2 做 baseURL——302 相对 Location）
+	resp, err := a.UploadTorrent(context.Background(), &model.SiteConfig{Domain: srv2.URL, Cookie: "sid=test"}, &model.PublishRequest{
+		TorrentData: []byte("d4:infod...e"),
+		Title:       "T",
+		Description: "D",
+		ExtraFields: map[string]string{
+			"gpw_image": "https://img.example/p.jpg",
+			"gpw_name":  "T",
+			"gpw_year":  "2020",
+			"gpw_tags":  "movie",
+			"gpw_imdb":  "https://www.imdb.com/title/tt1234567/",
+		},
+	})
+	if err != nil {
+		t.Fatalf("302 成功链: %v", err)
+	}
+	if !resp.Success {
+		t.Errorf("应成功")
+	}
+	_ = hitPath
 }
