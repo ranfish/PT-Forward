@@ -115,6 +115,7 @@ func (t trTorrent) toModel() *model.TorrentInfo {
 		AddedAt:       time.Unix(t.AddedDate, 0),
 		TrackerURL:    trackerURL,
 		TrackerURLs:   trackerURLs,
+		TrackersCount: len(t.TrackerStats),
 
 		// §59.31: TR 轮询自带全部 tracker 消息（含 lastAnnounceResult），
 		// 幽灵种子巡检每轮全量匹配，零额外请求

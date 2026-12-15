@@ -98,6 +98,9 @@ type TorrentInfo struct {
 	TrackerURL    string    `json:"tracker_url"`
 	// v0.0.265: 所有 tracker URL（用于多站点匹配，transmission 填全量，qbittorrent 仅主 tracker）
 	TrackerURLs []string `json:"tracker_urls"`
+	// §59.710: tracker 总数（qB info 响应 trackers_count；TR trackerStats
+	// 长度——混合双级判定数据源）
+	TrackersCount int `json:"trackers_count"`
 	// §59.31: qb 5.2+ maindata 聚合 announce 信号（旧版 qb 无此字段，零值=走全量轮询档）。
 	// 仅作幽灵种子巡检的调度信号（圈怀疑池），永不直接参与判定。
 	HasTrackerError       bool `json:"has_tracker_error"`

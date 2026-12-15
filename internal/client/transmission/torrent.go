@@ -206,18 +206,11 @@ func (c *TRClient) AddFromFile(ctx context.Context, data []byte, opts model.AddT
 }
 
 func (c *TRClient) ExportTorrent(ctx context.Context, hash string) ([]byte, error) {
-	torrents, err := c.getTorrents(ctx, []string{hash}, []string{"torrentFile"})
-	if err != nil || len(torrents) == 0 {
-		return nil, c.newErr(11005, fmt.Sprintf("TR 无此种子 hash=%s（rpc torrent-get 未返回）", hash))
-	}
-	torrentPath := torrents[0].TorrentFile
-	if torrentPath != "" {
-		data, err := os.ReadFile(torrentPath) //nolint:gosec // torrentPath from client config, controlled by admin
-		if err == nil {
-			return data, nil
-		}
-	}
-
+	// §59.710: 移除 L1〔rpc torrentFile 路径直读〕——用户定案「发布即
+	// Docker」：容器化部署下 rpc 路径与 PT-Forward 文件系统域不同
+	// 〔243 /config vs 22 /home/transmission 实证恒 miss〕——L1 是死
+	// 代码。简化为 torrent_dir 单级〔volume 挂载路径——部署必备
+	// 配置·三环境实测已全部对齐〕。
 	var cfg struct {
 		TorrentDir string `json:"torrent_dir"`
 	}

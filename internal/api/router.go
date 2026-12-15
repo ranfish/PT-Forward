@@ -65,6 +65,7 @@ type Router struct {
 	orphanHandler          *OrphanHandler
 	debugSiteProvider      *site.Provider
 	logBroadcaster         *LogBroadcaster
+	torrentExportHandler   *TorrentExportHandler
 	wsHandler              *WSHandler
 	hub                    *Hub
 	authManager            *auth.AuthManager
@@ -108,6 +109,22 @@ func NewRouter(ctx context.Context, authManager *auth.AuthManager, db *gorm.DB, 
 	}
 	dashHandler := NewDashboardHandler(db, logger, appVersion, dashChecker, settingsRepo)
 	sysHandler := NewSystemHandler(appVersion, db, clientMgr, logger)
+
+	// §59.710: 种子导出——TrackerResolver〔独立实例·BuildIndex 启动时〕
+	// + TorrentExporter〔siteProvider 后注入——SetSiteProvider 注入链〕
+	// + handler。RecoverOrphans: 重启孤儿任务显性恢复。
+	torrentExportRes := reseed.NewTrackerSiteResolver()
+	var siteRecs []model.Site
+	if err := db.Where("enabled = ?", true).Find(&siteRecs).Error; err == nil {
+		sitePtrs := make([]*model.Site, len(siteRecs))
+		for i := range siteRecs {
+			sitePtrs[i] = &siteRecs[i]
+		}
+		torrentExportRes.BuildIndex(sitePtrs)
+	}
+	torrentExporter := NewTorrentExporter(db, clientMgr, torrentExportRes, nil, logger)
+	torrentExporter.RecoverOrphans()
+	torrentExportHandler := NewTorrentExportHandler(torrentExporter, logger)
 	if seedingEngine != nil {
 		dashHandler.SetSeedingEngine(seedingEngine)
 		sysHandler.SetSeedingEngine(seedingEngine)
@@ -137,6 +154,7 @@ func NewRouter(ctx context.Context, authManager *auth.AuthManager, db *gorm.DB, 
 		imageHostHandler:      NewImageHostHandler(imageHostMgr, settingsRepo, logger),
 		metadataHandler:       NewMetadataHandler(db, logger),
 		logBroadcaster:        logBroadcaster,
+		torrentExportHandler:  torrentExportHandler,
 		sseLogHandler:         NewSSELogHandler(logBroadcaster, logger),
 		sseNotifyHandler:      NewSSENotifyHandler(notifyBroadcaster, logger),
 		dashboardHandler:      dashHandler,
@@ -306,6 +324,10 @@ func (rt *Router) SetSiteProvider(p interface {
 	InvalidateAdapter(keys ...string)
 }) {
 	rt.siteHandler.SetProvider(p)
+	// §59.710: 导出服务的 siteProvider 同步注入〔L2 归属站重拉依赖〕
+	if h := rt.torrentExportHandler; h != nil && h.exporter != nil {
+		h.exporter.SetSiteProvider(p)
+	}
 }
 
 func (rt *Router) SetConfigEventBus(bus *rss.ConfigEventBus) {
@@ -375,6 +397,14 @@ func (rt *Router) RegisterWithEndpointLimits(mux *http.ServeMux, corsOrigins []s
 	dlHandler := rt.chain(downloadLimitMW, rt.clientHandler.ServeHTTP)
 	mux.Handle("/api/v1/downloaders", dlHandler)
 	mux.Handle("/api/v1/downloaders/", dlHandler)
+
+	// §59.710: 种子导出〔构造期注入——Register 注册 route·标准 chain
+	// 含 auth/CORS/限流/MaxBodySize——与 siteHandler/rssHandler 同款〕
+	if rt.torrentExportHandler != nil {
+		exportHandler := rt.chain(rt.rateLimitMW, rt.torrentExportHandler.ServeHTTP)
+		mux.Handle("/api/v1/torrents/export", exportHandler)
+		mux.Handle("/api/v1/torrents/export/", exportHandler)
+	}
 
 	publishTargetHandler := rt.chain(rt.rateLimitMW, rt.clientHandler.handlePublishTargets)
 	mux.Handle("/api/v1/downloaders/publish-targets", publishTargetHandler)

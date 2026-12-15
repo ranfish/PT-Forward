@@ -29,6 +29,8 @@ type qbTorrent struct {
 	SeedingTime   int64   `json:"seeding_time"`
 	AddedOn       int64   `json:"added_on"`
 	Tracker       string  `json:"tracker"`
+	// §59.710: 种子 tracker 总数〔混合双级判定——>1 走 API 保 announce-list 完整性〕
+	TrackersCount int     `json:"trackers_count"`
 
 	// §59.31: qb 5.2+ 聚合 announce 信号（旧版无此键，零值回退全量轮询档）
 	HasTrackerError       bool `json:"has_tracker_error"`
@@ -85,6 +87,7 @@ func (t qbTorrent) toModel() *model.TorrentInfo {
 		AddedAt:       time.Unix(t.AddedOn, 0),
 		TrackerURL:    t.Tracker,
 		TrackerURLs:   trackerURLs(t.Tracker),
+		TrackersCount: t.TrackersCount,
 
 		// §59.31: 调度信号透传（幽灵种子巡检圈怀疑池用）
 		HasTrackerError:       t.HasTrackerError,

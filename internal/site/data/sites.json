@@ -21004,7 +21004,8 @@
       ],
       "title_format": "{\"separator\": \" \", \"order\": [\"title\", \"season\", \"year\", \"edition_info\", \"resolution\", \"platform\", \"medium\", \"hdr\", \"bit_depth\", \"video_codec\", \"audio_codec\", \"audio_channels\", \"audio_technology\", \"audio_tracks\", \"group\"], \"strip_chinese\": true}",
       "tracker_domains": [
-        "ptl.gs"
+        "ptl.gs",
+        "relay01.ptl.gs"
       ],
       "is_reseed_target": true
     },
