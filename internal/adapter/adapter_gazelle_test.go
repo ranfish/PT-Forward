@@ -1175,7 +1175,7 @@ func TestGpwLookupGroupFill(t *testing.T) {
 	if fill.Poster != "https://m.media-amazon.com/images/poster.jpg" {
 		t.Errorf("Poster: %q", fill.Poster)
 	}
-	if fill.Year != "1971" || fill.Genre != "Action, Adventure" {
+	if fill.Year != "1971" || fill.Genre != "action,.adventure" {
 		t.Errorf("Year/Genre: %q/%q", fill.Year, fill.Genre)
 	}
 	// ArtistsFill 映射：Director→1/Cast→6/Story→2
@@ -1195,5 +1195,23 @@ func TestGpwLookupGroupDupe(t *testing.T) {
 	gid, fill, err := a.gpwLookupGroup(context.Background(), &model.SiteConfig{Domain: srv.URL, APIKey: "k1"}, srv.URL, "tt1")
 	if err != nil || gid != "50375" || fill.Title != "" {
 		t.Fatalf("Dupe 形态: gid=%q fill=%+v err=%v", gid, fill, err)
+	}
+}
+
+// TestGpwGenreToTags §59.707 锚：Genre→tags 形态〔Web 同款转换——
+// bundle .Genre.join(",").toLowerCase().replace(/[\-\s]/gm, ".")〕。
+func TestGpwGenreToTags(t *testing.T) {
+	cases := []struct {
+		in   []string
+		want string
+	}{
+		{[]string{"Action", " Adventure"}, "action,.adventure"},
+		{[]string{"Sci Fi", "Drama"}, "sci.fi,drama"},
+		{[]string{"Film-Noir"}, "film.noir"},
+	}
+	for _, c := range cases {
+		if got := gpwGenreToTags(c.in); got != c.want {
+			t.Errorf("gpwGenreToTags(%v)=%q want %q", c.in, got, c.want)
+		}
 	}
 }

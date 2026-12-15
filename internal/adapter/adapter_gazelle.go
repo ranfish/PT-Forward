@@ -642,6 +642,9 @@ func (a *GazelleAdapter) UploadTorrent(ctx context.Context, config *model.SiteCo
 		if v := firstNonEmpty(groupFill.Plot, req.ExtraFields["gpw_desc"]); v != "" {
 			req.ExtraFields["gpw_desc"] = v
 		}
+		if v := firstNonEmpty(groupFill.MainPlot, req.ExtraFields["gpw_maindesc"]); v != "" {
+			req.ExtraFields["gpw_maindesc"] = v
+		}
 		if v := firstNonEmpty(groupFill.Year, req.ExtraFields["gpw_year"]); v != "" {
 			req.ExtraFields["gpw_year"] = v
 		}
@@ -705,9 +708,15 @@ func (a *GazelleAdapter) UploadTorrent(ctx context.Context, config *model.SiteCo
 		if img := req.ExtraFields["gpw_image"]; img != "" {
 			fw.writeField("image", img)
 		}
-		// desc=组描述（PTGen 影片简介）
+		// desc=组描述〔fill Plot 中文优先·PTGen 兜底〕
 		if d := req.ExtraFields["gpw_desc"]; d != "" {
 			fw.writeField("desc", d)
+		}
+		// §59.707: maindesc=英文简介〔fill MainPlot——Web 表单双简介
+		// 形态对齐〕。站方校验「maindesc 或 desc 至少一个」——desc 在场
+		// 时 maindesc 可选〔Web 完整形态两者都投〕。
+		if mp := req.ExtraFields["gpw_maindesc"]; mp != "" {
+			fw.writeField("maindesc", mp)
 		}
 
 		// ===== 2c 剧组四件套（平行数组——至少 1 导演）=====
@@ -1058,7 +1067,7 @@ func (a *GazelleAdapter) gpwLookupGroup(ctx context.Context, config *model.SiteC
 		Plot:     f.Plot,
 		MainPlot: f.MainPlot,
 		Year:     toStr(f.Year),
-		Genre:    strings.Join(f.Genre, ","),
+		Genre:    gpwGenreToTags(f.Genre),
 		Poster:   f.Poster,
 	}
 	// FullCredits → "nm|importance|name;..." 〔Director→1/Cast→6 取前 12 位〕
@@ -1082,6 +1091,17 @@ func (a *GazelleAdapter) gpwLookupGroup(ctx context.Context, config *model.SiteC
 	}
 	fill.ArtistsFill = strings.Join(rows, ";")
 	return "", fill, nil
+}
+
+// gpwGenreToTags §59.707: fill Genre → tags 形态〔Web 同款——bundle 源码
+// .Genre.join(",").toLowerCase().replace(/[\-\s]/gm, ".")——小写+标签内
+// 空格/连字符→点号·逗号分隔〕。站方 tags 表 UNIQUE Name——大小写形态
+// 与 Web 不一致会创建异形 tag〔大小写敏感〕。
+func gpwGenreToTags(genres []string) string {
+	joined := strings.Join(genres, ",")
+	joined = strings.ToLower(joined)
+	joined = strings.NewReplacer(" ", ".", "-", ".").Replace(joined)
+	return joined
 }
 
 // gpwSiteTorrent 站内种子行（查格式 API 响应——torrents 表列名原样键）。
