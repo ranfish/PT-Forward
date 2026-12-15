@@ -81,7 +81,8 @@
     "add": "添加",
     "unitMinutes": "分钟",
     "unitHours": "小时",
-    "unitDays": "天"
+    "unitDays": "天",
+    "download": "下载"
   },
   "auth": {
     "login": "登录",
@@ -449,7 +450,27 @@
     "transferTargetId": "转移目标",
     "transferTargetIdPlaceholder": "选择转移目标下载器",
     "skipChecking": "跳过校验",
-    "skipCheckingHint": "推种时跳过 qb 全量校验（加速加种）。系统带 state 门防线：仅当源种处于做种态（资源已校验完整）才跳过，否则自动回退校验——不会虚假做种。tr 4.x 内建快校验无需此开关。"
+    "skipCheckingHint": "推种时跳过 qb 全量校验（加速加种）。系统带 state 门防线：仅当源种处于做种态（资源已校验完整）才跳过，否则自动回退校验——不会虚假做种。tr 4.x 内建快校验无需此开关。",
+    "exportTorrents": "种子导出",
+    "exportSelectPath": "选择路径",
+    "exportSelectSite": "选择站点",
+    "exportAllSites": "全部站点",
+    "exportSearchSeed": "搜索种子（名称/Hash）",
+    "exportStart": "开始导出（{count} 颗）",
+    "exportHint": "产物为 zip（按站点分目录）；任务后台执行不阻塞",
+    "exportTasks": "导出任务",
+    "exportProgress": "进度",
+    "exportDetail": "明细",
+    "exportError": "错误",
+    "exportSkipped": "跳过 {count} 颗",
+    "exportDeleteConfirm": "删除该任务及其产物？",
+    "exportTaskCreated": "导出任务 #{id} 已创建",
+    "exportStatus": {
+      "pending": "等待中",
+      "running": "执行中",
+      "completed": "已完成",
+      "failed": "失败"
+    }
   },
   "subscription": {
     "title": "标题",

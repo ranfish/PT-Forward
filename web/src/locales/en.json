@@ -78,7 +78,8 @@
     "add": "Add",
     "unitMinutes": "min",
     "unitHours": "hours",
-    "unitDays": "days"
+    "unitDays": "days",
+    "download": "Download"
   },
   "auth": {
     "login": "Login",
@@ -447,7 +448,27 @@
     "typeQbittorrent": "qBittorrent",
     "typeTransmission": "Transmission",
     "skipChecking": "Skip Checking",
-    "skipCheckingHint": "Skip full verification on push (faster seeding). Built-in state gate: only skips when the anchor torrent is in a seeding state (verified complete); otherwise falls back to verification — no fake seeding. Transmission 4.x has built-in fast checking."
+    "skipCheckingHint": "Skip full verification on push (faster seeding). Built-in state gate: only skips when the anchor torrent is in a seeding state (verified complete); otherwise falls back to verification — no fake seeding. Transmission 4.x has built-in fast checking.",
+    "exportTorrents": "Export Torrents",
+    "exportSelectPath": "Select path",
+    "exportSelectSite": "Select site",
+    "exportAllSites": "All sites",
+    "exportSearchSeed": "Search torrents (name/hash)",
+    "exportStart": "Export ({count} torrents)",
+    "exportHint": "Produces a zip organized by site; task runs in background",
+    "exportTasks": "Export Tasks",
+    "exportProgress": "Progress",
+    "exportDetail": "Detail",
+    "exportError": "Error",
+    "exportSkipped": "{count} skipped",
+    "exportDeleteConfirm": "Delete this task and its artifact?",
+    "exportTaskCreated": "Export task #{id} created",
+    "exportStatus": {
+      "pending": "Pending",
+      "running": "Running",
+      "completed": "Completed",
+      "failed": "Failed"
+    }
   },
   "subscription": {
     "title": "Title",

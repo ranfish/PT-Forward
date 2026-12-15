@@ -128,6 +128,10 @@
             </template>
           </a-table>
         </a-tab-pane>
+        <!-- §59.710 刀2: 种子导出〔三维级联+搜索+任务〕——懒挂载（tab 激活才渲染·轮询生命周期跟随） -->
+        <a-tab-pane key="export" :tab="t('downloader.exportTorrents')">
+          <TorrentExportPanel v-if="activeTab === 'export'" :client-id="id" />
+        </a-tab-pane>
       </a-tabs>
     </a-spin>
 
@@ -172,6 +176,7 @@ import { useRoute } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { ReloadOutlined, PlusOutlined } from '@ant-design/icons-vue'
 import { downloadersApi } from '@/api/downloaders'
+import TorrentExportPanel from './TorrentExportPanel.vue'
 import { formatSpeed, formatBytes, formatTime } from '@/utils/format'
 import type { TorrentInfo, ClientPublishTarget, ClientConfig } from '@/api/types'
 
