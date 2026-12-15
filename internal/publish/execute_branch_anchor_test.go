@@ -33,24 +33,23 @@ func TestMusicMetaOfMeta(t *testing.T) {
 	}
 }
 
-// TestGPWScreenshotGate §59.462 附九: 海豹截图三要件门——格式 PNG/图床
-// 白名单/≥3 张（站规 2.2.1 硬性）。
+// TestGPWScreenshotGate §59.462 附九 → §59.707 修订: 海豹截图质量门——
+// 格式 PNG/≥3 张〔图床域检查已摘除——站方不校验 desc 图域·用户定案 A〕。
 func TestGPWScreenshotGate(t *testing.T) {
 	// 不足 3 张
 	if blocked, _ := gpwScreenshotGate([]string{"https://ptpimg.me/a.png"}); !blocked {
 		t.Error("1 张应拦截（<3）")
 	}
-	// 3 张白名单域但非 PNG（ptpimg.me 在白名单）
+	// 3 张但非 PNG
 	if blocked, _ := gpwScreenshotGate([]string{"https://ptpimg.me/1.jpg", "https://ptpimg.me/2.jpg", "https://ptpimg.me/3.jpg"}); !blocked {
 		t.Error("非 PNG 应拦截")
 	}
-	// 3 张 PNG+白名单域
+	// 3 张 PNG 任意域〔§59.707: 域自由〕
 	if blocked, _ := gpwScreenshotGate([]string{"https://ptpimg.me/1.png", "https://ptpimg.me/2.png", "https://ptpimg.me/3.png"}); blocked {
-		t.Error("3 张白名单 PNG 应放行")
+		t.Error("3 张 PNG 应放行")
 	}
-	// 非白名单域（x.com 不在八域内）
-	if blocked, _ := gpwScreenshotGate([]string{"https://x.com/1.png", "https://x.com/2.png", "https://x.com/3.png"}); !blocked {
-		t.Error("非白名单域应拦截")
+	if blocked, _ := gpwScreenshotGate([]string{"https://x.com/1.png", "https://x.com/2.png", "https://x.com/3.png"}); blocked {
+		t.Error("任意域 3 张 PNG 应放行〔§59.707 域自由〕")
 	}
 }
 

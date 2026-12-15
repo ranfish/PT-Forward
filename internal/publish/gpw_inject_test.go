@@ -128,7 +128,8 @@ func TestGpwDiscSpec(t *testing.T) {
 	}
 }
 
-// §59.462 附九: 截图三要件门锚——数量/格式/图床白名单（站规 2.2.1）。
+// §59.462 附九 → §59.707 修订: 截图质量门锚——数量/格式〔图床域检查已
+// 摘除——站方部署版不校验 desc 图域（tid=123137 实证）·用户定案 A〕。
 func TestGpwScreenshotGate(t *testing.T) {
 	png3 := []string{
 		"https://img104.pixhost.to/abc/shot1.png",
@@ -136,7 +137,7 @@ func TestGpwScreenshotGate(t *testing.T) {
 		"https://img.pterclub.net/shot3.png?x=1", // query 剥除后判
 	}
 	if b, r := gpwScreenshotGate(png3); b {
-		t.Errorf("三要件全过应放行: %s", r)
+		t.Errorf("数量+格式全过应放行: %s", r)
 	}
 	// 数量门
 	if b, _ := gpwScreenshotGate(png3[:2]); !b {
@@ -150,12 +151,16 @@ func TestGpwScreenshotGate(t *testing.T) {
 	if b, r := gpwScreenshotGate(jpg); !b || !strings.Contains(r, "PNG") {
 		t.Errorf("jpeg 应拦+含指引: b=%v r=%q", b, r)
 	}
-	// 图床白名单门（非白名单域 → 拦）
-	bad := []string{"https://img.example.com/a.png", "https://ptpimg.me/b.png", "https://ptpimg.me/c.png"}
-	if b, r := gpwScreenshotGate(bad); !b || !strings.Contains(r, "白名单") {
-		t.Errorf("非白名单域应拦: b=%v r=%q", b, r)
+	// §59.707: 图床域自由锚〔pixhost.cc 采集存量形态放行〕
+	ccShots := []string{"https://img3.pixhost.cc/a.png", "https://img3.pixhost.cc/b.png", "https://img3.pixhost.cc/c.png"}
+	if b, r := gpwScreenshotGate(ccShots); b {
+		t.Errorf("pixhost.cc 域应放行〔§59.707 摘除图床检查〕: b=%v r=%q", b, r)
 	}
-	// 子域匹配（img104.pixhost.to ∈ pixhost.to 已在 png3 首项）
+	// 任意域 png 放行
+	any := []string{"https://img.example.com/a.png", "https://ptpimg.me/b.png", "https://ptpimg.me/c.png"}
+	if b, r := gpwScreenshotGate(any); b {
+		t.Errorf("任意域 png 应放行〔§59.707〕: b=%v r=%q", b, r)
+	}
 	// URL 不可解析
 	ugly := []string{"not-a-url", "https://ptpimg.me/b.png", "https://ptpimg.me/c.png"}
 	if b, _ := gpwScreenshotGate(ugly); !b {

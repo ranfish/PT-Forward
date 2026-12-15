@@ -318,14 +318,16 @@ func gpwHostAllowed(host, domain string) bool {
 	return host == domain || strings.HasSuffix(host, "."+domain)
 }
 
-// gpwScreenshotGate §59.462 附九: 站规 2.2.1 截图三要件门（质量门=拦截
-// 语义——摸底定案"预检 URL 后缀判+重截重审"还原：门是拦截+文案给行动
-// 路径，非 advisory 放行）：
+// gpwScreenshotGate §59.462 附九 → §59.707 修订: 站规 2.2.1 截图质量门
+// （拦截语义——DryRun 同拦 §59.409 附二）：
 //  1. 数量 ≥3 张（原始分辨率要件由截图引擎天然满足——从视频截取）
 //  2. 格式 PNG（URL 后缀判——剥 query/fragment 后）
-//  3. 图床 ∈ 白名单八域（子域匹配）
 //
-// DryRun 同拦（§59.409 附二先例——预览可见拦截）。
+// §59.707 图床域检查摘除：站方部署版只校验 image〔海报〕字段——desc
+// 截图图域完全自由〔tid=123137 站内 pixhost 案例+checkParam 源码双证〕。
+// 旧版八域白名单〔§59.462 依据旧站规〕对采集存量〔pixhost.cc 等〕
+// 恒拦——每颗未建组电影需重截的运营成本不可接受〔用户定案选项 A〕。
+// PNG 格式+数量保留——站规人工审核层的真实要求。
 func gpwScreenshotGate(shots []string) (bool, string) {
 	if len(shots) < 3 {
 		return true, fmt.Sprintf("海豹站规 2.2.1：截图至少 3 张（当前 %d 张）——请先在 Tab3 生成截图", len(shots))
@@ -334,17 +336,6 @@ func gpwScreenshotGate(shots []string) (bool, string) {
 		u, err := url.Parse(strings.TrimSpace(raw))
 		if err != nil || u.Host == "" {
 			return true, "海豹站规 2.2.1：截图 URL 无法解析（" + raw + "）"
-		}
-		host := strings.ToLower(u.Hostname())
-		ok := false
-		for _, d := range gpwImageHostWhitelist {
-			if gpwHostAllowed(host, d) {
-				ok = true
-				break
-			}
-		}
-		if !ok {
-			return true, "海豹站规 2.2.1 图床白名单：" + host + " 不在八域内（kshare/pixhost/ptpimg/pterclub/ilikeshots/imgbox）——请更换图床配置后重截"
 		}
 		// 后缀判（剥 query/fragment）
 		path := u.Path
