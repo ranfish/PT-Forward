@@ -591,8 +591,8 @@ FROG / FROGE / FROGWeb
 | 4 | DIY | DIY 资源 |
 | 15 | Remux | Remux 资源 |
 | 12 | 杜比视界 | 含杜比视界 |
-| 13 | HDR10+ | 含 HDR10+（须同时选 HDR） |
-| 7 | HDR | 含 HDR10 |
+| 13 | HDR10+ | 含 HDR10+（须同时选 HDR——§59.711 implied_values=["7"] 投递层联动） |
+| 7 | HDR | 含 HDR10（§59.711 摘共享键 tag.hdr10_plus——单投·联动语义由 13 承载） |
 
 > ⚠️ §59.686（2026-12-12）值集表权威更正：本表 15/12/7 三行曾与
 > 10-01 upload HTML 夹具相反（旧表 15=杜比视界/12=HDR/7=Remux——

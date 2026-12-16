@@ -698,6 +698,15 @@ func (e *PublishExecutor) AssembleTagArrayForSite(meta *model.TorrentMetadata,
 		}
 	}
 	// Tags map 从 ValueMappings 构造（双形态键——standard_key + canonical）
+	// §59.711 implied 反查表：value → 联动投递 value 集（投 A 时连带投
+	// B——青蛙 13/HDR10+ 联动 7/HDR）。推导层统一 canonical 不变——
+	// 投递层站点规则的消费点。
+	impliedOf := map[string][]string{}
+	for _, m := range cfg.ValueMappings[model.FieldDomainTags] {
+		if len(m.ImpliedValues) > 0 {
+			impliedOf[m.Value] = append(impliedOf[m.Value], m.ImpliedValues...)
+		}
+	}
 	for _, m := range cfg.ValueMappings[model.FieldDomainTags] {
 		if m.Auto != nil && !*m.Auto {
 			continue
@@ -725,12 +734,24 @@ func (e *PublishExecutor) AssembleTagArrayForSite(meta *model.TorrentMetadata,
 	}
 	applier := NewTagApplier(tagCfg)
 	applied := []string{}
+	appliedSeen := map[string]bool{}
+	emitApplied := func(v string) {
+		if v == "" || appliedSeen[v] {
+			return
+		}
+		appliedSeen[v] = true
+		applied = append(applied, v)
+	}
 	for _, t := range tags {
 		if applier.IsSupported(t) {
 			if v, ok := tagCfg.Tags[t]; ok {
-				applied = append(applied, v)
+				// §59.711: 主值+联动值（implied——投 13 时连带 7）
+				emitApplied(v)
+				for _, iv := range impliedOf[v] {
+					emitApplied(iv)
+				}
 			} else {
-				applied = append(applied, t) // taglist 模式直出标准键
+				emitApplied(t) // taglist 模式直出标准键
 			}
 		}
 	}
@@ -774,12 +795,20 @@ func (e *PublishExecutor) AssembleTagArrayForSite(meta *model.TorrentMetadata,
 	var tagArrayFields []model.TagKV
 	tagValueSeen := map[string]bool{}
 	applier.Apply(tags, func(field, value string) {
-		dedup := field + "\x00" + value
-		if tagValueSeen[dedup] {
-			return
+		// §59.711: 主值+联动值同回调发射（implied——投 13 时连带 7；
+		// tagValueSeen 去重天然覆盖——§59.529 重复 checkbox 站方整栏作废防线）
+		emit := func(v string) {
+			dedup := field + "\x00" + v
+			if tagValueSeen[dedup] {
+				return
+			}
+			tagValueSeen[dedup] = true
+			tagArrayFields = append(tagArrayFields, model.TagKV{Key: field, Value: v})
 		}
-		tagValueSeen[dedup] = true
-		tagArrayFields = append(tagArrayFields, model.TagKV{Key: field, Value: value})
+		emit(value)
+		for _, iv := range impliedOf[value] {
+			emit(iv)
+		}
 	})
 	if v := luckptEnglishTagValue(cfg, targetSite, meta, tags); v != "" {
 		dup := false

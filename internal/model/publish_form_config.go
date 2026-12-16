@@ -99,6 +99,10 @@ type FormValueMapping struct {
 	StandardKeys []string `json:"standard_keys,omitempty"`
 	// Auto 条件标签标记（nil=可自动映射；false=组合条件禁自动勾——§59.150 幸运"英语 22"）
 	Auto *bool `json:"auto,omitempty"`
+	// ImpliedValues §59.711 投递层站点规则：本条目被投递时联动投递的
+	// value 集（站方「勾 A 须同时勾 B」类站规——青蛙 13/HDR10+ 须同时
+	// 勾 7/HDR）。推导层统一 canonical 不变——投递按站点规则特化。
+	ImpliedValues []string `json:"implied_values,omitempty"`
 }
 
 // ParseFormConfig 从 JSON 字符串解析 PublishFormConfig；空串返回 nil（未配置）。
