@@ -15,6 +15,7 @@ import (
 	"github.com/ranfish/pt-forward/internal/metrics"
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/ranfish/pt-forward/internal/pusher"
+	"github.com/ranfish/pt-forward/internal/setting"
 	sitepkg "github.com/ranfish/pt-forward/internal/site"
 	"github.com/ranfish/pt-forward/internal/util"
 	"github.com/robfig/cron/v3"
@@ -833,7 +834,8 @@ func (e *Engine) startSubscription(parentCtx context.Context, sub *model.RSSSubs
 func (e *Engine) readCleanupDays() int {
 	var raw string
 	if err := e.db.Raw(
-		`SELECT value FROM system_settings WHERE key = 'rss_cleanup_days' LIMIT 1`,
+		`SELECT value FROM system_settings WHERE key = ? LIMIT 1`,
+		setting.KeyRSSCleanupDays,
 	).Scan(&raw).Error; err != nil || raw == "" {
 		return 7 // §59.713 default
 	}

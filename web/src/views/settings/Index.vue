@@ -147,6 +147,12 @@
               <a-input-number v-model:value="form.cleanupReseedMatchDays" :min="1" style="width: 100%" />
             </a-form-item>
           </a-col>
+          <a-col :span="8">
+            <a-form-item :label="t('settings.rssCleanupDays')">
+              <a-input-number v-model:value="form.rssCleanupDays" :min="0" style="width: 100%" />
+              <div style="color:#999;font-size:12px;margin-top:4px">{{ t('settings.rssCleanupDaysHint') }}</div>
+            </a-form-item>
+          </a-col>
         </a-row>
         <a-row :gutter="16">
           <a-col :span="8">
@@ -273,6 +279,7 @@ const form = reactive({
   cleanupNotificationDays: 30,
   cleanupPublishTaskDays: 30,
   cleanupReseedMatchDays: 30,
+  rssCleanupDays: 7,
   cleanupPtgenCacheDays: 90,
   cleanupSeedingArchiveDays: 90,
   cleanupAuditLogDays: 90,
@@ -329,6 +336,7 @@ async function fetchSettings() {
       cleanupNotificationDays: parseInt(data.data_cleanup_notification_days) || 30,
       cleanupPublishTaskDays: parseInt(data.data_cleanup_publish_task_days) || 30,
       cleanupReseedMatchDays: parseInt(data.data_cleanup_reseed_match_days) || 30,
+      rssCleanupDays: parseInt(data.rss_cleanup_days ?? '7') || 0,
       cleanupPtgenCacheDays: parseInt(data.data_cleanup_ptgen_cache_days) || 90,
       cleanupSeedingArchiveDays: parseInt(data.data_cleanup_seeding_archive_days) || 90,
       cleanupAuditLogDays: parseInt(data.data_cleanup_audit_log_days) || 90,
@@ -395,6 +403,7 @@ async function saveSettings() {
       ['data_cleanup_notification_days', String(form.cleanupNotificationDays)],
       ['data_cleanup_publish_task_days', String(form.cleanupPublishTaskDays)],
       ['data_cleanup_reseed_match_days', String(form.cleanupReseedMatchDays)],
+      ['rss_cleanup_days', String(form.rssCleanupDays)],
       ['data_cleanup_ptgen_cache_days', String(form.cleanupPtgenCacheDays)],
       ['data_cleanup_seeding_archive_days', String(form.cleanupSeedingArchiveDays)],
       ['data_cleanup_audit_log_days', String(form.cleanupAuditLogDays)],

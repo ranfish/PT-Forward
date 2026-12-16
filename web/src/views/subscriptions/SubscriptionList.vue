@@ -195,6 +195,7 @@ import { message } from 'ant-design-vue'
 import { PlusOutlined } from '@ant-design/icons-vue'
 import { useI18n } from 'vue-i18n'
 import { subscriptionsApi } from '@/api/subscriptions'
+import { settingsApi } from '@/api/settings'
 import { sitesApi } from '@/api/sites'
 import { downloadersApi } from '@/api/downloaders'
 import { usePagination } from '@/composables/usePagination'
@@ -371,6 +372,18 @@ function openModal(record?: SubscriptionItem) {
 }
 
 async function handleSubmit() {
+  // §59.713: G>C 动态提示〔读全局清理键——超配提示实际生效值〕
+  if ((form.publishedWithinDays ?? 0) > 0) {
+    try {
+      const resp = await settingsApi.get('rss_cleanup_days')
+      const cleanupDays = parseInt(resp.data?.data?.rss_cleanup_days ?? '7')
+      if (!Number.isNaN(cleanupDays) && cleanupDays > 0 && (form.publishedWithinDays ?? 0) > cleanupDays) {
+        message.warning(t('subscription.gateExceedsCleanup', { days: cleanupDays }))
+      }
+    } catch {
+      // 设置读取失败不阻塞保存
+    }
+  }
   submitting.value = true
   try {
     if (editingRecord.value) {

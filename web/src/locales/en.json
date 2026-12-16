@@ -624,7 +624,8 @@
     "officialOnly": "Official releases only",
     "officialOnlyHint": "Only accept official group releases of this site (title group → official site mapping)",
     "clearSeenGateHint": "Old torrents will be blocked by the time gate after clearing — widen or disable the gate before re-pushing",
-    "freeUnknown": "Free state unknown (needs probe)"
+    "freeUnknown": "Free state unknown (needs probe)",
+    "gateExceedsCleanup": "Time gate exceeds cleanup limit — effective {days} days"
   },
   "seeding": {
     "activeTorrents": "Active Torrents",
@@ -1410,7 +1411,9 @@
     "rssFailAlertThreshold": "Subscription stall alert threshold (rounds)",
     "rssFailAlertThresholdHint": "Status column turns red after N consecutive failed rounds (orange for 1~N-1)",
     "screenshotFormat": "Screenshot Format",
-    "cookiecloudSaveFailed": "CookieCloud config save failed (other settings saved) — please check the module"
+    "cookiecloudSaveFailed": "CookieCloud config save failed (other settings saved) — please check the module",
+    "rssCleanupDays": "RSS record cleanup (days)",
+    "rssCleanupDaysHint": "Clean RSS seen records and fetch logs older than N days (0=never, prevents DB bloat)"
   },
   "cookiecloud": {
     "subtitle": "Browser Cookie auto-sync",

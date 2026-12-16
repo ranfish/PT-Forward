@@ -49,6 +49,7 @@ const (
 	KeyDataCleanupSeedingArchiveDays = "data_cleanup_seeding_archive_days"
 	KeyDataCleanupAuditLogDays       = "data_cleanup_audit_log_days"
 	KeyTorrentTrafficRetentionDays   = "torrent_traffic_retention_days"
+	KeyRSSCleanupDays                = "rss_cleanup_days" // §59.713: RSS seen+fetch_logs 双表清理（default 7·0=不清）
 	// §59.656 刀1：新增清理键（DefaultSeeds 注册·0=永不清）
 	KeyDataCleanupRuleExecutionsDays = "data_cleanup_rule_executions_days"
 	KeyDataCleanupQueryStateDays     = "data_cleanup_query_state_days"
@@ -98,6 +99,7 @@ var DefaultSeeds = map[string]string{
 	KeyDataCleanupSeedingArchiveDays: "90",
 	KeyDataCleanupAuditLogDays:       "90",
 	KeyTorrentTrafficRetentionDays:   "7", // §59.656 定案：7 天（原 1 天——§59.152 定案被升维覆盖·raw 数据 7 天兜底）
+	KeyRSSCleanupDays:                "7", // §59.713: default 7（0=不清）
 	// §59.656 刀1：新清理键默认值
 	KeyDataCleanupRuleExecutionsDays: "30",  // L3 轨迹 30 天
 	KeyDataCleanupQueryStateDays:     "30",  // L3 轨迹（名实修正归轨迹）30 天

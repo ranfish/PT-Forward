@@ -626,7 +626,8 @@
     "officialOnly": "仅订阅官种",
     "officialOnlyHint": "仅接受本站官组发布的种子（标题组名→官组站映射判定）",
     "clearSeenGateHint": "清理后旧种会被时效门拦截——重推老种请先调宽时效门或设 0 关闭",
-    "freeUnknown": "免费态未知（需探测）"
+    "freeUnknown": "免费态未知（需探测）",
+    "gateExceedsCleanup": "时效门宽于清理时限——实际生效 {days} 天"
   },
   "seeding": {
     "activeTorrents": "活跃种子",
@@ -1385,7 +1386,9 @@
     "rssFailAlertThreshold": "订阅停摆告警阈值（轮）",
     "rssFailAlertThresholdHint": "连续失败 ≥N 轮时订阅列表状态列变红（1~N-1 橙色）",
     "screenshotFormat": "截图格式",
-    "cookiecloudSaveFailed": "CookieCloud 配置保存失败（其它设置已保存）——请检查模块内配置"
+    "cookiecloudSaveFailed": "CookieCloud 配置保存失败（其它设置已保存）——请检查模块内配置",
+    "rssCleanupDays": "RSS 记录清理（天）",
+    "rssCleanupDaysHint": "清理 N 天前的 RSS 订阅记录与抓取日志（0=不清理·防 DB 无限膨胀）"
   },
   "cookiecloud": {
     "subtitle": "浏览器 Cookie 自动同步",

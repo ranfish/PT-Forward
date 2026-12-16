@@ -434,6 +434,7 @@ import { useRoute } from 'vue-router'
 import { message, Modal } from 'ant-design-vue'
 import { useI18n } from 'vue-i18n'
 import { subscriptionsApi } from '@/api/subscriptions'
+import { settingsApi } from '@/api/settings'
 import DurationInput from '@/components/DurationInput.vue'
 import { durationStoreValue, durationDisplayValue, smartDurationUnit } from '@/utils/duration'
 import type { DurationUnit } from '@/utils/duration'
@@ -722,6 +723,18 @@ async function fetchSubscription() {
 }
 
 async function saveConfig() {
+  // §59.713: G>C 动态提示〔读全局清理键——超配提示实际生效值〕
+  if ((configForm.publishedWithinDays ?? 0) > 0) {
+    try {
+      const resp = await settingsApi.get('rss_cleanup_days')
+      const cleanupDays = parseInt(resp.data?.data?.rss_cleanup_days ?? '7')
+      if (!Number.isNaN(cleanupDays) && cleanupDays > 0 && (configForm.publishedWithinDays ?? 0) > cleanupDays) {
+        message.warning(t('subscription.gateExceedsCleanup', { days: cleanupDays }))
+      }
+    } catch {
+      // 设置读取失败不阻塞保存
+    }
+  }
   configSaving.value = true
   try {
     const payload: Record<string, unknown> = {
