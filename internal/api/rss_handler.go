@@ -535,10 +535,11 @@ func (h *RSSHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 	if cron == "" {
 		cron = "*/5 * * * *"
 	}
-	// §59.659 审计67 V-04: cron 写入口校验——无法识别形态在 engine
-	// 静默回退默认 5m（「0 3 * * *」实际每 5 分钟抓）
+	// §59.712: cron 写入口校验〔robfig 5 域完整语义——格式错误拒绝保存·
+	// 合法定点/范围/列表/步进全放行（「0 8 * * *」每日定点真跑——严格按
+	// 用户配置执行·用户 2026-12-16 定案；翻转 §59.659 V-04 方言限制集）〕
 	if !rss.ValidFetchCron(cron) {
-		Error(w, http.StatusBadRequest, 13004, "抓取周期格式不合法（引擎仅支持「*/N * * * *」或「* * * * *」分钟级形态）")
+		Error(w, http.StatusBadRequest, 13004, "抓取周期格式不合法（须为标准 5 域 cron 表达式：分 时 日 月 周）")
 		return
 	}
 
@@ -698,9 +699,9 @@ func (h *RSSHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		sub.SiteName = *req.SiteName
 	}
 	if req.Cron != nil {
-		// §59.659 审计67 V-04: 更新路径同款校验（原可写任意字符串）
+		// §59.712: 更新路径同款校验〔robfig 5 域完整语义——同 create〕
 		if !rss.ValidFetchCron(*req.Cron) {
-			Error(w, http.StatusBadRequest, 13004, "抓取周期格式不合法（引擎仅支持「*/N * * * *」或「* * * * *」分钟级形态）")
+			Error(w, http.StatusBadRequest, 13004, "抓取周期格式不合法（须为标准 5 域 cron 表达式：分 时 日 月 周）")
 			return
 		}
 		sub.Cron = *req.Cron

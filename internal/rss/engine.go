@@ -16,6 +16,7 @@ import (
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/ranfish/pt-forward/internal/pusher"
 	sitepkg "github.com/ranfish/pt-forward/internal/site"
+	"github.com/robfig/cron/v3"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
@@ -53,7 +54,22 @@ func getOrCompileRegex(pattern string) (*regexp.Regexp, error) {
 	return re, nil
 }
 
-const defaultFetchInterval = 5 * time.Minute
+// defaultCronSpec §59.712: cron 空/兜底默认——「*/5 * * * *」（每 5 分钟）。
+const defaultCronSpec = "*/5 * * * *"
+
+// cronParser §59.712: 5 域标准 cron 解析器〔robfig/cron——与 scheduler 包
+// 同源既有依赖；RSS 自造 */N 方言（parseCronInterval）废除——完整语义
+// 定点/范围/列表/步进全支持·严格按用户配置执行（用户 2026-12-16 定案：
+// 不硬编码回退·表达式格式错误才拒保存）〕。
+var cronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
+
+// parseCronSchedule 解析 cron 表达式→调度器。空串→默认 spec。
+func parseCronSchedule(expr string) (cron.Schedule, error) {
+	if strings.TrimSpace(expr) == "" {
+		return cronParser.Parse(defaultCronSpec)
+	}
+	return cronParser.Parse(expr)
+}
 
 type detectCacheEntry struct {
 	hasHR         bool
@@ -240,6 +256,10 @@ func (e *Engine) CleanupOldData(ctx context.Context) (int64, error) {
 	return e.repo.CleanupOldSeen(ctx, 30)
 }
 
+// dryRunProbeLimit §59.712: 试运行有界探测——每订阅前 N 颗首见种子真查
+// 详情页〔试运行是手动低频操作·真跑本就全量探测——对齐真实链〕。
+const dryRunProbeLimit = 10
+
 type DryRunResult struct {
 	Total    int          `json:"total"`
 	Matched  int          `json:"matched"`
@@ -256,6 +276,11 @@ type DryRunItem struct {
 	Status      string `json:"status"`
 	Reason      string `json:"reason,omitempty"`
 	MatchedRule string `json:"matched_rule,omitempty"`
+	// §59.712: 免费态三源呈现〔试运行不再把首见免费种误判收费〕
+	// free_state: free / not_free / unknown〔需探测〕
+	// free_source: feed / cached / probed / unknown
+	FreeState  string `json:"free_state,omitempty"`
+	FreeSource string `json:"free_source,omitempty"`
 }
 
 // blockedRetryMaxAge §59.174: blocked 超龄终态——磁盘长期不恢复则放弃（防无限停靠）。
@@ -378,6 +403,9 @@ func (e *Engine) DryRun(ctx context.Context, sub *model.RSSSubscription) (*DryRu
 		events := e.fetcher.ParseItems(feed, sub, &site)
 		result.Total += len(events)
 
+		// §59.712: 有界探测计数〔每订阅重置——上限内首见种子真查详情页〕
+		probed := 0
+
 		for _, ev := range events {
 			item := DryRunItem{
 				Title:     ev.Title,
@@ -398,19 +426,31 @@ func (e *Engine) DryRun(ctx context.Context, sub *model.RSSSubscription) (*DryRu
 				continue
 			}
 
-			// 从 rss_torrent_seen 恢复缓存的免费状态（试运行不做站点 API 检测）
-			var cached model.RSSTorrentSeen
-			if e.db.WithContext(ctx).
-				Where("site_name = ? AND torrent_id = ?", ev.SiteName, ev.TorrentID).
-				First(&cached).Error == nil {
-				if cached.IsFree {
-					ev.IsFree = true
-				}
-				if cached.Discount != "" {
-					ev.DiscountLevel = cached.Discount
-				} else if cached.FreeLevel != "" {
-					ev.DiscountLevel = model.DiscountLevel(cached.FreeLevel)
-				}
+			// §59.712: 免费态三源恢复〔feed 证据→seen 缓存→有界探测→
+			// unknown〕——试运行与真实链输入对齐（原「故意不探测」致
+			// 首见免费种被当收费——conditions/规则匹配输入失真+ScrapeFree
+			// 预览不可用）。
+			source := e.dryRunFreeState(ctx, ev, &probed)
+			item.FreeState = freeStateOf(ev, source)
+			item.FreeSource = source
+
+			// §59.712: ScrapeFree 门〔对齐真实链——试跑预览「哪些会因
+			// 不免费被拒」（ScrapeFree 订阅最想看的恰恰是这个）〕
+			if sub.ScrapeFree && !ev.IsFree {
+				item.Status = "rejected"
+				item.Reason = "not_free"
+				result.Rejected++
+				result.Items = append(result.Items, item)
+				continue
+			}
+
+			// §59.712: HR 门〔对齐真实链——siteHRStrategy=skip 时拒〕
+			if ev.HasHR && e.siteHRStrategy(ctx, sub.SiteName) == "skip" {
+				item.Status = "rejected"
+				item.Reason = "hr_skip"
+				result.Rejected++
+				result.Items = append(result.Items, item)
+				continue
 			}
 
 			discountStr := string(ev.DiscountLevel)
@@ -511,6 +551,75 @@ func (e *Engine) DryRun(ctx context.Context, sub *model.RSSSubscription) (*DryRu
 	}
 
 	return result, nil
+}
+
+// dryRunFreeState §59.712: 试运行免费态三源恢复〔按优先级短路〕：
+// ①feed 证据〔ParseItems 填的 metadata——零网络〕②seen 缓存〔任意订阅
+// 见过的持久探测结果〕③有界探测〔复用引擎 detect——含其内存缓存·
+// 写缓存供真跑复用〕。返回 source: feed/cached/probed/probe_failed/
+// unprobed；ev 的 IsFree/DiscountLevel/FreeEndAt/HasHR 就地填充。
+func (e *Engine) dryRunFreeState(ctx context.Context, ev *model.RSSTorrentEvent, probed *int) string {
+	// ① feed 证据〔§59.456 短路同源〕
+	if lv, ok := ev.Metadata["rss_discount_level"].(string); ok && lv != "" {
+		ev.DiscountLevel = model.DiscountLevel(lv)
+		ev.IsFree = ev.DiscountLevel == model.DiscountFree ||
+			ev.DiscountLevel == model.Discount2xFree
+		if s, ok2 := ev.Metadata["rss_free_end"].(string); ok2 && s != "" {
+			if t, err := time.Parse(time.RFC3339, s); err == nil {
+				ev.FreeEndAt = &t
+			}
+		}
+		return "feed"
+	}
+	// ② seen 缓存〔持久层——跨订阅/跨重启〕
+	var cached model.RSSTorrentSeen
+	if err := e.db.WithContext(ctx).
+		Where("site_name = ? AND torrent_id = ?", ev.SiteName, ev.TorrentID).
+		First(&cached).Error; err == nil {
+		if cached.IsFree {
+			ev.IsFree = true
+		}
+		if cached.Discount != "" {
+			ev.DiscountLevel = cached.Discount
+		} else if cached.FreeLevel != "" {
+			ev.DiscountLevel = model.DiscountLevel(cached.FreeLevel)
+		}
+		return "cached"
+	}
+	// ③ 有界探测〔上限内真查——成功时 ev 已由 detect 填充（HR/折扣/SL）〕
+	if *probed < dryRunProbeLimit {
+		*probed++
+		if e.detectHRAndDiscount(ctx, ev, ev.SiteName) {
+			return "probed"
+		}
+		return "probe_failed"
+	}
+	return "unprobed"
+}
+
+// freeStateOf §59.712: 三态判定〔free/not_free/unknown〕——确定性按
+// source 分派：feed 有级别/probed 成功=确定〔NONE 亦确定〕；cached 无
+// 级别+IsFree=false=不确定〔探测失败默认落 false 同形——诚实 unknown〕。
+func freeStateOf(ev *model.RSSTorrentEvent, source string) string {
+	isFree := ev.IsFree ||
+		ev.DiscountLevel == model.DiscountFree ||
+		ev.DiscountLevel == model.Discount2xFree ||
+		ev.DiscountLevel == model.DiscountAssumeFree
+	if isFree {
+		return "free"
+	}
+	switch source {
+	case "feed":
+		return "not_free" // feed 证据行必有级别〔含 NONE——peergo 无优惠〕
+	case "probed":
+		return "not_free" // 探测成功——NONE 也是确定结论
+	case "cached":
+		if ev.DiscountLevel != "" {
+			return "not_free"
+		}
+		return "unknown" // IsFree=false 无级别——探测失败默认 false 同形
+	}
+	return "unknown" // probe_failed / unprobed
 }
 
 func (e *Engine) needsSideLoading(ctx context.Context, siteName, infoHash string) bool {
@@ -624,9 +733,16 @@ func (e *Engine) startSubscription(parentCtx context.Context, sub *model.RSSSubs
 	e.tasks[sub.ID] = cancel
 	e.mu.Unlock()
 
-	interval := parseCronInterval(sub.Cron)
-	if interval < time.Minute {
-		interval = defaultFetchInterval
+	// §59.712: 完整 cron 调度〔robfig 5 域——严格按用户配置执行。写入口
+	// ValidFetchCron 已拦格式错误——此处 err 兜底默认 5m（DB 被外写的
+	// 极端形态·防御非常态）〕
+	sched, err := parseCronSchedule(sub.Cron)
+	if err != nil {
+		e.logger.Warn("invalid cron spec, falling back to default",
+			zap.String("subscription", sub.Name),
+			zap.String("cron", sub.Cron),
+			zap.Error(err))
+		sched, _ = parseCronSchedule("")
 	}
 
 	e.wg.Add(1)
@@ -634,14 +750,15 @@ func (e *Engine) startSubscription(parentCtx context.Context, sub *model.RSSSubs
 		defer e.wg.Done()
 		e.fetchOnce(ctx, sub)
 
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
-
 		for {
+			// 算下次触发点→定时等待〔错过不补跑——Next(now) 恒未来〕
+			next := sched.Next(time.Now())
+			timer := time.NewTimer(time.Until(next))
 			select {
 			case <-ctx.Done():
+				timer.Stop()
 				return
-			case <-ticker.C:
+			case <-timer.C:
 				freshSub, err := e.repo.GetByID(ctx, sub.ID)
 				if err != nil {
 					continue
@@ -1133,80 +1250,15 @@ func newEvalCtx(event *model.RSSTorrentEvent, discountStr string) *filter.EvalCo
 	}
 }
 
-func parseCronInterval(cron string) time.Duration {
-	if cron == "" {
-		return defaultFetchInterval
-	}
-
-	if parts := splitCron(cron); len(parts) == 5 {
-		minuteField := parts[0]
-		if len(minuteField) > 2 && minuteField[0] == '*' && minuteField[1] == '/' {
-			var mins int
-			if _, err := fmt.Sscanf(minuteField, "*/%d", &mins); err == nil && mins > 0 {
-				return time.Duration(mins) * time.Minute
-			}
-		}
-		if minuteField == "*" {
-			return time.Minute
-		}
-	}
-
-	return defaultFetchInterval
-}
-
-// ValidFetchCron §59.659 审计67 V-04: cron 写入口校验单点——engine 的
-// parseCronInterval 只识别「空〔默认 5m〕/ 5 字段且分钟域 */N 或 * 且
-// 其余域 *」形态，其余静默回退默认 5m（用户写 "0 3 * * *" 以为每天
-// 3 点、实际每 5 分钟抓——配置值与执行频率不一致）。写入口（订阅
-// 创建/更新）据此拒绝；严格形态=存储值与执行频率一致（其余域非 *
-// 也会被引擎忽略——一并拒）。
-func ValidFetchCron(cron string) bool {
-	if cron == "" {
+// ValidFetchCron §59.712: cron 写入口校验〔robfig 5 域完整语义——格式
+// 错误拒绝保存·合法定点/范围/列表/步进全放行。翻转 §59.659 V-04 的
+// 方言限制集（「0 8 * * *」每日定点从拒→放·引擎严格按配置执行）〕。
+func ValidFetchCron(cronExpr string) bool {
+	if strings.TrimSpace(cronExpr) == "" {
 		return true
 	}
-	parts := splitCron(cron)
-	if len(parts) != 5 {
-		return false
-	}
-	if parts[0] != "*" && !isSlashNField(parts[0]) {
-		return false
-	}
-	for _, p := range parts[1:] {
-		if p != "*" {
-			return false
-		}
-	}
-	return true
-}
-
-func isSlashNField(s string) bool {
-	if len(s) < 3 || s[0] != '*' || s[1] != '/' {
-		return false
-	}
-	var n int
-	if _, err := fmt.Sscanf(s, "*/%d", &n); err != nil || n <= 0 {
-		return false
-	}
-	return true
-}
-
-func splitCron(cron string) []string {
-	var parts []string
-	current := ""
-	for _, c := range cron {
-		if c == ' ' || c == '\t' {
-			if current != "" {
-				parts = append(parts, current)
-				current = ""
-			}
-		} else {
-			current += string(c)
-		}
-	}
-	if current != "" {
-		parts = append(parts, current)
-	}
-	return parts
+	_, err := cronParser.Parse(cronExpr)
+	return err == nil
 }
 
 func uintToString(n uint) string {

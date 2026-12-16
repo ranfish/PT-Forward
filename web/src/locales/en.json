@@ -617,7 +617,8 @@
     "failReason": "Reason: {reason}",
     "firstFailAt": "Since: {time}",
     "pausedLabel": "Paused",
-    "pausedHint": "Subscription paused — rounds and failure stats are paused"
+    "pausedHint": "Subscription paused — rounds and failure stats are paused",
+    "freeState": "Free"
   },
   "seeding": {
     "activeTorrents": "Active Torrents",

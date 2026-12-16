@@ -215,25 +215,9 @@ func TestRepository_ListSeenBySite(t *testing.T) {
 	}
 }
 
-func TestParseCronInterval(t *testing.T) {
-	tests := []struct {
-		cron   string
-		expect time.Duration
-	}{
-		{"*/10 * * * *", 10 * time.Minute},
-		{"*/5 * * * *", 5 * time.Minute},
-		{"* * * * *", time.Minute},
-		{"", 5 * time.Minute},
-		{"0 */2 * * *", 5 * time.Minute},
-	}
-
-	for _, tt := range tests {
-		got := parseCronInterval(tt.cron)
-		if got != tt.expect {
-			t.Errorf("parseCronInterval(%q) = %v, want %v", tt.cron, got, tt.expect)
-		}
-	}
-}
+// TestParseCronInterval 已随 §59.712 废除〔parseCronInterval 方言删除——
+// 调度改 robfig 完整语义·next 计算锚见 engine_audit67_test.go
+// TestParseCronScheduleNext〕。
 
 // TestClearSeen §59.33: 清 seen 重推语义（指定清 / 全清 / is_fake_hash 排除）。
 func TestClearSeen(t *testing.T) {

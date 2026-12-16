@@ -619,7 +619,8 @@
     "failReason": "失败原因：{reason}",
     "firstFailAt": "首败：{time}",
     "pausedLabel": "已暂停",
-    "pausedHint": "订阅已暂停——轮次与失败统计暂停记录"
+    "pausedHint": "订阅已暂停——轮次与失败统计暂停记录",
+    "freeState": "免费"
   },
   "seeding": {
     "activeTorrents": "活跃种子",

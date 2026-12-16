@@ -146,18 +146,32 @@ func TestRSSOpsAudit_V03(t *testing.T) {
 	}
 }
 
-// V-04：cron 写入口校验——非法形态拒绝（engine 静默回退默认 5m 的
-// 脚枪堵死）。create 路径（site 前置校验通过后到 cron 门）。
+// V-04：cron 写入口校验——§59.712 后语义=格式错误拒绝（robfig 5 域
+// 完整语义·定点/范围/列表全放行——严格按配置执行）。
+// TestRSSCreateCronGate_V04 §59.659 V-04 → §59.712 语义翻转：
+// 定点形态「0 3 * * *」从拒〔方言限制〕→放〔robfig 完整 5 域语义·
+// 严格按配置执行〕；格式错误〔缺域/越界〕仍 400 拒。
 func TestRSSCreateCronGate_V04(t *testing.T) {
 	h, db, _ := newRSSAudit67Env(t)
 	db.Create(&model.Site{Name: "s67", Domain: "s67.example.com"})
 
+	// ① 合法定点 cron——放行〔§59.712 翻转·每日 3 点真跑〕
 	w := httptest.NewRecorder()
-	body := `{"name":"cron-bad","urls":["https://example.com/rss"],"siteName":"s67","cron":"0 3 * * *"}`
+	body := `{"name":"cron-ok","urls":["https://example.com/rss"],"siteName":"s67","cron":"0 3 * * *"}`
 	r := httptest.NewRequest(http.MethodPost, "/api/v1/rss/subscriptions", strings.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
 	h.handleCreate(w, r)
-	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "抓取周期格式不合法") {
-		t.Errorf("V-04: 非法 cron 应 400，实 %d: %s", w.Code, w.Body.String())
+	if w.Code != http.StatusOK {
+		t.Errorf("§59.712: 定点 cron 应放行，实 %d: %s", w.Code, w.Body.String())
+	}
+
+	// ② 格式错误〔4 域缺月〕——仍 400 拒
+	w2 := httptest.NewRecorder()
+	body2 := `{"name":"cron-bad","urls":["https://example.com/rss"],"siteName":"s67","cron":"0 3 * *"}`
+	r2 := httptest.NewRequest(http.MethodPost, "/api/v1/rss/subscriptions", strings.NewReader(body2))
+	r2.Header.Set("Content-Type", "application/json")
+	h.handleCreate(w2, r2)
+	if w2.Code != http.StatusBadRequest || !strings.Contains(w2.Body.String(), "抓取周期格式不合法") {
+		t.Errorf("V-04: 非法 cron 应 400，实 %d: %s", w2.Code, w2.Body.String())
 	}
 }

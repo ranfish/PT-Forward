@@ -306,7 +306,16 @@
             :pagination="false"
             row-key="title"
             size="small"
-          />
+          >
+            <template #bodyCell="{ column, record }">
+              <template v-if="column.key === 'free_state'">
+                <a-tooltip v-if="record.freeSource" :title="freeSourceTip(record.freeSource)">
+                  <a-tag :color="freeStateColor(record.freeState)">{{ freeStateText(record.freeState) }}</a-tag>
+                </a-tooltip>
+                <a-tag v-else :color="freeStateColor(record.freeState)">{{ freeStateText(record.freeState) }}</a-tag>
+              </template>
+            </template>
+          </a-table>
         </a-tab-pane>
         <a-tab-pane key="history" :tab="t('subscription.fetchHistory')">
           <a-table
@@ -562,6 +571,7 @@ const rulesSaving = ref(false)
 const dryrunColumns = [
   { title: t('subscription.title'), dataIndex: 'title', key: 'title', ellipsis: true },
   { title: t('common.size'), dataIndex: 'size', key: 'size', width: 100 },
+  { title: t('subscription.freeState'), key: 'free_state', width: 100 },
   { title: t('subscription.matched'), dataIndex: 'matched', key: 'matched', width: 80 },
   { title: t('subscription.reason'), dataIndex: 'reason', key: 'reason' },
 ]
@@ -761,6 +771,8 @@ const reasonLabels: Record<string, string> = {
   accept_rule_error: '接受规则匹配异常',
   global_filter_error: '全局过滤异常',
   matched: '已匹配',
+  not_free: '非免费（订阅限定免费）',
+  hr_skip: 'HR 种（站点策略跳过）',
   rejected: '未匹配',
   skipped: '已跳过',
   seen: '已存在',
@@ -781,6 +793,28 @@ function dryrunReason(torrent: Record<string, unknown>): string {
   return reasonLabels[status] || status || '-'
 }
 
+// §59.712: 试运行免费三态〔free/not_free/unknown〕+来源 tooltip
+function freeStateColor(state: string): string {
+  const colors: Record<string, string> = { free: 'green', not_free: 'default', unknown: 'orange' }
+  return colors[state] || 'default'
+}
+
+function freeStateText(state: string): string {
+  const texts: Record<string, string> = { free: '免费', not_free: '不免费', unknown: '未知' }
+  return texts[state] || state || '未知'
+}
+
+function freeSourceTip(source: string): string {
+  const tips: Record<string, string> = {
+    feed: '来源：RSS feed 自带优惠标记',
+    cached: '来源：历史抓取缓存',
+    probed: '来源：试运行实时探测（详情页）',
+    probe_failed: '来源：探测失败——免费态未确认',
+    unprobed: '来源：超出试运行探测上限（前 10 颗）',
+  }
+  return tips[source] || ''
+}
+
 async function runDryrun() {
   dryrunLoading.value = true
   try {
@@ -790,6 +824,8 @@ async function runDryrun() {
     dryrunResults.value = torrents.map((torrent: Record<string, unknown>) => ({
       title: torrent.title || torrent.name || '-',
       size: torrent.size ? formatBytes(Number(torrent.size)) : '-',
+      freeState: (torrent.free_state as string) || 'unknown',
+      freeSource: (torrent.free_source as string) || '',
       matched: torrent.status === 'matched' ? t('common.yes') : t('common.no'),
       reason: dryrunReason(torrent),
     }))
