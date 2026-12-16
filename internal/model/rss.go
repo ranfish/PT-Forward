@@ -123,14 +123,20 @@ type RSSSubscription struct {
 	RegexStr       string `json:"regex_str" gorm:"size:256"`
 	ReplaceStr     string `json:"replace_str" gorm:"size:256"`
 
-	AutoTransfer       bool   `json:"auto_transfer" gorm:"column:auto_transfer;default:false"`
-	TransferClientUIDs []uint `json:"transfer_client_uids" gorm:"column:transfer_client_uids;type:json;serializer:json"`
+	// §59.715 弃用〔自动化卡片删除〕：自动发布归发布管理〔§59.630〕·
+	// 推送通知后续开发·自动转移归下载器配置〔ClientConfig.TransferTargetUID
+	// ——下载器配置的转移目标保留不动〕。三环境零配置·DB 列保留兼容存量·
+	// 引擎链代码保留〔fetchOnce 塞 PushedEvent 两处不动——字段零值自然静默〕。
+	AutoTransfer       bool   `json:"-" gorm:"column:auto_transfer;default:false"`                      // Deprecated: §59.715
+	TransferClientUIDs []uint `json:"-" gorm:"column:transfer_client_uids;type:json;serializer:json"` // Deprecated: §59.715
 
-	PublishEnabled bool     `json:"publish_enabled" gorm:"default:false"`
-	PublishTargets []string `json:"publish_targets" gorm:"type:json;serializer:json"`
+	// §59.715 弃用〔自动化卡片删除·同 AutoTransfer 批〕
+	PublishEnabled bool     `json:"-" gorm:"default:false"`                         // Deprecated: §59.715
+	PublishTargets []string `json:"-" gorm:"type:json;serializer:json"`            // Deprecated: §59.715
 
-	PushNotify bool   `json:"push_notify" gorm:"default:false"`
-	NotifyID   string `json:"notify_id" gorm:"size:50"`
+	// §59.715 弃用〔推送通知后续开发——卡片删除同批〕
+	PushNotify bool   `json:"-" gorm:"default:false"`     // Deprecated: §59.715
+	NotifyID   string `json:"-" gorm:"size:50"`           // Deprecated: §59.715
 
 	FreeWaitEnabled    bool `json:"free_wait_enabled" gorm:"default:false"`
 	FreeWaitMaxWaitSec int  `json:"free_wait_max_wait_sec" gorm:"default:7200"`

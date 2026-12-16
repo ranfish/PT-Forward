@@ -153,37 +153,7 @@
           </a-col>
         </a-row>
 
-        <a-divider>{{ t('subscription.automation') }}</a-divider>
-        <a-row :gutter="16">
-          <a-col :span="8">
-            <a-form-item :label="t('subscription.enableAutoPublish')" name="publishEnabled">
-              <a-switch v-model:checked="form.publishEnabled" />
-            </a-form-item>
-          </a-col>
-          <a-col :span="8">
-            <a-form-item :label="t('subscription.pushNotifyLabel')" name="pushNotify">
-              <a-switch v-model:checked="form.pushNotify" />
-            </a-form-item>
-          </a-col>
-          <a-col :span="8">
-            <a-form-item :label="t('subscription.autoReseedLabel')" name="autoReseed">
-              <a-switch v-model:checked="form.autoReseed" />
-            </a-form-item>
-          </a-col>
-        </a-row>
-        <a-form-item v-if="form.publishEnabled" :label="t('subscription.publishTargets')">
-          <a-select v-model:value="form.publishTargets" mode="multiple" :placeholder="t('subscription.publishTargetsPlaceholder')" :loading="sitesLoading">
-            <a-select-option v-for="s in sites" :key="s.name" :value="s.name">{{ s.name }}</a-select-option>
-          </a-select>
-        </a-form-item>
-        <a-form-item v-if="form.pushNotify" :label="t('subscription.notifyChannel')">
-          <a-input v-model:value="form.notifyId" :placeholder="t('subscription.notifyChannelPlaceholder')" />
-        </a-form-item>
-        <a-form-item v-if="form.autoReseed" :label="t('subscription.reseedClientIds')">
-          <a-select v-model:value="form.transferClientIds" mode="multiple" :placeholder="t('subscription.reseedClientIdsPlaceholder')" :loading="downloadersLoading">
-            <a-select-option v-for="d in downloaders" :key="d.id" :value="d.id">{{ d.name }}</a-select-option>
-          </a-select>
-        </a-form-item>
+        <!-- §59.715: 自动化段已删——发布管理/下载器配置承载·通知后续开发〔详情页同批〕 -->
       </a-form>
     </a-modal>
   </div>
@@ -220,9 +190,6 @@ interface SubscriptionItem {
   officialOnly: boolean
   uploadLimitKb: number
   downloadLimitKb: number
-  publishEnabled: boolean
-  pushNotify: boolean
-  autoReseed: boolean
 }
 
 const { t } = useI18n()
@@ -281,12 +248,6 @@ const form = reactive({
   officialOnly: false,
   uploadLimitKb: 0,
   downloadLimitKb: 0,
-  publishEnabled: false,
-  pushNotify: false,
-  autoReseed: false,
-  notifyId: '',
-  publishTargets: [] as string[],
-  transferClientIds: [] as number[],
   enabled: true,
 })
 
@@ -349,12 +310,6 @@ function openModal(record?: SubscriptionItem) {
       officialOnly: record.officialOnly || false,
       uploadLimitKb: record.uploadLimitKb || 0,
       downloadLimitKb: record.downloadLimitKb || 0,
-      publishEnabled: record.publishEnabled || false,
-      pushNotify: record.pushNotify || false,
-      autoReseed: record.autoReseed || false,
-      notifyId: record.notifyId || '',
-      publishTargets: record.publishTargets || [],
-      transferClientIds: record.transferClientIds || [],
       enabled: record.enabled ?? true,
     })
   } else {
@@ -364,8 +319,7 @@ function openModal(record?: SubscriptionItem) {
       tags: [], scrapeFree: false, scrapeHr: false,
       publishedWithinDays: 3, officialOnly: false,
       uploadLimitKb: 0, downloadLimitKb: 0,
-      publishEnabled: false, pushNotify: false, autoReseed: false,
-      notifyId: '', publishTargets: [], transferClientIds: [], enabled: true,
+      enabled: true,
     })
   }
   modalVisible.value = true

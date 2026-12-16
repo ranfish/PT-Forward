@@ -48,14 +48,7 @@ type createRSSRequest struct {
 	ScrapeFree bool `json:"scrapeFree"`
 	ScrapeHR   bool `json:"scrapeHr"`
 
-	PushNotify bool   `json:"pushNotify"`
-	NotifyID   string `json:"notifyId,omitempty"`
-
-	PublishEnabled bool     `json:"publishEnabled"`
-	PublishTargets []string `json:"publishTargets,omitempty"`
-
-	AutoTransfer       bool   `json:"autoTransfer"`
-	TransferClientUIDs []uint `json:"transferClientIds,omitempty"`
+	// §59.715: 六自动化字段已删〔发布管理/下载器配置承载·通知后续开发〕
 
 	SkipSameSize          bool `json:"skipSameSize"`
 	SkipSameSizeWindowMin int  `json:"skipSameSizeWindowMin"`
@@ -119,14 +112,7 @@ type updateRSSRequest struct {
 	PublishedWithinDays *int  `json:"publishedWithinDays,omitempty"`
 	OfficialOnly        *bool `json:"officialOnly,omitempty"`
 
-	PushNotify *bool   `json:"pushNotify,omitempty"`
-	NotifyID   *string `json:"notifyId,omitempty"`
-
-	PublishEnabled *bool     `json:"publishEnabled,omitempty"`
-	PublishTargets *[]string `json:"publishTargets,omitempty"`
-
-	AutoTransfer       *bool   `json:"autoTransfer,omitempty"`
-	TransferClientUIDs *[]uint `json:"transferClientIds,omitempty"`
+	// §59.715: 六自动化更新指针已删〔发布管理/下载器配置承载〕
 
 	SkipSameSize          *bool `json:"skipSameSize,omitempty"`
 	SkipSameSizeWindowMin *int  `json:"skipSameSizeWindowMin,omitempty"`
@@ -184,14 +170,7 @@ type rssResponse struct {
 	ScrapeFree bool `json:"scrapeFree"`
 	ScrapeHR   bool `json:"scrapeHr"`
 
-	PushNotify bool   `json:"pushNotify"`
-	NotifyID   string `json:"notifyId,omitempty"`
-
-	PublishEnabled bool     `json:"publishEnabled"`
-	PublishTargets []string `json:"publishTargets,omitempty"`
-
-	AutoTransfer       bool   `json:"autoTransfer"`
-	TransferClientUIDs []uint `json:"transferClientIds,omitempty"`
+	// §59.715: 六自动化响应字段已删〔发布管理/下载器配置承载〕
 
 	SkipSameSize    bool `json:"skipSameSize"`
 	AddCountPerHour int  `json:"addCountPerHour"`
@@ -280,15 +259,6 @@ func (h *RSSHandler) toResponse(s *model.RSSSubscription) rssResponse {
 		// §59.713: 时效门+官种门
 		PublishedWithinDays: s.PublishedWithinDays,
 		OfficialOnly:        s.OfficialOnly,
-
-		PushNotify: s.PushNotify,
-		NotifyID:   s.NotifyID,
-
-		PublishEnabled: s.PublishEnabled,
-		PublishTargets: s.PublishTargets,
-
-		AutoTransfer:       s.AutoTransfer,
-		TransferClientUIDs: s.TransferClientUIDs,
 
 		SkipSameSize:    s.SkipSameSize,
 		AddCountPerHour: s.AddCountPerHour,
@@ -574,15 +544,6 @@ func (h *RSSHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 		PublishedWithinDays: req.PublishedWithinDays,
 		OfficialOnly:        req.OfficialOnly,
 
-		PushNotify: req.PushNotify,
-		NotifyID:   req.NotifyID,
-
-		PublishEnabled: req.PublishEnabled,
-		PublishTargets: req.PublishTargets,
-
-		AutoTransfer:       req.AutoTransfer,
-		TransferClientUIDs: req.TransferClientUIDs,
-
 		SkipSameSize:          req.SkipSameSize,
 		SkipSameSizeWindowMin: req.SkipSameSizeWindowMin,
 		SkipSameSizeStrict:    req.SkipSameSizeStrict,
@@ -749,24 +710,6 @@ func (h *RSSHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.OfficialOnly != nil {
 		sub.OfficialOnly = *req.OfficialOnly
-	}
-	if req.PushNotify != nil {
-		sub.PushNotify = *req.PushNotify
-	}
-	if req.NotifyID != nil {
-		sub.NotifyID = *req.NotifyID
-	}
-	if req.PublishEnabled != nil {
-		sub.PublishEnabled = *req.PublishEnabled
-	}
-	if req.PublishTargets != nil {
-		sub.PublishTargets = *req.PublishTargets
-	}
-	if req.AutoTransfer != nil {
-		sub.AutoTransfer = *req.AutoTransfer
-	}
-	if req.TransferClientUIDs != nil {
-		sub.TransferClientUIDs = *req.TransferClientUIDs
 	}
 	if req.SkipSameSize != nil {
 		sub.SkipSameSize = *req.SkipSameSize

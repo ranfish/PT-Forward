@@ -103,51 +103,11 @@
               </a-col>
             </a-row>
 
-            <a-divider>{{ t('subscription.automation') }}</a-divider>
-            <a-row :gutter="16">
-              <a-col :span="8">
-                <a-form-item :label="t('subscription.enableAutoPublish')">
-                  <a-switch v-model:checked="configForm.publishEnabled" />
-                </a-form-item>
-              </a-col>
-              <a-col :span="8">
-                <a-form-item :label="t('subscription.pushNotifyLabel')">
-                  <a-switch v-model:checked="configForm.pushNotify" />
-                </a-form-item>
-              </a-col>
-              <a-col :span="8">
-                <a-form-item :label="t('subscription.autoReseedLabel')">
-                  <a-switch v-model:checked="configForm.autoTransfer" />
-                </a-form-item>
-              </a-col>
-            </a-row>
-            <a-row v-if="configForm.pushNotify" :gutter="16">
-              <a-col :span="12">
-                <a-form-item :label="t('subscription.notifyChannel')">
-                  <a-select v-model:value="configForm.notifyId" allow-clear :placeholder="t('subscription.selectNotifyChannel')" :loading="notifyChannelsLoading">
-                    <a-select-option v-for="ch in notifyChannels" :key="String(ch.id)" :value="String(ch.id)">{{ ch.name }}（{{ ch.type }}）</a-select-option>
-                  </a-select>
-                </a-form-item>
-              </a-col>
-            </a-row>
-            <a-row v-if="configForm.publishEnabled" :gutter="16">
-              <a-col :span="12">
-                <a-form-item :label="t('subscription.publishTargets')">
-                  <a-select v-model:value="configForm.publishTargets" mode="multiple" :placeholder="t('subscription.selectPublishTargets')" :loading="sitesLoading" style="width: 100%">
-                    <a-select-option v-for="s in targetSites" :key="s.domain" :value="s.domain">{{ s.name }}</a-select-option>
-                  </a-select>
-                </a-form-item>
-              </a-col>
-            </a-row>
-            <a-row v-if="configForm.autoTransfer" :gutter="16">
-              <a-col :span="12">
-                <a-form-item :label="t('subscription.reseedClients')">
-                  <a-select v-model:value="configForm.transferClientIds" mode="multiple" :placeholder="t('subscription.selectReseedClients')" :loading="downloadersLoading" style="width: 100%">
-                    <a-select-option v-for="d in downloaders" :key="d.id" :value="d.id">{{ d.name }}（{{ d.type }}）</a-select-option>
-                  </a-select>
-                </a-form-item>
-              </a-col>
-            </a-row>
+            <!-- §59.715: 自动化卡片已删——启用自动发布归发布管理〔§59.630 任务〕·
+                 推送通知后续开发·自动转移归下载器配置〔TransferTargetUID〕
+                 〔publish_enabled/push_notify 零引擎消费死配置·auto_transfer 引擎
+                 链保留但三环境零配置·model 列保留 DB 兼容〕 -->
+
             <!-- §59.714: 生命周期管理卡片已删——生命周期归下载规则 /rules（§59.631 0f 绑定方挂账后续按需·
                  三 lifecycle 字段引擎零消费〔死配置〕·model 列保留 DB 兼容 -->
 
@@ -422,10 +382,8 @@ import { durationStoreValue, durationDisplayValue, smartDurationUnit } from '@/u
 import type { DurationUnit } from '@/utils/duration'
 import { formatBytes, formatTime } from '@/utils/format'
 import { downloadersApi } from '@/api/downloaders'
-import { notificationsApi } from '@/api/notifications'
-import { sitesApi } from '@/api/sites'
 import { useEnumLabels } from '@/utils/enumLabels'
-import type { RSSSubscription, ClientConfig, RuleCondition, NotificationChannel, Site } from '@/api/types'
+import type { RSSSubscription, ClientConfig, RuleCondition } from '@/api/types'
 
 interface RuleCond {
   key: string
@@ -501,10 +459,7 @@ watch(activeTab, (v) => {
 })
 const downloaders = ref<Partial<ClientConfig>[]>([])
 const downloadersLoading = ref(false)
-const notifyChannels = ref<NotificationChannel[]>([])
-const notifyChannelsLoading = ref(false)
-const targetSites = ref<Partial<Site>[]>([])
-const sitesLoading = ref(false)
+// §59.715: notifyChannels/targetSites/sitesLoading refs 已随自动化卡片删除
 
 const configForm = reactive({
   name: '',
@@ -522,12 +477,6 @@ const configForm = reactive({
   publishedWithinDays: 3,
   officialOnly: false,
   scrapeHr: false,
-  publishEnabled: false,
-  pushNotify: false,
-  autoTransfer: false,
-  notifyId: '',
-  publishTargets: [] as string[],
-  transferClientIds: [] as number[],
   skipSameSize: false,
   skipSameSizeWindowMin: 30,
   skipSameSizeStrict: false,
@@ -591,30 +540,8 @@ async function fetchDownloaders() {
   }
 }
 
-async function fetchNotifyChannels() {
-  notifyChannelsLoading.value = true
-  try {
-    const resp = await notificationsApi.list()
-    const data = resp.data.data
-    notifyChannels.value = data?.items ?? []
-  } catch {
-    notifyChannels.value = []
-  } finally {
-    notifyChannelsLoading.value = false
-  }
-}
-
-async function fetchTargetSites() {
-  sitesLoading.value = true
-  try {
-    const resp = await sitesApi.list(1, 200)
-    targetSites.value = resp.data?.data?.items || []
-  } catch {
-    targetSites.value = []
-  } finally {
-    sitesLoading.value = false
-  }
-}
+// §59.715: fetchNotifyChannels/fetchTargetSites 已随自动化卡片删除
+// 〔notifyChannels/targetSites/sitesLoading/notificationsApi/sitesApi 连带清〕
 
 async function fetchSubscription() {
   loading.value = true
@@ -637,12 +564,6 @@ async function fetchSubscription() {
       publishedWithinDays: subscription.value.publishedWithinDays ?? 3,
       officialOnly: subscription.value.officialOnly || false,
       scrapeHr: subscription.value.scrapeHr || false,
-      publishEnabled: subscription.value.publishEnabled || false,
-      pushNotify: subscription.value.pushNotify || false,
-      autoTransfer: subscription.value.autoTransfer || false,
-      notifyId: subscription.value.notifyId || '',
-      publishTargets: subscription.value.publishTargets || [],
-      transferClientIds: subscription.value.transferClientIds || [],
       skipSameSize: subscription.value.skipSameSize || false,
       skipSameSizeWindowMin: subscription.value.skipSameSizeWindowMin || 30,
       skipSameSizeStrict: subscription.value.skipSameSizeStrict || false,
@@ -725,12 +646,6 @@ async function saveConfig() {
       publishedWithinDays: configForm.publishedWithinDays,
       officialOnly: configForm.officialOnly,
       scrapeHr: configForm.scrapeHr,
-      publishEnabled: configForm.publishEnabled,
-      pushNotify: configForm.pushNotify,
-      autoTransfer: configForm.autoTransfer,
-      notifyId: configForm.notifyId,
-      publishTargets: configForm.publishTargets,
-      transferClientIds: configForm.transferClientIds,
       skipSameSize: configForm.skipSameSize,
       skipSameSizeWindowMin: configForm.skipSameSizeWindowMin,
       skipSameSizeStrict: configForm.skipSameSizeStrict,
@@ -891,7 +806,5 @@ onMounted(() => {
   fetchSubscription()
   fetchHistory()
   fetchDownloaders()
-  fetchNotifyChannels()
-  fetchTargetSites()
 })
 </script>

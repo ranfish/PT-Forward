@@ -374,12 +374,7 @@ export interface RSSSubscription {
   // §59.713: 时效门〔站点发布时效天数·0=关〕+官种门
   publishedWithinDays: number
   officialOnly: boolean
-  pushNotify: boolean
-  notifyId?: string
-  publishEnabled: boolean
-  publishTargets?: string[]
-  autoTransfer: boolean
-  transferClientIds?: number[]
+  // §59.715: 六自动化字段已删——发布管理/下载器配置承载·通知后续开发
   skipSameSize: boolean
   skipSameSizeWindowMin: number
   skipSameSizeStrict: boolean
