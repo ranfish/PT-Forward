@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # PT-Forward 打 tag 发布：触发 CI 构建 Docker 镜像（GHCR + Docker Hub）+ GitHub Release 二进制（OTA 用）
-# 前置条件：改动已 commit（push 由本脚本完成）；AGENTS.md 版本行已同步为本 tag
+# 前置条件：改动已 commit（push 由本脚本完成）；docs/当前任务焦点.md 版本行已同步为本 tag
 # 用法：bash .claude/skills/ptf-deploy/scripts/release-tag.sh v0.0.XXX
 #
 # §59.542 追记七 推送顺序铁律（v0.0.1525 固化）：tag 先推、main 自动补推。
@@ -31,24 +31,27 @@ if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   exit 1
 fi
 
-# §59.318 二轮回归定案：AGENTS 版本行【前置强校验】。
+# §59.318 二轮回归定案：版本行【前置强校验】。
 # 历史七次滞后同型（v0.0.631/642/670/830/835/1084/1087）——§59.166 曾加后置
 # sed 自动同步，但版本行格式漂移（"（已发布"→"（29 已部署；"）致模式静默失配
 # 从未生效；且打 tag 后补 commit 造成 tag 指向滞后态。根治：打 tag 前版本行
 # 必须已等于 tag（版本行含任务焦点叙述，只能人工更新——脚本只做门禁）。
-if [ -f AGENTS.md ]; then
+# §AGENTS 治理（2026-12-16）：版本行已迁至 docs/当前任务焦点.md；AGENTS.md 仅兜底。
+STATE_FILE="docs/当前任务焦点.md"
+AGENTS_VER=""
+if [ -f "$STATE_FILE" ]; then
+  AGENTS_VER=$(grep -oP '^(?:\*\*版本\*\*：|版本：)?\Kv[0-9]+\.[0-9]+\.[0-9]+' "$STATE_FILE" 2>/dev/null | head -1 || true)
+fi
+if [ -z "$AGENTS_VER" ] && [ -f AGENTS.md ]; then
   AGENTS_VER=$(grep -oP '^\*\*版本\*\*：\Kv[0-9]+\.[0-9]+\.[0-9]+' AGENTS.md 2>/dev/null | head -1 || true)
-  if [ -z "$AGENTS_VER" ]; then
-    echo "❌ AGENTS.md 未找到版本行（**版本**：vX.Y.Z...）——格式漂移？先修版本行" >&2
-    exit 1
-  fi
-  if [ "$AGENTS_VER" != "$TAG" ]; then
-    echo "❌ AGENTS.md 版本行($AGENTS_VER) ≠ 将打的 tag($TAG)" >&2
-    echo "   先更新版本行（含任务焦点叙述）并 commit，再打 tag" >&2
-    exit 1
-  fi
-else
-  echo "❌ 未找到 AGENTS.md（应在仓库根目录）" >&2
+fi
+if [ -z "$AGENTS_VER" ]; then
+  echo "❌ 未找到版本行（$STATE_FILE 首列 vX.Y.Z，或 AGENTS.md **版本**：vX.Y.Z）——格式漂移？先修版本行" >&2
+  exit 1
+fi
+if [ "$AGENTS_VER" != "$TAG" ]; then
+  echo "❌ 版本行($AGENTS_VER) ≠ 将打的 tag($TAG)" >&2
+  echo "   先更新 $STATE_FILE 版本行（含任务焦点叙述）并 commit，再打 tag" >&2
   exit 1
 fi
 

@@ -67,6 +67,9 @@ jobs:
       - name: Download Go modules
         run: go mod download
 
+      - name: AGENTS.md budget
+        run: bash scripts/check-agents-size.sh
+
       - name: Vet
         run: go vet ./internal/... ./cmd/pt-forward/...
 

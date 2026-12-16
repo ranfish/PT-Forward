@@ -4,6 +4,10 @@
 # (b) 暂存文件 >50MB（仓库最大合法文件 bin/pt-forward ~34MB）
 # §仓库安全-1 第三刀: gitleaks 内容级扫描（passkey/密钥/会话 cookie 形态）
 set -e
+
+# ── AGENTS.md 上下文预算门（始终注入·防回涨）──
+bash "$(git rev-parse --show-toplevel)/scripts/check-agents-size.sh"
+
 LIST=$(git diff --cached --name-only --diff-filter=ACMR)
 [ -z "$LIST" ] && exit 0
 
