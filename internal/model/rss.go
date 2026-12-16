@@ -170,9 +170,12 @@ type RSSSubscription struct {
 	PauseReason        string     `json:"pause_reason" gorm:"size:50"`
 	PausedAt           *time.Time `json:"paused_at"`
 
-	LifecyclePauseSeeders    int `json:"lifecycle_pause_seeders" gorm:"default:0"`
-	LifecycleDeleteSeeders   int `json:"lifecycle_delete_seeders" gorm:"default:0"`
-	LifecycleDeleteSeedHours int `json:"lifecycle_delete_seed_hours" gorm:"default:0"`
+	// §59.714 弃用〔生命周期归下载规则 /rules——§59.631 0f RSS 绑定方挂账
+	// 后续按需〕：三字段引擎零消费〔死配置〕——DB 列保留兼容存量·API 面
+	// 不再暴露〔json:"-"〕·UI 卡片已删。
+	LifecyclePauseSeeders    int `json:"-" gorm:"default:0"` // Deprecated: §59.714
+	LifecycleDeleteSeeders   int `json:"-" gorm:"default:0"` // Deprecated: §59.714
+	LifecycleDeleteSeedHours int `json:"-" gorm:"default:0"` // Deprecated: §59.714
 }
 
 func (RSSSubscription) TableName() string { return "rss_subscriptions" }

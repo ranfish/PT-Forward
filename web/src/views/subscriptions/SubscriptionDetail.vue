@@ -148,26 +148,8 @@
                 </a-form-item>
               </a-col>
             </a-row>
-            <a-divider>{{ t('subscription.lifecycleManagement') }}</a-divider>
-            <a-row :gutter="16">
-              <a-col :span="8">
-                <a-form-item :label="t('subscription.lifecyclePauseSeeders')">
-                  <a-input-number v-model:value="configForm.lifecyclePauseSeeders" :min="0" style="width: 100%" />
-                  <div style="font-size: 11px; color: #999; margin-top: 2px">{{ t('subscription.lifecyclePauseSeedersHint') }}</div>
-                </a-form-item>
-              </a-col>
-              <a-col :span="8">
-                <a-form-item :label="t('subscription.lifecycleDeleteSeeders')">
-                  <a-input-number v-model:value="configForm.lifecycleDeleteSeeders" :min="0" style="width: 100%" />
-                  <div style="font-size: 11px; color: #999; margin-top: 2px">{{ t('subscription.lifecycleDeleteSeedersHint') }}</div>
-                </a-form-item>
-              </a-col>
-              <a-col :span="8">
-                <a-form-item :label="t('subscription.lifecycleDeleteSeedHours')">
-                  <DurationInput v-model:display="lcdsHoursDisplay" v-model:unit="lcdsHoursUnit" :min="0" />
-                </a-form-item>
-              </a-col>
-            </a-row>
+            <!-- §59.714: 生命周期管理卡片已删——生命周期归下载规则 /rules（§59.631 0f 绑定方挂账后续按需·
+                 三 lifecycle 字段引擎零消费〔死配置〕·model 列保留 DB 兼容 -->
 
             <a-collapse :bordered="false" style="margin-bottom: 24px">
               <a-collapse-panel key="advanced" :header="t('common.advancedOptions')">
@@ -546,9 +528,6 @@ const configForm = reactive({
   notifyId: '',
   publishTargets: [] as string[],
   transferClientIds: [] as number[],
-  lifecyclePauseSeeders: 0,
-  lifecycleDeleteSeeders: 0,
-  lifecycleDeleteSeedHours: 0,
   skipSameSize: false,
   skipSameSizeWindowMin: 30,
   skipSameSizeStrict: false,
@@ -572,12 +551,11 @@ const configForm = reactive({
   diskGuardThreshold: 1,
 })
 
-// §59.596 刀2: 订阅页 4 时长字段智能回显（「数值+单位」UI 原子·底层单位不动·
+// §59.596 刀2: 订阅页时长字段智能回显（「数值+单位」UI 原子·底层单位不动·
 // 加载 smartDurationField 换算显示·保存 durationStoreValue 换算回写底层）。
 // 初始值=configForm 默认值的智能换算（回归审核 P1 修正：防 fetchSubscription
 // 失败 catch 时 display 与底层失联→保存把默认 7200/600/30 清零覆盖）。
-const lcdsHoursDisplay = ref(0)
-const lcdsHoursUnit = ref<DurationUnit>('minutes')
+// §59.714: lcds 时长 refs 已随生命周期卡片删除。
 const fwMaxDisplay = ref(2)
 const fwMaxUnit = ref<DurationUnit>('hours')
 const fwRecheckDisplay = ref(10)
@@ -665,9 +643,6 @@ async function fetchSubscription() {
       notifyId: subscription.value.notifyId || '',
       publishTargets: subscription.value.publishTargets || [],
       transferClientIds: subscription.value.transferClientIds || [],
-      lifecyclePauseSeeders: subscription.value.lifecyclePauseSeeders || 0,
-      lifecycleDeleteSeeders: subscription.value.lifecycleDeleteSeeders || 0,
-      lifecycleDeleteSeedHours: subscription.value.lifecycleDeleteSeedHours || 0,
       skipSameSize: subscription.value.skipSameSize || false,
       skipSameSizeWindowMin: subscription.value.skipSameSizeWindowMin || 30,
       skipSameSizeStrict: subscription.value.skipSameSizeStrict || false,
@@ -692,9 +667,6 @@ async function fetchSubscription() {
     })
     // §59.596 刀2: 智能回显同步（底层→显示）
     {
-      const h = subscription.value.lifecycleDeleteSeedHours || 0
-      lcdsHoursUnit.value = smartDurationUnit(h * 3600)
-      lcdsHoursDisplay.value = durationDisplayValue(h, lcdsHoursUnit.value, 3600)
       const mx = subscription.value.freeWaitMaxWaitSec || 7200
       fwMaxUnit.value = smartDurationUnit(mx)
       fwMaxDisplay.value = durationDisplayValue(mx, fwMaxUnit.value, 1)
@@ -759,9 +731,6 @@ async function saveConfig() {
       notifyId: configForm.notifyId,
       publishTargets: configForm.publishTargets,
       transferClientIds: configForm.transferClientIds,
-      lifecyclePauseSeeders: configForm.lifecyclePauseSeeders,
-      lifecycleDeleteSeeders: configForm.lifecycleDeleteSeeders,
-      lifecycleDeleteSeedHours: durationStoreValue(lcdsHoursDisplay.value, lcdsHoursUnit.value, 3600), // §59.596 刀2: 显示值换算落底层小时
       skipSameSize: configForm.skipSameSize,
       skipSameSizeWindowMin: configForm.skipSameSizeWindowMin,
       skipSameSizeStrict: configForm.skipSameSizeStrict,

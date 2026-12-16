@@ -403,9 +403,7 @@ export interface RSSSubscription {
   diskGuardEnabled: boolean
   diskGuardThreshold: number
   minScore: number
-  lifecyclePauseSeeders: number
-  lifecycleDeleteSeeders: number
-  lifecycleDeleteSeedHours: number
+  // §59.714: 三 lifecycle 字段已删——生命周期归下载规则 /rules〔§59.631〕
   paused: boolean
   pauseReason: string
   pausedAt?: string | null

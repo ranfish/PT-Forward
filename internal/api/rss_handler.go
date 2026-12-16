@@ -89,9 +89,7 @@ type createRSSRequest struct {
 	DiskGuardEnabled   bool    `json:"diskGuardEnabled"`
 	DiskGuardThreshold float64 `json:"diskGuardThreshold"`
 
-	LifecyclePauseSeeders    int `json:"lifecyclePauseSeeders"`
-	LifecycleDeleteSeeders   int `json:"lifecycleDeleteSeeders"`
-	LifecycleDeleteSeedHours int `json:"lifecycleDeleteSeedHours"`
+	// §59.714: 三 lifecycle 字段已删——生命周期归下载规则 /rules〔§59.631〕
 
 	Conditions []model.RuleCondition `json:"conditions,omitempty"`
 }
@@ -158,9 +156,7 @@ type updateRSSRequest struct {
 	DiskGuardEnabled   *bool    `json:"diskGuardEnabled,omitempty"`
 	DiskGuardThreshold *float64 `json:"diskGuardThreshold,omitempty"`
 
-	LifecyclePauseSeeders    *int `json:"lifecyclePauseSeeders,omitempty"`
-	LifecycleDeleteSeeders   *int `json:"lifecycleDeleteSeeders,omitempty"`
-	LifecycleDeleteSeedHours *int `json:"lifecycleDeleteSeedHours,omitempty"`
+	// §59.714: 三 lifecycle 更新指针已删——生命周期归下载规则 /rules
 }
 
 type rssResponse struct {
@@ -233,9 +229,7 @@ type rssResponse struct {
 	PauseReason        string     `json:"pauseReason"`
 	PausedAt           *time.Time `json:"pausedAt"`
 
-	LifecyclePauseSeeders    int `json:"lifecyclePauseSeeders"`
-	LifecycleDeleteSeeders   int `json:"lifecycleDeleteSeeders"`
-	LifecycleDeleteSeedHours int `json:"lifecycleDeleteSeedHours"`
+	// §59.714: 三 lifecycle 响应字段已删——生命周期归下载规则 /rules〔§59.631〕
 
 	Conditions []model.RuleCondition `json:"conditions,omitempty"`
 
@@ -327,10 +321,6 @@ func (h *RSSHandler) toResponse(s *model.RSSSubscription) rssResponse {
 		Paused:             s.Paused,
 		PauseReason:        s.PauseReason,
 		PausedAt:           s.PausedAt,
-
-		LifecyclePauseSeeders:    s.LifecyclePauseSeeders,
-		LifecycleDeleteSeeders:   s.LifecycleDeleteSeeders,
-		LifecycleDeleteSeedHours: s.LifecycleDeleteSeedHours,
 
 		Conditions: s.Conditions,
 	}
@@ -621,10 +611,6 @@ func (h *RSSHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 		DiskGuardEnabled:   req.DiskGuardEnabled,
 		DiskGuardThreshold: req.DiskGuardThreshold,
 
-		LifecyclePauseSeeders:    req.LifecyclePauseSeeders,
-		LifecycleDeleteSeeders:   req.LifecycleDeleteSeeders,
-		LifecycleDeleteSeedHours: req.LifecycleDeleteSeedHours,
-
 		Conditions: req.Conditions,
 	}
 
@@ -844,15 +830,6 @@ func (h *RSSHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.DiskGuardThreshold != nil {
 		sub.DiskGuardThreshold = *req.DiskGuardThreshold
-	}
-	if req.LifecyclePauseSeeders != nil {
-		sub.LifecyclePauseSeeders = *req.LifecyclePauseSeeders
-	}
-	if req.LifecycleDeleteSeeders != nil {
-		sub.LifecycleDeleteSeeders = *req.LifecycleDeleteSeeders
-	}
-	if req.LifecycleDeleteSeedHours != nil {
-		sub.LifecycleDeleteSeedHours = *req.LifecycleDeleteSeedHours
 	}
 
 	if err := h.repo.Update(r.Context(), sub); err != nil {
