@@ -830,10 +830,11 @@ func (e *Engine) startSubscription(parentCtx context.Context, sub *model.RSSSubs
 
 // readCleanupDays 读全局清理键〔rss_cleanup_days·default 7·0=不清理〕。
 // 每轮 fetchOnce 读一次〔动态生效·无需重启〕。
+// 表名=system_settings〔setting.Setting 的 TableName——sqlcheck 拦截后修正〕。
 func (e *Engine) readCleanupDays() int {
 	var raw string
 	if err := e.db.Raw(
-		`SELECT value FROM settings WHERE key = 'rss_cleanup_days'`,
+		`SELECT value FROM system_settings WHERE key = 'rss_cleanup_days' LIMIT 1`,
 	).Scan(&raw).Error; err != nil || raw == "" {
 		return 7 // §59.713 default
 	}
