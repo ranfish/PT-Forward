@@ -526,8 +526,6 @@
     "notContains": "不包含",
     "regexpMatch": "正则匹配",
     "unitBytes": "单位：MB / GB",
-    "yesFree": "是（免费）",
-    "noNotFree": "否（非免费）",
     "inputValue": "输入值",
     "bytesHint": "请选择 MB 或 GB 为单位",
     "addCondition": "添加条件",
@@ -602,7 +600,9 @@
     "officialOnlyHint": "仅接受本站官组发布的种子（标题组名→官组站映射判定）",
     "clearSeenGateHint": "清理后旧种会被时效门拦截——重推老种请先调宽时效门或设 0 关闭",
     "freeUnknown": "免费态未知（需探测）",
-    "gateExceedsCleanup": "时效门宽于清理时限——实际生效 {days} 天"
+    "gateExceedsCleanup": "时效门宽于清理时限——实际生效 {days} 天",
+    "builtInRule": "内置",
+    "freeRuleHint": "开=只接受免费/2x免费 · 关=接受全部（与配置页「只接受免费种子」联动）"
   },
   "seeding": {
     "activeTorrents": "活跃种子",

@@ -524,8 +524,6 @@
     "notContains": "Does Not Contain",
     "regexpMatch": "Regexp Match",
     "unitBytes": "Unit: MB / GB",
-    "yesFree": "Yes (Free)",
-    "noNotFree": "No (Not Free)",
     "inputValue": "Input Value",
     "bytesHint": "Please select MB or GB as the unit",
     "addCondition": "Add Condition",
@@ -600,7 +598,9 @@
     "officialOnlyHint": "Only accept official group releases of this site (title group → official site mapping)",
     "clearSeenGateHint": "Old torrents will be blocked by the time gate after clearing — widen or disable the gate before re-pushing",
     "freeUnknown": "Free state unknown (needs probe)",
-    "gateExceedsCleanup": "Time gate exceeds cleanup limit — effective {days} days"
+    "gateExceedsCleanup": "Time gate exceeds cleanup limit — effective {days} days",
+    "builtInRule": "Built-in",
+    "freeRuleHint": "On = FREE / 2xFREE only · Off = all (synced with config tab)"
   },
   "seeding": {
     "activeTorrents": "Active Torrents",

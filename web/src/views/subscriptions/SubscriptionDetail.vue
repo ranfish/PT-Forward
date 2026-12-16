@@ -286,6 +286,19 @@
           <p style="color: #666; margin-bottom: 16px">
             {{ t('subscription.rulesHint') }}
           </p>
+          <!-- §59.718: 内置规则「是否免费」——不可删·与配置 tab 开关同真值联动〔免费语义唯一承载〕 -->
+          <div style="margin-bottom: 16px; padding: 12px; background: #fafafa; border: 1px solid #f0f0f0; border-radius: 4px">
+            <a-row align="middle" :gutter="8">
+              <a-col :span="6"><span style="font-weight: 500">{{ t('subscription.isFree') }}</span></a-col>
+              <a-col :span="6">
+                <a-tag>{{ t('subscription.builtInRule') }}</a-tag>
+              </a-col>
+              <a-col :span="10">
+                <a-switch :checked="subscription.scrapeFree" :loading="builtInFreeLoading" @change="toggleBuiltInFree" />
+                <span style="margin-left: 8px; color: #999; font-size: 12px">{{ t('subscription.freeRuleHint') }}</span>
+              </a-col>
+            </a-row>
+          </div>
           <div v-for="(cond, idx) in ruleConditions" :key="idx" style="margin-bottom: 12px">
             <a-row :gutter="8" align="middle">
               <a-col :span="6">
@@ -294,7 +307,7 @@
                   <a-select-option value="size">{{ t('subscription.volumeSize') }}</a-select-option>
                   <a-select-option value="uploader">{{ t('subscription.uploader') }}</a-select-option>
                   <a-select-option value="site">{{ t('common.site') }}</a-select-option>
-                  <a-select-option value="free">{{ t('subscription.isFree') }}</a-select-option>
+                  <!-- §59.718: free 选项移除〔免费语义归一内置规则——scrapeFree 唯一承载〕 -->
                   <a-select-option value="discount_level">{{ t('subscription.discountLevel') }}</a-select-option>
                 </a-select>
               </a-col>
@@ -321,10 +334,7 @@
                     <a-select-option value="GB">GB</a-select-option>
                   </a-select>
                 </div>
-                <a-select v-else-if="cond.key === 'free'" v-model:value="cond.value" style="width:100%">
-                  <a-select-option value="true">{{ t('subscription.yesFree') }}</a-select-option>
-                  <a-select-option value="false">{{ t('subscription.noNotFree') }}</a-select-option>
-                </a-select>
+                <!-- §59.718: free 值下拉形态删〔key 选项已移除——旧数据经 migration208 清空〕 -->
                 <a-input v-else v-model:value="cond.value" :placeholder="t('subscription.inputValue')" style="width:100%" />
               </a-col>
               <a-col :span="2">
@@ -487,6 +497,21 @@ const fwMinRemainDisplay = ref(30)
 const fwMinRemainUnit = ref<DurationUnit>('minutes')
 const ruleConditions = ref<RuleCond[]>([{ key: 'title', compareType: 'contain', value: '', numValue: 0, sizeUnit: 'GB' }])
 const rulesSaving = ref(false)
+const builtInFreeLoading = ref(false)
+
+// §59.718: 内置规则「是否免费」切换〔与配置 tab 开关同真值 sub.scrapeFree〕
+async function toggleBuiltInFree(checked: boolean | string | number) {
+  builtInFreeLoading.value = true
+  try {
+    await subscriptionsApi.update(id, { scrapeFree: !!checked })
+    subscription.value.scrapeFree = !!checked
+    message.success(t('common.success'))
+  } catch (e: unknown) {
+    message.error((e as Error).message)
+  } finally {
+    builtInFreeLoading.value = false
+  }
+}
 
 const dryrunColumns = [
   { title: t('subscription.title'), dataIndex: 'title', key: 'title', ellipsis: true },

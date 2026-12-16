@@ -520,6 +520,13 @@ func (e *Engine) DryRun(ctx context.Context, sub *model.RSSSubscription) (*DryRu
 				evalCtx := newEvalCtx(ev, discountStr)
 				allMatch := true
 				for _, cond := range sub.Conditions {
+					// §59.718: free 条件跳过〔免费语义归一 sub.ScrapeFree——
+					// 规则 tab 内置行唯一承载·存量未迁移环境的过渡兼容〕
+					if cond.Key == "free" {
+						e.logger.Warn("free condition skipped: free semantics unified in scrapeFree gate",
+							zap.Uint("subscription_id", sub.ID))
+						continue
+					}
 					if !filter.MatchConditionExport(cond, evalCtx) {
 						allMatch = false
 						break
@@ -1137,6 +1144,12 @@ func (e *Engine) fetchOnce(ctx context.Context, sub *model.RSSSubscription) {
 				evalCtx := newEvalCtx(event, discountStr)
 				allMatch := true
 				for _, cond := range sub.Conditions {
+					// §59.718: free 条件跳过〔DryRun 对齐真跑——免费语义归一 scrapeFree〕
+					if cond.Key == "free" {
+						e.logger.Warn("free condition skipped: free semantics unified in scrapeFree gate",
+							zap.Uint("subscription_id", sub.ID))
+						continue
+					}
 					if !filter.MatchConditionExport(cond, evalCtx) {
 						allMatch = false
 						break
@@ -1498,9 +1511,9 @@ func (e *Engine) detectHRAndDiscount(ctx context.Context, event *model.RSSTorren
 		}
 		if discResult != nil && discResult.Level != model.DiscountNone {
 			event.DiscountLevel = discResult.Level
+			// §59.718: IsFree 收紧 {FREE, 2xFree}——2x50 排除〔半价≠免费〕
 			event.IsFree = discResult.Level == model.DiscountFree ||
-				discResult.Level == model.Discount2xFree ||
-				discResult.Level == model.Discount2x50
+				discResult.Level == model.Discount2xFree
 			if discResult.FreeEndAt != nil {
 				event.FreeEndAt = discResult.FreeEndAt
 			}
@@ -1539,9 +1552,9 @@ func (e *Engine) detectHRAndDiscount(ctx context.Context, event *model.RSSTorren
 		}
 		if discResult != nil && discResult.Level != model.DiscountNone {
 			event.DiscountLevel = discResult.Level
+			// §59.718: IsFree 收紧 {FREE, 2xFree}——2x50 排除〔半价≠免费〕
 			event.IsFree = discResult.Level == model.DiscountFree ||
-				discResult.Level == model.Discount2xFree ||
-				discResult.Level == model.Discount2x50
+				discResult.Level == model.Discount2xFree
 			if discResult.FreeEndAt != nil {
 				event.FreeEndAt = discResult.FreeEndAt
 			}
@@ -1598,9 +1611,9 @@ func (e *Engine) detectHRAndDiscount(ctx context.Context, event *model.RSSTorren
 	detected := disc.err == nil
 	if disc.err == nil && disc.result != nil && disc.result.Level != model.DiscountNone {
 		event.DiscountLevel = disc.result.Level
+		// §59.718: IsFree 收紧 {FREE, 2xFree}——2x50 排除〔半价≠免费〕
 		event.IsFree = disc.result.Level == model.DiscountFree ||
-			disc.result.Level == model.Discount2xFree ||
-			disc.result.Level == model.Discount2x50
+			disc.result.Level == model.Discount2xFree
 		if disc.result.FreeEndAt != nil {
 			event.FreeEndAt = disc.result.FreeEndAt
 		}
