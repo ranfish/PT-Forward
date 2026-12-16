@@ -607,7 +607,7 @@
     "maxActiveSeedingHint": "Max concurrent seeding tasks for this subscription",
     "seenHistory": "Seen Torrents",
     "clearSeen": "Clear & Re-dispatch",
-    "clearSeenHint": "Cleared torrents will be re-evaluated on next fetch (must still be in RSS feed; free status re-detected live)",
+    "clearSeenHint": "Cleared torrents will be re-evaluated on next fetch (must still be in RSS feed; free status re-detected live); old torrents will be blocked by the time gate — widen or disable the gate before re-pushing",
     "clearSeenConfirm": "Clear {count} seen records?",
     "clearSeenDone": "Cleared {count}, waiting for next fetch",
     "torrentId": "Torrent ID",
@@ -618,7 +618,13 @@
     "firstFailAt": "Since: {time}",
     "pausedLabel": "Paused",
     "pausedHint": "Subscription paused — rounds and failure stats are paused",
-    "freeState": "Free"
+    "freeState": "Free",
+    "publishTimeGate": "Time gate (days)",
+    "publishTimeGateHint": "Only accept torrents published within N days (0=off; capped by cleanup days)",
+    "officialOnly": "Official releases only",
+    "officialOnlyHint": "Only accept official group releases of this site (title group → official site mapping)",
+    "clearSeenGateHint": "Old torrents will be blocked by the time gate after clearing — widen or disable the gate before re-pushing",
+    "freeUnknown": "Free state unknown (needs probe)"
   },
   "seeding": {
     "activeTorrents": "Active Torrents",

@@ -32,6 +32,7 @@ func setupEngineDB(t *testing.T) *gorm.DB {
 		&model.Site{},
 		&model.RSSSubscription{},
 		&model.RSSTorrentSeen{},
+		&model.RSSFetchLog{},
 		&model.FilterRule{},
 		&model.TorrentEvent{},
 		&model.SeedingTorrentRecord{},

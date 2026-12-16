@@ -16,6 +16,7 @@ import (
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/ranfish/pt-forward/internal/pusher"
 	sitepkg "github.com/ranfish/pt-forward/internal/site"
+	"github.com/ranfish/pt-forward/internal/util"
 	"github.com/robfig/cron/v3"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -101,6 +102,8 @@ type Engine struct {
 	pushLimiter    *PushLimiter
 
 	detectCache sync.Map
+	// §59.713: 官种判定器〔发布链同源实例注入——main 一行接线〕
+	sourceDetector detectorProvider
 
 	mu    sync.RWMutex
 	tasks map[uint]context.CancelFunc
@@ -252,8 +255,31 @@ func (e *Engine) SetPushLimiter(limiter *PushLimiter) {
 	e.pushLimiter = limiter
 }
 
+// detectorProvider §59.713: 官种判定的最小依赖面〔SourceSiteDetector 的
+// LookupGroup 子集——注入解耦 publish 包〕。
+type detectorProvider interface {
+	LookupGroup(ctx context.Context, groupName string) string
+}
+
+// SetSourceDetector §59.713: 官种判定器注入〔main 接线一行——发布链
+// 同源实例〕。
+func (e *Engine) SetSourceDetector(d detectorProvider) {
+	e.sourceDetector = d
+}
+
+// CleanupOldData §59.713: 双表清理〔seen+fetch_logs 同步——天数读全局
+// rss_cleanup_days 键〔default 7·0=不清理〕——调度层每日 03:00 调用〕。
 func (e *Engine) CleanupOldData(ctx context.Context) (int64, error) {
-	return e.repo.CleanupOldSeen(ctx, 30)
+	days := e.readCleanupDays()
+	if days <= 0 {
+		return 0, nil
+	}
+	seenCleaned, err := e.repo.CleanupOldSeen(ctx, days)
+	if err != nil {
+		return seenCleaned, err
+	}
+	logCleaned, err := e.repo.CleanupOldFetchLogs(ctx, days)
+	return seenCleaned + logCleaned, err
 }
 
 // dryRunProbeLimit §59.712: 试运行有界探测——每订阅前 N 颗首见种子真查
@@ -281,6 +307,8 @@ type DryRunItem struct {
 	// free_source: feed / cached / probed / unknown
 	FreeState  string `json:"free_state,omitempty"`
 	FreeSource string `json:"free_source,omitempty"`
+	// §59.713: 发布时间展示〔时效门预览配套——RFC1123〕
+	PublishedAt *time.Time `json:"published_at,omitempty"`
 }
 
 // blockedRetryMaxAge §59.174: blocked 超龄终态——磁盘长期不恢复则放弃（防无限停靠）。
@@ -392,6 +420,10 @@ func (e *Engine) DryRun(ctx context.Context, sub *model.RSSSubscription) (*DryRu
 		return nil, fmt.Errorf("site not found: %w", err)
 	}
 
+	// §59.713: 有效时效门+DryRunItem 时间展示〔试运行=真实链预览〕
+	cleanupDays := e.readCleanupDays()
+	gateDays, gateTruncated := effectivePublishGate(sub.PublishedWithinDays, cleanupDays)
+
 	result := &DryRunResult{}
 
 	for _, url := range sub.URLs {
@@ -424,6 +456,28 @@ func (e *Engine) DryRun(ctx context.Context, sub *model.RSSSubscription) (*DryRu
 				result.Skipped++
 				result.Items = append(result.Items, item)
 				continue
+			}
+
+			// §59.713 时效门〔DryRun 对齐真实链——§59.712 双管线原则〕
+			if reason := gateRejection(ev, gateDays, gateTruncated); reason != "" {
+				item.Status = "rejected"
+				item.Reason = reason
+				item.PublishedAt = ev.PublishedAt
+				result.Rejected++
+				result.Items = append(result.Items, item)
+				continue
+			}
+
+			// §59.713 官种门〔DryRun 对齐真实链〕
+			if sub.OfficialOnly {
+				if reason := e.officialRejection(ctx, ev, site.Name); reason != "" {
+					item.Status = "rejected"
+					item.Reason = reason
+					item.PublishedAt = ev.PublishedAt
+					result.Rejected++
+					result.Items = append(result.Items, item)
+					continue
+				}
 			}
 
 			// §59.712: 免费态三源恢复〔feed 证据→seen 缓存→有界探测→
@@ -772,6 +826,69 @@ func (e *Engine) startSubscription(parentCtx context.Context, sub *model.RSSSubs
 	}()
 }
 
+//===== §59.713 时效门+官种门 =====
+
+// readCleanupDays 读全局清理键〔rss_cleanup_days·default 7·0=不清理〕。
+// 每轮 fetchOnce 读一次〔动态生效·无需重启〕。
+func (e *Engine) readCleanupDays() int {
+	var raw string
+	if err := e.db.Raw(
+		`SELECT value FROM settings WHERE key = 'rss_cleanup_days'`,
+	).Scan(&raw).Error; err != nil || raw == "" {
+		return 7 // §59.713 default
+	}
+	var d int
+	if _, err := fmt.Sscanf(raw, "%d", &d); err != nil {
+		return 7
+	}
+	return d
+}
+
+// effectivePublishGate 有效时效门=min(G, C)〔G=0 关·C=0 不清理则 G 全额〕。
+// truncated=被清理时限截断〔G>C——拒因文案区分〕。
+func effectivePublishGate(g, c int) (effective int, truncated bool) {
+	if g <= 0 {
+		return 0, false // 关
+	}
+	if c > 0 && g > c {
+		return c, true
+	}
+	return g, false
+}
+
+// gateRejection 时效门判定〔门拦：不推种·不分析·不进探测——每轮纯
+// 本地重走零成本。PublishedAt nil=跳门不误杀〕。
+func gateRejection(event *model.RSSTorrentEvent, effective int, truncated bool) string {
+	if effective <= 0 || event.PublishedAt == nil {
+		return ""
+	}
+	if time.Since(*event.PublishedAt) > time.Duration(effective)*24*time.Hour {
+		if truncated {
+			return "exceeded_cleanup_bound" // §59.713: 超清理时限〔C 截断文案〕
+		}
+		return "published_too_old"
+	}
+	return ""
+}
+
+// officialRejection 官种门判定〔本站官种：组名→官组站映射==RSS 源站。
+// 比对用 fetchOnce 已解析的 site.Name——不能用 sub.SiteName〔用户可填
+// domain 形态致恒 miss〕〕。
+func (e *Engine) officialRejection(ctx context.Context, event *model.RSSTorrentEvent, siteName string) string {
+	// 官种门在 sub 上——调用方先判 sub.OfficialOnly
+	if e.sourceDetector == nil {
+		return "official_only_no_detector"
+	}
+	group := util.ExtractGroupName(event.Title)
+	if group == "" {
+		return "official_only_no_group"
+	}
+	if e.sourceDetector.LookupGroup(ctx, group) != siteName {
+		return "official_only_mismatch"
+	}
+	return ""
+}
+
 func (e *Engine) fetchOnce(ctx context.Context, sub *model.RSSSubscription) {
 	fetchMu := e.getFetchMutex(sub.ID)
 	if !fetchMu.TryLock() {
@@ -788,6 +905,10 @@ func (e *Engine) fetchOnce(ctx context.Context, sub *model.RSSSubscription) {
 			zap.Uint("id", sub.ID))
 		return
 	}
+
+	// §59.713: 有效时效门=min(G, C)〔每轮一次——G=订阅级·C=全局清理键〕
+	cleanupDays := e.readCleanupDays()
+	gateDays, gateTruncated := effectivePublishGate(sub.PublishedWithinDays, cleanupDays)
 
 	var site model.Site
 	if err := e.db.WithContext(ctx).Where("name = ? OR domain = ?", sub.SiteName, sub.SiteName).First(&site).Error; err != nil {
@@ -889,6 +1010,28 @@ func (e *Engine) fetchOnce(ctx context.Context, sub *model.RSSSubscription) {
 					zap.String("torrent", event.TorrentID))
 				metrics.RSSTorrentsFiltered.WithLabelValues(sub.SiteName, "already_seen").Inc()
 				continue
+			}
+
+			// §59.713 时效门〔IsSeen 后·detect 前——门拦种子永不进探测。
+			// 门拦不落 seen〔不膨胀表+每轮纯本地重走零成本〕〕
+			if reason := gateRejection(event, gateDays, gateTruncated); reason != "" {
+				e.logger.Debug("torrent skipped by publish time gate",
+					zap.String("torrent", event.TorrentID),
+					zap.String("reason", reason),
+					zap.Int("gate_days", gateDays))
+				metrics.RSSTorrentsFiltered.WithLabelValues(sub.SiteName, reason).Inc()
+				continue
+			}
+
+			// §59.713 官种门〔本站官种判定——纯本地先拦省探测〕
+			if sub.OfficialOnly {
+				if reason := e.officialRejection(ctx, event, site.Name); reason != "" {
+					e.logger.Debug("torrent skipped by official-only gate",
+						zap.String("torrent", event.TorrentID),
+						zap.String("group_check", reason))
+					metrics.RSSTorrentsFiltered.WithLabelValues(sub.SiteName, "official_only").Inc()
+					continue
+				}
 			}
 
 			if sub.DiskGuardEnabled && sub.ClientUID != 0 && e.clientProvider != nil {

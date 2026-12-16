@@ -62,6 +62,10 @@ type createRSSRequest struct {
 	SkipSameSizeStrict    bool `json:"skipSameSizeStrict"`
 	AddCountPerHour       int  `json:"addCountPerHour"`
 
+	// §59.713: 时效门〔站点发布时效天数·0=关〕+官种门
+	PublishedWithinDays int  `json:"publishedWithinDays,omitempty"`
+	OfficialOnly        bool `json:"officialOnly,omitempty"`
+
 	UseCustomRegex bool   `json:"useCustomRegex"`
 	RegexStr       string `json:"regexStr,omitempty"`
 	ReplaceStr     string `json:"replaceStr,omitempty"`
@@ -112,6 +116,10 @@ type updateRSSRequest struct {
 
 	ScrapeFree *bool `json:"scrapeFree,omitempty"`
 	ScrapeHR   *bool `json:"scrapeHr,omitempty"`
+
+	// §59.713: 时效门+官种门〔更新——指针区分未传〕
+	PublishedWithinDays *int  `json:"publishedWithinDays,omitempty"`
+	OfficialOnly        *bool `json:"officialOnly,omitempty"`
 
 	PushNotify *bool   `json:"pushNotify,omitempty"`
 	NotifyID   *string `json:"notifyId,omitempty"`
@@ -192,6 +200,10 @@ type rssResponse struct {
 	SkipSameSize    bool `json:"skipSameSize"`
 	AddCountPerHour int  `json:"addCountPerHour"`
 
+	// §59.713: 时效门+官种门〔响应面〕
+	PublishedWithinDays int  `json:"publishedWithinDays"`
+	OfficialOnly        bool `json:"officialOnly"`
+
 	UseCustomRegex bool   `json:"useCustomRegex"`
 	RegexStr       string `json:"regexStr"`
 	ReplaceStr     string `json:"replaceStr"`
@@ -270,6 +282,10 @@ func (h *RSSHandler) toResponse(s *model.RSSSubscription) rssResponse {
 
 		ScrapeFree: s.ScrapeFree,
 		ScrapeHR:   s.ScrapeHR,
+
+		// §59.713: 时效门+官种门
+		PublishedWithinDays: s.PublishedWithinDays,
+		OfficialOnly:        s.OfficialOnly,
 
 		PushNotify: s.PushNotify,
 		NotifyID:   s.NotifyID,
@@ -564,6 +580,10 @@ func (h *RSSHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 		ScrapeFree: req.ScrapeFree,
 		ScrapeHR:   req.ScrapeHR,
 
+		// §59.713: 时效门+官种门
+		PublishedWithinDays: req.PublishedWithinDays,
+		OfficialOnly:        req.OfficialOnly,
+
 		PushNotify: req.PushNotify,
 		NotifyID:   req.NotifyID,
 
@@ -735,6 +755,14 @@ func (h *RSSHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.ScrapeHR != nil {
 		sub.ScrapeHR = *req.ScrapeHR
+	}
+
+	// §59.713: 时效门+官种门〔指针区分未传——未传不动〕
+	if req.PublishedWithinDays != nil {
+		sub.PublishedWithinDays = *req.PublishedWithinDays
+	}
+	if req.OfficialOnly != nil {
+		sub.OfficialOnly = *req.OfficialOnly
 	}
 	if req.PushNotify != nil {
 		sub.PushNotify = *req.PushNotify

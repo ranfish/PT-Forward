@@ -137,6 +137,22 @@
           </a-col>
         </a-row>
 
+        <!-- §59.713: 时效门+官种门 -->
+        <a-row :gutter="16">
+          <a-col :span="12">
+            <a-form-item :label="t('subscription.publishTimeGate')" name="publishedWithinDays">
+              <a-input-number v-model:value="form.publishedWithinDays" :min="0" :max="365" style="width: 100%" />
+              <div style="color:#999;font-size:12px;margin-top:4px">{{ t('subscription.publishTimeGateHint') }}</div>
+            </a-form-item>
+          </a-col>
+          <a-col :span="12">
+            <a-form-item :label="t('subscription.officialOnly')" name="officialOnly">
+              <a-switch v-model:checked="form.officialOnly" />
+              <div style="color:#999;font-size:12px;margin-top:4px">{{ t('subscription.officialOnlyHint') }}</div>
+            </a-form-item>
+          </a-col>
+        </a-row>
+
         <a-divider>{{ t('subscription.automation') }}</a-divider>
         <a-row :gutter="16">
           <a-col :span="8">
@@ -199,6 +215,8 @@ interface SubscriptionItem {
   tags: string[]
   scrapeFree: boolean
   scrapeHr: boolean
+  publishedWithinDays: number
+  officialOnly: boolean
   uploadLimitKb: number
   downloadLimitKb: number
   publishEnabled: boolean
@@ -258,6 +276,8 @@ const form = reactive({
   tags: [] as string[],
   scrapeFree: false,
   scrapeHr: false,
+  publishedWithinDays: 3,
+  officialOnly: false,
   uploadLimitKb: 0,
   downloadLimitKb: 0,
   publishEnabled: false,
@@ -324,6 +344,8 @@ function openModal(record?: SubscriptionItem) {
       tags: record.tags || [],
       scrapeFree: record.scrapeFree || false,
       scrapeHr: record.scrapeHr || false,
+      publishedWithinDays: record.publishedWithinDays ?? 3,
+      officialOnly: record.officialOnly || false,
       uploadLimitKb: record.uploadLimitKb || 0,
       downloadLimitKb: record.downloadLimitKb || 0,
       publishEnabled: record.publishEnabled || false,
@@ -339,6 +361,7 @@ function openModal(record?: SubscriptionItem) {
       name: '', siteName: '', urls: '', cron: '*/15 * * * *',
       clientId: undefined, savePath: '', category: '', addPaused: false, autoTmm: false,
       tags: [], scrapeFree: false, scrapeHr: false,
+      publishedWithinDays: 3, officialOnly: false,
       uploadLimitKb: 0, downloadLimitKb: 0,
       publishEnabled: false, pushNotify: false, autoReseed: false,
       notifyId: '', publishTargets: [], transferClientIds: [], enabled: true,

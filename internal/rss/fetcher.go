@@ -126,6 +126,12 @@ func (f *Fetcher) ParseItems(feed *RSSFeed, sub *model.RSSSubscription, site *mo
 		event.DownloadURL = extractDownloadURL(item, site)
 		event.InfoHash = extractInfoHash(item, site, event.TorrentID)
 		event.Size = extractSize(item, site)
+		// §59.713: pubDate 解析〔时效门判定源——双格式兜底：RFC1123Z 带
+		// 时区优先·RFC1123 兜底。三站实测统一 RFC1123Z 形态。失败=nil
+		// →门跳过不误杀〕
+		if t := parseRSSPubDate(item.PubDate); t != nil {
+			event.PublishedAt = t
+		}
 		// §59.456 附: RSS 内优惠证据（PeerGo 系 feed）双通道：
 		//   ① description "优惠：xxx（至 …）" 行——promotionLabel 枚举
 		//     精确集（未知形态不干预——NP 站自然语言误短路防线）
@@ -231,6 +237,22 @@ type RSSEnclosure struct {
 	URL    string `xml:"url,attr"`
 	Length string `xml:"length,attr"`
 	Type   string `xml:"type,attr"`
+}
+
+// parseRSSPubDate §59.713: RSS pubDate 解析〔双格式兜底〕。
+// RFC1123Z〔"Wed, 16 Dec 2026 12:25:48 +0800"——NP 站统一实测形态〕
+// 优先·RFC1123 兜底。空/失败返回 nil〔门跳过不误杀〕。
+func parseRSSPubDate(s string) *time.Time {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return nil
+	}
+	for _, layout := range []string{time.RFC1123Z, time.RFC1123} {
+		if t, err := time.Parse(layout, s); err == nil {
+			return &t
+		}
+	}
+	return nil
 }
 
 func extractTorrentID(item RSSItem, site *model.Site) string {

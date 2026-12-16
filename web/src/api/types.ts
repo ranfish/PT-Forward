@@ -371,6 +371,9 @@ export interface RSSSubscription {
   tags?: string[]
   scrapeFree: boolean
   scrapeHr: boolean
+  // §59.713: 时效门〔站点发布时效天数·0=关〕+官种门
+  publishedWithinDays: number
+  officialOnly: boolean
   pushNotify: boolean
   notifyId?: string
   publishEnabled: boolean

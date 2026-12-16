@@ -609,7 +609,7 @@
     "unitHours": "小时",
     "seenHistory": "已见种子",
     "clearSeen": "清除重推",
-    "clearSeenHint": "清除后下轮抓取将重新评估这些种子（需仍在 RSS feed 内；免费态实时重判，不免费会被正确过滤）",
+    "clearSeenHint": "清除后下轮抓取将重新评估这些种子（需仍在 RSS feed 内；免费态实时重判，不免费会被正确过滤）；清理后旧种会被时效门拦截——重推老种请先调宽时效门或设 0 关闭",
     "clearSeenConfirm": "确定清除 {count} 条已见记录？",
     "clearSeenDone": "已清除 {count} 条，等待下轮抓取",
     "torrentId": "种子ID",
@@ -620,7 +620,13 @@
     "firstFailAt": "首败：{time}",
     "pausedLabel": "已暂停",
     "pausedHint": "订阅已暂停——轮次与失败统计暂停记录",
-    "freeState": "免费"
+    "freeState": "免费",
+    "publishTimeGate": "时效门（天）",
+    "publishTimeGateHint": "仅订阅站点 N 天内发布的种子（0=关闭；超过清理时限的按清理时限生效）",
+    "officialOnly": "仅订阅官种",
+    "officialOnlyHint": "仅接受本站官组发布的种子（标题组名→官组站映射判定）",
+    "clearSeenGateHint": "清理后旧种会被时效门拦截——重推老种请先调宽时效门或设 0 关闭",
+    "freeUnknown": "免费态未知（需探测）"
   },
   "seeding": {
     "activeTorrents": "活跃种子",

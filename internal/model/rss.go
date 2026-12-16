@@ -80,6 +80,9 @@ type RSSTorrentEvent struct {
 	// 评分时优先用这俩字段，避免评分阶段再次抓取详情页。
 	Seeders  int `json:"seeders"`
 	Leechers int `json:"leechers"`
+	// §59.713: 站点发布时间〔feed pubDate 解析——时效门判定源。nil=feed 无
+	// pubDate〔跳门不误杀——时效门对该 feed 无效〕〕
+	PublishedAt *time.Time `json:"published_at,omitempty"`
 }
 
 // §33.1.3 — RSSSubscription: 订阅配置（Sprint 89, 7 处合并）
@@ -154,6 +157,12 @@ type RSSSubscription struct {
 	ClientSelection  ClientSelectionMode `json:"client_selection" gorm:"size:20;default:'fixed'"`
 
 	ScoringConfig SeedingScoringConfig `json:"scoring_config" gorm:"embedded"`
+
+	// §59.713: 时效门〔站点发布时效——门拦：不推种·不分析·不重复探测免费〕。
+	// 单位天·default 3·0=关闭。有效门=min(G, rss_cleanup_days)〔超清理时限截断+文案〕。
+	PublishedWithinDays int `json:"published_within_days" gorm:"default:3"`
+	// §59.713: 仅订阅官种〔本站官种判定：组名→官组站映射==RSS 源站〕。
+	OfficialOnly bool `json:"official_only" gorm:"default:false"`
 
 	DiskGuardEnabled   bool       `json:"disk_guard_enabled" gorm:"default:true"`
 	DiskGuardThreshold float64    `json:"disk_guard_threshold" gorm:"default:1073741824"`

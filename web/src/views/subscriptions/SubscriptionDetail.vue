@@ -87,6 +87,22 @@
               </a-col>
             </a-row>
 
+            <!-- §59.713: 时效门+官种门 -->
+            <a-row :gutter="16">
+              <a-col :span="12">
+                <a-form-item :label="t('subscription.publishTimeGate')">
+                  <a-input-number v-model:value="configForm.publishedWithinDays" :min="0" :max="365" style="width: 100%" />
+                  <div style="color:#999;font-size:12px;margin-top:4px">{{ t('subscription.publishTimeGateHint') }}</div>
+                </a-form-item>
+              </a-col>
+              <a-col :span="12">
+                <a-form-item :label="t('subscription.officialOnly')">
+                  <a-switch v-model:checked="configForm.officialOnly" />
+                  <div style="color:#999;font-size:12px;margin-top:4px">{{ t('subscription.officialOnlyHint') }}</div>
+                </a-form-item>
+              </a-col>
+            </a-row>
+
             <a-divider>{{ t('subscription.automation') }}</a-divider>
             <a-row :gutter="16">
               <a-col :span="8">
@@ -520,6 +536,8 @@ const configForm = reactive({
   uploadLimitKb: 0,
   downloadLimitKb: 0,
   scrapeFree: false,
+  publishedWithinDays: 3,
+  officialOnly: false,
   scrapeHr: false,
   publishEnabled: false,
   pushNotify: false,
@@ -637,6 +655,8 @@ async function fetchSubscription() {
       uploadLimitKb: subscription.value.uploadLimitKb || 0,
       downloadLimitKb: subscription.value.downloadLimitKb || 0,
       scrapeFree: subscription.value.scrapeFree || false,
+      publishedWithinDays: subscription.value.publishedWithinDays ?? 3,
+      officialOnly: subscription.value.officialOnly || false,
       scrapeHr: subscription.value.scrapeHr || false,
       publishEnabled: subscription.value.publishEnabled || false,
       pushNotify: subscription.value.pushNotify || false,
@@ -717,6 +737,8 @@ async function saveConfig() {
       uploadLimitKb: configForm.uploadLimitKb,
       downloadLimitKb: configForm.downloadLimitKb,
       scrapeFree: configForm.scrapeFree,
+      publishedWithinDays: configForm.publishedWithinDays,
+      officialOnly: configForm.officialOnly,
       scrapeHr: configForm.scrapeHr,
       publishEnabled: configForm.publishEnabled,
       pushNotify: configForm.pushNotify,
@@ -773,6 +795,10 @@ const reasonLabels: Record<string, string> = {
   matched: '已匹配',
   not_free: '非免费（订阅限定免费）',
   hr_skip: 'HR 种（站点策略跳过）',
+  published_too_old: '超时效门（站点发布超 N 天）',
+  exceeded_cleanup_bound: '超清理时限（时效门被清理时间截断）',
+  official_only_mismatch: '非本站官种',
+  official_only_no_group: '无组名（官种判定 miss）',
   rejected: '未匹配',
   skipped: '已跳过',
   seen: '已存在',

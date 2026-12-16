@@ -633,6 +633,9 @@ func main() {
 	bdinfoQueue.Start()
 	coverageSvc := coverage.NewService(db, iyuuService, trackerResolver, log)
 	sourceDetector := publish.NewSourceSiteDetector(db, log)
+	// §59.713: RSS 官种门判定器注入〔发布链同源实例——LookupGroup 映射
+	// miss 缓存+@子组形态链复用〕
+	rssEngine.SetSourceDetector(sourceDetector)
 	// §59.593: 发布门禁转 gate 组映射注入（pipeline 聚合读消费）
 	publishPipeline.SetSourceDetector(sourceDetector)
 	// §59.577 刀2: 组身份三辨闭包注入（description 包零 DB 依赖——

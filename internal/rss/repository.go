@@ -106,7 +106,9 @@ func (r *Repository) ListSeenBySite(ctx context.Context, siteName string, since 
 
 func (r *Repository) CleanupOldSeen(ctx context.Context, retentionDays int) (int64, error) {
 	if retentionDays <= 0 {
-		retentionDays = 30
+		// §59.713: 0=不清理〔防膨胀责任用户自负〕——原 30 默认改由调度层
+		// 传入〔rss_cleanup_days setting·default 7〕
+		return 0, nil
 	}
 	cutoff := time.Now().AddDate(0, 0, -retentionDays)
 	result := r.db.WithContext(ctx).
@@ -114,9 +116,24 @@ func (r *Repository) CleanupOldSeen(ctx context.Context, retentionDays int) (int
 			// §59.167 回归审核补 "seen"：IsSeen 存在性判定后 seen 是常态态
 			// （全量停留）——不清理则无限增长；30 天安全（老种早滑出 RSS 窗口不重现）
 			// §59.174 补 "blocked"（超龄终态化由 retryBlocked 7 天兜底，此处物理清理兜底）
+			// §59.713 用户定案：blocked 不豁免〔一刀切清——磁盘守卫 7 天不恢复
+			// 的重推丢失由用户接受〕
 			[]string{"pushed", "expired", "skipped_rule", "seen", "blocked"},
 			cutoff,
 		).Delete(&model.RSSTorrentSeen{})
+	return result.RowsAffected, result.Error
+}
+
+// CleanupOldFetchLogs §59.713: 抓取日志清理〔防膨胀——seen 同步节奏。
+// 原无清理只增不删〔29 实证 2 个月 16.5 万行〕〕。
+func (r *Repository) CleanupOldFetchLogs(ctx context.Context, retentionDays int) (int64, error) {
+	if retentionDays <= 0 {
+		return 0, nil
+	}
+	cutoff := time.Now().AddDate(0, 0, -retentionDays)
+	result := r.db.WithContext(ctx).
+		Where("created_at < ?", cutoff).
+		Delete(&model.RSSFetchLog{})
 	return result.RowsAffected, result.Error
 }
 
