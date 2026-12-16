@@ -364,10 +364,7 @@ export interface RSSSubscription {
   clientId?: number
   savePath?: string
   category?: string
-  addPaused: boolean
-  autoTmm: boolean
-  uploadLimitKb?: number
-  downloadLimitKb?: number
+  // §59.716: addPaused/autoTmm/限速四字段已删〔列表开关/下载器侧/下载规则承载〕
   tags?: string[]
   scrapeFree: boolean
   scrapeHr: boolean

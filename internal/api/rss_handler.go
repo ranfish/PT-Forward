@@ -37,12 +37,7 @@ type createRSSRequest struct {
 	ClientUID uint   `json:"clientId,omitempty"`
 	SavePath  string `json:"savePath,omitempty"`
 	Category  string `json:"category,omitempty"`
-	AddPaused bool   `json:"addPaused"`
-	AutoTMM   bool   `json:"autoTmm"`
-
-	UploadLimitKB   int64 `json:"uploadLimitKb,omitempty"`
-	DownloadLimitKB int64 `json:"downloadLimitKb,omitempty"`
-
+	// §59.716: addPaused/autoTmm/限速四字段已删〔列表开关/下载器侧/下载规则承载〕
 	Tags []string `json:"tags,omitempty"`
 
 	ScrapeFree bool `json:"scrapeFree"`
@@ -97,11 +92,7 @@ type updateRSSRequest struct {
 	ClientUID *uint   `json:"clientId,omitempty"`
 	SavePath  *string `json:"savePath,omitempty"`
 	Category  *string `json:"category,omitempty"`
-	AddPaused *bool   `json:"addPaused,omitempty"`
-	AutoTMM   *bool   `json:"autoTmm,omitempty"`
-
-	UploadLimitKB   *int64 `json:"uploadLimitKb,omitempty"`
-	DownloadLimitKB *int64 `json:"downloadLimitKb,omitempty"`
+	// §59.716: addPaused/autoTmm/限速更新指针已删
 
 	Tags *[]string `json:"tags,omitempty"`
 
@@ -159,12 +150,7 @@ type rssResponse struct {
 	ClientUID uint   `json:"clientId,omitempty"`
 	SavePath  string `json:"savePath,omitempty"`
 	Category  string `json:"category,omitempty"`
-	AddPaused bool   `json:"addPaused"`
-	AutoTMM   bool   `json:"autoTmm"`
-
-	UploadLimitKB   int64 `json:"uploadLimitKb,omitempty"`
-	DownloadLimitKB int64 `json:"downloadLimitKb,omitempty"`
-
+	// §59.716: addPaused/autoTmm/限速四字段已删〔列表开关/下载器侧/下载规则承载〕
 	Tags []string `json:"tags,omitempty"`
 
 	ScrapeFree bool `json:"scrapeFree"`
@@ -245,11 +231,6 @@ func (h *RSSHandler) toResponse(s *model.RSSSubscription) rssResponse {
 		ClientUID: s.ClientUID,
 		SavePath:  s.SavePath,
 		Category:  s.Category,
-		AddPaused: s.AddPaused,
-		AutoTMM:   s.AutoTMM,
-
-		UploadLimitKB:   s.UploadLimitKB,
-		DownloadLimitKB: s.DownloadLimitKB,
 
 		Tags: s.Tags,
 
@@ -529,11 +510,6 @@ func (h *RSSHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 		ClientUID: req.ClientUID,
 		SavePath:  req.SavePath,
 		Category:  req.Category,
-		AddPaused: req.AddPaused,
-		AutoTMM:   req.AutoTMM,
-
-		UploadLimitKB:   req.UploadLimitKB,
-		DownloadLimitKB: req.DownloadLimitKB,
 
 		Tags: req.Tags,
 
@@ -682,18 +658,7 @@ func (h *RSSHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	if req.Category != nil {
 		sub.Category = *req.Category
 	}
-	if req.AddPaused != nil {
-		sub.AddPaused = *req.AddPaused
-	}
-	if req.AutoTMM != nil {
-		sub.AutoTMM = *req.AutoTMM
-	}
-	if req.UploadLimitKB != nil {
-		sub.UploadLimitKB = *req.UploadLimitKB
-	}
-	if req.DownloadLimitKB != nil {
-		sub.DownloadLimitKB = *req.DownloadLimitKB
-	}
+	// §59.716: addPaused/autoTmm/限速四段更新赋值已删
 	if req.Tags != nil {
 		sub.Tags = *req.Tags
 	}

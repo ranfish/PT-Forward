@@ -105,11 +105,15 @@ type RSSSubscription struct {
 	ClientUID uint   `json:"client_uid" gorm:"index"`
 	SavePath  string `json:"save_path" gorm:"size:500"`
 	Category  string `json:"category" gorm:"size:100"`
-	AddPaused bool   `json:"add_paused" gorm:"default:false"`
-	AutoTMM   bool   `json:"auto_tmm" gorm:"default:false"`
+	// §59.716 弃用〔表单瘦身刀 3〕：addPaused 归列表启用开关语义·autoTmm 归
+	// 下载器侧·限速归下载规则 limit_speed〔§59.631〕——三环境零配置·DB 列
+	// 保留·引擎链〔pusher opts〕保留零值静默。
+	AddPaused bool `json:"-" gorm:"default:false"` // Deprecated: §59.716
+	AutoTMM   bool `json:"-" gorm:"default:false"` // Deprecated: §59.716
 
-	UploadLimitKB   int64 `json:"upload_limit_kb"`
-	DownloadLimitKB int64 `json:"download_limit_kb"`
+	// §59.716 弃用〔下载规则 limit_speed 承载〕
+	UploadLimitKB   int64 `json:"-"` // Deprecated: §59.716
+	DownloadLimitKB int64 `json:"-"` // Deprecated: §59.716
 
 	ScrapeFree bool `json:"scrape_free" gorm:"default:false"`
 	ScrapeHR   bool `json:"scrape_hr" gorm:"default:false"`

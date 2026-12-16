@@ -40,36 +40,14 @@
             <a-form-item :label="t('subscription.savePathHint')">
               <a-input v-model:value="configForm.savePath" placeholder="/downloads/..." />
             </a-form-item>
+            <!-- §59.716: addPaused/autoTmm 删〔列表启用开关+下载器侧承载〕·限速删〔下载规则 limit_speed 承载〕
+                 category/tags 保留为唯一编辑口〔强消费〕 -->
             <a-form-item :label="t('subscription.categoryLabel')">
               <a-input v-model:value="configForm.category" :placeholder="t('subscription.categoryPlaceholder')" />
             </a-form-item>
-            <a-row :gutter="16">
-              <a-col :span="12">
-                <a-form-item :label="t('subscription.addPaused')">
-                  <a-switch v-model:checked="configForm.addPaused" />
-                </a-form-item>
-              </a-col>
-              <a-col :span="12">
-                <a-form-item :label="t('subscription.autoTmm')">
-                  <a-switch v-model:checked="configForm.autoTmm" />
-                </a-form-item>
-              </a-col>
-            </a-row>
             <a-form-item :label="t('subscription.tagsLabel')">
               <a-select v-model:value="configForm.tags" mode="tags" :placeholder="t('subscription.tagsPlaceholder')" style="width: 100%" />
             </a-form-item>
-            <a-row :gutter="16">
-              <a-col :span="12">
-                <a-form-item :label="t('subscription.uploadLimit')">
-                  <a-input-number v-model:value="configForm.uploadLimitKb" :min="0" style="width: 100%" :placeholder="t('subscription.noLimit')" />
-                </a-form-item>
-              </a-col>
-              <a-col :span="12">
-                <a-form-item :label="t('subscription.downloadLimit')">
-                  <a-input-number v-model:value="configForm.downloadLimitKb" :min="0" style="width: 100%" :placeholder="t('subscription.noLimit')" />
-                </a-form-item>
-              </a-col>
-            </a-row>
 
             <a-divider>{{ t('subscription.scrapeOptions') }}</a-divider>
             <a-row :gutter="16">
@@ -468,11 +446,7 @@ const configForm = reactive({
   clientId: undefined as number | undefined,
   savePath: '',
   category: '',
-  addPaused: false,
-  autoTmm: false,
   tags: [] as string[],
-  uploadLimitKb: 0,
-  downloadLimitKb: 0,
   scrapeFree: false,
   publishedWithinDays: 3,
   officialOnly: false,
@@ -555,11 +529,7 @@ async function fetchSubscription() {
       clientId: subscription.value.clientId || undefined,
       savePath: subscription.value.savePath || '',
       category: subscription.value.category || '',
-      addPaused: subscription.value.addPaused || false,
-      autoTmm: subscription.value.autoTmm || false,
       tags: Array.isArray(subscription.value.tags) ? subscription.value.tags : [],
-      uploadLimitKb: subscription.value.uploadLimitKb || 0,
-      downloadLimitKb: subscription.value.downloadLimitKb || 0,
       scrapeFree: subscription.value.scrapeFree || false,
       publishedWithinDays: subscription.value.publishedWithinDays ?? 3,
       officialOnly: subscription.value.officialOnly || false,
@@ -637,11 +607,7 @@ async function saveConfig() {
       clientId: configForm.clientId,
       savePath: configForm.savePath,
       category: configForm.category,
-      addPaused: configForm.addPaused,
-      autoTmm: configForm.autoTmm,
       tags: configForm.tags,
-      uploadLimitKb: configForm.uploadLimitKb,
-      downloadLimitKb: configForm.downloadLimitKb,
       scrapeFree: configForm.scrapeFree,
       publishedWithinDays: configForm.publishedWithinDays,
       officialOnly: configForm.officialOnly,

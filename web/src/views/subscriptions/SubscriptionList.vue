@@ -90,36 +90,9 @@
         <a-form-item :label="t('subscription.savePathHint')" name="savePath">
           <a-input v-model:value="form.savePath" placeholder="/downloads/..." />
         </a-form-item>
-        <a-form-item :label="t('subscription.categoryLabel')" name="category">
-          <a-input v-model:value="form.category" :placeholder="t('subscription.categoryPlaceholder')" />
-        </a-form-item>
-        <a-row :gutter="16">
-          <a-col :span="12">
-            <a-form-item :label="t('subscription.addPaused')" name="addPaused">
-              <a-switch v-model:checked="form.addPaused" />
-            </a-form-item>
-          </a-col>
-          <a-col :span="12">
-            <a-form-item :label="t('subscription.autoTmm')" name="autoTmm">
-              <a-switch v-model:checked="form.autoTmm" />
-            </a-form-item>
-          </a-col>
-        </a-row>
-        <a-form-item :label="t('subscription.tagsLabel')" name="tags">
-          <a-select v-model:value="form.tags" mode="tags" :placeholder="t('subscription.tagsPlaceholder')" style="width: 100%" />
-        </a-form-item>
-        <a-row :gutter="16">
-          <a-col :span="12">
-            <a-form-item :label="t('subscription.uploadLimit')" name="uploadLimitKb">
-              <a-input-number v-model:value="form.uploadLimitKb" :min="0" style="width: 100%" :placeholder="t('subscription.noLimit')" />
-            </a-form-item>
-          </a-col>
-          <a-col :span="12">
-            <a-form-item :label="t('subscription.downloadLimit')" name="downloadLimitKb">
-              <a-input-number v-model:value="form.downloadLimitKb" :min="0" style="width: 100%" :placeholder="t('subscription.noLimit')" />
-            </a-form-item>
-          </a-col>
-        </a-row>
+
+        <!-- §59.716: 分类/标签/暂停添加/自动种子管理/限速五组删〔详情页唯一编辑口保留 category/tags·
+             其余由列表启用开关/下载器侧/下载规则承载——详见 docs/31 §59.716〕 -->
 
         <a-divider>{{ t('subscription.scrapeOptions') }}</a-divider>
         <a-row :gutter="16">
@@ -180,16 +153,10 @@ interface SubscriptionItem {
   enabled: boolean
   clientId: number | undefined
   savePath: string
-  category: string
-  addPaused: boolean
-  autoTmm: boolean
-  tags: string[]
   scrapeFree: boolean
   scrapeHr: boolean
   publishedWithinDays: number
   officialOnly: boolean
-  uploadLimitKb: number
-  downloadLimitKb: number
 }
 
 const { t } = useI18n()
@@ -238,16 +205,10 @@ const form = reactive({
   cron: '*/15 * * * *',
   clientId: undefined as number | undefined,
   savePath: '',
-  category: '',
-  addPaused: false,
-  autoTmm: false,
-  tags: [] as string[],
   scrapeFree: false,
   scrapeHr: false,
   publishedWithinDays: 3,
   officialOnly: false,
-  uploadLimitKb: 0,
-  downloadLimitKb: 0,
   enabled: true,
 })
 
@@ -300,25 +261,18 @@ function openModal(record?: SubscriptionItem) {
       urls: (record.urls || []).join('\n'), cron: record.cron || '*/15 * * * *',
       clientId: record.clientId || undefined,
       savePath: record.savePath || '',
-      category: record.category || '',
-      addPaused: record.addPaused || false,
-      autoTmm: record.autoTmm || false,
-      tags: record.tags || [],
       scrapeFree: record.scrapeFree || false,
       scrapeHr: record.scrapeHr || false,
       publishedWithinDays: record.publishedWithinDays ?? 3,
       officialOnly: record.officialOnly || false,
-      uploadLimitKb: record.uploadLimitKb || 0,
-      downloadLimitKb: record.downloadLimitKb || 0,
       enabled: record.enabled ?? true,
     })
   } else {
     Object.assign(form, {
       name: '', siteName: '', urls: '', cron: '*/15 * * * *',
-      clientId: undefined, savePath: '', category: '', addPaused: false, autoTmm: false,
-      tags: [], scrapeFree: false, scrapeHr: false,
+      clientId: undefined, savePath: '',
+      scrapeFree: false, scrapeHr: false,
       publishedWithinDays: 3, officialOnly: false,
-      uploadLimitKb: 0, downloadLimitKb: 0,
       enabled: true,
     })
   }
