@@ -93,38 +93,8 @@
 
         <!-- §59.716: 分类/标签/暂停添加/自动种子管理/限速五组删〔详情页唯一编辑口保留 category/tags·
              其余由列表启用开关/下载器侧/下载规则承载——详见 docs/31 §59.716〕 -->
-
-        <a-divider>{{ t('subscription.scrapeOptions') }}</a-divider>
-        <a-row :gutter="16">
-          <a-col :span="12">
-            <a-form-item :label="t('subscription.freeOnly')" name="scrapeFree">
-              <a-switch v-model:checked="form.scrapeFree" />
-              <div style="color:#999;font-size:12px;margin-top:4px">{{ t('subscription.freeOnlyHint') }}</div>
-            </a-form-item>
-          </a-col>
-          <a-col :span="12">
-            <a-form-item :label="t('subscription.scrapeHrLabel')" name="scrapeHr">
-              <a-switch v-model:checked="form.scrapeHr" />
-              <div style="color:#999;font-size:12px;margin-top:4px">{{ t('subscription.scrapeHrHint') }}</div>
-            </a-form-item>
-          </a-col>
-        </a-row>
-
-        <!-- §59.713: 时效门+官种门 -->
-        <a-row :gutter="16">
-          <a-col :span="12">
-            <a-form-item :label="t('subscription.publishTimeGate')" name="publishedWithinDays">
-              <a-input-number v-model:value="form.publishedWithinDays" :min="0" :max="365" style="width: 100%" />
-              <div style="color:#999;font-size:12px;margin-top:4px">{{ t('subscription.publishTimeGateHint') }}</div>
-            </a-form-item>
-          </a-col>
-          <a-col :span="12">
-            <a-form-item :label="t('subscription.officialOnly')" name="officialOnly">
-              <a-switch v-model:checked="form.officialOnly" />
-              <div style="color:#999;font-size:12px;margin-top:4px">{{ t('subscription.officialOnlyHint') }}</div>
-            </a-form-item>
-          </a-col>
-        </a-row>
+        <!-- §59.717: 抓取选项段删〔scrapeFree/scrapeHr/时效门/官种门——详情页
+             config tab 唯一编辑口·弹窗定位=快速创建——详见 docs/31 §59.717〕 -->
 
         <!-- §59.715: 自动化段已删——发布管理/下载器配置承载·通知后续开发〔详情页同批〕 -->
       </a-form>
@@ -138,7 +108,6 @@ import { message } from 'ant-design-vue'
 import { PlusOutlined } from '@ant-design/icons-vue'
 import { useI18n } from 'vue-i18n'
 import { subscriptionsApi } from '@/api/subscriptions'
-import { settingsApi } from '@/api/settings'
 import { sitesApi } from '@/api/sites'
 import { downloadersApi } from '@/api/downloaders'
 import { usePagination } from '@/composables/usePagination'
@@ -153,10 +122,7 @@ interface SubscriptionItem {
   enabled: boolean
   clientId: number | undefined
   savePath: string
-  scrapeFree: boolean
-  scrapeHr: boolean
-  publishedWithinDays: number
-  officialOnly: boolean
+  // §59.717: 抓取选项四字段已删〔详情页唯一编辑口〕
 }
 
 const { t } = useI18n()
@@ -205,10 +171,6 @@ const form = reactive({
   cron: '*/15 * * * *',
   clientId: undefined as number | undefined,
   savePath: '',
-  scrapeFree: false,
-  scrapeHr: false,
-  publishedWithinDays: 3,
-  officialOnly: false,
   enabled: true,
 })
 
@@ -261,18 +223,12 @@ function openModal(record?: SubscriptionItem) {
       urls: (record.urls || []).join('\n'), cron: record.cron || '*/15 * * * *',
       clientId: record.clientId || undefined,
       savePath: record.savePath || '',
-      scrapeFree: record.scrapeFree || false,
-      scrapeHr: record.scrapeHr || false,
-      publishedWithinDays: record.publishedWithinDays ?? 3,
-      officialOnly: record.officialOnly || false,
       enabled: record.enabled ?? true,
     })
   } else {
     Object.assign(form, {
       name: '', siteName: '', urls: '', cron: '*/15 * * * *',
       clientId: undefined, savePath: '',
-      scrapeFree: false, scrapeHr: false,
-      publishedWithinDays: 3, officialOnly: false,
       enabled: true,
     })
   }
@@ -280,18 +236,7 @@ function openModal(record?: SubscriptionItem) {
 }
 
 async function handleSubmit() {
-  // §59.713: G>C 动态提示〔读全局清理键——超配提示实际生效值〕
-  if ((form.publishedWithinDays ?? 0) > 0) {
-    try {
-      const resp = await settingsApi.get('rss_cleanup_days')
-      const cleanupDays = parseInt(resp.data?.data?.rss_cleanup_days ?? '7')
-      if (!Number.isNaN(cleanupDays) && cleanupDays > 0 && (form.publishedWithinDays ?? 0) > cleanupDays) {
-        message.warning(t('subscription.gateExceedsCleanup', { days: cleanupDays }))
-      }
-    } catch {
-      // 设置读取失败不阻塞保存
-    }
-  }
+  // §59.717: G>C 动态提示已随弹窗时效门字段删除〔提示归详情页表单——那里保留字段〕
   submitting.value = true
   try {
     if (editingRecord.value) {
