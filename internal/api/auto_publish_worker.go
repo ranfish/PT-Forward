@@ -361,6 +361,13 @@ func (w *AutoPublishWorker) processTask(ctx context.Context, task *model.AutoPub
 		Where("s.status IN ?", []string{"unfetched", ""}).
 		Where("EXISTS (SELECT 1 FROM torrent_snapshots n WHERE n.client_uid = s.client_uid AND n.save_path = s.save_path AND n.name = s.name AND n.created_at > ?)",
 			task.EnabledAt).
+		// §59.719 刀A: anti-join——已登记簇〔任意状态〕不再进新簇段。
+		// 根因：「已登记≠已处理」——登记后链路中断〔重启/产物失败〕种子
+		// status 留 unfetched→三条件恒真→每轮 Create 撞 UNIQUE→写事务风暴
+		// 〔242 实证 1074 次/3h→SQLite 锁窒息全链〕。已登记非终态行归既有
+		// 管道〔A 段 waiting 复查/R 段重试/recoverPending/人工〕。
+		Where("NOT EXISTS (SELECT 1 FROM auto_publish_records r WHERE r.task_id = ? AND r.client_uid = s.client_uid AND r.save_path = s.save_path AND r.name = s.name)",
+			task.ID).
 		Scan(&rows)
 
 	for _, row := range rows {

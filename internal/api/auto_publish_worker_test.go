@@ -123,6 +123,12 @@ func TestQueryNewClusters_ThreeGates(t *testing.T) {
 	db.Create(mkSnap("h4", "簇4", "pending", 1.0, newer))         // 不命中（非 unfetched）
 	db.Create(mkSnap("h5", "簇5", "", 1.0, newer))                // 命中（空值=自愈候选——IN 含）
 	db.Create(mkSnap("h5b", "簇5", "unfetched", 1.0, newer))      // 簇5 幸存行（MAX(id)=h5b 行·命中）
+	// §59.719 刀A：已登记簇〔任意状态〕不应命中——anti-join
+	db.Create(mkSnap("h6", "簇6", "unfetched", 1.0, newer))       // 已登记〔done〕——不命中
+	db.Create(&model.AutoPublishRecord{TaskID: 1, ClientUID: 1, SavePath: "/p", Name: "簇6", InfoHash: "h6", Status: "done"})
+	db.Create(mkSnap("h7", "簇7", "unfetched", 1.0, newer))       // 已登记〔failed 非终态〕——不命中〔归既有复查管道〕
+	db.Create(&model.AutoPublishRecord{TaskID: 1, ClientUID: 1, SavePath: "/p", Name: "簇7", InfoHash: "h7", Status: "failed"})
+	db.Create(mkSnap("h8", "簇8", "unfetched", 1.0, newer))       // 未登记——命中〔真新簇〕
 
 	var rows []newClusterRow
 	db.WithContext(ctx).
@@ -137,6 +143,9 @@ func TestQueryNewClusters_ThreeGates(t *testing.T) {
 		Where("s.status IN ?", []string{"unfetched", ""}).
 		Where("EXISTS (SELECT 1 FROM torrent_snapshots n WHERE n.client_uid = s.client_uid AND n.save_path = s.save_path AND n.name = s.name AND n.created_at > ?)",
 			task.EnabledAt).
+		// §59.719 刀A: anti-join——已登记簇不再进新簇段〔死循环消灭〕
+		Where("NOT EXISTS (SELECT 1 FROM auto_publish_records r WHERE r.task_id = ? AND r.client_uid = s.client_uid AND r.save_path = s.save_path AND r.name = s.name)",
+			task.ID).
 		Scan(&rows)
 
 	got := map[string]bool{}
@@ -157,6 +166,16 @@ func TestQueryNewClusters_ThreeGates(t *testing.T) {
 	}
 	if !got["簇5"] {
 		t.Error("B3: 簇5 应命中（空值行+幸存行 unfetched）")
+	}
+	// §59.719 刀A：已登记簇不进新簇段
+	if got["簇6"] {
+		t.Error("§59.719: 簇6〔已登记 done〕不应命中——anti-join")
+	}
+	if got["簇7"] {
+		t.Error("§59.719: 簇7〔已登记 failed 非终态〕不应命中——归既有复查管道")
+	}
+	if !got["簇8"] {
+		t.Error("§59.719: 簇8〔未登记真新簇〕应命中")
 	}
 }
 
