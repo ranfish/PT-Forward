@@ -440,10 +440,11 @@ func (e *Engine) DryRun(ctx context.Context, sub *model.RSSSubscription) (*DryRu
 
 		for _, ev := range events {
 			item := DryRunItem{
-				Title:     ev.Title,
-				TorrentID: ev.TorrentID,
-				InfoHash:  ev.InfoHash,
-				Size:      ev.Size,
+				Title:       ev.Title,
+				TorrentID:   ev.TorrentID,
+				InfoHash:    ev.InfoHash,
+				Size:        ev.Size,
+				PublishedAt: ev.PublishedAt, // §59.713: 发布时间统一展示〔非仅拒分支〕
 			}
 
 			seen, err := e.repo.IsSeen(ctx, ev.SiteName, ev.TorrentID, uintToString(sub.ID))
@@ -462,7 +463,6 @@ func (e *Engine) DryRun(ctx context.Context, sub *model.RSSSubscription) (*DryRu
 			if reason := gateRejection(ev, gateDays, gateTruncated); reason != "" {
 				item.Status = "rejected"
 				item.Reason = reason
-				item.PublishedAt = ev.PublishedAt
 				result.Rejected++
 				result.Items = append(result.Items, item)
 				continue
@@ -473,7 +473,6 @@ func (e *Engine) DryRun(ctx context.Context, sub *model.RSSSubscription) (*DryRu
 				if reason := e.officialRejection(ctx, ev, site.Name); reason != "" {
 					item.Status = "rejected"
 					item.Reason = reason
-					item.PublishedAt = ev.PublishedAt
 					result.Rejected++
 					result.Items = append(result.Items, item)
 					continue
