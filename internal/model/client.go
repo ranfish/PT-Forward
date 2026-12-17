@@ -161,10 +161,11 @@ type SharedPathMapping struct {
 // 的态——做种/暂停做种均含〔暂停≠文件损坏〕；排除 checkingUP〔校验中
 // 结果未知〕/error/missingFiles/moving〔§59.635 竞态〕/全下载态）。
 var seedReadyStates = map[string]bool{
-	"uploading":    true, // 做种
-	"stalledUP":    true, // 做种停滞（无 peer·资源完整）
-	"forcedUP":     true, // 强制做种
-	"pausedUpload": true, // 暂停做种（完整资源暂停）
+	"uploading":  true, // 做种
+	"stalledUP":  true, // 做种停滞（无 peer·资源完整）
+	"forcedUP":   true, // 强制做种
+	"pausedUP":   true, // 暂停做种（qB 4.x 枚举·资源完整）
+	"stoppedUP":  true, // §59.723: 停止做种（qB 5.x 枚举——pausedUP 更名·资源完整）
 }
 
 // SeedReadyState §59.650: 锚定种状态判定（pusher/reseed 双消费——

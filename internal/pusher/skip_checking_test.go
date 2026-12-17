@@ -49,8 +49,8 @@ func TestResolveSkipChecking_SeedReady(t *testing.T) {
 	if !p.resolveSkipChecking(context.Background(), req, fc) {
 		t.Error("S1: 做种态应 skip=true")
 	}
-	// 四态族全覆盖
-	for _, st := range []string{"uploading", "stalledUP", "forcedUP", "pausedUpload"} {
+	// 五态族全覆盖〔§59.723：pausedUP 修正+stoppedUP 补〕
+	for _, st := range []string{"uploading", "stalledUP", "forcedUP", "pausedUP", "stoppedUP"} {
 		fc.torrent.State = st
 		req := &PushRequest{ClientUID: 801, InfoHash: "aa"}
 		if !p.resolveSkipChecking(context.Background(), req, fc) {
@@ -66,7 +66,7 @@ func TestResolveSkipChecking_NotReady(t *testing.T) {
 		URL: "http://x", Role: "download", Enabled: true, SkipChecking: true})
 	fc := &fakeGateClient{torrent: &model.TorrentInfo{Hash: "bb", State: "checkingUP"}}
 
-	for _, st := range []string{"checkingUP", "error", "missingFiles", "moving", "downloading", "stalledDL"} {
+	for _, st := range []string{"checkingUP", "error", "missingFiles", "moving", "downloading", "stalledDL", "stoppedDL"} {
 		fc.torrent.State = st
 		req := &PushRequest{ClientUID: 802, InfoHash: "bb"}
 		if p.resolveSkipChecking(context.Background(), req, fc) {
@@ -112,10 +112,10 @@ func TestResolveSkipChecking_SwitchOffAndTR(t *testing.T) {
 	}
 }
 
-// S5：model.SeedReadyState 判定单点（四态族表锁）。
+// S5：model.SeedReadyState 判定单点（五态族表锁·§59.723）。
 func TestSeedReadyState(t *testing.T) {
-	ready := []string{"uploading", "stalledUP", "forcedUP", "pausedUpload"}
-	notReady := []string{"", "checkingUP", "error", "missingFiles", "moving", "downloading", "stalledDL", "pausedDl"}
+	ready := []string{"uploading", "stalledUP", "forcedUP", "pausedUP", "stoppedUP"}
+	notReady := []string{"", "checkingUP", "error", "missingFiles", "moving", "downloading", "stalledDL", "pausedDL", "stoppedDL"}
 	for _, st := range ready {
 		if !model.SeedReadyState(st) {
 			t.Errorf("S5: %s 应为 ready", st)
