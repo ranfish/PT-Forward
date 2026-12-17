@@ -647,6 +647,9 @@ func (w *AutoPublishWorker) publishCluster(ctx context.Context, rec *model.AutoP
 				InfoHash:     rec.InfoHash,
 				TargetSite:   siteName,
 				BatchGroupID: fmt.Sprintf("auto-%d", rec.ID),
+				// §59.728: 任务级推种分类/标签（该任务全簇生效）
+				PushCategory: task.PushCategory,
+				PushTags:     parseRecordPushTags(task.PushTags),
 			})
 			recordSiteDetail(w.db, rec, autoPublishSiteDetail{Site: siteName, Status: res.Status,
 				Reason: res.Message}, w.logger)

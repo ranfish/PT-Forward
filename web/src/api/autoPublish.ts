@@ -18,6 +18,9 @@ export interface AutoPublishTask {
   record_done?: number
   record_failed?: number
   record_active?: number
+  /** §59.728: 推种分类/标签（任务级） */
+  push_category?: string
+  push_tags?: string | string[]
 }
 
 export interface AutoPublishRecord {
@@ -39,7 +42,7 @@ export const autoPublishApi = {
   listTasks() {
     return client.get<ApiResponse<{ items: AutoPublishTask[]; total: number }>>('/publish/auto-publish/tasks')
   },
-  createTask(data: { name?: string; enabled?: boolean; client_uid?: number; save_path?: string; target_sites?: string[]; rule_ids?: number[] }) {
+  createTask(data: { name?: string; enabled?: boolean; client_uid?: number; save_path?: string; target_sites?: string[]; rule_ids?: number[]; push_category?: string; push_tags?: string[] }) {
     return client.post<ApiResponse<AutoPublishTask>>('/publish/auto-publish/tasks', data)
   },
   updateTask(id: number, updates: Record<string, unknown>) {

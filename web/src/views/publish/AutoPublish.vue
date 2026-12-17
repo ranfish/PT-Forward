@@ -177,8 +177,26 @@
           </a-col>
         </a-row>
         <a-form-item label="目标站（点选点亮——多选并行发布）" required>
+          <div style="margin-bottom: 4px">
+            <a-button size="small" @click="toggleSelectAllSites">
+              {{ selectedSites.length ? '取消全选' : '全选站点' }}
+            </a-button>
+          </div>
           <SiteTiles v-model="selectedSites" :sites="tileSites" multiple />
         </a-form-item>
+        <!-- §59.728: 任务级推种分类/标签（该任务发布的种子推种时携带） -->
+        <a-row :gutter="16">
+          <a-col :span="12">
+            <a-form-item label="推种分类">
+              <a-input v-model:value="form.push_category" placeholder="如：发布种（qB 分类/TR 合并标签）" :maxlength="100" allow-clear />
+            </a-form-item>
+          </a-col>
+          <a-col :span="12">
+            <a-form-item label="推种标签（逗号分隔）">
+              <a-input v-model:value="pushTagsText" placeholder="如：发布种,官方发布" allow-clear />
+            </a-form-item>
+          </a-col>
+        </a-row>
         <a-form-item label="启用（开启时刻=水位线——开启前存量簇不触发）">
           <a-switch v-model:checked="form.enabled" />
         </a-form-item>
@@ -266,7 +284,9 @@ const taskModalOpen = ref(false)
 const editingTask = ref<AutoPublishTask | null>(null)
 const saving = ref(false)
 const selectedSites = ref<string[]>([])
-const form = ref({ name: '', client_uid: 0 as number, save_path: '', enabled: false })
+const form = ref({ name: '', client_uid: 0 as number, save_path: '', enabled: false, push_category: '' })
+// §59.728: 推种标签（逗号文本——保存时拆数组）
+const pushTagsText = ref('')
 
 function openTaskModal(record?: AutoPublishTask) {
   editingTask.value = record || null
@@ -276,15 +296,34 @@ function openTaskModal(record?: AutoPublishTask) {
       client_uid: record.client_uid,
       save_path: record.save_path,
       enabled: record.enabled,
+      push_category: record.push_category || '',
     }
+    // §59.728: 标签回填（数组→逗号文本）
+    const rt = record.push_tags
+    pushTagsText.value = Array.isArray(rt) ? rt.join(',') : String(rt || '').replace(/^\[|\]$/g, '').replace(/"/g, '')
     selectedSites.value = parseJSONSites(record.target_sites)
     onClientChange(record.client_uid).then(() => { form.value.save_path = record.save_path })
   } else {
-    form.value = { name: '', client_uid: 0, save_path: '', enabled: false }
+    form.value = { name: '', client_uid: 0, save_path: '', enabled: false, push_category: '' }
+    pushTagsText.value = ''
     selectedSites.value = []
     pathOptions.value = []
   }
   taskModalOpen.value = true
+}
+
+// §59.728: 全选站点 toggle（逻辑同一种多站 PublishExecuteModal :146）
+function toggleSelectAllSites() {
+  if (selectedSites.value.length > 0) {
+    selectedSites.value = []
+  } else {
+    selectedSites.value = tileSites.value.map(t => t.name)
+  }
+}
+
+// §59.728: 逗号文本→标签数组（滤空）
+function splitPushTags(text: string): string[] {
+  return text.split(',').map(s => s.trim()).filter(Boolean)
 }
 
 async function saveTask() {
@@ -301,6 +340,8 @@ async function saveTask() {
         save_path: form.value.save_path,
         target_sites: selectedSites.value,
         enabled: form.value.enabled,
+        push_category: form.value.push_category.trim(),
+        push_tags: splitPushTags(pushTagsText.value),
       })
       message.success('任务已更新')
     } else {
@@ -310,6 +351,8 @@ async function saveTask() {
         save_path: form.value.save_path,
         target_sites: selectedSites.value,
         enabled: form.value.enabled,
+        push_category: form.value.push_category.trim(),
+        push_tags: splitPushTags(pushTagsText.value),
       })
       message.success('任务已创建')
     }

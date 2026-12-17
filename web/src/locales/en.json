@@ -1007,7 +1007,10 @@
     "state": "State",
     "mediaInfo": "MediaInfo",
     "typeSingle": "Single",
-    "typeBatch": "Batch"
+    "typeBatch": "Batch",
+    "pushCategory": "Push Category",
+    "pushTags": "Push Tags",
+    "pushTagHint": "Push category/tags: carried when seeding published torrents to downloader"
   },
   "event": {
     "title": "Torrent Events",

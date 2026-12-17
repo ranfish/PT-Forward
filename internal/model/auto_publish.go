@@ -23,6 +23,10 @@ type AutoPublishTask struct {
 
 	TargetSites string `json:"target_sites" gorm:"type:text;not null"` // JSON 数组·多选（SiteTiles 选站点选）
 	RuleIDs     string `json:"rule_ids" gorm:"type:text"`              // JSON 数组·下载规则绑定（§59.631 联动·任务级评估入口）
+
+	// §59.728: 推种分类/标签（任务级——该任务发布的种子推种时携带；qB Category+Tags/TR 合并 labels）。JSON 数组。
+	PushCategory string `json:"push_category" gorm:"size:100;default:''"`
+	PushTags     string `json:"push_tags" gorm:"type:text"` // JSON 数组
 }
 
 func (AutoPublishTask) TableName() string { return "auto_publish_tasks" }

@@ -74,6 +74,8 @@
           >
             发布{{ selectedTarget ? `到 ${selectedTarget}` : '' }}（{{ selectedInjectHashes.length }} 簇）
           </a-button>
+          <!-- §59.728: 推种分类/标签（本页发布携带——页面记忆） -->
+          <PushTagConfig ref="pushTagCfg" storage-key="ptf_publish_push_tags_site_centric" />
         </div>
 
         <a-alert
@@ -255,6 +257,7 @@ import type { SiteTagRow } from '@/api/publish'
 import { ReloadOutlined } from '@ant-design/icons-vue'
 import SiteTiles from './SiteTiles.vue'
 import PublishProgressPanel from './PublishProgressPanel.vue'
+import PushTagConfig from './PushTagConfig.vue'
 import CrossSeedPanel from './CrossSeedPanel.vue'
 import MusicDetailPanel from './MusicDetailPanel.vue'
 import { message } from 'ant-design-vue'
@@ -378,6 +381,8 @@ watch(pickerOpen, (v) => {
   if (v) fetchPickerCovered()
 })
 const pickerValue = ref('')
+// §59.728: 推种分类/标签配置 ref（页面级）
+const pushTagCfg = ref<InstanceType<typeof PushTagConfig> | null>(null)
 watch(pickerValue, (v) => { selectedTarget.value = v || undefined })
 
 const pickerSiteBusy = computed(() => {
@@ -457,7 +462,9 @@ async function submitBatch(keepTarget = false) {
   }
   batchSubmitting.value = true
   try {
-    const res = await executeApi.executeSiteBatch(valid, selectedTarget.value)
+    // §59.728: 推种分类/标签（页面级配置携带）
+    const pc = pushTagCfg.value?.getPayload()
+    const res = await executeApi.executeSiteBatch(valid, selectedTarget.value, pc?.pushCategory || '', pc?.pushTags || [])
     const tid = res.data?.data?.task_id
     if (tid) {
       batchTask.value = { task_id: tid, target_site: selectedTarget.value, total: res.data?.data?.total || selectedInjectHashes.value.length, done: 0, results: [], finished: false, started_at: new Date().toISOString() }

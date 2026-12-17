@@ -110,6 +110,9 @@ func (h *AutoPublishHandler) handleCreateTask(w http.ResponseWriter, r *http.Req
 		SavePath    string   `json:"save_path"`
 		TargetSites []string `json:"target_sites"`
 		RuleIDs     []uint   `json:"rule_ids"`
+		// §59.728: 推种分类/标签（任务级）
+		PushCategory string   `json:"push_category"`
+		PushTags     []string `json:"push_tags"`
 	}
 	if !decodeJSONBody(w, r, &req) {
 		return
@@ -151,6 +154,12 @@ func (h *AutoPublishHandler) handleCreateTask(w http.ResponseWriter, r *http.Req
 		rulesJSON = string(b)
 	}
 
+	pushTagsJSON := "[]"
+	if len(req.PushTags) > 0 {
+		if b, err := json.Marshal(req.PushTags); err == nil {
+			pushTagsJSON = string(b)
+		}
+	}
 	task := model.AutoPublishTask{
 		Name:        strings.TrimSpace(req.Name),
 		Enabled:     req.Enabled,
@@ -158,6 +167,8 @@ func (h *AutoPublishHandler) handleCreateTask(w http.ResponseWriter, r *http.Req
 		SavePath:    strings.TrimSpace(req.SavePath),
 		TargetSites: string(sitesJSON),
 		RuleIDs:     rulesJSON,
+		PushCategory: req.PushCategory,
+		PushTags:     pushTagsJSON,
 	}
 	// 定案 14：开始=刷水位线 T0（创建即 enabled 也刷）。
 	if req.Enabled {
@@ -244,6 +255,22 @@ func (h *AutoPublishHandler) handleUpdateTask(w http.ResponseWriter, r *http.Req
 			return
 		}
 		updates["rule_ids"] = string(b)
+	}
+	// §59.728: 推种分类/标签更新（camel 遗留例外——本 handler map 形态
+	// 用 snake 键对齐前端 payload）
+	if v, ok := req["push_category"].(string); ok {
+		updates["push_category"] = v
+	}
+	if v, ok := req["push_tags"].([]interface{}); ok {
+		tags := make([]string, 0, len(v))
+		for _, raw := range v {
+			if s, ok := raw.(string); ok && s != "" {
+				tags = append(tags, s)
+			}
+		}
+		if b, err := json.Marshal(tags); err == nil {
+			updates["push_tags"] = string(b)
+		}
 	}
 	if len(updates) == 0 {
 		Error(w, http.StatusBadRequest, 40008, "无可更新字段")

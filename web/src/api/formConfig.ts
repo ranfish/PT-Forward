@@ -109,10 +109,13 @@ export const executeApi = {
     return client.get<ApiResponse<PublishTarget[]>>('/publish/form-config/targets')
   },
   // §59.166 一站多种：N 种×1 站批量（任务化+轮询）
-  executeSiteBatch(infoHashes: string[], targetSite: string) {
+  // §59.728: pushCategory/pushTags 推种分类/标签透传（页面级配置）
+  executeSiteBatch(infoHashes: string[], targetSite: string, pushCategory?: string, pushTags?: string[]) {
     return client.post<ApiResponse<{ task_id: string; total: number; interval_seconds: number }>>('/publish/seeds/execute-site-batch', {
       infoHashes,
       targetSite,
+      pushCategory: pushCategory || '',
+      pushTags: pushTags || [],
     })
   },
   siteBatchProgress(taskId: string) {

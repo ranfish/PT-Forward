@@ -171,6 +171,11 @@ type PublishResultRecord struct {
 	Seeded    bool       `json:"seeded" gorm:"default:false"` // 是否已加种
 	SeededAt  *time.Time `json:"seeded_at"`                   // 加种时间
 	SeedError string     `json:"seed_error" gorm:"size:500"`  // 加种失败原因
+
+	// §59.728: 推种分类/标签回放（「我们上传」终态才落：pushed/pushed_existing/
+	// uploaded——duplicate 不落〔辅种补推不带标·用户定案〕；补推链从此恢复）。
+	PushCategory string `json:"push_category" gorm:"size:100;default:''"`
+	PushTags     string `json:"push_tags" gorm:"type:text"` // JSON 数组
 }
 
 func (PublishResultRecord) TableName() string { return "publish_result_records" }

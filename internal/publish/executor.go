@@ -50,6 +50,10 @@ type ExecuteInput struct {
 	// ResolveResource 资源定位）
 	PushClientID uint
 	PushSavePath string
+	// §59.728: 发布推种分类/标签（qB Category+Tags / TR 合并 labels）——
+	// 手动发布页面级配置/自动发布任务级配置/补推从记录回放。空=现状零标。
+	PushCategory string
+	PushTags     []string
 }
 
 // PreAuditDetail 预检明细（幸运官方结构 §59.150）。
@@ -404,12 +408,41 @@ func (e *PublishExecutor) createResultLogged(ctx context.Context, rec *model.Pub
 
 // recordResultFull 统一落库单点（piecesHash §59.166 dedup 本地记忆——一种多站/
 // 一站多种发布链公共生效：成功/拦截均落，下次发布 dedup 先查本地零依赖站方 API）。
+// pushTagsJoined §59.728: []string → 逗号串（PushRequest.Tags 形态——
+// 与 RSS 链 buildPushRequest 同款）。
+func pushTagsJoined(tags []string) string {
+	if len(tags) == 0 {
+		return ""
+	}
+	out := ""
+	for _, t := range tags {
+		if t == "" {
+			continue
+		}
+		if out != "" {
+			out += ","
+		}
+		out += t
+	}
+	return out
+}
+
 func (e *PublishExecutor) recordResultFullWithLogs(ctx context.Context, in ExecuteInput, meta *model.TorrentMetadata,
 	rv *ResourceView, status, note, torrentID, url string, seeded bool, piecesHash string, logs string) {
 	now := time.Now()
 	seedErr := ""
 	if strings.Contains(note, "加种失败") {
 		seedErr = note
+	}
+	// §59.728: 「我们上传」终态才落推种标签（pushed/pushed_existing/uploaded）；
+	// duplicate 不落〔站上已有——补推不带标·辅种语义——用户定案〕。
+	pc, pt := in.PushCategory, ""
+	if status == "pushed" || status == "pushed_existing" || status == "uploaded" || status == "uploaded_existing" {
+		if b, err := json.Marshal(in.PushTags); err == nil {
+			pt = string(b)
+		}
+	} else {
+		pc = ""
 	}
 	e.createResultLogged(ctx, &model.PublishResultRecord{
 		PiecesHash:     piecesHash,
@@ -428,6 +461,8 @@ func (e *PublishExecutor) recordResultFullWithLogs(ctx context.Context, in Execu
 		DownloaderID:   rv.ClientUID,
 		Seeded:         seeded,
 		SeedError:      seedErr,
+		PushCategory:   pc,
+		PushTags:       pt,
 		SeededAt: func() *time.Time {
 			if seeded {
 				return &now

@@ -307,6 +307,9 @@ func (e *PublishExecutor) finalizeExecuteResult(ctx context.Context, uc *execute
 			Title:       meta.Title,
 			SavePath:    rv.SavePath,
 			TorrentData: resp.TorrentData,
+			// §59.728: 发布推种分类/标签（qB Category+Tags/TR 合并 labels）
+			Category: in.PushCategory,
+			Tags:     pushTagsJoined(in.PushTags),
 		}
 		if pr := e.pipe.pusher.Push(ctx, pushReq); pr != nil {
 			mergeMsg := func(m string) string {

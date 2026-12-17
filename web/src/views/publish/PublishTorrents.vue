@@ -46,6 +46,8 @@
       <a-tag v-if="tableData.length" color="blue" style="margin-left: 8px">
         共 {{ total }} 簇
       </a-tag>
+      <!-- §59.728: 推种分类/标签（本页发布携带——页面记忆） -->
+      <PushTagConfig ref="pushTagCfg" storage-key="ptf_publish_push_tags_one_many" />
       <a-button size="small" style="margin-left: auto" @click="groupMappingOpen = true">
         制作组映射
       </a-button>
@@ -147,6 +149,7 @@
       :info-hash="executeHash"
       :seed-name="executeName"
       :is-music="executeIsMusic"
+      :push-config="pushTagCfg?.getPayload() || { pushCategory: '', pushTags: [] }"
       @done="fetchList"
     />
 
@@ -424,10 +427,13 @@ async function fetchList() {
 }
 
 import PublishExecuteModal from './PublishExecuteModal.vue'
+import PushTagConfig from './PushTagConfig.vue'
 
 // §59.156 切片 3.5: 选站发布最小闭环（DryRun 预检→确认提交）
 const executeOpen = ref(false)
 const executeHash = ref('')
+// §59.728: 推种分类/标签配置 ref（页面级）
+const pushTagCfg = ref<InstanceType<typeof PushTagConfig> | null>(null)
 const executeName = ref('')
 // §59.485 刀3: 音乐种标记透传（modal 目标站过滤=乌托邦 only）
 const executeIsMusic = ref(false)

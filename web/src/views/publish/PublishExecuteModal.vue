@@ -116,7 +116,8 @@ import { message } from 'ant-design-vue'
 import client from '@/api/client'
 import { executeApi, formConfigApi, type ExecuteResult, type PublishTarget } from '@/api/formConfig'
 
-const props = defineProps<{ open: boolean; infoHash: string; seedName?: string; isMusic?: boolean }>()
+// §59.728: pushConfig 页面级推种分类/标签透传（一种多站页面 toolbar 配置）
+const props = defineProps<{ open: boolean; infoHash: string; seedName?: string; isMusic?: boolean; pushConfig?: { pushCategory: string; pushTags: string[] } }>()
 const emit = defineEmits<{ (e: 'update:open', v: boolean): void; (e: 'done'): void }>()
 
 const targets = ref<PublishTarget[]>([])
@@ -246,6 +247,8 @@ async function runBatch() {
       info_hash: props.infoHash,
       target_sites: selectedSites.value,
       tag_overrides: tagOverrides.value,
+      push_category: props.pushConfig?.pushCategory || '',
+      push_tags: props.pushConfig?.pushTags || [],
     }, { signal: batchAbort.signal, timeout: 600000 })
     batchResults.value = res.data?.data?.results ?? []
     emit('done')

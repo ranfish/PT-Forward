@@ -33,14 +33,18 @@ func (e *PublishExecutor) executePushOnly(ctx context.Context, in ExecuteInput, 
 	if clientUID == 0 || savePath == "" {
 		clientUID, savePath = rv.ClientUID, rv.SavePath // 回落资源定位
 	}
-	pushReq := &pusher.PushRequest{
-		ClientUID: clientUID,
-		SiteName:  in.TargetSite,
-		TorrentID: in.TorrentID, // pusher 内部 download.php?id=N 直下
-		InfoHash:  in.InfoHash,
-		Title:     meta.Title,
-		SavePath:  savePath,
-	}
+		pushReq := &pusher.PushRequest{
+			ClientUID: clientUID,
+			SiteName:  in.TargetSite,
+			TorrentID: in.TorrentID, // pusher 内部 download.php?id=N 直下
+			InfoHash:  in.InfoHash,
+			Title:     meta.Title,
+			SavePath:  savePath,
+			// §59.728: 补推回放（batch-repush 从记录恢复传入——我们上传终态带标/
+			// duplicate 空——用户定案）
+			Category: in.PushCategory,
+			Tags:     pushTagsJoined(in.PushTags),
+		}
 	res := &ExecuteResult{Status: "uploaded"}
 	if pr := e.pipe.pusher.Push(ctx, pushReq); pr != nil {
 		switch {

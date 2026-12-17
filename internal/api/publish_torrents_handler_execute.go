@@ -30,6 +30,9 @@ func (h *PublishTorrentsHandler) handleExecutePublish(w http.ResponseWriter, r *
 		TorrentID    string   `json:"torrent_id"`
 		PushClientID uint     `json:"push_client_id"`
 		PushSavePath string   `json:"push_save_path"`
+		// §59.728: 发布推种分类/标签（页面右上角配置透传）
+		PushCategory string   `json:"push_category"`
+		PushTags     []string `json:"push_tags"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		// DryRun 400 案教训：解码失败曾被"必填"文案掩盖（push_client_id 空串入 uint）
@@ -76,6 +79,8 @@ func (h *PublishTorrentsHandler) handleExecutePublish(w http.ResponseWriter, r *
 		TorrentID:    req.TorrentID,
 		PushClientID: req.PushClientID,
 		PushSavePath: req.PushSavePath,
+		PushCategory: req.PushCategory,
+		PushTags:     req.PushTags,
 	})
 	// §59.667 审计72 V-01: 单发执行触发审计（发布结果落 publish_result_
 	// records=业务记录〔DryRun 不落库——本审计是其触发面唯一凭证〕；
@@ -149,6 +154,9 @@ func (h *PublishTorrentsHandler) handleExecutePublishBatch(w http.ResponseWriter
 		TargetSites  []string `json:"target_sites"`
 		Anonymous    bool     `json:"anonymous"`
 		TagOverrides []string `json:"tag_overrides"`
+		// §59.728: 发布推种分类/标签
+		PushCategory string   `json:"push_category"`
+		PushTags     []string `json:"push_tags"`
 	}
 	if !decodeJSONBody(w, r, &req) {
 		return
@@ -271,6 +279,8 @@ func (h *PublishTorrentsHandler) handleExecutePublishBatch(w http.ResponseWriter
 				Anonymous:    req.Anonymous,
 				TagOverrides: req.TagOverrides,
 				BatchGroupID: batchID,
+				PushCategory: req.PushCategory,
+				PushTags:     req.PushTags,
 			})
 			// §59.666: 结果驱动 ReleaseSlot（成功/失败计数进站点连续失败
 			// 追踪——熔断冷却的数据源）
@@ -335,8 +345,10 @@ func (h *PublishTorrentsHandler) acquireBackpressureSlot(ctx context.Context, si
 // 任务化：立即返回 taskId，进度走 site-batch-progress 轮询（断线无伤）。
 func (h *PublishTorrentsHandler) handleExecuteSiteBatch(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		InfoHashes []string `json:"infoHashes"`
-		TargetSite string   `json:"targetSite"`
+		InfoHashes  []string `json:"infoHashes"`
+		TargetSite  string   `json:"targetSite"`
+		PushCategory string  `json:"pushCategory"`
+		PushTags    []string `json:"pushTags"`
 	}
 	if !decodeJSONBody(w, r, &req) {
 		return
@@ -511,6 +523,8 @@ func (h *PublishTorrentsHandler) handleExecuteSiteBatch(w http.ResponseWriter, r
 					InfoHash:     hash,
 					TargetSite:   req.TargetSite,
 					BatchGroupID: batchGroupID, // 匿名走站点级 form_config.Anonymous（§59.166 单源）
+					PushCategory: req.PushCategory,
+					PushTags:     req.PushTags,
 				})
 			}
 			// §59.166 韧性终案（用户确认）：熔断感知重试——circuit open=请求未发出
@@ -797,6 +811,10 @@ func (h *PublishTorrentsHandler) handleBatchRepush(w http.ResponseWriter, r *htt
 				PushOnly:     true,
 				PushClientID: rec.DownloaderID,
 				PushSavePath: rec.SavePath,
+				// §59.728: 补推标签回放（记录有则带——我们上传终态落的；duplicate
+				// 空——辅种不带标·用户定案）
+				PushCategory: rec.PushCategory,
+				PushTags:     parseRecordPushTags(rec.PushTags),
 			})
 			if res != nil && res.Status == "pushed" {
 				out.Status = "pushed"
@@ -827,4 +845,16 @@ func (h *PublishTorrentsHandler) handleBatchRepush(w http.ResponseWriter, r *htt
 		"failed":    len(records) - pushed,
 		"outcomes":  outcomes,
 	})
+}
+
+// parseRecordPushTags §59.728: 记录回放标签 JSON 解析（坏 JSON 按空——§59.28 G 语义）。
+func parseRecordPushTags(raw string) []string {
+	if raw == "" {
+		return nil
+	}
+	var tags []string
+	if err := json.Unmarshal([]byte(raw), &tags); err != nil {
+		return nil
+	}
+	return tags
 }

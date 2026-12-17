@@ -1007,7 +1007,10 @@
     "state": "状态",
     "mediaInfo": "媒体信息",
     "typeSingle": "单个",
-    "typeBatch": "批量"
+    "typeBatch": "批量",
+    "pushCategory": "推种分类",
+    "pushTags": "推种标签",
+    "pushTagHint": "推种分类/标签：本页发布的种子推种到下载器时携带（qB 分类+标签/TR 合并标签）"
   },
   "event": {
     "title": "种子事件",

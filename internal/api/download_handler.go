@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -57,6 +58,17 @@ func (h *DownloadHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		default:
 			methodNotAllowed(w)
 		}
+		return
+	}
+
+	// §59.728: 分类列表（qB CategoryMap 下拉源——TR 无分类概念返回空数组，
+	// 前端 tags 控件自动退化纯输入）。
+	if path == "/api/v1/downloads/categories" {
+		if r.Method != http.MethodGet {
+			methodNotAllowed(w)
+			return
+		}
+		h.handleCategories(w, r)
 		return
 	}
 
@@ -847,4 +859,38 @@ func (h *DownloadHandler) handleConfigs(w http.ResponseWriter, r *http.Request, 
 			methodNotAllowed(w)
 		}
 	}
+}
+
+// handleCategories §59.728: 下载器分类列表（qB CategoryMap keys / TR 空）。
+// 参数 client_id 指定下载器；缺省=空列表（前端多下载器场景各自拉取）。
+func (h *DownloadHandler) handleCategories(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query().Get("client_id")
+	if q == "" {
+		Success(w, map[string]interface{}{"categories": []string{}})
+		return
+	}
+	uid, err := strconv.ParseUint(q, 10, 32)
+	if err != nil || uid == 0 {
+		Error(w, http.StatusBadRequest, 40001, "无效的 client_id")
+		return
+	}
+	c, err := h.clientMgr.Get(uint(uid))
+	if err != nil || c == nil {
+		Success(w, map[string]interface{}{"categories": []string{}})
+		return
+	}
+	md, mdErr := c.GetMainData(r.Context())
+	if mdErr != nil || md == nil {
+		// TR 无分类注册表/查询失败——退化空列表（非错误：纯输入形态）
+		Success(w, map[string]interface{}{"categories": []string{}})
+		return
+	}
+	out := make([]string, 0, len(md.CategoryMap))
+	for k := range md.CategoryMap {
+		if k != "" {
+			out = append(out, k)
+		}
+	}
+	sort.Strings(out)
+	Success(w, map[string]interface{}{"categories": out})
 }
