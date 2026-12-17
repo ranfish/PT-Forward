@@ -735,9 +735,16 @@ func (h *DownloadHandler) handleConfigs(w http.ResponseWriter, r *http.Request, 
 			MainDataCron: req.MainDataCron,
 			Scope:       req.Scope,
 		}
+		// §59.720: max_active_seeding 显式 -1〔不限制〕——原 gorm default 100
+		// 在联动建行时静默写入〔242 官种门 100 拦 241 实证——用户从未配过
+		// 刷流却被默认值拦截〕。联动建行用户意图=「同步」非「刷流」——不限。
 		if err := h.db.WithContext(r.Context()).Create(&cfg).Error; err != nil {
 			Error(w, http.StatusInternalServerError, 50000, "创建配置失败")
 			return
+		}
+		if err := h.db.WithContext(r.Context()).Model(&model.SeedingClientConfig{}).
+			Where("id = ?", cfg.ID).Update("max_active_seeding", -1).Error; err != nil {
+			h.logger.Warn("failed to set max_active_seeding=-1", zap.Uint("id", cfg.ID), zap.Error(err))
 		}
 		// §59.657 审计65 V-02: Enabled 零值陷阱——gorm default:true 会把
 		// 显式 false 吃掉（Create 零值走 DB 默认·client_gate_test 同款

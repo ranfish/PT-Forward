@@ -13,12 +13,11 @@ import (
 	"go.uber.org/zap"
 )
 
-// calcDiskMinBytes 计算磁盘保护阈值（取 GB、百分比、紧急缓冲的最大值）。
-// §56.40: 修复 min_disk_space_percent 和 emergency_buffer 未生效的问题。
+// calcDiskMinBytes §59.720: 磁盘保护阈值计算（公共单点薄包装——绝对值 GB only。
+// 比例双参已砍〔§59.720 伪容量根除——TotalDiskSpace≠真盘容量的语义 bug〕）。
 func calcDiskMinBytes(cfg *model.SeedingClientConfig, totalSpace int64) int64 {
-	// §59.655 刀4：公共单点薄包装（公共 CalcDiskMinBytes 提升——
-	// RSS 下载器级守卫共用一份判定）
-	return model.CalcDiskMinBytes(cfg.MinDiskSpaceGB, cfg.MinDiskSpacePercent, cfg.EmergencyBuffer, totalSpace)
+	_ = totalSpace // §59.720: 参数保留兼容调用方签名——零消费
+	return model.CalcDiskMinBytes(cfg.MinDiskSpaceGB)
 }
 
 type flushContext struct {

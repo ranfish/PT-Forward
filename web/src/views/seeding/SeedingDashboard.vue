@@ -150,9 +150,7 @@
                 <!-- §59.655 刀4：fitTimeCheckMs 表单删（双死列退役） -->
               </a-col>
               <a-col :span="12">
-                <a-form-item label="紧急缓冲比例">
-                  <a-input-number v-model:value="configForm.emergencyBuffer" :min="0" :max="1" :step="0.05" style="width: 100%" />
-                </a-form-item>
+                <!-- §59.720: 紧急缓冲比例删〔伪容量根除〕 -->
               </a-col>
             </a-row>
             <a-row :gutter="16">
@@ -162,9 +160,7 @@
                 </a-form-item>
               </a-col>
               <a-col :span="12">
-                <a-form-item label="最低磁盘百分比">
-                  <a-input-number v-model:value="configForm.minDiskSpacePercent" :min="0" :max="100" style="width: 100%" />
-                </a-form-item>
+                <!-- §59.720: 最低磁盘百分比删〔伪容量根除〕 -->
               </a-col>
             </a-row>
             <a-row :gutter="16">
@@ -491,10 +487,8 @@ const configForm = reactive({
   minDiskSpaceGB: 50,
   maxActiveSeeding: 100,
   rejectRuleIds: '',
-  emergencyBuffer: 0.2,
   spaceAlarmEnabled: false,
   spaceAlarmGb: 10,
-  minDiskSpacePercent: 0,
   scope: 'managed',
   preFilterEnabled: true,
   enhancementBatchSize: 20,
@@ -571,10 +565,9 @@ function openConfigModal(record?: SeedingClientConfig) {
       minDiskSpaceGB: record.min_disk_space_gb || 50,
       maxActiveSeeding: record.max_active_seeding || 100,
       rejectRuleIds: record.reject_rule_ids || '',
-      emergencyBuffer: record.emergency_buffer ?? 0.2,
+      // §59.720: emergencyBuffer/minDiskSpacePercent 回填已删
       spaceAlarmEnabled: record.space_alarm_enabled || false,
       spaceAlarmGb: record.space_alarm_gb ?? 10,
-      minDiskSpacePercent: record.min_disk_space_percent ?? 0,
       scope: record.scope || 'managed',
       role: record.role || 'seeding',
       cleanupMinScore: record.cleanup_min_score ?? 0,
@@ -602,11 +595,10 @@ function openConfigModal(record?: SeedingClientConfig) {
       diskProtectEnabled: false,
       minDiskSpaceGB: 50,
       maxActiveSeeding: 100,
-          rejectRuleIds: '',
-              emergencyBuffer: 0.2,
+      rejectRuleIds: '',
+      // §59.720: emergencyBuffer/minDiskSpacePercent 保存已删
       spaceAlarmEnabled: false,
       spaceAlarmGb: 10,
-      minDiskSpacePercent: 0,
       scope: 'managed',
       role: 'seeding' as string,
       preFilterEnabled: true,

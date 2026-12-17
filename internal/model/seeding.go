@@ -74,10 +74,10 @@ type SeedingClientConfig struct {
 
 	DiskProtectEnabled  bool    `json:"disk_protect_enabled" gorm:"default:true"`
 	MinDiskSpaceGB      float64 `json:"min_disk_space_gb" gorm:"default:50"`
-	EmergencyBuffer     float64 `json:"emergency_buffer" gorm:"default:0.2"`
+	EmergencyBuffer     float64 `json:"-" gorm:"default:0.2"` // §59.720 Deprecated: 比例砍除〔伪容量根除〕
 	SpaceAlarmEnabled   bool    `json:"space_alarm_enabled" gorm:"default:false"`
 	SpaceAlarmGB        float64 `json:"space_alarm_gb" gorm:"default:10"`
-	MinDiskSpacePercent float64 `json:"min_disk_space_percent" gorm:"default:0"`
+	MinDiskSpacePercent float64 `json:"-" gorm:"default:0"` // §59.720 Deprecated: 比例砍除〔伪容量根除〕
 
 	MaxActiveUploads    int  `json:"max_active_uploads" gorm:"default:0"`
 	MaxActiveDownloads  int  `json:"max_active_downloads" gorm:"default:0"`

@@ -43,10 +43,9 @@ func (h *SeedingHandler) handleCreateConfig(w http.ResponseWriter, r *http.Reque
 		MinDiskSpaceGB           float64 `json:"minDiskSpaceGB"`
 		MaxActiveUploads         int     `json:"maxActiveUploads"`
 		MaxActiveDownloads       int     `json:"maxActiveDownloads"`
-		EmergencyBuffer          float64 `json:"emergencyBuffer"`
+		// §59.720: EmergencyBuffer/MinDiskSpacePercent 两比例字段已删〔伪容量根除〕
 		SpaceAlarmEnabled        bool    `json:"spaceAlarmEnabled"`
 		SpaceAlarmGB             float64 `json:"spaceAlarmGb"`
-		MinDiskSpacePercent      float64 `json:"minDiskSpacePercent"`
 		Scope                    string  `json:"scope"`
 		PreFilterEnabled         bool    `json:"preFilterEnabled"`
 		EnhancementBatchSize     int     `json:"enhancementBatchSize"`
@@ -100,10 +99,8 @@ func (h *SeedingHandler) handleCreateConfig(w http.ResponseWriter, r *http.Reque
 		MinDiskSpaceGB:           req.MinDiskSpaceGB,
 		MaxActiveUploads:         req.MaxActiveUploads,
 		MaxActiveDownloads:       req.MaxActiveDownloads,
-		EmergencyBuffer:          req.EmergencyBuffer,
 		SpaceAlarmEnabled:        req.SpaceAlarmEnabled,
 		SpaceAlarmGB:             req.SpaceAlarmGB,
-		MinDiskSpacePercent:      req.MinDiskSpacePercent,
 		Scope:                    req.Scope,
 		PreFilterEnabled:         req.PreFilterEnabled,
 		EnhancementBatchSize:     req.EnhancementBatchSize,
@@ -187,17 +184,12 @@ func (h *SeedingHandler) handleUpdateConfig(w http.ResponseWriter, r *http.Reque
 		updates["max_active_seeding"] = v
 	}
 	// §59.655 刀4：superSeedingDefault/fitTimeCheckMs 两键退役（双死列删）
-	if v, ok := req["emergencyBuffer"]; ok {
-		updates["emergency_buffer"] = v
-	}
+	// §59.720: emergencyBuffer/minDiskSpacePercent 两比例键退役（伪容量根除）
 	if v, ok := req["spaceAlarmEnabled"]; ok {
 		updates["space_alarm_enabled"] = v
 	}
 	if v, ok := req["spaceAlarmGb"]; ok {
 		updates["space_alarm_gb"] = v
-	}
-	if v, ok := req["minDiskSpacePercent"]; ok {
-		updates["min_disk_space_percent"] = v
 	}
 	if v, ok := req["scope"]; ok {
 		updates["scope"] = v
