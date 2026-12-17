@@ -508,3 +508,28 @@ func TestProvider_BatchLoadSiteResources_PublishFormFieldOverride(t *testing.T) 
 		t.Errorf("publish form field override not applied: got %v", cfg.Publish.FormFields)
 	}
 }
+
+// TestProvider_GetSiteConfig_ProxyResolved §59.735: 单点前移锚——
+// GetSiteConfig 的 ProxyURL 是 resolved〔use_global_proxy 场景含全局回退〕
+// 〔原为原始 site.ProxyURL——5 消费方漏全局场景根修〕。
+func TestProvider_GetSiteConfig_ProxyResolved(t *testing.T) {
+	db := setupProviderDB(t)
+	s := createTestSite(t, db)
+	// 全局回退场景：site 代理空+开全局
+	s.ProxyURL = ""
+	s.UseGlobalProxy = true
+	if err := db.Save(s).Error; err != nil {
+		t.Fatal(err)
+	}
+	db.Exec("CREATE TABLE IF NOT EXISTS system_settings (key TEXT PRIMARY KEY, value TEXT)")
+	db.Exec("INSERT OR REPLACE INTO system_settings (key, value) VALUES ('httpProxy', 'http://global:2')")
+
+	p := NewProvider(db, adapter.NewFactory(zap.NewNop(), nil), zap.NewNop())
+	config, err := p.GetSiteConfig(context.Background(), "test.example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config.ProxyURL != "http://global:2" {
+		t.Fatalf("§59.735 ProxyURL 应 resolved〔全局回退〕got %q", config.ProxyURL)
+	}
+}

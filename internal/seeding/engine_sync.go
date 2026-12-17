@@ -885,7 +885,7 @@ func (e *Engine) checkSpaceAlarm(ctx context.Context, clientUID uint, freeSpace 
 	if !ok || !cfg.SpaceAlarmEnabled || cfg.SpaceAlarmGB <= 0 {
 		return
 	}
-	threshold := int64(cfg.SpaceAlarmGB * 1024 * 1024 * 1024)
+	threshold := model.CalcDiskMinBytes(cfg.SpaceAlarmGB) // §59.735: 换算收口单点
 	if freeSpace >= threshold {
 		return
 	}

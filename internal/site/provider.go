@@ -99,6 +99,10 @@ func (p *Provider) GetSiteConfig(ctx context.Context, domain string) (*model.Sit
 		return nil, &model.AppError{Code: 12001, Message: "站点不存在: " + domain}
 	}
 	config := siteToConfig(site)
+	// §59.735: 代理解析单点前移——ProxyURL 语义原始→resolved
+	// 〔5 运行时消费方 piggo fallback+search_download×4 自动获得
+	// 完整解析链：site 专属→全局→直连——原主路 doer 不受影响〕
+	config.ProxyURL = ResolveSiteProxy(p.db, ctx, site)
 	p.applyOverrides(ctx, site.Name, config)
 	return config, nil
 }
@@ -275,6 +279,8 @@ func (p *Provider) BatchLoadSiteResources(ctx context.Context, domains []string)
 	for i := range sites {
 		s := &sites[i]
 		config := siteToConfig(s)
+		// §59.735: 同 GetSiteConfig——单点前移 resolved
+		config.ProxyURL = ResolveSiteProxy(p.db, ctx, s)
 		if ov, ok := overridesBySite[s.Name]; ok {
 			p.applyOverridesFromList(config, ov)
 		}

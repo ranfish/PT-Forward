@@ -222,7 +222,7 @@ func (e *Engine) checkDiskBudget(ctx context.Context, sub *model.RSSSubscription
 
 	freeSpace := md.FreeSpace
 	minGB := sub.DiskBudgetMinGB
-	minBytes := int64(minGB * 1024 * 1024 * 1024)
+	minBytes := model.CalcDiskMinBytes(minGB) // §59.735: 换算收口单点
 	effectiveFree := freeSpace - minBytes - e.diskBudget.ReservedBytes(sub.ClientUID)
 
 	if effectiveFree < size {

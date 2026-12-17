@@ -830,7 +830,7 @@ func (e *Engine) evaluateCore(ctx context.Context, clientUID uint, cfg *model.Se
 	cycleID := time.Now().Format("20060102-150405")
 
 	if !dryRun && ec.cfg != nil && ec.cfg.DiskProtectEnabled && ec.cfg.MinDiskSpaceGB > 0 && ec.freeSpace >= 0 {
-		minBytes := int64(ec.cfg.MinDiskSpaceGB * 1024 * 1024 * 1024)
+		minBytes := model.CalcDiskMinBytes(ec.cfg.MinDiskSpaceGB) // §59.735: 换算收口单点
 		if ec.freeSpace >= minBytes {
 			e.recoverDiskProtectPaused(ctx, ec.clientUID)
 		} else {
