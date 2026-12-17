@@ -463,6 +463,17 @@ func (e *PublishExecutor) mediumMapping(cfg *model.PublishFormConfig, meta *mode
 
 // teamMapping 组域（R3-6 待做——label 直配制作组名）。
 func (e *PublishExecutor) teamMapping(cfg *model.PublishFormConfig, meta *model.TorrentMetadata) *model.FormValueMapping {
+	// §59.722: 自由文本形态〔team_suffix〕——直接填组名不走值集匹配。
+	// 海胆独一形态：team_suffix 是 60px text input〔站方必填〕——
+	// 值集匹配路径下 QHstudIo/UBWEB miss→nil→空提交→站方校验拒。
+	// 全库仅海胆 team_suffix——其它 17 站 team_sel 下拉零波及。
+	if tf := cfg.FormFields[model.FieldDomainTeam]; strings.Contains(tf, "team_suffix") {
+		group := util.ExtractGroupName(meta.Title)
+		if group == "" {
+			return nil
+		}
+		return &model.FormValueMapping{Label: group, Value: group}
+	}
 	// §59.560: 猫站形态——team 域值集是地区选项（非制作组）。
 	// 动态检测（值集含「大陆/Mainland」特征）→ 走产区映射（PTGen region）。
 	if catIsTeamRegionField(cfg) {
