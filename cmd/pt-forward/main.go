@@ -1563,6 +1563,16 @@ func registerSchedulerTasks(
 		return nil
 	})
 
+	// §59.733: detectCache 全局淘汰（失败条目孤儿回收——feed 消失种的
+	// 负缓存条目周期清扫·1h 周期对齐搜索缓存清理 §59.679 先例）
+	register("rss_detect_cache_expire", "rss", "0 * * * *", func(_ context.Context) error {
+		removed := rssEngine.ExpireDetectCache()
+		if removed > 0 {
+			log.Info("detect cache expired", zap.Int("removed", removed))
+		}
+		return nil
+	})
+
 	// §59.679 审计81 V-05：过期搜索缓存自动清理（原仅读取 TTL 过滤·
 	// 过期行永不删——6h 周期删除已过期行〔expires_at < now〕）。
 	register("search_cache_cleanup", "maintenance", "0 */6 * * *", func(ctx context.Context) error {

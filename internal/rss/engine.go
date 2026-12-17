@@ -1663,3 +1663,31 @@ func (e *Engine) ExpireDiskBudget() {
 		e.diskBudget.Expire()
 	}
 }
+
+// ExpireDetectCache §59.733: detectCache 全局淘汰——周期清扫〔1h cron〕。
+// 删除「成功条目 TTL 过期」+「失败条目退避期满」——feed 消失种的孤儿
+// 失败条目被回收〔原删除只在 Load 时触发·feed 滚走的种永不再 Load→
+// 永留 sync.Map 只增不减〕。期满删除语义与 Load 路径一致。
+// 返回删除数〔调用方日志可观测〕。
+func (e *Engine) ExpireDetectCache() int {
+	removed := 0
+	e.detectCache.Range(func(key, value any) bool {
+		entry, ok := value.(*detectCacheEntry)
+		if !ok {
+			e.detectCache.Delete(key)
+			removed++
+			return true
+		}
+		if entry.failedDetect {
+			if time.Since(entry.cachedAt) >= entry.failBackoff {
+				e.detectCache.Delete(key)
+				removed++
+			}
+		} else if time.Since(entry.cachedAt) >= detectCacheTTL {
+			e.detectCache.Delete(key)
+			removed++
+		}
+		return true
+	})
+	return removed
+}
