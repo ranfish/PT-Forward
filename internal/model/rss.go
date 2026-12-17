@@ -118,14 +118,16 @@ type RSSSubscription struct {
 	ScrapeFree bool `json:"scrape_free" gorm:"default:false"`
 	ScrapeHR   bool `json:"scrape_hr" gorm:"default:false"`
 
-	SkipSameSize    bool `json:"skip_same_size" gorm:"default:false"`
-	AddCountPerHour int  `json:"add_count_per_hour" gorm:"default:0"`
+	// §59.726 弃用〔速率与过滤卡片删——引擎零消费〕：DB 列保留兼容存量。
+	SkipSameSize    bool `json:"skip_same_size" gorm:"default:false"`       // Deprecated: §59.726
+	AddCountPerHour int  `json:"add_count_per_hour" gorm:"default:0"`       // Deprecated: §59.726
 
 	Tags []string `json:"tags" gorm:"type:json;size:512;serializer:json"`
 
-	UseCustomRegex bool   `json:"use_custom_regex" gorm:"default:false"`
-	RegexStr       string `json:"regex_str" gorm:"size:256"`
-	ReplaceStr     string `json:"replace_str" gorm:"size:256"`
+	// §59.726 弃用〔自定义正则卡片删——影响面≈0·三环境零使用〕：DB 列保留兼容存量。
+	UseCustomRegex bool   `json:"use_custom_regex" gorm:"default:false"` // Deprecated: §59.726
+	RegexStr       string `json:"regex_str" gorm:"size:256"`             // Deprecated: §59.726
+	ReplaceStr     string `json:"replace_str" gorm:"size:256"`           // Deprecated: §59.726
 
 	// §59.715 弃用〔自动化卡片删除〕：自动发布归发布管理〔§59.630〕·
 	// 推送通知后续开发·自动转移归下载器配置〔ClientConfig.TransferTargetUID
@@ -152,19 +154,22 @@ type RSSSubscription struct {
 	RecheckMaxCount  int  `json:"-" gorm:"default:5"`     // Deprecated: 同上
 	RecheckMaxAgeH   int  `json:"-" gorm:"default:72"`    // Deprecated: 同上
 
-	FeasibilityEnabled    bool    `json:"feasibility_enabled" gorm:"default:false"`
-	FeasibilitySpeedLimit float64 `json:"feasibility_speed_limit"`
-	FeasibilitySizeLimit  float64 `json:"feasibility_size_limit"`
-	FeasibilitySafety     float64 `json:"feasibility_safety" gorm:"default:0.8"`
+	// §59.726 弃用〔可行性评估卡片删——§17.4 设计从未实施〕：DB 列保留兼容存量。
+	FeasibilityEnabled    bool    `json:"feasibility_enabled" gorm:"default:false"`    // Deprecated: §59.726
+	FeasibilitySpeedLimit float64 `json:"feasibility_speed_limit"`                    // Deprecated: §59.726
+	FeasibilitySizeLimit  float64 `json:"feasibility_size_limit"`                     // Deprecated: §59.726
+	FeasibilitySafety     float64 `json:"feasibility_safety" gorm:"default:0.8"`      // Deprecated: §59.726
 
-	SkipSameSizeWindowMin int  `json:"skip_same_size_window_min" gorm:"default:30"`
-	SkipSameSizeStrict    bool `json:"skip_same_size_strict" gorm:"default:false"`
+	// §59.726 弃用〔速率与过滤卡片删〕：DB 列保留兼容存量。
+	SkipSameSizeWindowMin int  `json:"skip_same_size_window_min" gorm:"default:30"` // Deprecated: §59.726
+	SkipSameSizeStrict    bool `json:"skip_same_size_strict" gorm:"default:false"`  // Deprecated: §59.726
 
 	DiskBudgetEnabled bool    `json:"disk_budget_enabled" gorm:"default:false"`
 	DiskBudgetMinGB   float64 `json:"disk_budget_min_gb" gorm:"default:10"`
 
-	CandidateClients []uint              `json:"candidate_clients" gorm:"type:json;serializer:json"`
-	ClientSelection  ClientSelectionMode `json:"client_selection" gorm:"size:20;default:'fixed'"`
+	// §59.726 弃用〔客户端选择卡片删——dispatcher 半成品未接线〕：DB 列保留兼容存量。
+	CandidateClients []uint              `json:"candidate_clients" gorm:"type:json;serializer:json"` // Deprecated: §59.726
+	ClientSelection  ClientSelectionMode `json:"client_selection" gorm:"size:20;default:'fixed'"`    // Deprecated: §59.726
 
 	ScoringConfig SeedingScoringConfig `json:"scoring_config" gorm:"embedded"`
 
