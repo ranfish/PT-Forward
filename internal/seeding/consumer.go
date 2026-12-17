@@ -106,82 +106,88 @@ func (e *Engine) scoreAndPush(ctx context.Context, events []*pusher.PushedEvent)
 }
 
 func (e *Engine) scoreAndPushForClient(ctx context.Context, clientUID uint, subscriptionID string, candidates []*pendingCandidate) {
-	clientCfg, ok := e.LoadActiveClientConfig(ctx, clientUID)
-	if !ok {
-		return
-	}
-
-	if !IsWithinActiveWindow(clientCfg.ActiveTimeWindows) {
-		e.logger.Debug("scoreAndPush: outside active time windows",
-			zap.Uint("client_uid", clientUID))
-		return
-	}
-
-	activeCount := e.GetActiveCount(clientUID)
-	maxActive := 100
-	if clientCfg.MaxActiveSeeding != 0 {
-		maxActive = clientCfg.MaxActiveSeeding
-	}
-	if maxActive < 0 {
-		maxActive = 999999
-	}
-	remaining := maxActive - activeCount
-	if remaining <= 0 {
-		e.logger.Info("scoreAndPush: max active reached, skipping",
-			zap.Uint("client_uid", clientUID),
-			zap.Int("active", activeCount),
-			zap.Int("max", maxActive))
-		return
-	}
-
-	if clientCfg.DiskProtectEnabled && e.clientProvider != nil {
-		dlClient, err := e.clientProvider.Get(clientUID)
-		if err == nil && dlClient != nil {
-			freeSpace, _ := dlClient.GetFreeSpace(ctx)
-			totalSpace := int64(0)
-			if md, mdErr := dlClient.GetMainData(ctx); mdErr == nil && md != nil {
-				totalSpace = md.TotalDiskSpace
-			}
-			minBytes := calcDiskMinBytes(&clientCfg, totalSpace)
-			if minBytes > 0 && freeSpace >= 0 && freeSpace < minBytes {
-				e.logger.Warn("scoreAndPush: disk space insufficient, pausing push",
-					zap.Uint("client_uid", clientUID),
-					zap.Int64("free_space", freeSpace),
-					zap.Int64("min_bytes", minBytes),
-					zap.Float64("min_gb", clientCfg.MinDiskSpaceGB),
-					zap.Float64("emergency_buffer", clientCfg.EmergencyBuffer))
-				// §59.174: 拦截 ≠ 终态——候选标 blocked（可重试态），
-				// 空间恢复后 rss 引擎 retryBlocked 通道自动重推。
-				// 仅升级 seen→blocked，不动 pushed/expired 终态（防倒退）。
-				marked := int64(0)
-				for _, c := range candidates {
-					if c.Event == nil || c.Event.SubscriptionID == "" {
-						continue
-					}
-					res := e.db.WithContext(ctx).Model(&model.RSSTorrentSeen{}).
-						Where("subscription_id = ? AND site_name = ? AND torrent_id = ? AND status = ?",
-							c.Event.SubscriptionID, c.Event.SiteName, c.Event.TorrentID, "seen").
-						Update("status", "blocked")
-					if res.Error == nil {
-						marked += res.RowsAffected
-					}
-				}
-				e.logger.Info("scoreAndPush: disk blocked candidates marked",
-					zap.Uint("client_uid", clientUID),
-					zap.Int("candidates", len(candidates)),
-					zap.Int64("marked", marked))
-				return
-			}
-		}
-	}
-
-	// §55.14 阶段3：按下载器 role 决定是否评分（role≠seeding 顺序推送，不挑种子）
+	// §59.721: role 分流——前移到函数开头〔四门+评分统一按 role 判定〕
+	// role=seeding → 走刷流域全门〔准入/时间窗/max_active/磁盘〕
+	// role≠seeding〔如 download〕→ 跳全门〔RSS 普通下载不属刷流域管理〕
 	var roleClient model.ClientConfig
 	isSeedingRole := true
 	if err := e.db.WithContext(ctx).Where("id = ?", clientUID).First(&roleClient).Error; err == nil {
 		isSeedingRole = roleClient.Role == "seeding"
 	}
 
+	remaining := len(candidates) // role≠seeding 默认全部可推
+
+	if isSeedingRole {
+		clientCfg, ok := e.LoadActiveClientConfig(ctx, clientUID)
+		if !ok {
+			return
+		}
+
+		if !IsWithinActiveWindow(clientCfg.ActiveTimeWindows) {
+			e.logger.Debug("scoreAndPush: outside active time windows",
+				zap.Uint("client_uid", clientUID))
+			return
+		}
+
+		activeCount := e.GetActiveCount(clientUID)
+		maxActive := 100
+		if clientCfg.MaxActiveSeeding != 0 {
+			maxActive = clientCfg.MaxActiveSeeding
+		}
+		if maxActive < 0 {
+			maxActive = 999999
+		}
+		remaining = maxActive - activeCount
+		if remaining <= 0 {
+			e.logger.Info("scoreAndPush: max active reached, skipping",
+				zap.Uint("client_uid", clientUID),
+				zap.Int("active", activeCount),
+				zap.Int("max", maxActive))
+			return
+		}
+
+		if clientCfg.DiskProtectEnabled && e.clientProvider != nil {
+			dlClient, err := e.clientProvider.Get(clientUID)
+			if err == nil && dlClient != nil {
+				freeSpace, _ := dlClient.GetFreeSpace(ctx)
+				totalSpace := int64(0)
+				if md, mdErr := dlClient.GetMainData(ctx); mdErr == nil && md != nil {
+					totalSpace = md.TotalDiskSpace
+				}
+				minBytes := calcDiskMinBytes(&clientCfg, totalSpace)
+				if minBytes > 0 && freeSpace >= 0 && freeSpace < minBytes {
+					e.logger.Warn("scoreAndPush: disk space insufficient, pausing push",
+						zap.Uint("client_uid", clientUID),
+						zap.Int64("free_space", freeSpace),
+						zap.Int64("min_bytes", minBytes),
+						zap.Float64("min_gb", clientCfg.MinDiskSpaceGB))
+					// §59.174: 拦截 ≠ 终态——候选标 blocked（可重试态），
+					// 空间恢复后 rss 引擎 retryBlocked 通道自动重推。
+					marked := int64(0)
+					for _, c := range candidates {
+						if c.Event == nil || c.Event.SubscriptionID == "" {
+							continue
+						}
+						res := e.db.WithContext(ctx).Model(&model.RSSTorrentSeen{}).
+							Where("subscription_id = ? AND site_name = ? AND torrent_id = ? AND status = ?",
+								c.Event.SubscriptionID, c.Event.SiteName, c.Event.TorrentID, "seen").
+							Update("status", "blocked")
+						if res.Error == nil {
+							marked += res.RowsAffected
+						}
+					}
+					e.logger.Info("scoreAndPush: disk blocked candidates marked",
+						zap.Uint("client_uid", clientUID),
+						zap.Int("candidates", len(candidates)),
+						zap.Int64("marked", marked))
+					return
+				}
+			}
+		}
+	}
+
+	// §59.721: role 判断已前移到函数开头〔门段+评分统一判定〕
+	// §55.14 阶段3 的旧 role 查询段已移除
 	scoringCfg := model.SeedingScoringConfig{Enabled: false}
 	if isSeedingRole {
 		scoringCfg = e.loadScoringConfig(ctx, subscriptionID)
