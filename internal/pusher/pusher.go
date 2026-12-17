@@ -166,6 +166,13 @@ func (p *Pusher) Push(ctx context.Context, req *PushRequest) *PushResult {
 		discResult, discErr := adapter.DetectDiscount(recheckCtx, siteCfg, req.TorrentID)
 		recheckCancel()
 		if discErr != nil {
+			// §59.732: 复检 404 → Error 路径〔触发 §59.731 consumer 的
+			// expired 终态〕——同 tid 永久终局不回锅〔天空 646888 复检
+			// 循环实证〕。
+			if IsNotFoundDownloadErr(discErr) {
+				result.Error = fmt.Errorf("discount recheck: %w", discErr)
+				return result
+			}
 			// §59.321: 复检失败≠不免费（网络错家族）——Retryable 让消费方
 			// 标 blocked 重推，杜绝"网络坏→静默丢弃→seen 终态永不重试"
 			// （243 keepfrds 十种滞留 seen 案根因）。
