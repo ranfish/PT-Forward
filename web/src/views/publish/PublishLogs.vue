@@ -55,6 +55,14 @@
         <a-popconfirm :title="`确定删除选中的 ${selectedRowKeys.length} 条记录？删除不可恢复。`" @confirm="handleBatchDelete">
           <a-button :disabled="selectedRowKeys.length === 0" :loading="batchDeleting" danger>批量删除</a-button>
         </a-popconfirm>
+        <!-- §59.725: 清空发布日志（全表——簇状态机/候选表不动·记忆重置有站方兜底） -->
+        <a-popconfirm
+          title="确定清空全部发布日志？删除不可恢复。"
+          description="补推记录、发布统计与去重记忆将一并重置（站点侧已发布的种子不受影响）。"
+          @confirm="handleClearResults"
+        >
+          <a-button :disabled="tableData.length === 0" :loading="clearing" danger>清空</a-button>
+        </a-popconfirm>
         <!-- §59.665: badge 已摘——原 margin-left（§59.509 红数字让位）撤销 -->
         <a-button :disabled="tableData.length === 0" @click="exportCSV"><DownloadOutlined /> CSV</a-button>
         <a-switch
@@ -299,6 +307,8 @@ const repushing = ref<number | null>(null)  // 单颗补推 loading 键
 const selectedRowKeys = ref<number[]>([])
 const batchRepushing = ref<boolean | undefined>(undefined)
 const batchDeleting = ref<boolean | undefined>(undefined)
+// §59.725: 清空发布日志 loading 态
+const clearing = ref<boolean | undefined>(undefined)
 // 回归审核修①（勾选放开）：原 §59.374 B2 勾选禁用（仅可补推行可勾）对
 // 批量删除形成领域约束传染——成功记录（seeded）不可勾·清理历史场景
 // 不可用。全行放开：批量补推靠后端 Where 同判据过滤兜底（§59.509 附六
@@ -451,6 +461,22 @@ async function handleBatchDelete() {
     message.error((e as Error).message)
   } finally {
     batchDeleting.value = false
+  }
+}
+
+// §59.725: 清空发布日志——回第一页+清勾选+刷新
+async function handleClearResults() {
+  clearing.value = true
+  try {
+    const resp = await publishApi.clearResults()
+    message.success(`已清空 ${resp.data.data.deleted} 条发布日志`)
+    selectedRowKeys.value = []
+    pagination.value.current = 1
+    fetchData()
+  } catch (e: unknown) {
+    message.error((e as Error).message)
+  } finally {
+    clearing.value = false
   }
 }
 

@@ -74,6 +74,16 @@ func (h *PublishHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			methodNotAllowed(w)
 		}
 		return
+
+	// §59.725: 清空发布日志（publish_result_records 全表 DELETE——
+	// 簇状态机/候选表/限频表不动；精确匹配须在 Contains 块之前）
+	case trimmed == "/api/v1/publish/results/clear":
+		if r.Method == http.MethodPost {
+			h.handleClearResults(w, r)
+		} else {
+			methodNotAllowed(w)
+		}
+		return
 	}
 
 	if strings.Contains(trimmed, "/publish/results/") {
@@ -257,6 +267,26 @@ func (h *PublishHandler) handleBatchDeleteResults(w http.ResponseWriter, r *http
 	}
 	h.logger.Info("batch delete publish results", zap.Int("count", int(result.RowsAffected)))
 	Success(w, map[string]interface{}{"deleted": int(result.RowsAffected)})
+}
+
+// handleClearResults §59.725: 清空发布日志——publish_result_records 全表
+// DELETE〔簇状态机 auto_publish_records/候选表/限频表不动——清登记表
+// = anti-join 视全部为新簇全量重发灾难〕。下游依赖全兜底：dedup 本地
+// 记忆/covered 置灰丢失→站方 pieces-hash API 兜底不重复上传；统计归零
+// 与可补推历史 tid 丢失=「清历史」预期内。空表 RowsAffected=0 正常。
+func (h *PublishHandler) handleClearResults(w http.ResponseWriter, r *http.Request) {
+	// GORM 无 WHERE 全表 DELETE 默认被 ErrMissingWhereClause 拦——
+	// AllowGlobalUpdate 显式开〔清空语义本就是全表〕。
+	result := h.db.WithContext(r.Context()).
+		Session(&gorm.Session{AllowGlobalUpdate: true}).
+		Delete(&model.PublishResultRecord{})
+	if result.Error != nil {
+		h.logger.Warn("clear publish results failed", zap.Error(result.Error))
+		Error(w, http.StatusInternalServerError, 50000, "db error")
+		return
+	}
+	h.logger.Info("clear publish results", zap.Int64("count", result.RowsAffected))
+	Success(w, map[string]interface{}{"deleted": result.RowsAffected})
 }
 
 func (h *PublishHandler) handleCancelTask(w http.ResponseWriter, r *http.Request, id uint) {

@@ -45,6 +45,10 @@ export const publishApi = {
   batchDeleteResults(ids: number[]) {
     return client.post<ApiResponse<{ deleted: number }>>('/publish/results/batch-delete', { ids })
   },
+  // §59.725: 清空发布日志（全表——补推/统计/去重记忆将重置）
+  clearResults() {
+    return client.post<ApiResponse<{ deleted: number }>>('/publish/results/clear')
+  },
 
   // §59.374 B2: 批量补推（加种失败集——幂等：下载器自动校验）
   batchRepush(ids: number[]) {
