@@ -2,6 +2,7 @@ package rss
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -52,9 +53,56 @@ type detectCacheEntry struct {
 	seeders  int
 	leechers int
 	cachedAt time.Time
+
+	// §59.729: 失败负缓存（classifyDetectFailure 分级退避——404 永久/
+	// 超时 30min/403 1h）。failedDetect=true 时本条目即退避标记。
+	failedDetect bool
+	failBackoff  time.Duration
 }
 
 const detectCacheTTL = 5 * time.Minute
+
+// §59.729: detect 失败退避分级〔用户机制定案：PT 站「种在就可访问·不在
+// 重发也是换 id」→ 404=同 tid 永久终局；网络瞬态可自愈；403=封控信号〕。
+const (
+	detectFailPermanent  = 24 * time.Hour  // 404：负缓存长时效（进程生命周期近似）
+	detectFailBackoff30m = 30 * time.Minute // 网络瞬态
+	detectFailBackoff1h  = time.Hour        // 403/封控
+)
+
+// classifyDetectFailure §59.729: 失败错误 → 退避时长分类。
+func classifyDetectFailure(err error) time.Duration {
+	if err == nil {
+		return 0
+	}
+	var appErr *model.AppError
+	if errors.As(err, &appErr) {
+		switch appErr.Code {
+		case 31006: // ErrAdapterNotFound：种子不存在（详情页 404）——永久终局
+			return detectFailPermanent
+		case 31001: // ErrAdapterNetwork：超时/连接类——瞬态退避
+			return detectFailBackoff30m
+		}
+	}
+	msg := strings.ToLower(err.Error())
+	if strings.Contains(msg, "not found") || strings.Contains(msg, "种子不存在") || strings.Contains(msg, "404") {
+		return detectFailPermanent
+	}
+	if strings.Contains(msg, "403") || strings.Contains(msg, "forbidden") {
+		return detectFailBackoff1h
+	}
+	return detectFailBackoff30m
+}
+
+// storeDetectFailure §59.729: 失败负缓存写入（退避期内同 tid 零重访——
+// 无限重试→分级退避：优堡封控触发源根修）。
+func (e *Engine) storeDetectFailure(cacheKey string, err error) {
+	e.detectCache.Store(cacheKey, &detectCacheEntry{
+		failedDetect: true,
+		failBackoff:  classifyDetectFailure(err),
+		cachedAt:     time.Now(),
+	})
+}
 
 type Engine struct {
 	fetcher        *Fetcher
@@ -1401,7 +1449,14 @@ func (e *Engine) detectHRAndDiscount(ctx context.Context, event *model.RSSTorren
 	cacheKey := siteName + ":" + event.TorrentID
 	if cached, ok := e.detectCache.Load(cacheKey); ok {
 		entry := cached.(*detectCacheEntry)
-		if time.Since(entry.cachedAt) < detectCacheTTL {
+		// §59.729: 失败负缓存——退避期内同 tid 零重访〔无限重试根修〕。
+		if entry.failedDetect {
+			if time.Since(entry.cachedAt) < entry.failBackoff {
+				return false
+			}
+			e.detectCache.Delete(cacheKey)
+			// 退避期满回落重试（网络瞬态自愈通道）
+		} else if time.Since(entry.cachedAt) < detectCacheTTL {
 			event.HasHR = entry.hasHR
 			event.HRSeedTimeH = entry.hrSeedTimeH
 			event.DiscountLevel = entry.discountLevel
@@ -1410,8 +1465,9 @@ func (e *Engine) detectHRAndDiscount(ctx context.Context, event *model.RSSTorren
 			event.Seeders = entry.seeders
 			event.Leechers = entry.leechers
 			return true
+		} else {
+			e.detectCache.Delete(cacheKey)
 		}
-		e.detectCache.Delete(cacheKey)
 	}
 
 	// §59.456: RSS 内优惠证据短路（PeerGo 系 feed description 自带
@@ -1458,6 +1514,8 @@ func (e *Engine) detectHRAndDiscount(ctx context.Context, event *model.RSSTorren
 		hrResult, discResult, slResult, err := slDetector.DetectHRDiscountAndSL(detectCtx, config, event.TorrentID)
 		if err != nil {
 			e.logger.Debug("combined SL detect failed", zap.String("site", siteName), zap.String("torrent", event.TorrentID), zap.Error(err))
+			// §59.729: 失败负缓存（分级退避——无限重试根修）
+			e.storeDetectFailure(cacheKey, err)
 			return false
 		}
 		if hrResult != nil {
@@ -1499,6 +1557,8 @@ func (e *Engine) detectHRAndDiscount(ctx context.Context, event *model.RSSTorren
 		hrResult, discResult, err := combined.DetectHRAndDiscount(detectCtx, config, event.TorrentID)
 		if err != nil {
 			e.logger.Debug("combined detect failed", zap.String("site", siteName), zap.String("torrent", event.TorrentID), zap.Error(err))
+			// §59.729: 失败负缓存（分级退避——无限重试根修）
+			e.storeDetectFailure(cacheKey, err)
 			return false
 		}
 		if hrResult != nil {
@@ -1577,6 +1637,12 @@ func (e *Engine) detectHRAndDiscount(ctx context.Context, event *model.RSSTorren
 		if disc.result.FreeEndAt != nil {
 			event.FreeEndAt = disc.result.FreeEndAt
 		}
+	}
+
+	// §59.729: fallback 双探测失败——负缓存（分级退避：disc 是 detect 主判据）
+	if disc.err != nil {
+		e.storeDetectFailure(cacheKey, disc.err)
+		return false
 	}
 
 	e.detectCache.Store(cacheKey, &detectCacheEntry{

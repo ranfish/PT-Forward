@@ -396,6 +396,11 @@ func (a *NexusPHPAdapter) DetectHRDiscountAndSL(ctx context.Context, config *mod
 	}
 	defer func() { drainBody(resp) }()
 
+	// §59.729: 详情页 404 显式判定（用户机制：PT 站种不在=删除终局——
+	// 同 tid 永不复活；原实现 404 页被当正文解析=空结果假成功）
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, nil, nil, notFoundError("种子不存在或已被删除")
+	}
 	body, err := readBody(resp)
 	if err != nil {
 		return nil, nil, nil, err
