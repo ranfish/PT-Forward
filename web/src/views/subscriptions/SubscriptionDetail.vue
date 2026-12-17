@@ -91,44 +91,8 @@
 
             <a-collapse :bordered="false" style="margin-bottom: 24px">
               <a-collapse-panel key="advanced" :header="t('common.advancedOptions')">
-                <a-divider>{{ t('subscription.rateAndFilter') }}</a-divider>
-                <a-row :gutter="16">
-                  <a-col :span="12">
-                    <a-form-item :label="t('subscription.skipSameSize')">
-                      <a-switch v-model:checked="configForm.skipSameSize" />
-                    </a-form-item>
-                  </a-col>
-                  <a-col :span="12">
-                    <a-form-item :label="t('subscription.skipSameSizeStrict')">
-                      <a-switch v-model:checked="configForm.skipSameSizeStrict" />
-                    </a-form-item>
-                  </a-col>
-                </a-row>
-                <a-row v-if="configForm.skipSameSize" :gutter="16">
-                  <a-col :span="12">
-                    <a-form-item :label="t('subscription.sameSizeWindowMin')">
-                      <a-input-number v-model:value="configForm.skipSameSizeWindowMin" :min="0" style="width: 100%" />
-                    </a-form-item>
-                  </a-col>
-                  <a-col :span="12">
-                    <a-form-item :label="t('subscription.maxAddCountPerHour')">
-                      <a-input-number v-model:value="configForm.addCountPerHour" :min="0" style="width: 100%" />
-                    </a-form-item>
-                  </a-col>
-                </a-row>
-
-                <a-divider>{{ t('subscription.customRegex') }}</a-divider>
-                <a-form-item :label="t('subscription.useCustomRegex')">
-                  <a-switch v-model:checked="configForm.useCustomRegex" />
-                </a-form-item>
-                <template v-if="configForm.useCustomRegex">
-                  <a-form-item :label="t('subscription.regexStr')">
-                    <a-input v-model:value="configForm.regexStr" placeholder="(.*)" />
-                  </a-form-item>
-                  <a-form-item :label="t('subscription.replaceStr')">
-                    <a-input v-model:value="configForm.replaceStr" placeholder="$1" />
-                  </a-form-item>
-                </template>
+                <!-- §59.726: 速率与过滤/自定义正则/可行性评估/客户端选择四卡片已删
+                     〔死配置+三环境零使用·DB 列保留兼容——磁盘预算/免费等待/磁盘守卫保留〕 -->
 
                 <a-divider>{{ t('subscription.freeWaitStrategy') }}</a-divider>
                 <a-form-item :label="t('subscription.freeWaitEnabled')">
@@ -152,28 +116,6 @@
                   </a-col>
                 </a-row>
 
-                <a-divider>{{ t('subscription.feasibility') }}</a-divider>
-                <a-form-item :label="t('subscription.feasibilityEnabled')">
-                  <a-switch v-model:checked="configForm.feasibilityEnabled" />
-                </a-form-item>
-                <a-row v-if="configForm.feasibilityEnabled" :gutter="16">
-                  <a-col :span="8">
-                    <a-form-item :label="t('subscription.feasibilitySpeedLimit')">
-                      <a-input-number v-model:value="configForm.feasibilitySpeedLimit" :min="0" style="width: 100%" />
-                    </a-form-item>
-                  </a-col>
-                  <a-col :span="8">
-                    <a-form-item :label="t('subscription.feasibilitySizeLimit')">
-                      <a-input-number v-model:value="configForm.feasibilitySizeLimit" :min="0" style="width: 100%" />
-                    </a-form-item>
-                  </a-col>
-                  <a-col :span="8">
-                    <a-form-item :label="t('subscription.feasibilitySafety')">
-                      <a-input-number v-model:value="configForm.feasibilitySafety" :min="0" :max="1" :step="0.1" style="width: 100%" />
-                    </a-form-item>
-                  </a-col>
-                </a-row>
-
                 <a-divider>{{ t('subscription.diskBudget') }}</a-divider>
                 <a-form-item :label="t('subscription.diskBudgetEnabled')">
                   <a-switch v-model:checked="configForm.diskBudgetEnabled" />
@@ -182,30 +124,6 @@
                   <a-col :span="12">
                     <a-form-item :label="t('subscription.diskBudgetMinGB')">
                       <a-input-number v-model:value="configForm.diskBudgetMinGB" :min="0" style="width: 100%" />
-                    </a-form-item>
-                  </a-col>
-                </a-row>
-
-                <a-divider>{{ t('subscription.clientSelection') }}</a-divider>
-                <a-row :gutter="16">
-                  <a-col :span="12">
-                    <a-form-item :label="t('subscription.clientSelectMode')">
-                      <a-select v-model:value="configForm.clientSelection">
-                        <a-select-option value="fixed">{{ t('subscription.clientSelectModeFixed') }}</a-select-option>
-                        <a-select-option value="most_space">{{ t('subscription.clientSelectModeMostSpace') }}</a-select-option>
-                        <a-select-option value="least_load">{{ t('subscription.clientSelectModeLeastLoad') }}</a-select-option>
-                        <a-select-option value="round_robin">{{ t('subscription.clientSelectModeRoundRobin') }}</a-select-option>
-                        <a-select-option value="best_fit">{{ t('subscription.clientSelectModeBestFit') }}</a-select-option>
-                      </a-select>
-                    </a-form-item>
-                  </a-col>
-                  <a-col :span="12">
-                    <a-form-item :label="t('subscription.candidateClients')">
-                      <a-select v-model:value="configForm.candidateClients" mode="multiple" :placeholder="t('subscription.selectCandidateClients')" :loading="downloadersLoading" style="width: 100%">
-                        <a-select-option v-for="d in downloaders" :key="d.id" :value="d.id">
-                          {{ d.name }}（{{ d.type }}）
-                        </a-select-option>
-                      </a-select>
                     </a-form-item>
                   </a-col>
                 </a-row>
@@ -461,25 +379,12 @@ const configForm = reactive({
   publishedWithinDays: 3,
   officialOnly: false,
   scrapeHr: false,
-  skipSameSize: false,
-  skipSameSizeWindowMin: 30,
-  skipSameSizeStrict: false,
-  addCountPerHour: 0,
-  useCustomRegex: false,
-  regexStr: '',
-  replaceStr: '',
   freeWaitEnabled: false,
   freeWaitMaxWaitSec: 7200,
   freeWaitRecheckSec: 600,
   freeWaitMinRemain: 30,
-  feasibilityEnabled: false,
-  feasibilitySpeedLimit: 0,
-  feasibilitySizeLimit: 0,
-  feasibilitySafety: 0.8,
   diskBudgetEnabled: false,
   diskBudgetMinGB: 10,
-  candidateClients: [] as number[],
-  clientSelection: 'fixed',
   diskGuardEnabled: true,
   diskGuardThreshold: 1,
 })
@@ -559,25 +464,12 @@ async function fetchSubscription() {
       publishedWithinDays: subscription.value.publishedWithinDays ?? 3,
       officialOnly: subscription.value.officialOnly || false,
       scrapeHr: subscription.value.scrapeHr || false,
-      skipSameSize: subscription.value.skipSameSize || false,
-      skipSameSizeWindowMin: subscription.value.skipSameSizeWindowMin || 30,
-      skipSameSizeStrict: subscription.value.skipSameSizeStrict || false,
-      addCountPerHour: subscription.value.addCountPerHour || 0,
-      useCustomRegex: subscription.value.useCustomRegex || false,
-      regexStr: subscription.value.regexStr || '',
-      replaceStr: subscription.value.replaceStr || '',
       freeWaitEnabled: subscription.value.freeWaitEnabled || false,
       freeWaitMaxWaitSec: subscription.value.freeWaitMaxWaitSec || 7200,
       freeWaitRecheckSec: subscription.value.freeWaitRecheckSec || 600,
       freeWaitMinRemain: subscription.value.freeWaitMinRemain || 30,
-      feasibilityEnabled: subscription.value.feasibilityEnabled || false,
-      feasibilitySpeedLimit: subscription.value.feasibilitySpeedLimit || 0,
-      feasibilitySizeLimit: subscription.value.feasibilitySizeLimit || 0,
-      feasibilitySafety: subscription.value.feasibilitySafety ?? 0.8,
       diskBudgetEnabled: subscription.value.diskBudgetEnabled || false,
       diskBudgetMinGB: subscription.value.diskBudgetMinGB || 10,
-      candidateClients: subscription.value.candidateClients || [],
-      clientSelection: subscription.value.clientSelection || 'fixed',
       diskGuardEnabled: subscription.value.diskGuardEnabled ?? true,
       diskGuardThreshold: subscription.value.diskGuardThreshold != null ? Number(subscription.value.diskGuardThreshold) / 1073741824 : 1,
     })
@@ -637,25 +529,12 @@ async function saveConfig() {
       publishedWithinDays: configForm.publishedWithinDays,
       officialOnly: configForm.officialOnly,
       scrapeHr: configForm.scrapeHr,
-      skipSameSize: configForm.skipSameSize,
-      skipSameSizeWindowMin: configForm.skipSameSizeWindowMin,
-      skipSameSizeStrict: configForm.skipSameSizeStrict,
-      addCountPerHour: configForm.addCountPerHour,
-      useCustomRegex: configForm.useCustomRegex,
-      regexStr: configForm.regexStr,
-      replaceStr: configForm.replaceStr,
       freeWaitEnabled: configForm.freeWaitEnabled,
       freeWaitMaxWaitSec: durationStoreValue(fwMaxDisplay.value, fwMaxUnit.value, 1), // §59.596 刀2: 显示值换算落底层秒
       freeWaitRecheckSec: durationStoreValue(fwRecheckDisplay.value, fwRecheckUnit.value, 1), // §59.596 刀2: 显示值换算落底层秒
       freeWaitMinRemain: durationStoreValue(fwMinRemainDisplay.value, fwMinRemainUnit.value, 60), // §59.596 刀2: 显示值换算落底层分钟
-      feasibilityEnabled: configForm.feasibilityEnabled,
-      feasibilitySpeedLimit: configForm.feasibilitySpeedLimit,
-      feasibilitySizeLimit: configForm.feasibilitySizeLimit,
-      feasibilitySafety: configForm.feasibilitySafety,
       diskBudgetEnabled: configForm.diskBudgetEnabled,
       diskBudgetMinGB: configForm.diskBudgetMinGB,
-      candidateClients: configForm.candidateClients,
-      clientSelection: configForm.clientSelection,
       diskGuardEnabled: configForm.diskGuardEnabled,
       diskGuardThreshold: Math.round(configForm.diskGuardThreshold * 1073741824),
     }

@@ -44,35 +44,20 @@ type createRSSRequest struct {
 	ScrapeHR   bool `json:"scrapeHr"`
 
 	// §59.715: 六自动化字段已删〔发布管理/下载器配置承载·通知后续开发〕
-
-	SkipSameSize          bool `json:"skipSameSize"`
-	SkipSameSizeWindowMin int  `json:"skipSameSizeWindowMin"`
-	SkipSameSizeStrict    bool `json:"skipSameSizeStrict"`
-	AddCountPerHour       int  `json:"addCountPerHour"`
+	// §59.726: 速率与过滤/自定义正则/可行性评估/客户端选择四卡片已删
+	// 〔死配置+零使用·DB 列保留兼容存量〕
 
 	// §59.713: 时效门〔站点发布时效天数·0=关〕+官种门
 	PublishedWithinDays int  `json:"publishedWithinDays,omitempty"`
 	OfficialOnly        bool `json:"officialOnly,omitempty"`
-
-	UseCustomRegex bool   `json:"useCustomRegex"`
-	RegexStr       string `json:"regexStr,omitempty"`
-	ReplaceStr     string `json:"replaceStr,omitempty"`
 
 	FreeWaitEnabled    bool `json:"freeWaitEnabled"`
 	FreeWaitMaxWaitSec int  `json:"freeWaitMaxWaitSec"`
 	FreeWaitRecheckSec int  `json:"freeWaitRecheckSec"`
 	FreeWaitMinRemain  int  `json:"freeWaitMinRemain"`
 
-	FeasibilityEnabled    bool    `json:"feasibilityEnabled"`
-	FeasibilitySpeedLimit float64 `json:"feasibilitySpeedLimit"`
-	FeasibilitySizeLimit  float64 `json:"feasibilitySizeLimit"`
-	FeasibilitySafety     float64 `json:"feasibilitySafety"`
-
 	DiskBudgetEnabled bool    `json:"diskBudgetEnabled"`
 	DiskBudgetMinGB   float64 `json:"diskBudgetMinGB"`
-
-	CandidateClients []uint                    `json:"candidateClients,omitempty"`
-	ClientSelection  model.ClientSelectionMode `json:"clientSelection,omitempty"`
 
 	DiskGuardEnabled   bool    `json:"diskGuardEnabled"`
 	DiskGuardThreshold float64 `json:"diskGuardThreshold"`
@@ -104,31 +89,15 @@ type updateRSSRequest struct {
 	OfficialOnly        *bool `json:"officialOnly,omitempty"`
 
 	// §59.715: 六自动化更新指针已删〔发布管理/下载器配置承载〕
-
-	SkipSameSize          *bool `json:"skipSameSize,omitempty"`
-	SkipSameSizeWindowMin *int  `json:"skipSameSizeWindowMin,omitempty"`
-	SkipSameSizeStrict    *bool `json:"skipSameSizeStrict,omitempty"`
-	AddCountPerHour       *int  `json:"addCountPerHour,omitempty"`
-
-	UseCustomRegex *bool   `json:"useCustomRegex,omitempty"`
-	RegexStr       *string `json:"regexStr,omitempty"`
-	ReplaceStr     *string `json:"replaceStr,omitempty"`
+	// §59.726: 四卡片更新指针已删〔死配置+零使用〕
 
 	FreeWaitEnabled    *bool `json:"freeWaitEnabled,omitempty"`
 	FreeWaitMaxWaitSec *int  `json:"freeWaitMaxWaitSec,omitempty"`
 	FreeWaitRecheckSec *int  `json:"freeWaitRecheckSec,omitempty"`
 	FreeWaitMinRemain  *int  `json:"freeWaitMinRemain,omitempty"`
 
-	FeasibilityEnabled    *bool    `json:"feasibilityEnabled,omitempty"`
-	FeasibilitySpeedLimit *float64 `json:"feasibilitySpeedLimit,omitempty"`
-	FeasibilitySizeLimit  *float64 `json:"feasibilitySizeLimit,omitempty"`
-	FeasibilitySafety     *float64 `json:"feasibilitySafety,omitempty"`
-
 	DiskBudgetEnabled *bool    `json:"diskBudgetEnabled,omitempty"`
 	DiskBudgetMinGB   *float64 `json:"diskBudgetMinGB,omitempty"`
-
-	CandidateClients *[]uint                    `json:"candidateClients,omitempty"`
-	ClientSelection  *model.ClientSelectionMode `json:"clientSelection,omitempty"`
 
 	DiskGuardEnabled   *bool    `json:"diskGuardEnabled,omitempty"`
 	DiskGuardThreshold *float64 `json:"diskGuardThreshold,omitempty"`
@@ -157,36 +126,19 @@ type rssResponse struct {
 	ScrapeHR   bool `json:"scrapeHr"`
 
 	// §59.715: 六自动化响应字段已删〔发布管理/下载器配置承载〕
-
-	SkipSameSize    bool `json:"skipSameSize"`
-	AddCountPerHour int  `json:"addCountPerHour"`
+	// §59.726: 四卡片响应字段已删〔死配置+零使用〕
 
 	// §59.713: 时效门+官种门〔响应面〕
 	PublishedWithinDays int  `json:"publishedWithinDays"`
 	OfficialOnly        bool `json:"officialOnly"`
-
-	UseCustomRegex bool   `json:"useCustomRegex"`
-	RegexStr       string `json:"regexStr"`
-	ReplaceStr     string `json:"replaceStr"`
 
 	FreeWaitEnabled    bool `json:"freeWaitEnabled"`
 	FreeWaitMaxWaitSec int  `json:"freeWaitMaxWaitSec"`
 	FreeWaitRecheckSec int  `json:"freeWaitRecheckSec"`
 	FreeWaitMinRemain  int  `json:"freeWaitMinRemain"`
 
-	FeasibilityEnabled    bool    `json:"feasibilityEnabled"`
-	FeasibilitySpeedLimit float64 `json:"feasibilitySpeedLimit"`
-	FeasibilitySizeLimit  float64 `json:"feasibilitySizeLimit"`
-	FeasibilitySafety     float64 `json:"feasibilitySafety"`
-
-	SkipSameSizeWindowMin int  `json:"skipSameSizeWindowMin"`
-	SkipSameSizeStrict    bool `json:"skipSameSizeStrict"`
-
 	DiskBudgetEnabled bool    `json:"diskBudgetEnabled"`
 	DiskBudgetMinGB   float64 `json:"diskBudgetMinGB"`
-
-	CandidateClients []uint                    `json:"candidateClients"`
-	ClientSelection  model.ClientSelectionMode `json:"clientSelection"`
 
 	DiskGuardEnabled   bool       `json:"diskGuardEnabled"`
 	DiskGuardThreshold float64    `json:"diskGuardThreshold"`
@@ -241,31 +193,13 @@ func (h *RSSHandler) toResponse(s *model.RSSSubscription) rssResponse {
 		PublishedWithinDays: s.PublishedWithinDays,
 		OfficialOnly:        s.OfficialOnly,
 
-		SkipSameSize:    s.SkipSameSize,
-		AddCountPerHour: s.AddCountPerHour,
-
-		UseCustomRegex: s.UseCustomRegex,
-		RegexStr:       s.RegexStr,
-		ReplaceStr:     s.ReplaceStr,
-
 		FreeWaitEnabled:    s.FreeWaitEnabled,
 		FreeWaitMaxWaitSec: s.FreeWaitMaxWaitSec,
 		FreeWaitRecheckSec: s.FreeWaitRecheckSec,
 		FreeWaitMinRemain:  s.FreeWaitMinRemain,
 
-		FeasibilityEnabled:    s.FeasibilityEnabled,
-		FeasibilitySpeedLimit: s.FeasibilitySpeedLimit,
-		FeasibilitySizeLimit:  s.FeasibilitySizeLimit,
-		FeasibilitySafety:     s.FeasibilitySafety,
-
-		SkipSameSizeWindowMin: s.SkipSameSizeWindowMin,
-		SkipSameSizeStrict:    s.SkipSameSizeStrict,
-
 		DiskBudgetEnabled: s.DiskBudgetEnabled,
 		DiskBudgetMinGB:   s.DiskBudgetMinGB,
-
-		CandidateClients: s.CandidateClients,
-		ClientSelection:  s.ClientSelection,
 
 		DiskGuardEnabled:   s.DiskGuardEnabled,
 		DiskGuardThreshold: s.DiskGuardThreshold,
@@ -520,30 +454,13 @@ func (h *RSSHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 		PublishedWithinDays: req.PublishedWithinDays,
 		OfficialOnly:        req.OfficialOnly,
 
-		SkipSameSize:          req.SkipSameSize,
-		SkipSameSizeWindowMin: req.SkipSameSizeWindowMin,
-		SkipSameSizeStrict:    req.SkipSameSizeStrict,
-		AddCountPerHour:       req.AddCountPerHour,
-
-		UseCustomRegex: req.UseCustomRegex,
-		RegexStr:       req.RegexStr,
-		ReplaceStr:     req.ReplaceStr,
-
 		FreeWaitEnabled:    req.FreeWaitEnabled,
 		FreeWaitMaxWaitSec: req.FreeWaitMaxWaitSec,
 		FreeWaitRecheckSec: req.FreeWaitRecheckSec,
 		FreeWaitMinRemain:  req.FreeWaitMinRemain,
 
-		FeasibilityEnabled:    req.FeasibilityEnabled,
-		FeasibilitySpeedLimit: req.FeasibilitySpeedLimit,
-		FeasibilitySizeLimit:  req.FeasibilitySizeLimit,
-		FeasibilitySafety:     req.FeasibilitySafety,
-
 		DiskBudgetEnabled: req.DiskBudgetEnabled,
 		DiskBudgetMinGB:   req.DiskBudgetMinGB,
-
-		CandidateClients: req.CandidateClients,
-		ClientSelection:  req.ClientSelection,
 
 		DiskGuardEnabled:   req.DiskGuardEnabled,
 		DiskGuardThreshold: req.DiskGuardThreshold,
@@ -676,27 +593,6 @@ func (h *RSSHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	if req.OfficialOnly != nil {
 		sub.OfficialOnly = *req.OfficialOnly
 	}
-	if req.SkipSameSize != nil {
-		sub.SkipSameSize = *req.SkipSameSize
-	}
-	if req.SkipSameSizeWindowMin != nil {
-		sub.SkipSameSizeWindowMin = *req.SkipSameSizeWindowMin
-	}
-	if req.SkipSameSizeStrict != nil {
-		sub.SkipSameSizeStrict = *req.SkipSameSizeStrict
-	}
-	if req.AddCountPerHour != nil {
-		sub.AddCountPerHour = *req.AddCountPerHour
-	}
-	if req.UseCustomRegex != nil {
-		sub.UseCustomRegex = *req.UseCustomRegex
-	}
-	if req.RegexStr != nil {
-		sub.RegexStr = *req.RegexStr
-	}
-	if req.ReplaceStr != nil {
-		sub.ReplaceStr = *req.ReplaceStr
-	}
 	if req.FreeWaitEnabled != nil {
 		sub.FreeWaitEnabled = *req.FreeWaitEnabled
 	}
@@ -709,29 +605,11 @@ func (h *RSSHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	if req.FreeWaitMinRemain != nil {
 		sub.FreeWaitMinRemain = *req.FreeWaitMinRemain
 	}
-	if req.FeasibilityEnabled != nil {
-		sub.FeasibilityEnabled = *req.FeasibilityEnabled
-	}
-	if req.FeasibilitySpeedLimit != nil {
-		sub.FeasibilitySpeedLimit = *req.FeasibilitySpeedLimit
-	}
-	if req.FeasibilitySizeLimit != nil {
-		sub.FeasibilitySizeLimit = *req.FeasibilitySizeLimit
-	}
-	if req.FeasibilitySafety != nil {
-		sub.FeasibilitySafety = *req.FeasibilitySafety
-	}
 	if req.DiskBudgetEnabled != nil {
 		sub.DiskBudgetEnabled = *req.DiskBudgetEnabled
 	}
 	if req.DiskBudgetMinGB != nil {
 		sub.DiskBudgetMinGB = *req.DiskBudgetMinGB
-	}
-	if req.CandidateClients != nil {
-		sub.CandidateClients = *req.CandidateClients
-	}
-	if req.ClientSelection != nil {
-		sub.ClientSelection = *req.ClientSelection
 	}
 	if req.DiskGuardEnabled != nil {
 		sub.DiskGuardEnabled = *req.DiskGuardEnabled

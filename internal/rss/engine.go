@@ -3,7 +3,6 @@ package rss
 import (
 	"context"
 	"fmt"
-	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -23,38 +22,8 @@ import (
 	"gorm.io/gorm"
 )
 
-var (
-	regexSubCache   = make(map[string]*regexp.Regexp)
-	regexSubCacheMu sync.RWMutex
-	regexSubKeys    []string
-)
-
-const regexSubCacheMax = 256
-
-func getOrCompileRegex(pattern string) (*regexp.Regexp, error) {
-	regexSubCacheMu.RLock()
-	re, ok := regexSubCache[pattern]
-	regexSubCacheMu.RUnlock()
-	if ok {
-		return re, nil
-	}
-	regexSubCacheMu.Lock()
-	defer regexSubCacheMu.Unlock()
-	if re, ok := regexSubCache[pattern]; ok {
-		return re, nil
-	}
-	re, err := regexp.Compile(pattern)
-	if err != nil {
-		return nil, err
-	}
-	if len(regexSubCache) >= regexSubCacheMax && len(regexSubKeys) > 0 {
-		delete(regexSubCache, regexSubKeys[0])
-		regexSubKeys = regexSubKeys[1:]
-	}
-	regexSubCache[pattern] = re
-	regexSubKeys = append(regexSubKeys, pattern)
-	return re, nil
-}
+// §59.726: 自定义正则整链已删〔getOrCompileRegex 缓存+消费段——影响面≈0
+// +三环境零使用·发布标题走 v1.05 权威链〕。
 
 // defaultCronSpec §59.712: cron 空/兜底默认——「*/5 * * * *」（每 5 分钟）。
 const defaultCronSpec = "*/5 * * * *"
@@ -1227,17 +1196,7 @@ func (e *Engine) fetchOnce(ctx context.Context, sub *model.RSSSubscription) {
 				}
 			}
 
-			if sub.UseCustomRegex && sub.RegexStr != "" {
-				re, err := getOrCompileRegex(sub.RegexStr)
-				if err != nil {
-					e.logger.Warn("invalid custom regex",
-						zap.String("subscription", sub.Name),
-						zap.String("regex", sub.RegexStr),
-						zap.Error(err))
-				} else {
-					event.Title = re.ReplaceAllString(event.Title, sub.ReplaceStr)
-				}
-			}
+			// §59.726: 自定义正则标题替换段已删〔影响面≈0·零使用〕
 
 			seen := &model.RSSTorrentSeen{
 				SiteName:       event.SiteName,

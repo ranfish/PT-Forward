@@ -724,13 +724,7 @@ func (e *Engine) pushOne(ctx context.Context, fc *flushContext, c *flushCandidat
 		return candidate, false
 	}
 
-	if pushSub.SkipSameSize && rec.InfoHash != "" {
-		if e.skipBySize(ctx, fc.client, rec) {
-			e.logger.Debug("flush: skipped by same size",
-				zap.String("torrent_id", rec.TorrentID))
-			return candidate, false
-		}
-	}
+	// §59.726: SkipSameSize 段已删〔Deprecated Flush 死链内的嵌套死代码〕
 
 	if fc.freeSpace >= 0 && pushSub.DiskBudgetEnabled {
 		minBytes := int64(pushSub.DiskBudgetMinGB * 1024 * 1024 * 1024)
@@ -913,30 +907,4 @@ func (e *Engine) downloadTorrent(ctx context.Context, siteName, torrentID string
 	return adapter.DownloadTorrent(ctx, siteCfg, torrentID)
 }
 
-func (e *Engine) skipBySize(ctx context.Context, client model.DownloaderClient, rec *model.SeedingTorrentRecord) bool {
-	torrents, err := client.GetSeedingTorrents(ctx)
-	if err != nil {
-		return false
-	}
-
-	var recSize int64
-	for _, t := range torrents {
-		if t.Hash == rec.InfoHash {
-			recSize = t.TotalSize
-			break
-		}
-	}
-	if recSize <= 0 {
-		return false
-	}
-
-	for _, t := range torrents {
-		if t.Hash == rec.InfoHash {
-			continue
-		}
-		if t.TotalSize == recSize && t.SavePath != "" {
-			return true
-		}
-	}
-	return false
-}
+// §59.726: skipBySize 已删〔SkipSameSize 唯一消费方——死代码清理〕。

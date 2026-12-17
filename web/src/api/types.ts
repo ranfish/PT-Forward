@@ -372,26 +372,14 @@ export interface RSSSubscription {
   publishedWithinDays: number
   officialOnly: boolean
   // §59.715: 六自动化字段已删——发布管理/下载器配置承载·通知后续开发
-  skipSameSize: boolean
-  skipSameSizeWindowMin: number
-  skipSameSizeStrict: boolean
-  addCountPerHour: number
+  // §59.726: 速率与过滤/自定义正则/可行性评估/客户端选择字段已删〔死配置+零使用〕
   conditions?: RuleCondition[]
-  useCustomRegex: boolean
-  regexStr: string
-  replaceStr: string
   freeWaitEnabled: boolean
   freeWaitMaxWaitSec: number
   freeWaitRecheckSec: number
   freeWaitMinRemain: number
-  feasibilityEnabled: boolean
-  feasibilitySpeedLimit: number
-  feasibilitySizeLimit: number
-  feasibilitySafety: number
   diskBudgetEnabled: boolean
   diskBudgetMinGB: number
-  candidateClients?: number[]
-  clientSelection: string
   diskGuardEnabled: boolean
   diskGuardThreshold: number
   minScore: number
