@@ -179,13 +179,10 @@ func (s *StatsSyncService) SyncAllSites(ctx context.Context) (synced int, failed
 }
 
 func (s *StatsSyncService) syncSingleSite(ctx context.Context, site *model.Site) error {
-	// Resolve proxy: site proxy_url > global proxy (if use_global_proxy) > direct
-	effectiveProxy := site.ProxyURL
-	if effectiveProxy == "" && site.UseGlobalProxy {
-		var globalProxy string
-		s.db.Raw("SELECT value FROM system_settings WHERE key = 'httpProxy' LIMIT 1").Scan(&globalProxy)
-		effectiveProxy = globalProxy
-	}
+	// §59.734: 代理解析收口公共单点（原 6 行手搓副本——proxy_url→
+	// use_global_proxy→全局键 SQL inline 重实现·§59.156 单点违规·同文件
+	// §59.574 手搓副本断链前科——语义漂移源根除）
+	effectiveProxy := ResolveSiteProxy(s.db, ctx, site)
 	// 使用 NewSiteHTTPClient（经过 GlobalLimiter 流控 + 断路器 + WAF 检测）
 	doer := &adapter.HTTPDoer{Client: httpclient.NewSiteHTTPClient(httpclient.SiteHTTPConfig{
 		Domain: site.Domain,
