@@ -244,6 +244,21 @@ func (e *Engine) scoreAndPushForClient(ctx context.Context, clientUID uint, subs
 					zap.String("info_hash", c.Event.InfoHash),
 					zap.Float64("score", c.Score),
 					zap.Error(result.Error))
+				// §59.731: 404 终态化〔第三循环堵死〕——下载「种子不存在」=
+				// 同 tid 永久终局（用户机制：不在重发也是换 id）→ blocked/seen
+				// 标 expired 终态——retryBlocked 不再回锅〔原行为：blocked 保留
+				// 循环 7 天 MaxAge ≈2000 次/颗无效请求〕。仅动 blocked/seen 态。
+				if c.Event.SubscriptionID != "" && pusher.IsNotFoundDownloadErr(result.Error) {
+					res := e.db.WithContext(ctx).Model(&model.RSSTorrentSeen{}).
+						Where("subscription_id = ? AND site_name = ? AND torrent_id = ? AND status IN ?",
+							c.Event.SubscriptionID, c.Event.SiteName, c.Event.TorrentID, []string{"blocked", "seen"}).
+						Update("status", "expired")
+					if res.Error == nil && res.RowsAffected > 0 {
+						e.logger.Info("scoreAndPush: push 404 candidate marked expired (torrent gone)",
+							zap.String("torrent_id", c.Event.TorrentID),
+							zap.Int64("marked", res.RowsAffected))
+					}
+				}
 			} else if result.SkipReason != "" {
 				// §59.321: SkipReason 可观测化——原分支零日志（243 keepfrds
 				// 十种 recheck failed 静默滞留 seen 案，grep 计数=0 才暴露）

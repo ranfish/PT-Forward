@@ -15,13 +15,13 @@ func nfErr() error { return &model.AppError{Code: 31006, Message: "种子不存�
 
 // TestIsNotFoundDownloadErr §59.730: 404 判定〔AppError 31006/文本/负例〕。
 func TestIsNotFoundDownloadErr(t *testing.T) {
-	require.True(t, isNotFoundDownloadErr(nfErr()))
-	require.True(t, isNotFoundDownloadErr(errors.New("download torrent: 种子不存在或已被删除")))
-	require.True(t, isNotFoundDownloadErr(errors.New("404 Not Found")))
+	require.True(t, IsNotFoundDownloadErr(nfErr()))
+	require.True(t, IsNotFoundDownloadErr(errors.New("download torrent: 种子不存在或已被删除")))
+	require.True(t, IsNotFoundDownloadErr(errors.New("404 Not Found")))
 	// 负例：网络瞬态/超时不熔断〔B1 4 轮重试语义保留〕
-	require.False(t, isNotFoundDownloadErr(nil))
-	require.False(t, isNotFoundDownloadErr(errors.New("context deadline exceeded")))
-	require.False(t, isNotFoundDownloadErr(&model.AppError{Code: 31001, Message: "请求详情页失败"}))
+	require.False(t, IsNotFoundDownloadErr(nil))
+	require.False(t, IsNotFoundDownloadErr(errors.New("context deadline exceeded")))
+	require.False(t, IsNotFoundDownloadErr(&model.AppError{Code: 31001, Message: "请求详情页失败"}))
 }
 
 // TestPush_Download404FastFail §59.730: 404 首次失败即终止——B1 零重试。

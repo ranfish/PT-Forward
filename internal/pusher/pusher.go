@@ -231,7 +231,7 @@ func (p *Pusher) Push(ctx context.Context, req *PushRequest) *PushResult {
 			}
 			// §59.730: 404 熔断（直链路）——notFound=同 tid 永久终局
 			// 〔用户机制：不在重发也是换 id〕——重试无意义直接失败。
-			if isNotFoundDownloadErr(err) {
+			if IsNotFoundDownloadErr(err) {
 				result.Error = fmt.Errorf("download torrent: %w", err)
 				return result
 			}
@@ -243,7 +243,7 @@ func (p *Pusher) Push(ctx context.Context, req *PushRequest) *PushResult {
 				break
 			}
 			// §59.730: 404 熔断（模板路）——同款直接终止不烧 2/5/10s 三轮。
-			if isNotFoundDownloadErr(err) {
+			if IsNotFoundDownloadErr(err) {
 				result.Error = fmt.Errorf("download torrent: %w", err)
 				return result
 			}
@@ -394,10 +394,12 @@ type anchorQuerier interface {
 	GetTorrentByHash(ctx context.Context, hash string) (*model.TorrentInfo, error)
 }
 
-// isNotFoundDownloadErr §59.730: 下载 404 判定（AppError 31006 notFound
+// IsNotFoundDownloadErr §59.730: 下载 404 判定（AppError 31006 notFound
 // 家族 / 文本兜底）——用户机制「PT 站不在重发也是换 id」→ 404=同 tid
 // 永久终局，B1 重试循环遇此直接终止（单次请求成本 4→1）。
-func isNotFoundDownloadErr(err error) bool {
+// §59.731 导出：consumer〔blocked 回锅链〕复用——404 推送失败→seen 标
+// expired 终态〔第三循环堵死〕。
+func IsNotFoundDownloadErr(err error) bool {
 	if err == nil {
 		return false
 	}
