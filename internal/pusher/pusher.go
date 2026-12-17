@@ -229,12 +229,23 @@ func (p *Pusher) Push(ctx context.Context, req *PushRequest) *PushResult {
 			if err == nil && len(torrentData) > 0 {
 				break
 			}
+			// §59.730: 404 熔断（直链路）——notFound=同 tid 永久终局
+			// 〔用户机制：不在重发也是换 id〕——重试无意义直接失败。
+			if isNotFoundDownloadErr(err) {
+				result.Error = fmt.Errorf("download torrent: %w", err)
+				return result
+			}
 			// miss/失败走模板旧链（重试退避语义不变）
 			dlCtx2, dlCancel2 := context.WithTimeout(ctx, 30*time.Second)
 			torrentData, err = adapter.DownloadTorrent(dlCtx2, siteCfg, req.TorrentID)
 			dlCancel2()
 			if err == nil && len(torrentData) > 0 {
 				break
+			}
+			// §59.730: 404 熔断（模板路）——同款直接终止不烧 2/5/10s 三轮。
+			if isNotFoundDownloadErr(err) {
+				result.Error = fmt.Errorf("download torrent: %w", err)
+				return result
 			}
 			if i == len(dlBackoffs)-1 {
 				// §59.374 回归修复：err==nil 且空数据时 %w wrap nil 会产出
@@ -381,6 +392,21 @@ func parseUint(s string) (uint, error) {
 // mock 负担〔Go 隐式接口〕）。
 type anchorQuerier interface {
 	GetTorrentByHash(ctx context.Context, hash string) (*model.TorrentInfo, error)
+}
+
+// isNotFoundDownloadErr §59.730: 下载 404 判定（AppError 31006 notFound
+// 家族 / 文本兜底）——用户机制「PT 站不在重发也是换 id」→ 404=同 tid
+// 永久终局，B1 重试循环遇此直接终止（单次请求成本 4→1）。
+func isNotFoundDownloadErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	var appErr *model.AppError
+	if errors.As(err, &appErr) && appErr.Code == 31006 {
+		return true
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "种子不存在") || strings.Contains(msg, "Not Found")
 }
 
 func (p *Pusher) resolveSkipChecking(ctx context.Context, req *PushRequest, dlClient anchorQuerier) bool {
