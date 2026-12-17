@@ -290,6 +290,7 @@ export interface Site {
   overrideRssUrl?: string
   overrideSavePath?: string
   proxyUrl?: string
+  useGlobalProxy?: boolean // §59.736 刀0: 全局代理开关（弹窗精简前置——详情页补位）
   skipSslVerify: boolean
   maxConcurrent: number
   downloadHourlyLimit: number

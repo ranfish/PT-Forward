@@ -117,7 +117,16 @@
             </a-col>
             <a-col :span="6">
               <a-form-item :label="t('site.asSource')">
-                <a-switch v-model:checked="settingsForm.isSource" />
+                <!-- §59.736 刀0: 官组映射门（对齐弹窗——无映射站不能开源站） -->
+                <a-tooltip :title="sourceGateBlocked ? '该站点无官组映射，不能作为源站' : ''">
+                  <a-switch v-model:checked="settingsForm.isSource" :disabled="sourceGateBlocked" />
+                </a-tooltip>
+              </a-form-item>
+            </a-col>
+            <a-col :span="6">
+              <a-form-item :label="t('site.asTarget')">
+                <!-- §59.736 刀0: isTarget 开关补位（弹窗精简前置——disabled 同弹窗 publishSupported 门） -->
+                <a-switch v-model:checked="settingsForm.isTarget" :disabled="!site.publishSupported && !site.isTarget" />
               </a-form-item>
             </a-col>
           </a-row>
@@ -156,6 +165,13 @@
             <a-col :span="8">
               <a-form-item :label="t('site.skipSslVerify')">
                 <a-switch v-model:checked="settingsForm.skipSslVerify" />
+              </a-form-item>
+            </a-col>
+            <a-col :span="8">
+              <!-- §59.736 刀0: useGlobalProxy 开关补位（弹窗精简前置——原仅弹窗有） -->
+              <a-form-item label="使用全局代理">
+                <a-switch v-model:checked="settingsForm.useGlobalProxy" />
+                <div style="font-size: 11px; color: #999; margin-top: 2px">勾选后使用 /settings 中配置的全局代理</div>
               </a-form-item>
             </a-col>
             <a-col :span="8">
@@ -313,6 +329,7 @@ import { message } from 'ant-design-vue'
 import FormConfigPanel from '@/views/publish/FormConfigPanel.vue'
 import { useI18n } from 'vue-i18n'
 import { sitesApi } from '@/api/sites'
+import { publishTorrentsApi } from '@/api/publish'
 import { ensureSupportedSitesCache, getSiteFieldOverride } from '@/api/supported-sites'
 import type { Site, SiteCredentials } from '@/api/types'
 
@@ -332,6 +349,17 @@ const { t } = useI18n()
 
 const route = useRoute()
 const siteId = Number(route.params.id)
+
+// §59.736 刀0: 官组映射集（isSource 禁用门数据源——与站点列表弹窗同源同 API）
+const groupedSites = ref<Set<string>>(new Set())
+const sourceGateBlocked = computed(() => !groupedSites.value.has(site.value.name || ''))
+
+async function fetchGroupedSites() {
+  try {
+    const resp = await publishTorrentsApi.listGroupedSiteNames()
+    groupedSites.value = new Set(resp.data?.data?.sites || [])
+  } catch { /* ignore */ }
+}
 
 const loading = ref(false)
 const site = ref<Partial<Site>>({})
@@ -356,6 +384,7 @@ const settingsForm = reactive({
   assumeFree: false,
   cookieCloudSync: false,
   proxyUrl: '',
+  useGlobalProxy: false,
   skipSslVerify: false,
   maxConcurrent: 2,
   downloadHourlyLimit: 95,
@@ -499,6 +528,7 @@ async function fetchSite() {
       assumeFree: site.value.assumeFree || false,
       cookieCloudSync: site.value.cookieCloudSync || false,
       proxyUrl: site.value.proxyUrl || '',
+      useGlobalProxy: site.value.useGlobalProxy || false,
       skipSslVerify: site.value.skipSslVerify || false,
       maxConcurrent: site.value.maxConcurrent || 2,
       downloadHourlyLimit: site.value.downloadHourlyLimit !== undefined ? site.value.downloadHourlyLimit : 95,
@@ -554,6 +584,7 @@ async function updateSettings() {
       assumeFree: settingsForm.assumeFree,
       cookieCloudSync: settingsForm.cookieCloudSync,
       proxyUrl: settingsForm.proxyUrl,
+      useGlobalProxy: settingsForm.useGlobalProxy,
       skipSslVerify: settingsForm.skipSslVerify,
       maxConcurrent: settingsForm.maxConcurrent,
       downloadHourlyLimit: settingsForm.downloadHourlyLimit,
@@ -627,6 +658,7 @@ onMounted(() => {
   ensureSupportedSitesCache()
     .then(() => { supportedSitesLoaded.value = true })
     .catch(() => {})
+  fetchGroupedSites()
 })
 </script>
 
