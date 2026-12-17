@@ -37,6 +37,10 @@ type PushRequest struct {
 	// 超时复查/站方未回的旧行为。与 model.PublishRequest.TorrentData
 	// （上传方向我方原种）同名不同义。
 	TorrentData []byte
+	// §59.727: feed enclosure 直链（hdsky per-torrent sign 形态——
+	// fetcher 提取的完整签名下载 URL）。非空=优先直下（零模板拼接）；
+	// 空=走 adapter 模板旧链。与 TorrentData 互斥（数据在手优先）。
+	DownloadURL string
 }
 
 type PushResult struct {
@@ -67,9 +71,19 @@ type PushedEvent struct {
 	AutoTransfer       bool
 	TransferClientUIDs []uint
 	PushedAt           time.Time
+	// §59.727: feed enclosure 直链（per-torrent sign）——透传给 PushRequest
+	// 优先直下（hdsky 等站模板拼 URL 缺 sign 恒 404 的根修）。
+	DownloadURL string
 	// §55.19 根本修复：携带 detect 阶段提取的 SL，评分时直接用，避免二次抓详情页。
 	Seeders  int
 	Leechers int
+}
+
+// URLDownloader §59.727: 可选直链下载能力（feed enclosure 带 per-torrent
+// sign 的站——hdsky 形态）。pusher 接口断言探测——adapter 未实现自动走
+// DownloadTorrent 模板旧链（零波及其它框架）。
+type URLDownloader interface {
+	DownloadTorrentByURL(ctx context.Context, config *model.SiteConfig, downloadURL string) ([]byte, error)
 }
 
 type SiteProvider interface {
@@ -196,9 +210,29 @@ func (p *Pusher) Push(ctx context.Context, req *PushRequest) *PushResult {
 					return result
 				}
 			}
+			// §59.727: feed enclosure 直链优先（per-torrent sign——模板拼 URL
+			// 缺 sign 恒 404 的根修）。adapter 实现可选能力即直下；miss 走
+			// adapter 模板旧链（语义不变）。
 			dlCtx, dlCancel := context.WithTimeout(ctx, 30*time.Second)
-			torrentData, err = adapter.DownloadTorrent(dlCtx, siteCfg, req.TorrentID)
+			if req.DownloadURL != "" {
+				if ud, ok := adapter.(URLDownloader); ok {
+					p.logger.Debug("push: downloading via feed enclosure URL",
+						zap.String("site", req.SiteName),
+						zap.String("torrent_id", req.TorrentID))
+					torrentData, err = ud.DownloadTorrentByURL(dlCtx, siteCfg, req.DownloadURL)
+				} else {
+					p.logger.Debug("push: adapter lacks URLDownloader, fallback to template",
+						zap.String("site", req.SiteName))
+				}
+			}
 			dlCancel()
+			if err == nil && len(torrentData) > 0 {
+				break
+			}
+			// miss/失败走模板旧链（重试退避语义不变）
+			dlCtx2, dlCancel2 := context.WithTimeout(ctx, 30*time.Second)
+			torrentData, err = adapter.DownloadTorrent(dlCtx2, siteCfg, req.TorrentID)
+			dlCancel2()
 			if err == nil && len(torrentData) > 0 {
 				break
 			}

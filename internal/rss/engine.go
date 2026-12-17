@@ -1298,6 +1298,7 @@ func (e *Engine) fetchOnce(ctx context.Context, sub *model.RSSSubscription) {
 						AutoTransfer:       sub.AutoTransfer,
 						TransferClientUIDs: sub.TransferClientUIDs,
 						PushedAt:           time.Now(),
+						DownloadURL:        ev.DownloadURL,
 						Seeders:            ev.Seeders,
 						Leechers:           ev.Leechers,
 					})

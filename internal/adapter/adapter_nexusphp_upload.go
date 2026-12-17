@@ -65,6 +65,33 @@ func (a *NexusPHPAdapter) DownloadTorrent(ctx context.Context, config *model.Sit
 	}
 	setCommonHeaders(req, config.Cookie)
 
+	return a.doDownloadRequest(ctx, req, config)
+}
+
+// DownloadTorrentByURL §59.727: feed enclosure 直链下载（hdsky 等
+// per-torrent sign 形态——模板拼 URL 缺 sign 恒 404 的根修）。
+// URL 来自 RSS feed enclosure（fetcher 提取的完整签名 URL）——GET 直下。
+// pusher 经 URLDownloader 接口断言可选调用（非 NexusPHP adapter 不实现
+// 自动走模板旧链——零波及）。
+func (a *NexusPHPAdapter) DownloadTorrentByURL(ctx context.Context, config *model.SiteConfig, downloadURL string) ([]byte, error) {
+	if downloadURL == "" {
+		return nil, &model.AppError{Code: 15001, Message: "空下载链接"}
+	}
+	if err := httpclient.GlobalDownloadLimiter.AcquireWithLimit(baseURLOf(config), config.DownloadHourlyLimit); err != nil {
+		return nil, downloadError("下载限流: "+err.Error(), nil)
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET", downloadURL, nil)
+	if err != nil {
+		return nil, networkError("构造请求失败", err)
+	}
+	setCommonHeaders(req, config.Cookie)
+
+	return a.doDownloadRequest(ctx, req, config)
+}
+
+// doDownloadRequest §59.727: 下载响应校验共享段（DownloadTorrent 与
+// ByURL 同源：404 判定/HTML 伪装/ContentType/50MB 上限/空数据）。
+func (a *NexusPHPAdapter) doDownloadRequest(ctx context.Context, req *http.Request, config *model.SiteConfig) ([]byte, error) {
 	resp, err := a.doer.Client.Do(req)
 	if err != nil {
 		return nil, downloadError("下载失败", err)

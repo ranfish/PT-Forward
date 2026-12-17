@@ -553,3 +553,24 @@
   发布员+<100MB/RAR/RMVB/upscale 禁+游戏仅上传员+**上传者资格**
   （终身影帝/65 周 VIP 直发否则候选区——29 账号资格挂账首颗验证）。
 - 遗留：首颗真实发布+上传者资格验证。
+
+## 种子下载 sign 机制〔§59.727 实证 2026-12-17〕
+
+### 站方行为
+- `download.php` 需 **per-torrent sign 参数**：`download.php?id={tid}&passkey={passkey}&sign={32位hex}`——每颗种子独立签名
+- 系统模板拼 URL〔缺 sign〕→ 站方 **404 Not Found**（HTML 错误页）——非凭证错误
+- 带 sign 实测返回 `.torrent`〔application/x-bittorrent〕✓
+
+### sign 的权威来源
+**RSS feed 的 enclosure 元素**：feed〔torrentrss.php?linktype=dl〕每个 item 的 `<enclosure url="https://hdsky.me/download.php?id=X&passkey=Y&sign=Z">` 带完整签名 URL〔30/30 条全带〕。feed 的 `<link>` 是详情页链接（details.php?id=X）——**不含 sign**。
+
+### 系统适配〔§59.727 已实施〕
+- fetcher 的 `extractDownloadURL` 优先提取 enclosure → `event.DownloadURL`
+- 事件链透传：PushedEvent/PushRequest 均带 DownloadURL
+- pusher 下载段：`adapter.(URLDownloader)` 断言成功且 URL 非空 → `DownloadTorrentByURL`〔GET+cookie+限流+下载校验共享段〕直下
+- 直下失败兜底走模板旧链〔语义不变〕
+- 注意：`DownloadMode="signed"` 的详情页正则形态〔`&t=\d+&sign=`〕**不匹配** hdsky〔`&passkey=..&sign=`〕——hdsky 走 enclosure 直链〔零额外详情页往返〕
+
+### 站点访问特性〔同日观察〕
+- hdsky 对 datacenter IP 有慢速惩罚机制（12-15s/请求+随机丢弃）——触发条件为高频请求〔RSS+detect+重试洪流〕
+- 缓解：站点 fetch_rps 限速（建议 0.03~0.07 = 2-4 req/min）+ 惩罚冷却期停手

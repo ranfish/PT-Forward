@@ -397,15 +397,16 @@ func (e *Engine) parseSiteWeights(jsonStr string) map[string]float64 {
 
 func (e *Engine) buildPushRequest(ctx context.Context, clientUID uint, event *pusher.PushedEvent) *pusher.PushRequest {
 	req := &pusher.PushRequest{
-		ClientUID: clientUID,
-		SiteName:  event.SiteName,
-		TorrentID: event.TorrentID,
-		InfoHash:  event.InfoHash,
-		Title:     event.Title,
-		HasHR:     event.HasHR,
-		Discount:  event.Discount,
-		IsFree:    event.IsFree,
-		FreeEndAt: event.FreeEndAt,
+		ClientUID:   clientUID,
+		SiteName:    event.SiteName,
+		TorrentID:   event.TorrentID,
+		InfoHash:    event.InfoHash,
+		Title:       event.Title,
+		HasHR:       event.HasHR,
+		Discount:    event.Discount,
+		IsFree:      event.IsFree,
+		FreeEndAt:   event.FreeEndAt,
+		DownloadURL: event.DownloadURL,
 	}
 
 	if event.SubscriptionID != "" {
