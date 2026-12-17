@@ -46,17 +46,22 @@ func TestCoveredSitesOfCluster(t *testing.T) {
 	db.Create(&cand)
 	db.Create(&model.PublishResultRecord{CandidateID: cand.ID, TargetSite: "站P", Status: "pushed"})
 	db.Create(&model.PublishResultRecord{CandidateID: cand.ID, TargetSite: "站F", Status: "failed"}) // failed 不进
+	// §59.724 面3b: worker 链形态〔candidate_id=0·source_info_hash 直查〕
+	db.Create(&model.PublishResultRecord{CandidateID: 0, SourceInfoHash: hA, TargetSite: "站W", Status: "pushed"})
+	db.Create(&model.PublishResultRecord{CandidateID: 0, SourceInfoHash: hB, TargetSite: "站W2", Status: "duplicate"}) // 簇第二副本也命中
+	db.Create(&model.PublishResultRecord{CandidateID: 0, SourceInfoHash: hA, TargetSite: "站WF", Status: "failed"}) // worker failed 不进
+	db.Create(&model.PublishResultRecord{CandidateID: 0, SourceInfoHash: "", TargetSite: "站X", Status: "pushed"}) // 空 source 不命中
 
 	got := CoveredSitesOfCluster(nil, db, tm, hA)
-	for _, want := range []string{"站T", "站C", "站P"} {
+	for _, want := range []string{"站T", "站C", "站P", "站W", "站W2"} {
 		if !got[want] {
 			t.Errorf("② 应含 %s: %v", want, got)
 		}
 	}
-	if got["站N"] || got["站F"] {
-		t.Errorf("② confirmed_not/failed 不应进: %v", got)
+	if got["站N"] || got["站F"] || got["站WF"] || got["站X"] {
+		t.Errorf("② confirmed_not/failed/空source 不应进: %v", got)
 	}
-	if len(got) != 3 {
+	if len(got) != 5 {
 		t.Errorf("② 集合大小: %v", got)
 	}
 

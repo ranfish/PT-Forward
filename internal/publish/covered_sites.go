@@ -88,6 +88,9 @@ func coveredOfHashes(ctx context.Context, db *gorm.DB, tm *site.TrackerMatcher, 
 		}
 	}
 	// 面3: 发布记录成功终态（我们自己的发布史=站上必有）
+	// §59.724: 双路并集——join 路〔候选链〕+ source_info_hash 直查路
+	// 〔worker 链补洞：auto_publish 不建候选行·candidate_id=0 全 miss〕。
+	// 候选链 source_info_hash=发布源 hash 同样 ∈ 簇——双链统一命中。
 	var pubHitRows []struct {
 		TargetSite string
 		Status     string
@@ -101,6 +104,18 @@ func coveredOfHashes(ctx context.Context, db *gorm.DB, tm *site.TrackerMatcher, 
 	for _, r := range pubHitRows {
 		if r.TargetSite != "" && coveredPublishStatuses[r.Status] {
 			out[r.TargetSite] = true
+		}
+	}
+	// §59.724 面3b: worker 链发布史直查〔重试轮/复查轮/人工重试的
+	// 已成功站预判置灰——「covered 层管」设计在 worker 链恢复生效〕。
+	var workerHitRows []string
+	db.WithContext(ctx).
+		Table("publish_result_records").
+		Where("source_info_hash IN ? AND status IN ?", hashes, model.PublishSkipStatuses).
+		Pluck("target_site", &workerHitRows)
+	for _, s := range workerHitRows {
+		if s != "" {
+			out[s] = true
 		}
 	}
 }
