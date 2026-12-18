@@ -878,6 +878,31 @@ func (h *SiteHandler) testAPIKeyAuth(ctx context.Context, client *http.Client, s
 			return false, fmt.Sprintf("HTTP %d", resp.StatusCode)
 		}
 	}
+	// §59.749: 阳光（sunnypt API 站）——GET /api/v1/mp/profile 探活
+	// （X-API-Key·通用分支 POST 根 URL 对 API 站 404——piggo/hdarea 同族）。
+	if s.Framework == "sunnypt" {
+		meURL := strings.TrimRight(s.BaseURL, "/") + "/api/v1/mp/profile"
+		req, err := http.NewRequestWithContext(ctx, "GET", meURL, nil) //nolint:gosec // admin test endpoint, URL from site config
+		if err != nil {
+			return false, "构造请求失败: " + err.Error()
+		}
+		req.Header.Set("X-API-Key", s.APIKey)
+		req.Header.Set("User-Agent", httpclient.BrowserUserAgent())
+		req.Header.Set("Accept", "application/json")
+		resp, err := client.Do(req)
+		if err != nil {
+			return false, "连接失败: " + err.Error()
+		}
+		defer func() { httpclient.DrainBody(resp) }()
+		switch {
+		case resp.StatusCode == http.StatusOK:
+			return true, "API Key 认证成功（/api/v1/mp/profile）"
+		case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
+			return false, "API Key 无效或权限不足（" + strconv.Itoa(resp.StatusCode) + "）"
+		default:
+			return false, fmt.Sprintf("HTTP %d", resp.StatusCode)
+		}
+	}
 	req, err := http.NewRequestWithContext(ctx, "POST", testURL, nil) //nolint:gosec // admin test endpoint, URL from site config
 	if err != nil {
 		return false, "构造请求失败: " + err.Error()
