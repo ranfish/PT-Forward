@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ranfish/pt-forward/internal/httpclient"
@@ -22,10 +23,16 @@ import (
 // 无 per-id 端点（/torrents/{id} 404 实测）——per-id 数据全走列表过滤
 // （325 种 4 页·KISS 无缓存；detect 低频场景可接受）。
 
+// SunnyPTAdapter struct 含列表缓存（TTL 5min——一轮 detect 的 100 种共享
+// 一次列表拉取：无缓存时逐种 4 页=400 请求·每种 8-15s 巨慢实测）。
 type SunnyPTAdapter struct {
 	*GenericAdapter
 	doer   *HTTPDoer
 	logger *zap.Logger
+
+	listMu     sync.Mutex
+	listItems  []sunnyptItem
+	listExpiry time.Time
 }
 
 func NewSunnyPTAdapter(doer *HTTPDoer, logger *zap.Logger) *SunnyPTAdapter {
@@ -170,9 +177,15 @@ func (a *SunnyPTAdapter) apiCall(ctx context.Context, config *model.SiteConfig, 
 	return nil
 }
 
-// fetchItemList /torrents 全量翻页（page_size=100）。无 per-id 端点的
-// 列表过滤基座（GetTorrentDetail/DetectHR/DetectDiscount 复用）。
+// fetchItemList /torrents 全量翻页（page_size=100）——5min TTL 缓存。
+// 无 per-id 端点的列表过滤基座（GetTorrentDetail/DetectHR/DetectDiscount
+// 复用）；一轮 detect 的 100 种共享缓存（无缓存实测 400 请求·每种 8-15s）。
 func (a *SunnyPTAdapter) fetchItemList(ctx context.Context, config *model.SiteConfig) ([]sunnyptItem, error) {
+	a.listMu.Lock()
+	defer a.listMu.Unlock()
+	if time.Since(a.listExpiry) < 5*time.Minute && a.listItems != nil {
+		return a.listItems, nil
+	}
 	var all []sunnyptItem
 	for page := 1; page <= 20; page++ {
 		u := fmt.Sprintf("%s/torrents?page=%d&page_size=100", a.apiBase(config), page)
@@ -185,6 +198,8 @@ func (a *SunnyPTAdapter) fetchItemList(ctx context.Context, config *model.SiteCo
 			break
 		}
 	}
+	a.listItems = all
+	a.listExpiry = time.Now()
 	return all, nil
 }
 
