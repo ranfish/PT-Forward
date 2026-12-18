@@ -324,6 +324,7 @@ func TestFindBencodeEnd_UnexpectedChar(t *testing.T) {
 }
 
 func TestBuildMultipartBody(t *testing.T) {
+	c := &QBClient{cfg: &model.ClientConfig{Name: "test"}}
 	data := loadTestTorrent(t)
 	opts := model.AddTorrentOptions{
 		SavePath:    "/data/pt",
@@ -333,7 +334,7 @@ func TestBuildMultipartBody(t *testing.T) {
 		UploadLimit: 1024,
 	}
 
-	buf, contentType, err := buildMultipartBody(data, opts)
+	buf, contentType, err := c.buildMultipartBody(data, opts)
 	if err != nil {
 		t.Fatalf("buildMultipartBody: %v", err)
 	}
@@ -360,8 +361,9 @@ func TestBuildMultipartBody(t *testing.T) {
 }
 
 func TestBuildMultipartBody_Minimal(t *testing.T) {
+	c := &QBClient{cfg: &model.ClientConfig{Name: "test"}}
 	data := loadTestTorrent(t)
-	buf, contentType, err := buildMultipartBody(data, model.AddTorrentOptions{})
+	buf, contentType, err := c.buildMultipartBody(data, model.AddTorrentOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1277,6 +1279,7 @@ func TestQBClient_AddFromFile_ServerError(t *testing.T) {
 }
 
 func TestBuildMultipartBody_AllOptions(t *testing.T) {
+	c := &QBClient{cfg: &model.ClientConfig{Name: "test"}}
 	data := loadTestTorrent(t)
 	opts := model.AddTorrentOptions{
 		SavePath:         "/data/pt",
@@ -1291,7 +1294,7 @@ func TestBuildMultipartBody_AllOptions(t *testing.T) {
 		SeedingTimeLimit: 3600,
 	}
 
-	buf, contentType, err := buildMultipartBody(data, opts)
+	buf, contentType, err := c.buildMultipartBody(data, opts)
 	if err != nil {
 		t.Fatalf("buildMultipartBody: %v", err)
 	}
@@ -1321,13 +1324,14 @@ func TestBuildMultipartBody_AllOptions(t *testing.T) {
 // autoTMM=false 字段。修复前 false 时跳过该字段，qB 用全局 DefaultTMMEnabled（默认 true）
 // 导致 savepath 被忽略（用户配的 SavePath 不生效）。
 func TestBuildMultipartBody_AutoTMMFalse(t *testing.T) {
+	c := &QBClient{cfg: &model.ClientConfig{Name: "test"}}
 	data := loadTestTorrent(t)
 	opts := model.AddTorrentOptions{
 		SavePath: "/data/pt",
 		AutoTMM:  false,
 	}
 
-	buf, _, err := buildMultipartBody(data, opts)
+	buf, _, err := c.buildMultipartBody(data, opts)
 	if err != nil {
 		t.Fatalf("buildMultipartBody: %v", err)
 	}

@@ -34,6 +34,11 @@ type QBClient struct {
 	isV5        bool
 	sharedPaths []model.SharedPathMapping
 
+	// §59.750: API Key 模式（password qbt_ 前缀→Bearer 无状态认证·跳过 login）。
+	apiKeyMode bool
+	// §59.750 ⑧: 版本探测退避（ensureVersionKnown 失败风暴防线）。
+	lastVersionTry time.Time
+
 	ipBanned bool
 	banUntil time.Time
 
@@ -53,10 +58,19 @@ func NewQBClient(cfg *model.ClientConfig, sharedPaths []model.SharedPathMapping,
 		baseURL:     baseURL,
 		logger:      logger,
 		sharedPaths: sharedPaths,
+		apiKeyMode:  strings.HasPrefix(strings.TrimSpace(cfg.Password), "qbt_"),
 	}, nil
 }
 
 func (c *QBClient) Connect(ctx context.Context) error {
+	// §59.750: API Key 模式跳过 login（Bearer 无状态·auth 端点不可用）。
+	c.mu.RLock()
+	apiKey := c.apiKeyMode
+	c.mu.RUnlock()
+	if apiKey {
+		c.detectVersion(ctx)
+		return nil
+	}
 	if err := c.login(ctx); err != nil {
 		return err
 	}
@@ -129,16 +143,20 @@ func (c *QBClient) login(ctx context.Context) error {
 		return c.newErr(11003, "IP banned by qBittorrent: "+strings.TrimSpace(string(body)))
 	}
 
-	if resp.StatusCode != http.StatusOK {
+	// §59.750: login 5.2 兼容——qb 5.2+ 成功返回 204（无 body）·失败 401；
+	// 旧版 200+「Ok.」body。204 判成功·200 仍按 body 判。
+	if resp.StatusCode == http.StatusNoContent {
+		// fallthrough 到 cookie 提取
+	} else if resp.StatusCode != http.StatusOK {
 		return c.newErr(11003, fmt.Sprintf("login returned %d: %s", resp.StatusCode, strings.TrimSpace(string(body))))
-	}
-
-	if strings.TrimSpace(string(body)) != "Ok." {
+	} else if strings.TrimSpace(string(body)) != "Ok." {
 		return c.newErr(11003, "login failed: "+strings.TrimSpace(string(body)))
 	}
 
 	for _, cookie := range resp.Cookies() {
-		if cookie.Name == "SID" {
+		// §59.750: cookie 名双形态——qb 5.0 默认 SID；port-qualified
+		// 形态 QBT_SID_<port>（wiki login 节）——前缀兜底匹配。
+		if cookie.Name == "SID" || strings.HasPrefix(cookie.Name, "QBT_SID_") {
 			c.mu.Lock()
 			c.sid = cookie.Value
 			c.ipBanned = false
@@ -190,13 +208,20 @@ func (c *QBClient) doRequest(ctx context.Context, method, path string, body io.R
 		return nil, err
 	}
 	req.Header.Set("Referer", c.baseURL)
+	// §59.750: API Key 模式——Bearer 无状态认证（替代 SID cookie）。
+	c.mu.RLock()
+	apiKeyMode := c.apiKeyMode
+	c.mu.RUnlock()
+	if apiKeyMode {
+		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(c.cfg.Password))
+	}
 
 	resp, err := c.client.Do(req)
 	if err != nil {
 		return nil, err
 	}
 
-	if resp.StatusCode == http.StatusForbidden {
+	if resp.StatusCode == http.StatusForbidden && !apiKeyMode {
 		httpclient.DrainBody(resp)
 
 		c.mu.RLock()
@@ -232,13 +257,34 @@ func (c *QBClient) postForm(ctx context.Context, path string, data url.Values) (
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Referer", c.baseURL)
+	// §59.750: API Key 模式 Bearer 注入（与 doRequest 同源）。
+	c.mu.RLock()
+	apiKeyMode := c.apiKeyMode
+	c.mu.RUnlock()
+	if apiKeyMode {
+		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(c.cfg.Password))
+	}
 
 	resp, err := c.client.Do(req)
 	if err != nil {
 		return nil, err
 	}
 
-	if resp.StatusCode == http.StatusForbidden {
+	// §59.750 ⑩: 401→session 失效 relogin（qb 5.2 新语义；API Key 模式
+	// 401=key 失效——不 relogin 透传错误）。
+	if resp.StatusCode == http.StatusUnauthorized && !apiKeyMode {
+		httpclient.DrainBody(resp)
+		c.logger.Debug("postForm 401 session expired, re-login", zap.String("client", c.cfg.Name))
+		if loginErr := c.login(ctx); loginErr != nil {
+			return nil, loginErr
+		}
+		req2, _ := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+path, strings.NewReader(encoded))
+		req2.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req2.Header.Set("Referer", c.baseURL)
+		return c.client.Do(req2)
+	}
+
+	if resp.StatusCode == http.StatusForbidden && !apiKeyMode {
 		httpclient.DrainBody(resp)
 
 		c.mu.RLock()
@@ -274,6 +320,7 @@ func (c *QBClient) getString(ctx context.Context, path string) (string, error) {
 }
 
 func (c *QBClient) pauseEndpoint() string {
+	c.ensureVersionKnown()
 	c.mu.RLock()
 	v5 := c.isV5
 	c.mu.RUnlock()
@@ -284,6 +331,7 @@ func (c *QBClient) pauseEndpoint() string {
 }
 
 func (c *QBClient) resumeEndpoint() string {
+	c.ensureVersionKnown()
 	c.mu.RLock()
 	v5 := c.isV5
 	c.mu.RUnlock()
@@ -291,6 +339,59 @@ func (c *QBClient) resumeEndpoint() string {
 		return "/api/v2/torrents/start"
 	}
 	return "/api/v2/torrents/resume"
+}
+
+// webapiAtLeast §59.750 地基：webapiVersion（"2.11.4" 形态）≥ major.minor 判定。
+// apiVersion 解析失败（空/异常）恒 false——调用方按旧面处理并由
+// ensureVersionKnown 守卫兜底。
+func (c *QBClient) webapiAtLeast(major, minor int) bool {
+	c.mu.RLock()
+	ver := c.apiVersion
+	c.mu.RUnlock()
+	parts := strings.SplitN(strings.TrimSpace(ver), ".", 3)
+	if len(parts) < 2 {
+		return false
+	}
+	m, _ := strconv.Atoi(parts[0])
+	n, _ := strconv.Atoi(parts[1])
+	return m > major || (m == major && n >= minor)
+}
+
+// ensureVersionKnown §59.750 ⑧: isV5 未知守卫——version 探测失败
+// （version 空的半初始化态：242 8066 案）时操作前重测一次（30s 退避
+// 防失败风暴——每次 pause 都打网络会双倍请求）。
+// ping 恒成功的 healthCheck 永不重连的架构缺陷由本守卫补齐。
+// 线程安全：多 goroutine 并发触发时幂等（检测失败保持空值）。
+func (c *QBClient) ensureVersionKnown() {
+	c.mu.RLock()
+	known := c.version != ""
+	lastTry := c.lastVersionTry
+	c.mu.RUnlock()
+	if known || time.Since(lastTry) < 30*time.Second {
+		return
+	}
+	c.mu.Lock()
+	c.lastVersionTry = time.Now()
+	c.mu.Unlock()
+	c.detectVersion(context.Background())
+}
+
+// flipV5AndRetry §59.750 ④: 404 学习式自适应——调 pause/resume 端点
+// 得 404（qb 版本判定错误：调 v4 pause 打 qb5 / 调 v5 stop 打 qb4）→
+// 翻转 isV5 用对侧端点重试一次。一次失败永久修正。
+func (c *QBClient) flipV5AndRetry(ctx context.Context, data url.Values, wasV5Endpoint bool) (*http.Response, error) {
+	c.mu.Lock()
+	c.isV5 = !wasV5Endpoint
+	flipped := c.isV5
+	c.mu.Unlock()
+	c.logger.Info("qb endpoint 404, version flipped and retry",
+		zap.String("client", c.cfg.Name),
+		zap.Bool("isV5_now", flipped))
+	alt := "/api/v2/torrents/pause"
+	if flipped {
+		alt = "/api/v2/torrents/stop"
+	}
+	return c.postForm(ctx, alt, data)
 }
 
 func (c *QBClient) wrapErr(code int, msg string, err error) *model.AppError {
@@ -373,7 +474,7 @@ func findBencodeEnd(data []byte, pos int) (int, error) {
 	}
 }
 
-func buildMultipartBody(torrentData []byte, opts model.AddTorrentOptions) (*bytes.Buffer, string, error) {
+func (c *QBClient) buildMultipartBody(torrentData []byte, opts model.AddTorrentOptions) (*bytes.Buffer, string, error) {
 	var buf bytes.Buffer
 	w := multipart.NewWriter(&buf)
 
@@ -411,14 +512,33 @@ func buildMultipartBody(torrentData []byte, opts model.AddTorrentOptions) (*byte
 	if len(opts.Tags) > 0 {
 		writeField("tags", strings.Join(opts.Tags, ","))
 	}
-	writeBool("paused", opts.Paused)
+	// §59.750 ⑥: add paused→stopped 参数改名（qb 5.x 不认识 paused·
+	// 静默忽略→加种不暂停；v4 不认识 stopped）——按 isV5 分叉双投。
+	if opts.Paused {
+		c.mu.RLock()
+		v5 := c.isV5
+		c.mu.RUnlock()
+		if v5 {
+			writeBool("stopped", true)
+		} else {
+			writeBool("paused", true)
+		}
+	}
 	if opts.UploadLimit > 0 {
 		writeField("upLimit", strconv.FormatInt(opts.UploadLimit, 10))
 	}
 	if opts.DownloadLimit > 0 {
 		writeField("dlLimit", strconv.FormatInt(opts.DownloadLimit, 10))
 	}
-	writeBool("skip_checking", opts.SkipChecking)
+	// §59.750 ⑤: skip_checking→seedMode 参数改名（WebAPI 2.16 删旧名·
+	// 静默失效→全量校验）——按 webapiVersion 分叉。
+	if opts.SkipChecking {
+		if c.webapiAtLeast(2, 16) {
+			writeBool("seedMode", true)
+		} else {
+			writeBool("skip_checking", true)
+		}
+	}
 	writeBoolExplicit("autoTMM", opts.AutoTMM)
 	if opts.RatioLimit > 0 {
 		writeField("ratioLimit", strconv.FormatFloat(opts.RatioLimit, 'f', -1, 64))

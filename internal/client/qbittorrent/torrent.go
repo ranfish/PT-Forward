@@ -237,7 +237,7 @@ func (c *QBClient) AddFromFile(ctx context.Context, data []byte, opts model.AddT
 		c.logger.Debug("compute info hash failed, will query after add", zap.Error(err))
 	}
 
-	body, contentType, err := buildMultipartBody(data, opts)
+	body, contentType, err := c.buildMultipartBody(data, opts)
 	if err != nil {
 		return nil, c.wrapErr(11007, "build multipart body", err)
 	}
@@ -344,6 +344,11 @@ func (c *QBClient) ExportTorrent(ctx context.Context, hash string) ([]byte, erro
 	}
 	defer func() { httpclient.DrainBody(resp) }()
 
+	if resp.StatusCode == http.StatusNotFound {
+		// §59.750 ⑨: export 端点 qb 4.x 不存在（WebAPI 2.9+/qb 5.0 引入）
+		// ——错误信息明示版本下限。
+		return nil, c.newErr(11005, "export torrent 404: qb < 5.0 无此端点（torrents/export 需 WebAPI 2.9+）")
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, c.newErr(11005, fmt.Sprintf("export torrent returned %d", resp.StatusCode))
 	}
@@ -383,9 +388,18 @@ func (c *QBClient) BatchDeleteTorrents(ctx context.Context, hashes []string, del
 
 func (c *QBClient) PauseTorrent(ctx context.Context, hash string) error {
 	data := url.Values{"hashes": {hash}}
-	resp, err := c.postForm(ctx, c.pauseEndpoint(), data)
+	endpoint := c.pauseEndpoint()
+	resp, err := c.postForm(ctx, endpoint, data)
 	if err != nil {
 		return c.wrapErr(11002, "pause torrent", err)
+	}
+	// §59.750 ④: 404 学习式——端点选错（v4 pause 打 qb5）翻转重试。
+	if resp.StatusCode == http.StatusNotFound {
+		httpclient.DrainBody(resp)
+		resp, err = c.flipV5AndRetry(ctx, data, strings.HasSuffix(endpoint, "/stop"))
+		if err != nil {
+			return c.wrapErr(11002, "pause torrent retry", err)
+		}
 	}
 	defer func() { httpclient.DrainBody(resp) }()
 	return nil
@@ -393,9 +407,18 @@ func (c *QBClient) PauseTorrent(ctx context.Context, hash string) error {
 
 func (c *QBClient) ResumeTorrent(ctx context.Context, hash string) error {
 	data := url.Values{"hashes": {hash}}
-	resp, err := c.postForm(ctx, c.resumeEndpoint(), data)
+	endpoint := c.resumeEndpoint()
+	resp, err := c.postForm(ctx, endpoint, data)
 	if err != nil {
 		return c.wrapErr(11002, "resume torrent", err)
+	}
+	// §59.750 ④: 404 学习式同款。
+	if resp.StatusCode == http.StatusNotFound {
+		httpclient.DrainBody(resp)
+		resp, err = c.flipV5AndRetry(ctx, data, strings.HasSuffix(endpoint, "/start"))
+		if err != nil {
+			return c.wrapErr(11002, "resume torrent retry", err)
+		}
 	}
 	defer func() { httpclient.DrainBody(resp) }()
 	return nil
@@ -534,9 +557,18 @@ func (c *QBClient) ClearUploadLimit(ctx context.Context, infoHash string) error 
 
 func (c *QBClient) PauseAllDownloads(ctx context.Context) error {
 	data := url.Values{"hashes": {"all"}}
-	resp, err := c.postForm(ctx, c.pauseEndpoint(), data)
+	endpoint := c.pauseEndpoint()
+	resp, err := c.postForm(ctx, endpoint, data)
 	if err != nil {
 		return c.wrapErr(11002, "pause all", err)
+	}
+	// §59.750 ④: 404 学习式同款。
+	if resp.StatusCode == http.StatusNotFound {
+		httpclient.DrainBody(resp)
+		resp, err = c.flipV5AndRetry(ctx, data, strings.HasSuffix(endpoint, "/stop"))
+		if err != nil {
+			return c.wrapErr(11002, "pause all retry", err)
+		}
 	}
 	defer func() { httpclient.DrainBody(resp) }()
 	return nil
@@ -544,9 +576,18 @@ func (c *QBClient) PauseAllDownloads(ctx context.Context) error {
 
 func (c *QBClient) ResumeAllDownloads(ctx context.Context) error {
 	data := url.Values{"hashes": {"all"}}
-	resp, err := c.postForm(ctx, c.resumeEndpoint(), data)
+	endpoint := c.resumeEndpoint()
+	resp, err := c.postForm(ctx, endpoint, data)
 	if err != nil {
 		return c.wrapErr(11002, "resume all", err)
+	}
+	// §59.750 ④: 404 学习式同款。
+	if resp.StatusCode == http.StatusNotFound {
+		httpclient.DrainBody(resp)
+		resp, err = c.flipV5AndRetry(ctx, data, strings.HasSuffix(endpoint, "/start"))
+		if err != nil {
+			return c.wrapErr(11002, "resume all retry", err)
+		}
 	}
 	defer func() { httpclient.DrainBody(resp) }()
 	return nil

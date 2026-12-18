@@ -87,7 +87,8 @@
           <a-input v-model:value="form.username" :placeholder="t('common.username')" />
         </a-form-item>
         <a-form-item :label="t('common.password')" name="password">
-          <a-input-password v-model:value="form.password" :placeholder="t('common.password')" />
+          <!-- §59.750: qb ≥5.2 可填 API Key（qbt_ 开头·自动 Bearer 无状态认证） -->
+          <a-input-password v-model:value="form.password" :placeholder="form.type === 'qbittorrent' ? '密码或 API Key（qbt_ 开头）' : t('common.password')" />
         </a-form-item>
         <a-form-item :label="t('downloader.role')" name="role" :rules="[{ required: true, message: t('downloader.selectRole') }]">
           <a-select v-model:value="form.role" :placeholder="t('downloader.selectRole')">
