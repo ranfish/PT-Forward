@@ -1,176 +1,140 @@
 # 阳光 站点适配器设计
 
-## 站点信息
+> **2026-12-18 改版摸站（用户定案重写）**：阳光已从 NexusPHP 改版为 **Next.js 前后端分离 + 独立 REST API** 架构。本文档协议部分为当日实测（API Key 实测通过）；「改版前调研」章节为 2026-05 NexusPHP 时代内容——**规则是否变化未验证**（主域全拦无法抓 rules）。
+
+## 站点信息（改版后·2026-12-18 实测）
 
 | 项目 | 值 |
 |------|-----|
 | 站点名称 | 阳光 |
-| 域名 | sunnypt.top |
-| 框架 | NexusPHP |
-| Cloudflare | 否 |
-| 建站时间 | 2024 年 |
-| 后端存储 | Redis（非 memcached） |
-| 候选制 | 是（User等级需走候选区，无直接发布权限） |
-| 站点角色 | **仅源站**（原盘特效站，不适合做发布站） |
-| 匿名发布 | 未知（当前等级无发布权限） |
-| H&R | **无**（规则页未提及任何 H&R 机制） |
-| 认领系统 | **无**（导航栏无认领入口，规则页无认领相关内容） |
-| 官组禁止选择 | **未提及**（学校站明确禁止非管理组选官组，阳光站无此条） |
+| 主域 | sunnypt.top（Next.js/NextAuth——未认证一律 307 跳 `/auth/sign-in`） |
+| **API 域** | **api.sunnypt.top**（独立子域·REST JSON） |
+| **API 基址** | `https://api.sunnypt.top/api/v1/mp` |
+| **认证** | **`X-API-Key` header**（43 位 token·页面名「API Key 供 MoviePilot 等外部应用使用」） |
+| 认证来源 | 站点个人页生成（`X-API-Key` 不走主域 cookie——NextAuth session 与 API Key 双轨） |
+| 站点角色 | 仅源站（改版后待复评——下载权限实测 `download_allowed: true`） |
+| 种子规模 | total=325（2026-12-18） |
+| 探测破案 | examples/MoviePilot spider（`app/modules/indexer/spider/sunnypt.py`）——12+ 形态盲试失败后由该参考实现揭晓协议 |
 
-## Tracker URL
-`https://sunnypt.top/announce.php`
+## API 协议（实测通过）
 
-## 站点特色
+### 端点族
 
-- **原盘特效站**：以原盘资源为主，适合做源站下载资源
-- **不适合做发布站**：用户等级为User时无直接发布权限，需走候选区
-- **规则与学校站高度相似**：上传规则、Dupe规则、打包规则、促销规则几乎完全一致
-- **与学校站的关键差异**：
-  - **无 H&R**：学校站有完整 H&R 机制（10天/20h/≥10次ban），阳光站完全没有
-  - **无认领系统**：学校站有认领规则（20人/100种/月300h），阳光站无
-  - **无官组禁止选择**：学校站禁止非管理组选 BTSCHOOL/Zone/BtsHD/BtsTV/BtsPAD，阳光站无此限制说明
-  - **有管理组退休待遇**：上传员→养老族/VIP，管理员→养老族/VIP（学校站无此规则）
-  - **标题格式含中文前缀**：`[中文名] 英文名...`，学校站中文名在副标题
-- **游戏类限制**：与学校站相同，仅上传员及以上可直接发布
-- **促销自动**：随机促销 + >20GB自动Free + 蓝光原盘自动Free + 1个月后永久2X
-- **发布者双倍上传量**
-
-## 发布页面字段
-
-> 当前等级（User）无发布权限，无法获取upload.php表单结构。以下为基于rules.php推测的标准NexusPHP字段。
-
-根据规则页面推断，标准字段应包含：
-
-| 字段 | name | 说明 |
+| 端点 | 方法 | 说明 |
 |------|------|------|
-| 种子文件 | `file` | |
-| 标题 | `name` | 英文命名，中文名在方括号前缀 |
-| 副标题 | `small_descr` | 中文信息 |
-| 简介 | `descr` | BBCode |
-| 类型 | `type` | |
-| 媒介 | `medium_sel` | |
-| 编码 | `codec_sel` | |
-| 音频编码 | `audiocodec_sel` | |
-| 分辨率 | `standard_sel` | |
-| 制作组 | `team_sel` | |
+| `/profile` | GET | 用户信息：id/username/class/level/uploaded/downloaded/ratio/bonus/seeding/leeching/unread_messages/**download_allowed** |
+| `/torrents` | GET | 种子列表：分页 `page`/`page_size`（实测 100）+ 筛选 `keyword`/`media_type`/`categories` |
+| `/categories` | GET | 分类清单（实测 9 项） |
+| `/torrents/{id}/download-token` | GET | 下载令牌（响应 `data.download_url`——MoviePilot 配置形态消费） |
 
-## 促销规则（精确数据）
+### 请求头
 
-### 随机促销（种子上传后系统自动随机设置）
+```
+X-API-Key: <43位token>
+Accept: application/json
+```
 
-| 概率 | 促销类型 |
-|------|---------|
-| 10% | 50%下载 |
-| 5% | 免费(Free) |
-| 5% | 2x上传 |
-| 3% | 50%下载 & 2x上传 |
-| 1% | 免费 & 2x上传 |
+### 响应格式
 
-### 自动促销规则
+```json
+{"code": 0, "data": {...}, "msg": "ok"}
+```
 
-| 条件 | 促销类型 |
-|------|---------|
-| 文件总体积 > 20GB | 自动免费 |
-| Blu-ray Disk / HD DVD 原盘 | 自动免费 |
-| 电视剧等每季第一集 | 自动免费 |
-| 关注度高的种子 | 管理员手动设置 |
+### torrents 字段（实测 id=453）
 
-### 促销时限
+| 字段 | 示例 | 说明 |
+|------|------|------|
+| id | 453 | 种子 ID |
+| title | `Spider-Man: Brand New Day 2026 2160p iT WEB-DL H.265 DV HDR DDP5.1 Atmos-Nimbus@Sunny` | 主标题（组后缀 `@Sunny` 形态） |
+| subtitle | `蜘蛛侠：崭新之日 / ... /【简繁双语字幕】` | 中文副标题（多名并列 + 尾部标注） |
+| media_type | movie | movie/tv |
+| category | {id: 401, name: "Movies"} | 嵌套对象 |
+| size | 27285864698 | 字节 |
+| created_at | 2026-10-07T09:42:42+08:00 | ISO8601 |
+| seeders/leechers/completed | 62/0/143 | 做种数据 |
+| imdb_id / tmdb_id | tt22084616 / 969681 | 外部 ID |
+| tags | ["官方","中字","Dolby Vision","HDR"] | **中文/品牌混合值域** |
+| hit_and_run | false | **逐种 H&R 布尔**（改版后有 H&R——旧调研「无 H&R」过时） |
+| promotion | {is_active, up_multiplier, down_multiplier, until} | 促销结构 |
+| details_url | `https://sunnypt.top/torrent/453` | 主域浏览器页（NextAuth 保护） |
 
-| 促销类型 | 时限 |
-|---------|------|
-| Free / 2XFree / 50% / 30% | **7天**（自种子发布时起） |
-| 2X上传 | **无时限** |
-| 所有种子发布1个月后 | **自动永久成为2X上传** |
+### categories 值域（实测）
 
-## 标题命名规范（来自rules.php）
+| id | name | media_types |
+|----|------|-------------|
+| 401 | Movies | movie |
+| 402 | TV Series | tv |
+| 403 | TV Shows | tv |
+| 405 | Animations | movie, tv |
+| 404 | Documentaries | unknown |
+| 407 | Sports | unknown |
+| 406 | Music Videos | unknown |
+| 410 | HQ Audio | unknown |
+| 409 | Misc | unknown |
 
-### 电影类
-- `[中文名] 名称 [年份] [剪辑版本] [发布说明] 分辨率 来源 [音频/]视频编码-发布组名称`
-- 例：`蝙蝠侠:黑暗骑士 The Dark Knight 2008 PROPER 720p BluRay x264-SiNNERS`
+### tags 值域（全库 325 种·普查 100 条·2026-12-18）
 
-### 剧集类
-- `[中文名] 名称 [年份] S**E** [发布说明] 分辨率 来源 [音频/]视频编码-发布组名称`
-- 例：`越狱 Prison Break S04E01 PROPER 720p HDTV x264-CTU`
+| 值 | 出现 | 映射建议（standard_key） |
+|----|------|--------------------------|
+| 官方 | 73 | official/first_release 族 |
+| 中字 | 60 | chinese_subtitle |
+| Dolby Vision | 34 | dolby_vision |
+| HDR | 26 | hdr10（品牌词泛指 HDR 族） |
+| 完结 | 22 | complete/ended |
+| 特效 | 15 | effect/feature（站特色） |
+| 国语 | 15 | chinese_audio |
+| 动画 | 7 | animation |
 
-### 音轨类
-- `[中文艺术家名 - 中文专辑名] 艺术家名 - 专辑名 [年份] [版本] [发布说明] 音频编码[-发布组名称]`
-- 例：`恩雅 - 冬季降临 Enya - And Winter Came 2008 FLAC`
+**禁转调研结论**：值域**无禁转/谢绝转载标记**——325 种小站禁转机制待后续观察（改版后规则页在 NextAuth 后无法抓取）。§59.369 源站禁转必检对阳光暂以「值域无此标记」+ title/subtitle 文本扫描兜底。
 
-### 游戏类
-- `[中文名] 名称 [年份] [版本] [发布说明][-发布组名称]`
-- 例：`红色警戒3:起义时刻 Command And Conquer Red Alert 3 Uprising-RELOADED`
+## 与旧采集架构的冲突（适配工程范围）
 
-### 副标题规则
-- 不要包含广告或求种/续种请求
+| 旧链路 | 现状 |
+|--------|------|
+| RSS（torrentrss.php） | **死路**——主域全 307 |
+| 详情页（details.php） | **死路**——details_url 是 NextAuth 保护页 |
+| 通用 NexusPHP 引擎 | 对阳光失效（框架标记过时） |
+| MI 铁证通道 | **无 MI 数据**（API 列表级）——tag_inferer 只能标题推断 |
+| 描述/简介 | API 无此字段 |
 
-### 外部信息
-- 电影和电视剧**必须**包含外部信息链接（如IMDb链接）
+**适配工程件**（用户已定启动）：
+1. supported_sites.json 重建（framework=api·auth=X-API-Key·模板字段全换）
+2. **API poll 采集器**（新采集形态：轮询 /torrents 增量拉取——现有 RSS+详情页双链无此形态）
+3. 标签中文值域映射（官方/中字/DV/HDR/完结/特效/国语/动画）
+4. 标题推断适配（无 MI——`@Sunny` 组后缀 titleparser 兼容性验证）
+5. hit_and_run 逐种标记消费（H&R 判定新通道）
 
-### 简介要求
-- **电影/电视剧/动漫**：必须包含海报/横幅/封面；尽可能包含截图、文件详情（格式/时长/编码/码率/分辨率/语言/字幕）、演职员及剧情概要
-- **体育节目**：请勿在文字介绍或截图/文件名/文件大小/时长中泄漏比赛结果
-- **音乐**：必须包含专辑封面和曲目列表
-- **PC游戏**：必须包含海报/封面；尽可能包含截图
-- NFO图请写入NFO文件，不要粘贴到简介里
+## 改版前调研（2026-05·NexusPHP 时代——规则现状未验证）
 
-## 发布规则
+> 主域 rules 页已随改版不可达。以下规则是否仍然有效未知（供历史参考）。
 
-### 禁止内容
-- 总体积小于100MB的资源
-- 标清upscale视频
-- CAM/TC/TS/SCR/DVDSCR/R5/HalfCD
-- RMVB/RM/flv文件
-- 有损MP3/有损WMA（未达5.1声道标准）
-- RAR等压缩文件
-- 硬盘版/高压版游戏
-- 色情/敏感政治内容
+### 站点信息（旧）
 
-### Dupe规则
-- 来源媒介优先级：Blu-ray/HD DVD > HDTV > DVD > TV
-- 动漫类HDTV与DVD同优先级（特例）
-- 断种45日或发布18个月以上可重发
-- 官方组发布后同版本视为Dupe
+| 项目 | 值 |
+|------|-----|
+| 框架 | NexusPHP（已过时） |
+| 建站 | 2024 年 |
+| 候选制 | User 等级需走候选区（改版后未验） |
+| H&R | 无（**改版后 API 有逐种 hit_and_run——过时**） |
+| 认领系统 | 无 |
 
-### 资源打包规则（试行）
-- 与学校站完全一致
-- 允许打包：电影合集/整季剧/专题纪录片/7日内预告片/同艺术家MV/同艺术家音乐(≥5张)/动漫分卷/发布组打包
-- 打包约束：相同媒介/分辨率/编码，电影合集须发布组统一
+### 促销规则（旧调研）
 
-### 账号保留
-- Veteran User及以上：永久保留
-- Elite User及以上封存后：不删除
-- 封存账号：400天未登录删除
-- 未封存账号：150天未登录删除
-- 无流量用户：14天后封禁
+- 随机促销 + >20GB 自动 Free + 蓝光原盘自动 Free + 1 个月后永久 2X
+- 发布者双倍上传量
+- 改版后 promotion 结构化字段在位（up/down multiplier + until）——机制可能保留
 
-## 管理组退休待遇
+### 标题命名规范（旧调研）
 
-### 上传员 (Uploaders)
-- **养老族 (Retiree)**：升职1年以上 + 上传≥200个种子资源（特殊情况由管理组投票）
-- **VIP**：升职6个月以上 + 上传≥100个种子资源
-- **其他**：成为 Extreme User（若条件满足 Extreme User 及以上则成为 Nexus Master）
+- 电影类：`[中文名] 英文名 年份 分辨率 来源 编码-发布组`（中文前缀形态）
+- 副标题：中文信息（多名并列——改版后实测一致）
 
-### 管理员 (Moderators)
-- **养老族 (Retiree)**：升职1年以上 + 参加至少2次站务组正式会议 + 参与规则/答疑修订
-- **VIP**：若不满足养老族条件，可无条件成为 VIP
+### 发布规则（旧调研）
 
-### 总管理员 (Administrators) 及以上
-- 可直接成为养老族 (Retiree)
+- 禁止：总体积 <100MB / 标清 upscale / CAM 族 / RMVB / 有损音频 / RAR / 硬盘版游戏
+- Dupe：Blu-ray > HDTV > DVD > TV；断种 45 日或 18 个月可重发
+- 打包规则与学校站一致（同一模板族）
 
-## 字幕区规则
+### 与学校站的旧差异
 
-- 允许格式：srt / ssa / ass / cue / zip / rar
-- Vobsub格式（idx+sub）或其他格式须打包为 zip/rar
-- 禁止上传 lrc 歌词等非字幕/cue 文件
-- 不合格字幕（不匹配/不同步/打包错误/编码错误/重复等）直接删除，上传者扣100魔力
-- 举报不合格字幕奖励50魔力
-
-## 转载注意事项
-
-1. **仅源站角色**：本站不适合做发布站，仅适合作为源站下载资源
-2. **无发布权限**：User等级无直接发布权限，无法获取完整表单结构
-3. **规则与学校站高度相似**：几乎完全相同的上传/Dupe/打包/促销规则，可能是同一套模板
-4. **需升级后才能分析**：需达到发布权限等级后才能获取完整upload.php表单数据
-5. **标题格式含中文前缀**：标题格式为`[中文名] 英文名...`，中文名在方括号中放在最前面
-6. **与学校站的关键差异**：无 H&R、无认领系统、有管理组退休待遇、标题含中文前缀
+无 H&R〔过时〕/无认领/有管理组退休待遇/标题含中文前缀
