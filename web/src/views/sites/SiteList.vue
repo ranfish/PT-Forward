@@ -226,7 +226,7 @@
         </a-form-item>
 
         <template v-if="showAdvancedCredentials">
-          <a-divider>高级凭证</a-divider>
+          <!-- §59.739: 「高级凭证」divider 已删——弹窗整体即凭证专用页·无需分层 -->
           <a-form-item v-if="showBearerToken" :label="t('site.bearerToken')" name="bearerToken">
             <a-input v-model:value="form.bearerToken" :placeholder="editingSite?.hasBearerToken ? t('site.placeholderConfigured') : t('site.bearerToken')" />
           </a-form-item>
