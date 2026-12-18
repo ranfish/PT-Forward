@@ -252,9 +252,9 @@
               </a-form-item>
             </a-col>
             <a-col v-if="showPasskeyField" :span="12">
-              <a-form-item :label="site.passkeyAlias || t('sites.passkey')">
-                <template v-if="site.passkeyHint" #extra>
-                  <span style="color: rgba(0,0,0,0.45); font-size: 12px;">{{ site.passkeyHint }}</span>
+              <a-form-item :label="passkeyLabel">
+                <template v-if="passkeyHint" #extra>
+                  <span style="color: rgba(0,0,0,0.45); font-size: 12px;">{{ passkeyHint }}</span>
                 </template>
                 <a-input
                   v-model:value="credForm.passkey"
@@ -265,7 +265,7 @@
             <!-- §59.501: 临时上传 Basic Auth（好多油临时措施·站点放开后请清空）。
                  首版误置于 needsApiKey 列内被 cookie 站隐藏（好多油 auth_type=cookie）。
                  显示条件=好多油域 或 已配置（放开后可编辑/清空） -->
-            <a-col v-if="site.domain?.includes('hdupt.com') || site.hasUploadAuth" :span="12">
+            <a-col v-if="showUploadAuth" :span="12">
               <a-form-item label="上传凭证（临时）">
                 <a-input-password v-model:value="credForm.uploadAuth" :placeholder="site.hasUploadAuth ? '已配置（user:pass·可修改或清空）' : '站点临时要求上传凭证时填写（user:pass）'" />
               </a-form-item>
@@ -331,6 +331,7 @@ import { useI18n } from 'vue-i18n'
 import { sitesApi } from '@/api/sites'
 import { publishTorrentsApi } from '@/api/publish'
 import { ensureSupportedSitesCache, getSiteFieldOverride } from '@/api/supported-sites'
+import { useSiteCredentialFields } from '@/composables/useSiteCredentialFields'
 import type { Site, SiteCredentials } from '@/api/types'
 
 interface SiteStatsData {
@@ -396,64 +397,35 @@ const settingsForm = reactive({
   iyuuLimitInterval: 0,
 })
 
-const authTypeLabels: Record<string, string> = {
-  cookie: 'Cookie',
-  apikey: 'API Key',
-  passkey: 'Passkey',
-}
 
-const fw = computed(() => site.value.framework as string)
 const supportedSitesLoaded = ref(false)
 const override = computed(() => {
   if (!supportedSitesLoaded.value) return undefined
   return getSiteFieldOverride(site.value.domain as string)
 })
 
-const needsCookie = computed(() => {
-  if (override.value?.showCookie !== undefined) return override.value.showCookie
-  return site.value.authType === 'cookie' || !site.value.authType
-})
-const needsApiKey = computed(() => {
-  if (override.value?.showApiKey !== undefined) return override.value.showApiKey
-  return site.value.authType === 'apikey'
-})
-const needsPasskey = computed(() => {
-  if (override.value?.showPasskey !== undefined) return override.value.showPasskey
-  return site.value.authType === 'passkey'
-})
-const showPasskeyField = computed(() => {
-  if (override.value?.showPasskey !== undefined) return override.value.showPasskey
-  const f = site.value.framework as string
-  return needsPasskey.value || (f === 'nexusphp' || f === 'generic' || f === 'unit3d')
-})
-const authLabel = computed(() => authTypeLabels[site.value.authType as string] || 'Cookie')
-
-const apiKeyLabel = computed(() => override.value?.apiKeyLabel || t('sites.apiKey'))
-const apiKeyHint = computed(() => site.value.apiKeyMasked || (override.value?.apiKeyHint || t('site.inputApiKey')))
-const rssKeyLabel = computed(() => override.value?.rssKeyLabel || t('site.rssKey'))
-const rssKeyHint = computed(() => override.value?.rssKeyHint || t('site.rssKeyPlaceholder'))
-
-const showBearerToken = computed(() => {
-  if (override.value?.showBearerToken !== undefined) return override.value.showBearerToken
-  return false
-})
-const showAuthKey = computed(() => {
-  if (override.value?.showAuthKey !== undefined) return override.value.showAuthKey
-  return fw.value === 'gazelle'
-})
-const showAuthHash = computed(() => {
-  if (override.value?.showAuthHash !== undefined) return override.value.showAuthHash
-  return false
-})
-const showUserId = computed(() => {
-  if (override.value?.showUserId !== undefined) return override.value.showUserId
-  return false
-})
-const showRssKey = computed(() => {
-  if (override.value?.showRssKey !== undefined) return override.value.showRssKey
-  return fw.value === 'gazelle' || fw.value === 'tnode' || fw.value === 'unit3d'
-})
-const showAdvancedCredentials = computed(() => showBearerToken.value || showAuthKey.value || showAuthHash.value || showUserId.value || showRssKey.value)
+// §59.737 刀1: 九类凭证字段显隐/alias/hint 收敛公共 composable
+// （单源防漂移——与编辑弹窗同字段集由构造保证）
+const {
+  needsCookie,
+  needsApiKey,
+  needsPasskey,
+  showPasskeyField,
+  showBearerToken,
+  showAuthKey,
+  showAuthHash,
+  showUserId,
+  showRssKey,
+  showUploadAuth,
+  showAdvancedCredentials,
+  authLabel,
+  apiKeyLabel,
+  apiKeyHint,
+  rssKeyLabel,
+  rssKeyHint,
+  passkeyLabel,
+  passkeyHint,
+} = useSiteCredentialFields(site, override)
 
 const statsLoading = ref(false)
 const statsSyncing = ref(false)

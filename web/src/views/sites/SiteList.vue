@@ -193,7 +193,7 @@
 
     <a-modal
       v-model:open="modalVisible"
-      :title="t('site.editSite')"
+      :title="t('site.editSiteCredentials')"
       :confirm-loading="submitting"
       width="640px"
       @ok="handleSubmit"
@@ -204,64 +204,42 @@
             <a-input :value="editingSite.framework" disabled />
           </a-form-item>
           <a-form-item :label="t('site.authType')">
-            <a-input :value="editingSite.authType" disabled />
+            <a-input :value="authLabel" disabled />
           </a-form-item>
         </template>
 
-        <a-form-item v-if="showCookieField" :label="t('sites.cookie')" name="cookie">
+        <a-form-item v-if="needsCookie" :label="t('sites.cookie')" name="cookie">
           <a-textarea v-model:value="form.cookie" :rows="3" :placeholder="editingSite?.hasCookie ? t('site.placeholderConfigured') : t('site.placeholderCookie')" />
         </a-form-item>
-        <a-form-item v-if="showPasskeyField" :label="t('sites.passkey')" name="passkey">
-          <a-input v-model:value="form.passkey" :placeholder="editingSite?.hasPasskey ? t('site.placeholderConfigured') : t('site.placeholderPasskey')" />
+        <a-form-item v-if="showPasskeyField" :label="passkeyLabel" name="passkey">
+          <a-input v-model:value="form.passkey" :placeholder="editingSite?.hasPasskey ? (editingSite?.passkeyMasked || t('site.placeholderConfigured')) : (passkeyHint || t('site.placeholderPasskey'))" />
+          <div v-if="passkeyHint" style="font-size: 11px; color: #999; margin-top: 2px;">{{ passkeyHint }}</div>
         </a-form-item>
-        <a-form-item v-if="showApiKeyField" :label="t('sites.apiKey')" name="apiKey">
-          <a-input v-model:value="form.apiKey" :placeholder="editingSite?.hasApiKey ? t('site.placeholderConfigured') : t('site.placeholderApiKey')" />
+        <a-form-item v-if="needsApiKey" :label="apiKeyLabel" name="apiKey">
+          <a-input v-model:value="form.apiKey" :placeholder="editingSite?.hasApiKey ? (editingSite?.apiKeyMasked || t('site.placeholderConfigured')) : t('site.placeholderApiKey')" />
         </a-form-item>
-
-        <a-divider>{{ t('site.roleAndPublish') }}</a-divider>
-        <a-form-item :label="t('site.enabledLabel')" name="enabled">
-          <a-switch v-model:checked="form.enabled" />
+        <a-form-item v-if="showRssKey" :label="rssKeyLabel" name="rssKey">
+          <a-input v-model:value="form.rssKey" :placeholder="editingSite?.hasRssKey ? (editingSite?.rssKeyMasked || t('site.placeholderConfigured')) : rssKeyHint" />
         </a-form-item>
-        <a-form-item :label="t('site.asSource')" name="isSource">
-          <a-tooltip :title="!editingSite || groupedSites.has(editingSite.name) ? '' : '该站点无官组映射，不能作为源站'">
-            <a-switch
-              v-model:checked="form.isSource"
-              :disabled="editingSite ? !groupedSites.has(editingSite.name) : false"
-            />
-          </a-tooltip>
-        </a-form-item>
-        <a-form-item :label="t('site.asTarget')" name="isTarget">
-          <a-switch v-model:checked="form.isTarget" :disabled="editingSite ? !editingSite.publishSupported : true" />
-        </a-form-item>
-        <a-form-item :label="t('site.reseedTarget')" name="isReseedTarget">
-          <a-switch v-model:checked="form.isReseedTarget" />
-        </a-form-item>
-        <a-form-item :label="t('site.participateAutoPublishLabel')" name="participateAutoPublish">
-          <a-switch v-model:checked="form.participateAutoPublish" />
-        </a-form-item>
-        <a-form-item :label="t('site.assumeFreeLabel')" name="assumeFree">
-          <a-switch v-model:checked="form.assumeFree" />
-          <div style="font-size: 12px; color: #999; margin-top: 4px;">{{ t('site.assumeFreeHint') }}</div>
+        <a-form-item v-if="showUploadAuth" label="上传凭证（临时）" name="uploadAuth">
+          <a-input v-model:value="form.uploadAuth" :placeholder="editingSite?.hasUploadAuth ? t('site.placeholderConfigured') : '上传凭证'" />
         </a-form-item>
 
-        <a-divider v-if="isCookieAuth">{{ t('site.cookieCloudSyncLabel') }}</a-divider>
-        <template v-if="isCookieAuth">
-          <a-form-item :label="t('site.cookieCloudSyncLabel')" name="cookieCloudSync">
-            <a-switch v-model:checked="form.cookieCloudSync" />
+        <template v-if="showAdvancedCredentials">
+          <a-divider>高级凭证</a-divider>
+          <a-form-item v-if="showBearerToken" :label="t('site.bearerToken')" name="bearerToken">
+            <a-input v-model:value="form.bearerToken" :placeholder="editingSite?.hasBearerToken ? t('site.placeholderConfigured') : t('site.bearerToken')" />
+          </a-form-item>
+          <a-form-item v-if="showAuthKey" :label="t('site.authKey')" name="authKey">
+            <a-input v-model:value="form.authKey" :placeholder="editingSite?.hasAuthKey ? (editingSite?.authKeyMasked || t('site.placeholderConfigured')) : t('site.authKey')" />
+          </a-form-item>
+          <a-form-item v-if="showAuthHash" :label="t('site.authHash')" name="authHash">
+            <a-input v-model:value="form.authHash" :placeholder="editingSite?.hasAuthHash ? t('site.placeholderConfigured') : t('site.authHash')" />
+          </a-form-item>
+          <a-form-item v-if="showUserId" label="User ID" name="userId">
+            <a-input-number v-model:value="form.userId" style="width: 100%" :placeholder="editingSite?.userId ? t('site.placeholderConfigured') : 'User ID'" />
           </a-form-item>
         </template>
-
-        <a-divider>{{ t('site.network') }}</a-divider>
-        <a-form-item :label="t('site.proxyAddress')" name="proxyUrl">
-          <a-input v-model:value="form.proxyUrl" :placeholder="t('site.proxyPlaceholder')" />
-        </a-form-item>
-        <a-form-item label="使用全局代理">
-          <a-switch v-model:checked="form.useGlobalProxy" />
-          <span style="margin-left: 8px; color: #999; font-size: 12px;">勾选后使用 /settings 中配置的全局代理</span>
-        </a-form-item>
-        <a-form-item :label="t('site.skipSslVerify')" name="skipSslVerify">
-          <a-switch v-model:checked="form.skipSslVerify" />
-        </a-form-item>
       </a-form>
     </a-modal>
   </div>
@@ -273,7 +251,8 @@ import { message, Modal } from 'ant-design-vue'
 import type { UploadProps } from 'ant-design-vue'
 import { useI18n } from 'vue-i18n'
 import { sitesApi } from '@/api/sites'
-import { ensureSupportedSitesCache, type SupportedSite } from '@/api/supported-sites'
+import { ensureSupportedSitesCache, getSiteFieldOverride, type SupportedSite } from '@/api/supported-sites'
+import { useSiteCredentialFields } from '@/composables/useSiteCredentialFields'
 import { publishTorrentsApi } from '@/api/publish'
 import { formatBytes, formatDateForFilename, formatTime } from '@/utils/format'
 import { downloadBlob } from '@/utils/download'
@@ -332,10 +311,6 @@ const loadingSupportedSites = ref(false)
 // a-select 过滤函数：按 domain 或 name_cn 模糊匹配
 
 
-// 选中支持站点后，从 seed 同步 authType 到 form（仅前端展示，后端会强制覆盖）
-const showCookieOverride = ref(false)
-
-
 async function fetchSupportedSites() {
   loadingSupportedSites.value = true
   try {
@@ -381,31 +356,41 @@ const filteredData = computed(() => {
   return data
 })
 
+// §59.737 刀1: 弹窗 form 精简为纯凭证〔与详情页 credForm 同构〕
 const form = reactive({
-  name: '',
-  domain: '',
-  baseUrl: '',
-  framework: '',
-  authType: 'cookie',
   cookie: '',
   passkey: '',
   apiKey: '',
-  isSource: false,
-  isTarget: false,
-  isReseedTarget: false,
-  participateAutoPublish: true,
-  assumeFree: false,
-  enabled: true,
-  cookieCloudSync: false,
-  proxyUrl: '',
-  useGlobalProxy: false,
-  skipSslVerify: false,
+  rssKey: '',
+  uploadAuth: '',
+  bearerToken: '',
+  authKey: '',
+  authHash: '',
+  userId: undefined as number | undefined,
 })
 
-const showCookieField = computed(() => form.authType === 'cookie' || showCookieOverride.value)
-const showPasskeyField = computed(() => form.authType === 'passkey')
-const showApiKeyField = computed(() => form.authType === 'apikey')
-const isCookieAuth = computed(() => form.authType === 'cookie')
+// 弹窗侧 site 视图〔composable 数据源——editingSite 的响应式投影〕
+const editingSiteView = computed(() => editingSite.value ?? {})
+// §59.737 刀1: 弹窗 override（supported cache 已在页面 onMounted ensure——打开时 cache 就绪）
+const editingOverride = computed(() => getSiteFieldOverride(editingSite.value?.domain))
+const {
+  needsCookie,
+  needsApiKey,
+  showPasskeyField,
+  showBearerToken,
+  showAuthKey,
+  showAuthHash,
+  showUserId,
+  showRssKey,
+  showUploadAuth,
+  showAdvancedCredentials,
+  authLabel,
+  apiKeyLabel,
+  rssKeyLabel,
+  rssKeyHint,
+  passkeyLabel,
+  passkeyHint,
+} = useSiteCredentialFields(editingSiteView, editingOverride)
 
 function hasAnyCredential(record: SiteListItem): boolean {
   return record.hasCookie || record.hasApiKey || record.hasPasskey
@@ -489,46 +474,40 @@ async function toggleField(record: SiteListItem, field: string, value: boolean) 
 
 function openModal(record: SiteListItem) {
   editingSite.value = record
-  if (supportedSites.value.length === 0) fetchSupportedSites() // §59.318: show_cookie override 元信息懒加载
-  // §野马OpenAPI: 编辑时也检查 show_cookie override
-  const ss = supportedSites.value.find(s => s.domain === record.domain)
-  showCookieOverride.value = ss?.show_cookie === true && (record.authType || 'cookie') !== 'cookie'
+  if (supportedSites.value.length === 0) fetchSupportedSites() // §59.318: override 元信息懒加载
+  // §59.737 刀1: 纯凭证 form 重置〔非凭证字段已删——列表页开关/详情页承载〕
   Object.assign(form, {
-    name: record.name || '',
-    domain: record.domain || '',
-    baseUrl: (record as Record<string, string | number | boolean>).baseUrl as string || '',
-    framework: record.framework || '',
-        authType: record.authType || 'cookie',
     cookie: '',
     passkey: '',
     apiKey: '',
-    isSource: record.isSource || false,
-    isTarget: record.isTarget || false,
-    isReseedTarget: record.isReseedTarget || false,
-    participateAutoPublish: record.participateAutoPublish !== undefined ? record.participateAutoPublish : true,
-    assumeFree: record.assumeFree || false,
-    enabled: record.enabled !== undefined ? record.enabled : true,
-    cookieCloudSync: record.cookieCloudSync || false,
-    proxyUrl: record.proxyUrl || '',
-    useGlobalProxy: record.useGlobalProxy || false,
-    skipSslVerify: record.skipSslVerify || false,
+    rssKey: '',
+    uploadAuth: '',
+    bearerToken: '',
+    authKey: '',
+    authHash: '',
+    userId: undefined,
   })
   modalVisible.value = true
 }
 
 
 
+// §59.737 刀1: 提交链改 /credentials〔纯凭证增改语义——只传非空·与详情页一致〕
 async function handleSubmit() {
   submitting.value = true
   try {
     if (editingSite.value) {
       const payload: Record<string, unknown> = {}
-      const skipFields = ['name', 'domain', 'baseUrl', 'framework']
       for (const [key, value] of Object.entries(form)) {
-        if (skipFields.includes(key)) continue
+        if (value === '' || value === undefined || value === null) continue
         payload[key] = value
       }
-      await sitesApi.update(editingSite.value.id, payload)
+      if (Object.keys(payload).length === 0) {
+        message.info('未填写任何凭证')
+        modalVisible.value = false
+        return
+      }
+      await sitesApi.updateCredentials(editingSite.value.id, payload)
     }
     message.success(t('common.operationSuccess'))
     modalVisible.value = false

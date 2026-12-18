@@ -398,7 +398,8 @@
     "blockedSiteWarning": "该站点当前不可添加",
     "createModeDomainLocked": "由系统白名单自动填充",
     "reseedTarget": "辅种探测",
-    "publishUnsupported": "未适配发布"
+    "publishUnsupported": "未适配发布",
+    "editSiteCredentials": "站点凭证"
   },
   "downloader": {
     "title": "下载器管理",

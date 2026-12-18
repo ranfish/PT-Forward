@@ -396,7 +396,8 @@
     "blockedSiteWarning": "This site cannot be added currently",
     "createModeDomainLocked": "Auto-filled by system whitelist",
     "reseedTarget": "Reseed Probe",
-    "publishUnsupported": "Publish not adapted"
+    "publishUnsupported": "Publish not adapted",
+    "editSiteCredentials": "Site Credentials"
   },
   "downloader": {
     "title": "Downloader Management",
