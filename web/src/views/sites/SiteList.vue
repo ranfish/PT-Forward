@@ -139,9 +139,6 @@
         <template v-if="column.key === 'isReseedTarget'">
           <a-switch :checked="record.isReseedTarget" size="small" @change="(v: boolean) => toggleField(record, 'isReseedTarget', v)" />
         </template>
-        <template v-if="column.key === 'assumeFree'">
-          <a-switch :checked="record.assumeFree" size="small" @change="(v: boolean) => toggleField(record, 'assumeFree', v)" />
-        </template>
         <template v-if="column.key === 'useGlobalProxy'">
           <a-switch :checked="record.useGlobalProxy" size="small" @change="(v: boolean) => toggleField(record, 'useGlobalProxy', v)" />
         </template>
@@ -182,7 +179,8 @@
         <template v-if="column.key === 'actions'">
           <a-space>
             <a-button type="link" size="small" @click="$router.push(`/sites/${record.id}`)">{{ t('common.detail') }}</a-button>
-            <a-button type="link" size="small" @click="openModal(record)">{{ t('common.edit') }}</a-button>
+            <!-- §59.740: 「编辑」→「凭证」——弹窗已是纯凭证页〔§59.737 刀1〕 -->
+            <a-button type="link" size="small" @click="openModal(record)">{{ t('site.editSiteCredentials') }}</a-button>
             <a-button type="link" size="small" :loading="syncingSingleId === record.id" @click="syncSingleStats(record.id)">{{ t('site.syncStats') }}</a-button>
             <a-button type="link" size="small" @click="testConnection(record.id)">{{ t('common.test') }}</a-button>
             <a-button type="link" size="small" :loading="dlTestingId === record.id" @click="downloadTest(record.id)">下载测试</a-button>
@@ -403,7 +401,6 @@ const columns = [
   { title: t('site.asSource'), key: 'isSource', width: 80, align: 'center' as const },
   { title: t('site.asTarget'), key: 'isTarget', width: 80, align: 'center' as const },
   { title: t('site.reseedTarget'), key: 'isReseedTarget', width: 90, align: 'center' as const },
-  { title: t('site.assumeFreeLabel'), key: 'assumeFree', width: 100, align: 'center' as const },
   { title: '代理', key: 'useGlobalProxy', width: 60, align: 'center' as const },
   { title: t('site.credentialStatus'), key: 'hasCookie', width: 130 },
   { title: t('site.username'), key: 'username', width: 90 },
