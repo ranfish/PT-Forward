@@ -30,9 +30,15 @@ type SunnyPTAdapter struct {
 	doer   *HTTPDoer
 	logger *zap.Logger
 
-	listMu     sync.Mutex
-	listItems  []sunnyptItem
-	listExpiry time.Time
+	// §59.749/§59.752: 列表缓存——TTL 快照+锁外网络+单飞合并
+	// （V-1956-01/02: stale-miss refresh+锁粒度整改）。
+	listMu      sync.RWMutex
+	listItems   []sunnyptItem
+	listExpiry  time.Time
+	refreshErr  error
+	refreshMu   sync.Mutex
+	refreshing  bool
+	refreshDone chan struct{}
 }
 
 func NewSunnyPTAdapter(doer *HTTPDoer, logger *zap.Logger) *SunnyPTAdapter {
@@ -177,33 +183,106 @@ func (a *SunnyPTAdapter) apiCall(ctx context.Context, config *model.SiteConfig, 
 	return nil
 }
 
-// fetchItemList /torrents 全量翻页（page_size=100）——5min TTL 缓存。
-// 无 per-id 端点的列表过滤基座（GetTorrentDetail/DetectHR/DetectDiscount
-// 复用）；一轮 detect 的 100 种共享缓存（无缓存实测 400 请求·每种 8-15s）。
+// sunnyptListCacheTTL §59.752 V-1956-01: 列表缓存 TTL——原 5min 与 RSS
+// 默认调度等长（窗口内新种确定性漏检）；降到 90s 大幅缩小漏检窗
+// （配 stale-miss refresh 双保险）。
+const sunnyptListCacheTTL = 90 * time.Second
+
+// fetchItemList /torrents 全量翻页——TTL 快照缓存+锁外网络+单飞合并
+// （§59.752 V-1956-01/02: 原持锁跨全部网络翻页——同站调用串行阻塞；
+// 且 5min 窗口新种漏检。现 RWMutex 快照读·网络在锁外·inflight 合并
+// 并发刷新〔第二个调用者等待第一个结果〕；空列表也缓存〔原 nil 不
+// 缓存——零种站点每次重拉〕）。
 func (a *SunnyPTAdapter) fetchItemList(ctx context.Context, config *model.SiteConfig) ([]sunnyptItem, error) {
-	a.listMu.Lock()
-	defer a.listMu.Unlock()
-	if time.Since(a.listExpiry) < 5*time.Minute && a.listItems != nil {
-		return a.listItems, nil
+	// 快照读：新鲜直接返回。
+	a.listMu.RLock()
+	fresh := a.listItems != nil && time.Since(a.listExpiry) < sunnyptListCacheTTL
+	items := a.listItems
+	a.listMu.RUnlock()
+	if fresh {
+		return items, nil
 	}
+
+	// 单飞：正在刷新的调用者等待其结果（锁外网络——不阻塞快照读）。
+	a.refreshMu.Lock()
+	if a.refreshing {
+		// 已有刷新在进行——等它完成后重读快照。
+		wait := a.refreshDone
+		a.refreshMu.Unlock()
+		select {
+		case <-wait:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		a.listMu.RLock()
+		items = a.listItems
+		err := a.refreshErr
+		a.listMu.RUnlock()
+		if err != nil {
+			return nil, err
+		}
+		return items, nil
+	}
+	a.refreshing = true
+	a.refreshDone = make(chan struct{})
+	a.refreshMu.Unlock()
+
+	defer func() {
+		close(a.refreshDone)
+		a.refreshMu.Lock()
+		a.refreshing = false
+		a.refreshMu.Unlock()
+	}()
+
+	// 再读一次快照（等待期间可能已被别的路径刷新）。
+	a.listMu.RLock()
+	fresh = a.listItems != nil && time.Since(a.listExpiry) < sunnyptListCacheTTL
+	items = a.listItems
+	a.listMu.RUnlock()
+	if fresh {
+		return items, nil
+	}
+
+	// 锁外翻页拉取。
 	var all []sunnyptItem
+	var fetchErr error
 	for page := 1; page <= 20; page++ {
 		u := fmt.Sprintf("%s/torrents?page=%d&page_size=100", a.apiBase(config), page)
 		var resp sunnyptTorrentsResp
 		if err := a.apiCall(ctx, config, http.MethodGet, u, &resp); err != nil {
-			return nil, err
+			fetchErr = err
+			break
 		}
 		all = append(all, resp.Items...)
 		if len(all) >= resp.Total || len(resp.Items) == 0 {
 			break
 		}
 	}
-	a.listItems = all
-	a.listExpiry = time.Now()
+	if all == nil {
+		all = []sunnyptItem{} // 空列表也缓存（观察项：nil 恒不新鲜）
+	}
+
+	a.listMu.Lock()
+	if fetchErr != nil {
+		// 失败不污染缓存（保持旧快照+置错供等待者）。
+		a.refreshErr = fetchErr
+	} else {
+		a.listItems = all
+		a.listExpiry = time.Now()
+		a.refreshErr = nil
+	}
+	a.listMu.Unlock()
+	if fetchErr != nil {
+		return nil, fetchErr
+	}
 	return all, nil
 }
 
 // findByID 列表过滤 id。
+// §59.752 V-1956-01/03: 未命中时 stale-miss refresh——强制刷一次列表
+// 重找（TTL 窗口内新发布种子不再误判不存在）；仍无才报 404——
+// 错误码 31006（classifyDetectFailure 识别的「种子不存在」语义——
+// 原 40401 落入 30 分钟瞬态退避使新种漏检放大）。
 func (a *SunnyPTAdapter) findByID(ctx context.Context, config *model.SiteConfig, torrentID string) (*sunnyptItem, error) {
 	id := strings.TrimSpace(torrentID)
 	if id == "" {
@@ -213,28 +292,60 @@ func (a *SunnyPTAdapter) findByID(ctx context.Context, config *model.SiteConfig,
 	if err != nil {
 		return nil, err
 	}
+	if it := sunnyptFindID(items, id); it != nil {
+		return it, nil
+	}
+	// stale-miss refresh：快照未命中可能是 TTL 窗口内新种——强制刷新
+	// 一次重找（绕过 TTL 的直接重拉）。
+	a.forceRefresh(ctx, config)
+	a.listMu.RLock()
+	items = a.listItems
+	a.listMu.RUnlock()
+	if it := sunnyptFindID(items, id); it != nil {
+		return it, nil
+	}
+	return nil, &model.AppError{Code: 31006, Message: fmt.Sprintf("阳光: 种子不存在 %s", torrentID)}
+}
+
+func sunnyptFindID(items []sunnyptItem, id string) *sunnyptItem {
 	for i := range items {
 		if fmt.Sprintf("%d", items[i].ID) == id {
-			return &items[i], nil
+			return &items[i]
 		}
 	}
-	return nil, &model.AppError{Code: 40401, Message: fmt.Sprintf("阳光: 种子 %s 不存在", torrentID)}
+	return nil
+}
+
+// forceRefresh 绕过 TTL 直接重拉列表（stale-miss 场景）。
+func (a *SunnyPTAdapter) forceRefresh(ctx context.Context, config *model.SiteConfig) {
+	a.listMu.Lock()
+	a.listExpiry = time.Time{} // 置零使下一次 fetchItemList 必刷新
+	a.listMu.Unlock()
+	_, _ = a.fetchItemList(ctx, config)
 }
 
 // ── 搜索 ──
 
 func (a *SunnyPTAdapter) SearchTorrents(ctx context.Context, config *model.SiteConfig, keyword string, opts *model.SearchOptions) ([]*model.SeedingSearchResult, error) {
-	u := a.apiBase(config) + "/torrents?page=1&page_size=100"
-	if kw := strings.TrimSpace(keyword); kw != "" {
-		u += "&keyword=" + urlQueryEscape(kw)
+	// §59.752 观察项: 按 Total 翻页（原固定 page=1 截断 100 条）。
+	var all []sunnyptItem
+	for page := 1; page <= 20; page++ {
+		u := fmt.Sprintf("%s/torrents?page=%d&page_size=100", a.apiBase(config), page)
+		if kw := strings.TrimSpace(keyword); kw != "" {
+			u += "&keyword=" + urlQueryEscape(kw)
+		}
+		var resp sunnyptTorrentsResp
+		if err := a.apiCall(ctx, config, http.MethodGet, u, &resp); err != nil {
+			return nil, err
+		}
+		all = append(all, resp.Items...)
+		if len(all) >= resp.Total || len(resp.Items) == 0 {
+			break
+		}
 	}
-	var resp sunnyptTorrentsResp
-	if err := a.apiCall(ctx, config, http.MethodGet, u, &resp); err != nil {
-		return nil, err
-	}
-	out := make([]*model.SeedingSearchResult, 0, len(resp.Items))
-	for i := range resp.Items {
-		it := resp.Items[i]
+	out := make([]*model.SeedingSearchResult, 0, len(all))
+	for i := range all {
+		it := all[i]
 		r := &model.SeedingSearchResult{
 			TorrentID: fmt.Sprintf("%d", it.ID),
 			Title:     it.Title,

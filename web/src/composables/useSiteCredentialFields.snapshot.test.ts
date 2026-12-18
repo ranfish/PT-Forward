@@ -115,7 +115,7 @@ const sites: Array<{ domain: string; framework: string; authType: string; overri
   { domain: "sewerpt.com", framework: 'nexusphp', authType: 'cookie', override: undefined, expect: ["cookie", "passkey"] },
   { domain: "springsunday.net", framework: 'nexusphp', authType: 'cookie', override: undefined, expect: ["cookie", "passkey"] },
   { domain: "star-space.net", framework: 'generic', authType: 'cookie', override: undefined, expect: ["cookie", "passkey"] },
-  { domain: "sunnypt.top", framework: 'nexusphp', authType: 'cookie', override: undefined, expect: ["cookie", "passkey"] },
+  { domain: "sunnypt.top", framework: 'sunnypt', authType: 'apikey', override: undefined, expect: ["apiKey", "rssKey"] },
   { domain: "tjupt.org", framework: 'nexusphp', authType: 'cookie', override: undefined, expect: ["cookie", "passkey"] },
   { domain: "totheglory.im", framework: 'nexusphp', authType: 'cookie', override: undefined, expect: ["cookie", "passkey"] },
   { domain: "u2.dmhy.org", framework: 'nexusphp', authType: 'cookie', override: undefined, expect: ["cookie", "passkey"] },

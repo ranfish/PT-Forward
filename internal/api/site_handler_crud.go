@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -896,6 +897,14 @@ func (h *SiteHandler) testAPIKeyAuth(ctx context.Context, client *http.Client, s
 		defer func() { httpclient.DrainBody(resp) }()
 		switch {
 		case resp.StatusCode == http.StatusOK:
+			// §59.752 观察项: 校验信封 code==0（防 200 包业务错误误报成功）。
+			rb, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
+			var env struct {
+				Code int `json:"code"`
+			}
+			if json.Unmarshal(rb, &env) == nil && env.Code != 0 {
+				return false, fmt.Sprintf("API 业务错误 code=%d", env.Code)
+			}
 			return true, "API Key 认证成功（/api/v1/mp/profile）"
 		case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
 			return false, "API Key 无效或权限不足（" + strconv.Itoa(resp.StatusCode) + "）"
