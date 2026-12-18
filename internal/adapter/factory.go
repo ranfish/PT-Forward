@@ -79,6 +79,10 @@ func (f *Factory) Create(framework string, doer *HTTPDoer) model.SiteAdapter {
 		// ——Bearer+/v1/api+信封；CF 指纹墙走 sites.tls_pretend='chrome'
 		// （provider 透传 azuretls 通道·零 adapter 侧处理）。
 		return NewPiggoAdapter(doer, f.logger)
+	case "sunnypt":
+		// §59.749: 阳光 API adapter（2026-12 改版 Next.js+独立 REST API——
+		// api.sunnypt.top/api/v1/mp + X-API-Key；RSS 兼容端点 token 通道）。
+		return NewSunnyPTAdapter(doer, f.logger)
 	case "hdarea":
 		// 好大统一 API 网关 adapter（2026-11-12 刀1·hdarea-api.md）：
 		// 独立方言层（不 import mtorrentCore）+ apihelper 机制层。

@@ -810,12 +810,13 @@
   "sunnypt.top": {
     "domain": "sunnypt.top",
     "name_cn": "阳光",
-    "framework": "nexusphp",
-    "auth_type": "cookie",
-    "cookiecloud_domain": "sunnypt.top",
-    "download_url_template": "download.php?id={id}&passkey={passkey}",
+    "framework": "sunnypt",
+    "auth_type": "apikey",
+    "base_url": "https://api.sunnypt.top",
+    "rss_url_template": "https://api.sunnypt.top/rss?token={rss_key}&rows=100",
+    "id_strategy": "path_segment",
     "verification_status": "verified",
-    "special_notes": "仅源站"
+    "special_notes": "仅源站；2026-12 改版 Next.js+REST API〔API Key + RSS 令牌双轨·主域 cookie 无效〕"
   },
   "tjupt.org": {
     "domain": "tjupt.org",
