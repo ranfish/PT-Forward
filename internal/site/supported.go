@@ -52,6 +52,9 @@ type SupportedSite struct {
 	// 只填瓷器；exact=精确匹配（EqualFold）·prefixes=前缀族
 	// （CHD*/Hyperay*——「任何官方组」宁严不宽）。
 	BannedGroups *BannedGroupsConfig `json:"banned_groups,omitempty"`
+	// §59.742: assume-free 功能适用站（详情页 override 化——仅二师兄 rousi；
+	// 其余站不显示 assumeFree 开关——fetch 管线补全配套）。
+	AssumeFreeEligible bool `json:"assume_free_eligible,omitempty"`
 }
 
 // BannedGroupsConfig §59.580: 站点禁转小组黑名单配置。

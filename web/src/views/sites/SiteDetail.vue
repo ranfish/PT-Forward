@@ -139,7 +139,8 @@
           </a-row>
           <a-row :gutter="24">
             <a-col :span="24">
-              <a-form-item :label="t('site.assumeFreeLabel')">
+              <!-- §59.742: assumeFree override 化——仅适用站〔二师兄〕显示开关 -->
+              <a-form-item v-if="override?.assumeFreeEligible" :label="t('site.assumeFreeLabel')">
                 <a-switch v-model:checked="settingsForm.assumeFree" />
                 <span style="font-size: 12px; color: #999; margin-left: 12px;">{{ t('site.assumeFreeHint') }}</span>
               </a-form-item>

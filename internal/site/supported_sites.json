@@ -757,7 +757,8 @@
     "show_apikey": true,
     "api_key_hint": "pgk_ 开头的 API Key（站方改版后新增——用于 API 与种子下载；旧 Passkey 仅作 Tracker announce 保留）",
     "show_passkey": false,
-    "publish_supported": true
+    "publish_supported": true,
+    "assume_free_eligible": true
   },
   "sbpt.link": {
     "domain": "sbpt.link",

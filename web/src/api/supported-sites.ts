@@ -26,6 +26,8 @@ export interface SupportedSite {
   paths?: Record<string, string>
   verification_status: 'verified' | 'blocked'
   special_notes?: string
+  /** §59.742: assume-free 功能适用站（仅 rousi 二师兄——详情页开关 override 显示） */
+  assume_free_eligible?: boolean
 }
 
 export interface SupportedSitesListResponse {
@@ -35,6 +37,8 @@ export interface SupportedSitesListResponse {
 
 // SiteDetail.vue / SiteList.vue 使用的字段覆盖（camelCase 适配层）
 export interface SiteFieldOverride {
+  /** §59.742: assume-free 开关显示（仅适用站） */
+  assumeFreeEligible?: boolean
   showCookie?: boolean
   showPasskey?: boolean
   showApiKey?: boolean
@@ -85,6 +89,7 @@ export function getSiteFieldOverride(domain: string | undefined): SiteFieldOverr
   const s = _byDomain.get(domain)
   if (!s) return undefined
   return {
+    assumeFreeEligible: s.assume_free_eligible,
     showCookie: s.show_cookie,
     showPasskey: s.show_passkey,
     showApiKey: s.show_apikey,

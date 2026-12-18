@@ -944,6 +944,19 @@ func (e *Engine) fetchOnce(ctx context.Context, sub *model.RSSSubscription) {
 		return
 	}
 
+	// §59.742: assume-free 站预载〔fetch :1133 的 ScrapeFree 门补偿〕——
+	// assume-free 站〔二〕的 NONE 新种不再被 not_free skip〔进推送链后
+	// flush/consumer 既有补偿接管〕——对齐 flush :120-130 先例形态。
+	siteAssumeFree := false
+	if sub.ScrapeFree {
+		var af bool
+		if err := e.db.WithContext(ctx).Table("sites").
+			Select("COALESCE(assume_free, 0)").
+			Where("id = ?", site.ID).Scan(&af).Error; err == nil {
+			siteAssumeFree = af
+		}
+	}
+
 	// Resolve mteam API adapter once (if applicable) so RSS-vs-API branch can
 	// reuse the same handle. Empty mtAdapter means "fall back to RSS".
 	var mtAdapter *adapter.MTeamAdapter
@@ -1132,12 +1145,19 @@ func (e *Engine) fetchOnce(ctx context.Context, sub *model.RSSSubscription) {
 		for _, item := range detectItems {
 			event := item.event
 
-			if sub.ScrapeFree && !event.IsFree {
+			// §59.742: ScrapeFree 门 AssumeFree 补偿——assume-free 站
+			// 〔DetectDiscount 不可用形态·设计意图「NONE 视为 Free」〕的
+			// NONE 新种放行〔进推送链后 flush/consumer 补偿接管〕。
+			if sub.ScrapeFree && !event.IsFree && !siteAssumeFree {
 				e.logger.Debug("torrent skipped: not free",
 					zap.String("torrent", event.TorrentID),
 					zap.Bool("free", event.IsFree))
 				metrics.RSSTorrentsFiltered.WithLabelValues(sub.SiteName, "not_free").Inc()
 				continue
+			}
+			if sub.ScrapeFree && !event.IsFree && siteAssumeFree {
+				e.logger.Info("assume-free site: NONE torrent admitted",
+					zap.String("torrent", event.TorrentID))
 			}
 
 			if event.HasHR && e.siteHRStrategy(ctx, sub.SiteName) == "skip" {
