@@ -57,7 +57,9 @@ export function useSiteCredentialFields(
   })
   const showRssKey = computed(() => {
     if (override.value?.showRssKey !== undefined) return override.value.showRssKey
-    return fw.value === 'gazelle' || fw.value === 'tnode' || fw.value === 'unit3d'
+    // §59.749: sunnypt 双凭证——API Key（认证）+ RSS Key（下载·辅种链
+    // rss/download 唯一通道——download-token 主域 NextAuth 拦死路实测）
+    return fw.value === 'gazelle' || fw.value === 'tnode' || fw.value === 'unit3d' || fw.value === 'sunnypt'
   })
   // §59.501: hdupt 上传凭证（临时）
   const showUploadAuth = computed(() => {
