@@ -463,12 +463,15 @@ func TestV105HDR10ToHDR_Enabled(t *testing.T) {
 	}
 }
 
-// §59.743 对照锚：默认（无开关）保持 HDR10〔不改语义〕。
+// §59.744 更新锚：V105 默认 HDR10ToHDR=true——所有站标题写 HDR〔v1.05 规范〕。
 func TestV105HDR10ToHDR_DefaultKept(t *testing.T) {
 	tf := V105TitleFormat()
 	tp := TechProfile{MainTitle: "Darkest Hour 2017", Year: "2017", Resolution: "2160p", HDR: "HDR10", VideoCodec: "HEVC", ReleaseGroup: "UBITS"}
 	rt := ReassembleFromTechProfile(tp, tf)
-	if !strings.Contains(rt, "HDR10") {
-		t.Errorf("默认应保持 HDR10: %s", rt)
+	if strings.Contains(rt, "HDR10") {
+		t.Errorf("§59.744 V105 默认应 HDR10→HDR: %s", rt)
+	}
+	if !strings.Contains(rt, "HDR") {
+		t.Errorf("重组应含 HDR: %s", rt)
 	}
 }

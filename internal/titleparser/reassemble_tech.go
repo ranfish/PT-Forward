@@ -168,6 +168,10 @@ func V105TitleFormat() TitleFormat {
 		},
 		GroupConnector: "-",
 		StripChinese:   true,
+		// §59.744: v1.05 规范——HDR10 类型词应写 HDR〔非 HDR10+〕。
+		// 铁证：The.Orphans 源站写 HDR → 系统改成 HDR10〔审核拒 A4〕。
+		// tag.json hdr10 的 variants=["HDR"] 权威写法。
+		HDR10ToHDR: true,
 	}
 }
 
