@@ -78,10 +78,9 @@ func TestDeclBackfillTask(t *testing.T) {
 	}
 }
 
-// §59.542 追记五锚：预筛 SQL 端到端——v0.0.1523 生产事故（反引号字符串里
-// 字面 \" 致 LIKE 永不命中·total=0）。必须用真实 JSON 形态的行直接调生产
-// 预筛方法验证（提取 declBackfillSelectRows 的原因——测试里复制查询=与
-// 实现共享误解·抓不到转义错）。
+// §59.746 附锚：SelectRows 全库口径（用户定案三按钮统一全库——原「生效
+// 词 LIKE 超集 ∪ re-append 候选」预筛退役·v0.0.1523 转义锚的使命随之
+// 终结）。全库=返回全部行·Filter/ComposeStatement 逐行仲裁幂等。
 func TestDeclBackfillSelectRows(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
 	if err != nil {
@@ -93,19 +92,13 @@ func TestDeclBackfillSelectRows(t *testing.T) {
 	f := publish.NewDeclarationFilter(setting.NewRepository(db), nil)
 	h := &PublishTorrentsHandler{db: db, declFilter: f}
 	seed := []model.TorrentMetadata{
-		// ① 空 statement + 官组（正常组名）→ 必须选中（16625 行目标形态）
+		// ① 空 statement + 官组（正常组名）→ 全库口径下也选中
 		{InfoHash: "sel1", DetailSourceJSON: `{"site_name":"朋友","release_group":"FRDS"}`},
-		// ② 空 statement + NOGROUP → 不选（无致谢语义）
+		// ② 空 statement + NOGROUP → 全库口径下也选中（Filter 仲裁零变化）
 		{InfoHash: "skip1", DetailSourceJSON: `{"site_name":"朋友","release_group":"NOGROUP"}`},
-		// ③ 空 statement + 空组名 → 不选
-		{InfoHash: "skip2", DetailSourceJSON: `{"site_name":"朋友","release_group":""}`},
-		// ④ 空 statement + other → 不选
-		{InfoHash: "skip3", DetailSourceJSON: `{"site_name":"朋友","release_group":"other"}`},
-		// ⑤ 空 statement + 无 release_group 键 → 不选
-		{InfoHash: "skip4", DetailSourceJSON: `{"site_name":"朋友"}`},
-		// ⑥ 含水印词 statement → 选中（LIKE 通道）
+		// ③ 含水印词 statement → 选中（Filter 将清洗）
 		{InfoHash: "sel2", Statement: "含互珍互重，禁转PTT的声明"},
-		// ⑦ 干净且非空 statement + 无官组 → 不选
+		// ④ 干净且非空 statement → 选中（Filter 仲裁零变化）
 		{InfoHash: "skip5", Statement: "干净声明", DetailSourceJSON: `{"site_name":"朋友"}`},
 	}
 	for i := range seed {
@@ -114,23 +107,20 @@ func TestDeclBackfillSelectRows(t *testing.T) {
 		}
 	}
 	ctx := context.Background()
-	patterns := f.GetPatterns(ctx)
-	rows, err := h.declBackfillSelectRows(ctx, patterns)
+	rows, err := h.declBackfillSelectRows(ctx)
 	if err != nil {
 		t.Fatalf("select: %v", err)
+	}
+	if len(rows) != 4 {
+		t.Errorf("全库口径应返回全部 4 行, got %d", len(rows))
 	}
 	got := map[string]bool{}
 	for _, r := range rows {
 		got[r.InfoHash] = true
 	}
-	for _, want := range []string{"sel1", "sel2"} {
+	for _, want := range []string{"sel1", "sel2", "skip1", "skip5"} {
 		if !got[want] {
-			t.Errorf("预筛漏选 %s（目标形态未被选中=re-append 无法触达）", want)
-		}
-	}
-	for _, skip := range []string{"skip1", "skip2", "skip3", "skip4", "skip5"} {
-		if got[skip] {
-			t.Errorf("预筛误选 %s（应跳过）", skip)
+			t.Errorf("全库口径漏行 %s", want)
 		}
 	}
 }
@@ -246,13 +236,13 @@ func TestDeclBackfillEncoderLog(t *testing.T) {
 	}
 	ctx := context.Background()
 	patterns := f.GetPatterns(ctx)
-	// 预筛端到端：词表签名 LIKE 命中两行（大小写不敏感）
-	selected, err := h.declBackfillSelectRows(ctx, patterns)
+	// §59.746 附：全库口径——SelectRows 返回全部行（含词命中/不命中的）。
+	selected, err := h.declBackfillSelectRows(ctx)
 	if err != nil {
 		t.Fatalf("select: %v", err)
 	}
 	if len(selected) != 2 {
-		t.Fatalf("预筛应选中 2 行（编码日志签名命中）, got %d", len(selected))
+		t.Fatalf("全库口径应返回全部 2 行, got %d", len(selected))
 	}
 	h.declBackfill.total = len(rows)
 	h.runDeclBackfillTask(rows, patterns)

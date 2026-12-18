@@ -4,9 +4,6 @@ import (
 	"context"
 	"net/http"
 	"strconv"
-	"strings"
-
-	"github.com/ranfish/pt-forward/internal/util"
 	"sync"
 	"time"
 
@@ -42,6 +39,8 @@ type declBackfillState struct {
 // handleDeclBackfillTask POST /publish/seeds/declaration-backfill-task
 // 预筛：生效词任一 LIKE 命中 description/statement 的行（超集——Filter
 // 引用块感知为最终仲裁者）。
+// 行口径（§59.746 附用户定案 2026-12-18：三按钮统一**全库**口径——无需
+// 也不允许选路径；Filter 逐行仲裁·词不命中/空 desc/statement 的行零变化）。
 func (h *PublishTorrentsHandler) handleDeclBackfillTask(w http.ResponseWriter, r *http.Request) {
 	if h.declFilter == nil {
 		Error(w, http.StatusServiceUnavailable, 50001, "声明过滤器未初始化")
@@ -54,12 +53,7 @@ func (h *PublishTorrentsHandler) handleDeclBackfillTask(w http.ResponseWriter, r
 		return
 	}
 	patterns := h.declFilter.GetPatterns(r.Context())
-	if len(patterns) == 0 {
-		h.declBackfill.mu.Unlock()
-		Error(w, http.StatusBadRequest, 40001, "无生效过滤规则")
-		return
-	}
-	rows, err := h.declBackfillSelectRows(r.Context(), patterns)
+	rows, err := h.declBackfillSelectRows(r.Context())
 	if err != nil {
 		h.declBackfill.mu.Unlock()
 		Error(w, http.StatusInternalServerError, 50000, "查询失败: "+err.Error())
@@ -116,20 +110,13 @@ func (h *PublishTorrentsHandler) handleDeclBackfillCancel(w http.ResponseWriter,
 //  2. statement 空/NULL + detail_source_json 有非空非 NOGROUP 非 other 的
 //     release_group（§59.542 追记四：上轮清洗全剥后官组种 statement 变空
 //     ·关键词 LIKE 找不到它们→re-append 无法触达）
-func (h *PublishTorrentsHandler) declBackfillSelectRows(ctx context.Context, patterns []string) ([]model.TorrentMetadata, error) {
-	conds := make([]string, 0, len(patterns)+1)
-	args := make([]interface{}, 0, len(patterns)*2)
-	for _, p := range patterns {
-		esc := util.LikeContains(p)
-		conds = append(conds, "(description LIKE ?"+util.LikeEscapeSuffix+" OR statement LIKE ?"+util.LikeEscapeSuffix+")")
-		args = append(args, esc, esc)
-	}
-	// 注意：Go 反引号原始字符串里 " 不需要转义——写 \" 会成为字面反斜杠
-	// 导致 LIKE 永不命中（v0.0.1523 生产事故形态）。
-	conds = append(conds, `((statement = '' OR statement IS NULL) AND detail_source_json LIKE '%"release_group":"%' AND detail_source_json NOT LIKE '%"release_group":""%' AND detail_source_json NOT LIKE '%"release_group":"NOGROUP"%' AND detail_source_json NOT LIKE '%"release_group":"other"%')`)
+// declBackfillSelectRows 行口径（§59.746 附用户定案：**全库**——三按钮
+// 统一口径；原「生效词 LIKE 超集 ∪ re-append 候选」并集预筛退役——全库
+// 行逐个交给 Filter/ComposeStatement 仲裁〔词不命中的行零变化·幂等〕。
+// Select 列保持 re-append 通道所需〔detail_source_json/site_name/title〕。
+func (h *PublishTorrentsHandler) declBackfillSelectRows(ctx context.Context) ([]model.TorrentMetadata, error) {
 	var rows []model.TorrentMetadata
 	if err := h.db.WithContext(ctx).
-		Where(strings.Join(conds, " OR "), args...).
 		Select("info_hash", "description", "statement", "detail_source_json", "site_name", "title").
 		Find(&rows).Error; err != nil {
 		return nil, err

@@ -4,13 +4,10 @@ import (
 	"context"
 	"net/http"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
-	"github.com/ranfish/pt-forward/internal/metadata"
 	"github.com/ranfish/pt-forward/internal/model"
-	"github.com/ranfish/pt-forward/internal/util"
 	"go.uber.org/zap"
 )
 
@@ -35,8 +32,9 @@ type subtitleBackfillState struct {
 }
 
 // handleSubtitleBackfillTask POST /publish/seeds/subtitle-backfill-task
-// 预筛：生效集词任一 LIKE 命中 subtitle 的行（超集——Filter 双层语义为
-// 最终仲裁者·命中但不匹配的行零变化）。
+// 行口径（§59.746 附用户定案 2026-12-18：不选路径=全库——副标题非空即
+// 处理范围·与主标题重建同语义；Filter 逐行仲裁幂等——243 案：超集
+// 预筛 1631 vs 主标题重建 17997 悬殊引发「不一致」观感）。
 func (h *PublishTorrentsHandler) handleSubtitleBackfillTask(w http.ResponseWriter, r *http.Request) {
 	if h.subtitleFilter == nil {
 		Error(w, http.StatusServiceUnavailable, 50001, "副标题过滤器未初始化")
@@ -48,15 +46,7 @@ func (h *PublishTorrentsHandler) handleSubtitleBackfillTask(w http.ResponseWrite
 		Error(w, http.StatusConflict, 40901, "已有清洗任务在运行")
 		return
 	}
-	// 生效集 = 内置 ∪ 自定义（内置词锚定组合形态·自定义词子串删——
-	// 预筛 LIKE 超集覆盖两层）。
-	words := append(metadata.BuiltinSubtitleWords(), h.subtitleFilter.GetCustomWords(r.Context())...)
-	if len(words) == 0 {
-		h.subtitleBackfill.mu.Unlock()
-		Error(w, http.StatusBadRequest, 40001, "无生效过滤词")
-		return
-	}
-	rows, err := h.subtitleBackfillSelectRows(r.Context(), words)
+	rows, err := h.subtitleBackfillSelectRows(r.Context())
 	if err != nil {
 		h.subtitleBackfill.mu.Unlock()
 		Error(w, http.StatusInternalServerError, 50000, "查询失败: "+err.Error())
@@ -104,18 +94,12 @@ func (h *PublishTorrentsHandler) handleSubtitleBackfillCancel(w http.ResponseWri
 	Success(w, map[string]interface{}{"message": "停止请求已接受——当前行完成后终止"})
 }
 
-// subtitleBackfillSelectRows 预筛（超集——Filter 双层语义为仲裁者）。
-// 生效词任一 LIKE 命中 subtitle 的行。Select 精简列（UPDATE 键+清洗对象）。
-func (h *PublishTorrentsHandler) subtitleBackfillSelectRows(ctx context.Context, words []string) ([]model.TorrentMetadata, error) {
-	conds := make([]string, 0, len(words))
-	args := make([]interface{}, 0, len(words))
-	for _, w := range words {
-		conds = append(conds, "subtitle LIKE ?"+util.LikeEscapeSuffix)
-		args = append(args, util.LikeContains(w))
-	}
+// subtitleBackfillSelectRows 行口径（§59.746 附用户定案：**全库**——三
+// 按钮统一口径无需也不允许选路径；空副标题行 Filter 零变化天然跳过·
+// 幂等零变化行零 UPDATE）。Select 精简列（UPDATE 键+清洗对象）。
+func (h *PublishTorrentsHandler) subtitleBackfillSelectRows(ctx context.Context) ([]model.TorrentMetadata, error) {
 	var rows []model.TorrentMetadata
 	if err := h.db.WithContext(ctx).
-		Where("subtitle != '' AND ("+strings.Join(conds, " OR ")+")", args...).
 		Select("info_hash", "site_name", "subtitle").
 		Find(&rows).Error; err != nil {
 		return nil, err

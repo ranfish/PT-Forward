@@ -14,7 +14,7 @@ import (
 
 // §59.514 附八 P2: recompute 任务化（方案 A）——原同步端点全量单请求
 // HTTP 超时不可靠；复用 batchFetchState 模式（§59.495 先例：异步任务+
-// 进度轮询+graceful 停止）。范围参数：?site=X 限定站点（空=全量）。
+// 进度轮询+graceful 停止）。范围（§59.746 附用户定案）：全库——不允许选路径。
 type recomputeState struct {
 	mu            sync.Mutex
 	active        bool
@@ -31,9 +31,12 @@ type recomputeState struct {
 	failSamples []map[string]interface{}
 }
 
-// handleRecomputeProfilesTask POST /publish/seeds/recompute-profiles-task?site=X
+// handleRecomputeProfilesTask POST /publish/seeds/recompute-profiles-task
 // §59.514 附八 P2: 任务化重建（TechProfile 平铺列+重组标题列 FinalizeTitle
 // 单点——逻辑升级后存量刷列的标准运维通道）。
+// 行口径（§59.746 附用户定案 2026-12-18：三按钮统一**全库**口径——无需
+// 也不允许选路径；原 ?site= 站点参数与 MI 三源筛选退役——无 MI 素材行
+// 由 recomputeRow 守卫跳过〔重算无输入·保持原状·行为与原筛选等价〕）。
 func (h *PublishTorrentsHandler) handleRecomputeProfilesTask(w http.ResponseWriter, r *http.Request) {
 	h.recompute.mu.Lock()
 	if h.recompute.active {
@@ -41,18 +44,9 @@ func (h *PublishTorrentsHandler) handleRecomputeProfilesTask(w http.ResponseWrit
 		Error(w, http.StatusConflict, 40901, "已有重建任务在运行")
 		return
 	}
-	site := r.URL.Query().Get("site")
-
 	var rows []model.TorrentMetadata
-	// §59.653 刀2：跳过解除——mi 链补 BDInfo（原「media_info != ''」
-	// 筛选排除 BDI 盘〔本案形态：MI 空+BDI 有——recompute 修不了〕
-	// → 三源任一在场即入选：bd_info OR media_info OR source_media_info）
-	q := h.db.WithContext(r.Context()).
-		Where("bd_info != '' OR media_info != '' OR source_media_info != ''")
-	if site != "" {
-		q = q.Where("site_name = ?", site)
-	}
-	if err := q.Find(&rows).Error; err != nil {
+	if err := h.db.WithContext(r.Context()).
+		Find(&rows).Error; err != nil {
 		h.recompute.mu.Unlock()
 		// §59.661 审计69 V-04: 错误归一化（原文仅日志——原 err.Error()
 		// 直拼回传=内部信息暴露面）
@@ -72,9 +66,9 @@ func (h *PublishTorrentsHandler) handleRecomputeProfilesTask(w http.ResponseWrit
 	h.recompute.mu.Unlock()
 
 	go h.runRecomputeTask(rows)
-	// §59.661 审计69 V-04: 重建任务启动审计（detail=规模+站点过滤）
+	// §59.661 审计69 V-04: 重建任务启动审计（detail=规模）
 	auditLog(r, "seeds", "recompute_start", "torrent", "",
-		fmt.Sprintf(`{"total":%d,"site":%q}`, len(rows), site), "success")
+		fmt.Sprintf(`{"total":%d}`, len(rows)), "success")
 	Success(w, map[string]interface{}{"message": "已开始", "total": len(rows)})
 }
 
