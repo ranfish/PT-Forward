@@ -581,7 +581,14 @@
     "freeUnknown": "免费态未知（需探测）",
     "gateExceedsCleanup": "时效门宽于清理时限——实际生效 {days} 天",
     "builtInRule": "内置",
-    "freeRuleHint": "开=只接受免费/2x免费 · 关=接受全部（与配置页「只接受免费种子」联动）"
+    "freeRuleHint": "开=只接受免费/2x免费 · 关=接受全部（与配置页「只接受免费种子」联动）",
+    "seenStatusLabel": {
+      "seen": "已见",
+      "pushed": "已推送",
+      "expired": "已过期",
+      "skipped_rule": "规则跳过",
+      "blocked": "已拦截"
+    }
   },
   "seeding": {
     "activeTorrents": "活跃种子",

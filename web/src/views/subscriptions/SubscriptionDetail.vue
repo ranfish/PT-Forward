@@ -321,7 +321,13 @@ const selectedSeenIds = ref<string[]>([])
 const seenColumns = [
   { title: t('subscription.torrentId'), dataIndex: 'torrent_id', width: 100 },
   { title: t('subscription.title'), dataIndex: 'title', ellipsis: true },
-  { title: t('common.status'), dataIndex: 'status', width: 90 },
+  // §59.751: 状态列中文翻译〔值域 pushed/expired/skipped_rule/seen/blocked——
+  // 后端 repository.go :121 权威枚举〕
+  { title: t('common.status'), dataIndex: 'status', width: 90,
+    customRender: ({ text }: { text: string }) => {
+      const labels = t('subscription.seenStatusLabel') as unknown as Record<string, string>
+      return labels?.[text] || text
+    } },
   { title: t('subscription.freeStatus'), dataIndex: 'is_free', width: 80,
     customRender: ({ text }: { text: boolean }) => (text ? '✓' : '—') },
 ]

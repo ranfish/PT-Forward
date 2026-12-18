@@ -579,7 +579,14 @@
     "freeUnknown": "Free state unknown (needs probe)",
     "gateExceedsCleanup": "Time gate exceeds cleanup limit — effective {days} days",
     "builtInRule": "Built-in",
-    "freeRuleHint": "On = FREE / 2xFREE only · Off = all (synced with config tab)"
+    "freeRuleHint": "On = FREE / 2xFREE only · Off = all (synced with config tab)",
+    "seenStatusLabel": {
+      "seen": "Seen",
+      "pushed": "Pushed",
+      "expired": "Expired",
+      "skipped_rule": "Rule Skipped",
+      "blocked": "Blocked"
+    }
   },
   "seeding": {
     "activeTorrents": "Active Torrents",
