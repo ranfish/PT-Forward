@@ -427,9 +427,13 @@ func (c *countingClient) Close() {
 	atomic.AddInt64(c.closed, 1)
 }
 
-// newQBFakeServer httptest 模拟 qBittorrent 登录端点（auth/login 返回 Ok.）。
+// newQBFakeServer httptest 模拟 qBittorrent 登录端点（auth/login 返回 Ok.+SID
+// cookie——§59.751 login cookie 守卫要求）。
 func newQBFakeServer() *httptest.Server {
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/auth/login") {
+			http.SetCookie(w, &http.Cookie{Name: "SID", Value: "sid", Path: "/"})
+		}
 		_, _ = w.Write([]byte("Ok."))
 	}))
 }

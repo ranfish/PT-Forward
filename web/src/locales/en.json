@@ -79,7 +79,8 @@
     "unitMinutes": "min",
     "unitHours": "hours",
     "unitDays": "days",
-    "download": "Download"
+    "download": "Download",
+    "passwordOrApiKey": "Password or API Key (qbt_ prefix, qb>=5.2 only)"
   },
   "auth": {
     "login": "Login",

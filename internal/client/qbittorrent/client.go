@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -38,6 +39,8 @@ type QBClient struct {
 	apiKeyMode bool
 	// §59.750 ⑧: 版本探测退避（ensureVersionKnown 失败风暴防线）。
 	lastVersionTry time.Time
+	// §59.751 V-1957-04: 404 翻转原子标志（每客户端最多一次——并发抖动防线）。
+	v5Flipped bool
 
 	ipBanned bool
 	banUntil time.Time
@@ -64,12 +67,21 @@ func NewQBClient(cfg *model.ClientConfig, sharedPaths []model.SharedPathMapping,
 
 func (c *QBClient) Connect(ctx context.Context) error {
 	// §59.750: API Key 模式跳过 login（Bearer 无状态·auth 端点不可用）。
+	// §59.751 V-1957-02/05: 探测失败不得吞——先回退 cookie login（真实
+	// 密码 qbt_ 开头的误判场景），仍失败才报错。
 	c.mu.RLock()
 	apiKey := c.apiKeyMode
 	c.mu.RUnlock()
 	if apiKey {
-		c.detectVersion(ctx)
-		return nil
+		if c.detectVersion(ctx) {
+			return nil
+		}
+		// 回退：可能是真实密码 qbt_ 开头（前缀启发式误判）——试 login。
+		c.logger.Info("API Key probe failed, fallback to login",
+			zap.String("client", c.cfg.Name))
+		c.mu.Lock()
+		c.apiKeyMode = false
+		c.mu.Unlock()
 	}
 	if err := c.login(ctx); err != nil {
 		return err
@@ -153,6 +165,7 @@ func (c *QBClient) login(ctx context.Context) error {
 		return c.newErr(11003, "login failed: "+strings.TrimSpace(string(body)))
 	}
 
+	foundSID := false
 	for _, cookie := range resp.Cookies() {
 		// §59.750: cookie 名双形态——qb 5.0 默认 SID；port-qualified
 		// 形态 QBT_SID_<port>（wiki login 节）——前缀兜底匹配。
@@ -161,29 +174,47 @@ func (c *QBClient) login(ctx context.Context) error {
 			c.sid = cookie.Value
 			c.ipBanned = false
 			c.mu.Unlock()
+			foundSID = true
 			break
 		}
+	}
+
+	// §59.751 观察项: 204/200 但无 SID cookie——报错（后续操作才发现
+	// 未认证的静默失败提前暴露）。
+	if !foundSID {
+		return c.newErr(11003, "login succeeded but no SID cookie in response")
 	}
 
 	c.logger.Debug("qBittorrent login success", zap.String("client", c.cfg.Name))
 	return nil
 }
 
-func (c *QBClient) detectVersion(ctx context.Context) {
+// detectVersion §59.750/§59.751 V-1957-02: 版本号格式校验——仅合法形态
+// （^v?\d+\.\d+）才写入；失败保持空值（守卫的「未知」语义依赖空值）。
+// 版本探测返回 bool（成功与否——Connect apiKey 模式消费）。
+func (c *QBClient) detectVersion(ctx context.Context) bool {
+	ok := false
 	if ver, err := c.getString(ctx, "/api/v2/app/version"); err == nil {
-		c.mu.Lock()
-		c.version = strings.TrimPrefix(ver, "v")
-		major := 0
-		if parts := strings.SplitN(c.version, ".", 2); len(parts) > 0 {
-			major, _ = strconv.Atoi(parts[0])
+		trimmed := strings.TrimPrefix(ver, "v")
+		if versionShapeRe.MatchString(trimmed) {
+			c.mu.Lock()
+			c.version = trimmed
+			major := 0
+			if parts := strings.SplitN(trimmed, ".", 2); len(parts) > 0 {
+				major, _ = strconv.Atoi(parts[0])
+			}
+			c.isV5 = major >= 5
+			c.mu.Unlock()
+			ok = true
 		}
-		c.isV5 = major >= 5
-		c.mu.Unlock()
 	}
 	if apiVer, err := c.getString(ctx, "/api/v2/app/webapiVersion"); err == nil {
-		c.mu.Lock()
-		c.apiVersion = apiVer
-		c.mu.Unlock()
+		if versionShapeRe.MatchString(apiVer) {
+			c.mu.Lock()
+			c.apiVersion = apiVer
+			c.mu.Unlock()
+			ok = true
+		}
 	}
 	c.logger.Debug("qBittorrent version detected",
 		zap.String("client", c.cfg.Name),
@@ -191,7 +222,11 @@ func (c *QBClient) detectVersion(ctx context.Context) {
 		zap.String("apiVersion", c.apiVersion),
 		zap.Bool("isV5", c.isV5),
 	)
+	return ok
 }
+
+// versionShapeRe 版本号形态（"5.1.4"/"2.11.4"——首两段数字）。
+var versionShapeRe = regexp.MustCompile(`^\d+\.\d+`)
 
 func (c *QBClient) doRequest(ctx context.Context, method, path string, body io.Reader) (*http.Response, error) {
 	var bodyBytes []byte
@@ -219,6 +254,19 @@ func (c *QBClient) doRequest(ctx context.Context, method, path string, body io.R
 	resp, err := c.client.Do(req)
 	if err != nil {
 		return nil, err
+	}
+
+	// §59.751 V-1957-03: GET 链 401 处理（qb 5.2 session 失效新语义——
+	// 与 postForm 对齐；API Key 模式 401=key 失效透传）。
+	if resp.StatusCode == http.StatusUnauthorized && !apiKeyMode {
+		httpclient.DrainBody(resp)
+		c.logger.Debug("doRequest 401 session expired, re-login", zap.String("client", c.cfg.Name))
+		if loginErr := c.login(ctx); loginErr != nil {
+			return nil, loginErr
+		}
+		req2, _ := http.NewRequestWithContext(ctx, method, c.baseURL+path, bytes.NewReader(bodyBytes))
+		req2.Header.Set("Referer", c.baseURL)
+		return c.client.Do(req2)
 	}
 
 	if resp.StatusCode == http.StatusForbidden && !apiKeyMode {
@@ -314,13 +362,19 @@ func (c *QBClient) getString(ctx context.Context, path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// §59.751/V-1957-02: 非 200 返回错误（原不看状态码——401/错误页
+	// 文本被写入 version 使守卫永久失效：version="Fails." 非空→已知）。
+	if resp.StatusCode != http.StatusOK {
+		httpclient.DrainBody(resp)
+		return "", fmt.Errorf("getString %s: HTTP %d", path, resp.StatusCode)
+	}
 	b, _ := httpclient.ReadBody(resp)
 	httpclient.DrainBody(resp)
 	return strings.TrimSpace(string(b)), nil
 }
 
-func (c *QBClient) pauseEndpoint() string {
-	c.ensureVersionKnown()
+func (c *QBClient) pauseEndpoint(ctx context.Context) string {
+	c.ensureVersionKnown(ctx)
 	c.mu.RLock()
 	v5 := c.isV5
 	c.mu.RUnlock()
@@ -330,8 +384,8 @@ func (c *QBClient) pauseEndpoint() string {
 	return "/api/v2/torrents/pause"
 }
 
-func (c *QBClient) resumeEndpoint() string {
-	c.ensureVersionKnown()
+func (c *QBClient) resumeEndpoint(ctx context.Context) string {
+	c.ensureVersionKnown(ctx)
 	c.mu.RLock()
 	v5 := c.isV5
 	c.mu.RUnlock()
@@ -357,12 +411,14 @@ func (c *QBClient) webapiAtLeast(major, minor int) bool {
 	return m > major || (m == major && n >= minor)
 }
 
-// ensureVersionKnown §59.750 ⑧: isV5 未知守卫——version 探测失败
-// （version 空的半初始化态：242 8066 案）时操作前重测一次（30s 退避
-// 防失败风暴——每次 pause 都打网络会双倍请求）。
-// ping 恒成功的 healthCheck 永不重连的架构缺陷由本守卫补齐。
-// 线程安全：多 goroutine 并发触发时幂等（检测失败保持空值）。
-func (c *QBClient) ensureVersionKnown() {
+// ensureVersionKnown §59.750 ⑧/§59.751 V-1957-01: isV5 未知守卫——version
+// 探测失败（version 空的半初始化态：242 8066 案）时操作前重测一次（30s
+// 退避防失败风暴——每次 pause 都打网络会双倍请求）。
+// §59.751: 挂点扩到 buildMultipartBody（add 参数分叉依赖 isV5——
+// V-1957-01：原只挂 pause/resume 端点，AddFromFile 在版本未知时按 v4
+// 投 paused/skip_checking 静默失效）。ctx 由调用方传入（观察项：
+// Background 脱离取消控制）。
+func (c *QBClient) ensureVersionKnown(ctx context.Context) {
 	c.mu.RLock()
 	known := c.version != ""
 	lastTry := c.lastVersionTry
@@ -373,16 +429,24 @@ func (c *QBClient) ensureVersionKnown() {
 	c.mu.Lock()
 	c.lastVersionTry = time.Now()
 	c.mu.Unlock()
-	c.detectVersion(context.Background())
+	c.detectVersion(ctx)
 }
 
 // flipV5AndRetry §59.750 ④: 404 学习式自适应——调 pause/resume 端点
 // 得 404（qb 版本判定错误：调 v4 pause 打 qb5 / 调 v5 stop 打 qb4）→
 // 翻转 isV5 用对侧端点重试一次。一次失败永久修正。
 func (c *QBClient) flipV5AndRetry(ctx context.Context, data url.Values, wasV5Endpoint bool) (*http.Response, error) {
+	// §59.751 V-1957-04: 翻转原子门——每客户端最多翻转一次（并发 404 交错
+	// 翻转抖动防线）；翻转后重试仍 404 则回滚并报错（原任意 404 永久
+	// 翻转+重试失败被吞）。
 	c.mu.Lock()
+	if c.v5Flipped {
+		c.mu.Unlock()
+		return nil, c.newErr(11002, "qb endpoint 404 and version already flipped (endpoint or URL mismatch?)")
+	}
 	c.isV5 = !wasV5Endpoint
 	flipped := c.isV5
+	c.v5Flipped = true
 	c.mu.Unlock()
 	c.logger.Info("qb endpoint 404, version flipped and retry",
 		zap.String("client", c.cfg.Name),
@@ -391,7 +455,19 @@ func (c *QBClient) flipV5AndRetry(ctx context.Context, data url.Values, wasV5End
 	if flipped {
 		alt = "/api/v2/torrents/stop"
 	}
-	return c.postForm(ctx, alt, data)
+	resp, err := c.postForm(ctx, alt, data)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		// 重试仍 404：回滚翻转（版本判定错误不是根因——端点/URL 问题）。
+		httpclient.DrainBody(resp)
+		c.mu.Lock()
+		c.isV5 = wasV5Endpoint
+		c.mu.Unlock()
+		return nil, c.newErr(11002, "qb endpoint 404 on both v4/v5 paths (URL or endpoint mismatch)")
+	}
+	return resp, nil
 }
 
 func (c *QBClient) wrapErr(code int, msg string, err error) *model.AppError {
@@ -474,7 +550,10 @@ func findBencodeEnd(data []byte, pos int) (int, error) {
 	}
 }
 
-func (c *QBClient) buildMultipartBody(torrentData []byte, opts model.AddTorrentOptions) (*bytes.Buffer, string, error) {
+func (c *QBClient) buildMultipartBody(ctx context.Context, torrentData []byte, opts model.AddTorrentOptions) (*bytes.Buffer, string, error) {
+	// §59.751 V-1957-01: add 参数分叉依赖 isV5/webapiAtLeast——版本未知
+	// 时先重测（AddFromFile 全路径覆盖）。
+	c.ensureVersionKnown(ctx)
 	var buf bytes.Buffer
 	w := multipart.NewWriter(&buf)
 

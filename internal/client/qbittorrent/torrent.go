@@ -237,7 +237,7 @@ func (c *QBClient) AddFromFile(ctx context.Context, data []byte, opts model.AddT
 		c.logger.Debug("compute info hash failed, will query after add", zap.Error(err))
 	}
 
-	body, contentType, err := c.buildMultipartBody(data, opts)
+	body, contentType, err := c.buildMultipartBody(ctx, data, opts)
 	if err != nil {
 		return nil, c.wrapErr(11007, "build multipart body", err)
 	}
@@ -260,16 +260,15 @@ func (c *QBClient) AddFromFile(ctx context.Context, data []byte, opts model.AddT
 	}
 	defer func() { httpclient.DrainBody(resp) }()
 
-	if resp.StatusCode == http.StatusForbidden {
+	// §59.751 V-1957-03: 401/403 认证重试统一门——API Key 模式不 relogin
+	// （auth 端点不可用）直接透传错误；重放保留原认证头。
+	authRetry := func() (*http.Response, error) {
 		c.mu.RLock()
-		banned := c.ipBanned && time.Now().Before(c.banUntil)
+		apiKeyMode := c.apiKeyMode
 		c.mu.RUnlock()
-
-		if banned {
-			return nil, c.newErr(11003, "qBittorrent IP banned, add torrent skipped")
+		if apiKeyMode {
+			return nil, c.newErr(11003, fmt.Sprintf("add torrent auth failed (API Key): HTTP %d", resp.StatusCode))
 		}
-
-		c.logger.Debug("session expired during add, re-login", zap.String("client", c.cfg.Name))
 		if loginErr := c.login(ctx); loginErr != nil {
 			return nil, c.wrapErr(11002, "re-login for add torrent", loginErr)
 		}
@@ -280,14 +279,41 @@ func (c *QBClient) AddFromFile(ctx context.Context, data []byte, opts model.AddT
 		if err != nil {
 			return nil, c.wrapErr(11002, "add torrent retry request", err)
 		}
-		defer func() { httpclient.DrainBody(resp2) }()
+		return resp2, nil
+	}
+	if resp.StatusCode == http.StatusUnauthorized {
+		httpclient.DrainBody(resp)
+		resp2, rerr := authRetry()
+		if rerr != nil {
+			return nil, rerr
+		}
 		resp = resp2
+		defer func() { httpclient.DrainBody(resp) }()
+	}
+	if resp.StatusCode == http.StatusForbidden {
+		httpclient.DrainBody(resp)
+		c.mu.RLock()
+		banned := c.ipBanned && time.Now().Before(c.banUntil)
+		c.mu.RUnlock()
+
+		if banned {
+			return nil, c.newErr(11003, "qBittorrent IP banned, add torrent skipped")
+		}
+
+		c.logger.Debug("session expired during add, re-login", zap.String("client", c.cfg.Name))
+		resp2, rerr := authRetry()
+		if rerr != nil {
+			return nil, rerr
+		}
+		resp = resp2
+		defer func() { httpclient.DrainBody(resp) }()
 	}
 
 	if resp.StatusCode == http.StatusUnsupportedMediaType {
 		return nil, c.newErr(11007, "invalid torrent file")
 	}
-	if resp.StatusCode != http.StatusOK {
+	// §59.751 观察项: add 响应 204 兼容（与 login 204 同型——qb 潮向）。
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 		return nil, c.newErr(11007, fmt.Sprintf("add torrent returned %d: %s", resp.StatusCode, string(b)))
 	}
@@ -347,7 +373,7 @@ func (c *QBClient) ExportTorrent(ctx context.Context, hash string) ([]byte, erro
 	if resp.StatusCode == http.StatusNotFound {
 		// §59.750 ⑨: export 端点 qb 4.x 不存在（WebAPI 2.9+/qb 5.0 引入）
 		// ——错误信息明示版本下限。
-		return nil, c.newErr(11005, "export torrent 404: qb < 5.0 无此端点（torrents/export 需 WebAPI 2.9+）")
+		return nil, c.newErr(11005, "export torrent 404: 端点不存在（qb<5.0/WebAPI<2.9）或种子不存在")
 	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, c.newErr(11005, fmt.Sprintf("export torrent returned %d", resp.StatusCode))
@@ -386,9 +412,21 @@ func (c *QBClient) BatchDeleteTorrents(ctx context.Context, hashes []string, del
 	return nil
 }
 
+// checkActionResponse §59.751 V-1957-04: 动作类端点的最终响应校验——
+// 非 200 返回错误（原 defer DrainBody 后直接 return nil 吞掉 500/403 等）。
+func (c *QBClient) checkActionResponse(resp *http.Response, action string) error {
+	if resp == nil {
+		return c.newErr(11002, action+": empty response")
+	}
+	if resp.StatusCode != http.StatusOK {
+		return c.newErr(11002, fmt.Sprintf("%s: HTTP %d", action, resp.StatusCode))
+	}
+	return nil
+}
+
 func (c *QBClient) PauseTorrent(ctx context.Context, hash string) error {
 	data := url.Values{"hashes": {hash}}
-	endpoint := c.pauseEndpoint()
+	endpoint := c.pauseEndpoint(ctx)
 	resp, err := c.postForm(ctx, endpoint, data)
 	if err != nil {
 		return c.wrapErr(11002, "pause torrent", err)
@@ -402,12 +440,12 @@ func (c *QBClient) PauseTorrent(ctx context.Context, hash string) error {
 		}
 	}
 	defer func() { httpclient.DrainBody(resp) }()
-	return nil
+	return c.checkActionResponse(resp, "pause torrent")
 }
 
 func (c *QBClient) ResumeTorrent(ctx context.Context, hash string) error {
 	data := url.Values{"hashes": {hash}}
-	endpoint := c.resumeEndpoint()
+	endpoint := c.resumeEndpoint(ctx)
 	resp, err := c.postForm(ctx, endpoint, data)
 	if err != nil {
 		return c.wrapErr(11002, "resume torrent", err)
@@ -421,7 +459,7 @@ func (c *QBClient) ResumeTorrent(ctx context.Context, hash string) error {
 		}
 	}
 	defer func() { httpclient.DrainBody(resp) }()
-	return nil
+	return c.checkActionResponse(resp, "resume torrent")
 }
 
 func (c *QBClient) Reannounce(ctx context.Context, hash string) error {
@@ -557,7 +595,7 @@ func (c *QBClient) ClearUploadLimit(ctx context.Context, infoHash string) error 
 
 func (c *QBClient) PauseAllDownloads(ctx context.Context) error {
 	data := url.Values{"hashes": {"all"}}
-	endpoint := c.pauseEndpoint()
+	endpoint := c.pauseEndpoint(ctx)
 	resp, err := c.postForm(ctx, endpoint, data)
 	if err != nil {
 		return c.wrapErr(11002, "pause all", err)
@@ -571,12 +609,12 @@ func (c *QBClient) PauseAllDownloads(ctx context.Context) error {
 		}
 	}
 	defer func() { httpclient.DrainBody(resp) }()
-	return nil
+	return c.checkActionResponse(resp, "pause all")
 }
 
 func (c *QBClient) ResumeAllDownloads(ctx context.Context) error {
 	data := url.Values{"hashes": {"all"}}
-	endpoint := c.resumeEndpoint()
+	endpoint := c.resumeEndpoint(ctx)
 	resp, err := c.postForm(ctx, endpoint, data)
 	if err != nil {
 		return c.wrapErr(11002, "resume all", err)
@@ -590,7 +628,7 @@ func (c *QBClient) ResumeAllDownloads(ctx context.Context) error {
 		}
 	}
 	defer func() { httpclient.DrainBody(resp) }()
-	return nil
+	return c.checkActionResponse(resp, "resume all")
 }
 
 func (c *QBClient) GetFreeSpace(ctx context.Context) (int64, error) {

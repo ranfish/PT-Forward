@@ -1,79 +1,161 @@
 package qbittorrent
 
 import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap"
 )
 
-// §59.750 锚：qb 版本感知全套——webapiAtLeast/前缀识别/404 翻转/参数分叉。
+// §59.750/§59.751 锚：qb 版本感知全套——httptest 真路径版
+// （V-1957-06：原版复写生产逻辑/闭包复刻——全部重写为调真实实现）。
 
-func newQBClientForVersionTest(password string) *QBClient {
-	return &QBClient{
-		cfg:        &model.ClientConfig{Name: "test", Password: password},
-		apiKeyMode: len(password) > 4 && password[:4] == "qbt_",
-	}
+// newVersionTestClient httptest 服务器构造（真实 NewQBClient+处理函数）。
+func newVersionTestClient(t *testing.T, password string, handler http.HandlerFunc) *QBClient {
+	t.Helper()
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	c, err := NewQBClient(&model.ClientConfig{
+		Name: "test", URL: server.URL, Username: "u", Password: password,
+	}, nil, zap.NewNop())
+	require.NoError(t, err)
+	return c
+}
+
+// TestAPIKeyModeDetection V-1957-06: 用真实 NewQBClient 验前缀识别。
+func TestAPIKeyModeDetection(t *testing.T) {
+	c := newVersionTestClient(t, "qbt_abc123", func(w http.ResponseWriter, r *http.Request) {})
+	require.True(t, c.apiKeyMode, "qbt_ 前缀应识别 API Key 模式")
+
+	c2 := newVersionTestClient(t, "  qbt_abc", func(w http.ResponseWriter, r *http.Request) {})
+	require.True(t, c2.apiKeyMode, "带空格前缀也应识别（TrimSpace）")
+
+	c3 := newVersionTestClient(t, "normalPassword", func(w http.ResponseWriter, r *http.Request) {})
+	require.False(t, c3.apiKeyMode)
+
+	c4 := newVersionTestClient(t, "qbt_", func(w http.ResponseWriter, r *http.Request) {})
+	require.True(t, c4.apiKeyMode, "纯前缀（长度恰 4）也识别——与生产 HasPrefix 等价")
 }
 
 // TestWebapiAtLeast webapiVersion ≥ major.minor 判定。
 func TestWebapiAtLeast(t *testing.T) {
-	c := newQBClientForVersionTest("pass")
+	c := newVersionTestClient(t, "pass", func(w http.ResponseWriter, r *http.Request) {})
 	c.apiVersion = "2.11.4"
-	require.True(t, c.webapiAtLeast(2, 11), "2.11.4 ≥ 2.11")
-	require.False(t, c.webapiAtLeast(2, 16), "2.11.4 < 2.16")
+	require.True(t, c.webapiAtLeast(2, 11))
+	require.False(t, c.webapiAtLeast(2, 16))
 	require.True(t, c.webapiAtLeast(2, 8))
 	require.False(t, c.webapiAtLeast(3, 0))
 
 	c.apiVersion = "2.16.0"
-	require.True(t, c.webapiAtLeast(2, 16), "2.16.0 ≥ 2.16")
+	require.True(t, c.webapiAtLeast(2, 16))
 
-	// 异常形态容错：空/垃圾恒 false。
 	c.apiVersion = ""
 	require.False(t, c.webapiAtLeast(2, 0))
 	c.apiVersion = "garbage"
 	require.False(t, c.webapiAtLeast(2, 0))
 }
 
-// TestAPIKeyModeDetection qbt_ 前缀识别。
-func TestAPIKeyModeDetection(t *testing.T) {
-	require.True(t, newQBClientForVersionTest("qbt_abc123def456ghi789jklmnop").apiKeyMode)
-	require.False(t, newQBClientForVersionTest("normalPassword").apiKeyMode)
-	require.False(t, newQBClientForVersionTest("").apiKeyMode)
-}
-
 // TestPauseEndpointByVersion pause/resume 端点按 isV5 分叉。
 func TestPauseEndpointByVersion(t *testing.T) {
-	c := newQBClientForVersionTest("pass")
-	c.version = "5.1.4" // 预填避免 ensureVersionKnown 触发网络
-	c.isV5 = true
-	require.Equal(t, "/api/v2/torrents/stop", c.pauseEndpoint())
-	require.Equal(t, "/api/v2/torrents/start", c.resumeEndpoint())
-	c.isV5 = false
-	require.Equal(t, "/api/v2/torrents/pause", c.pauseEndpoint())
-	require.Equal(t, "/api/v2/torrents/resume", c.resumeEndpoint())
-}
-
-// TestFlipV5 404 学习式——翻转 isV5。
-func TestFlipV5(t *testing.T) {
-	c := newQBClientForVersionTest("pass")
+	c := newVersionTestClient(t, "pass", func(w http.ResponseWriter, r *http.Request) {})
 	c.version = "5.1.4"
-	c.isV5 = false // 误判：v4 端点打 qb5
-	// 模拟 flip（不实际发请求——验证翻转语义）
-	c.mu.Lock()
-	c.isV5 = !false
-	c.mu.Unlock()
-	require.True(t, c.isV5, "flip 后应 v5")
-	require.Equal(t, "/api/v2/torrents/stop", c.pauseEndpoint())
+	c.isV5 = true
+	require.Equal(t, "/api/v2/torrents/stop", c.pauseEndpoint(context.Background()))
+	require.Equal(t, "/api/v2/torrents/start", c.resumeEndpoint(context.Background()))
+	c.isV5 = false
+	require.Equal(t, "/api/v2/torrents/pause", c.pauseEndpoint(context.Background()))
+	require.Equal(t, "/api/v2/torrents/resume", c.resumeEndpoint(context.Background()))
 }
 
-// TestAddPausedParamFork add paused→stopped 参数分叉。
+// TestLogin204AndSIDCookie V-1957-02/观察项: login 204+QBT_SID cookie 提取
+// （真实 login 路径——原闭包复刻删除）。
+func TestLogin204AndSIDCookie(t *testing.T) {
+	c := newVersionTestClient(t, "pass", func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/auth/login") {
+			http.SetCookie(w, &http.Cookie{Name: "QBT_SID_9091", Value: "testsid"})
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		fmt.Fprint(w, "5.2.2")
+	})
+	require.NoError(t, c.Connect(context.Background()))
+	require.NotEmpty(t, c.sid, "QBT_SID_<port> cookie 应被提取")
+	require.Equal(t, "5.2.2", c.version)
+	require.True(t, c.isV5)
+}
+
+// TestLoginNoCookie V-1957 观察项: 200+Ok. 但无 cookie——报错。
+func TestLoginNoCookie(t *testing.T) {
+	c := newVersionTestClient(t, "pass", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "Ok.")
+	})
+	err := c.login(context.Background())
+	require.Error(t, err, "无 SID cookie 应报错")
+}
+
+// TestDetectVersionBadTextNotPolluted V-1957-02: 401 错误文本不污染 version。
+func TestDetectVersionBadTextNotPolluted(t *testing.T) {
+	c := newVersionTestClient(t, "pass", func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/app/") {
+			w.WriteHeader(http.StatusUnauthorized)
+			fmt.Fprint(w, "Fails.")
+			return
+		}
+		http.SetCookie(w, &http.Cookie{Name: "SID", Value: "sid", Path: "/"})
+		fmt.Fprint(w, "Ok.")
+	})
+	// login 成功（mock login 分支），detectVersion 收 401。
+	require.NoError(t, c.login(context.Background()))
+	ok := c.detectVersion(context.Background())
+	require.False(t, ok)
+	require.Empty(t, c.version, "401 错误文本不得写入 version")
+	require.Empty(t, c.apiVersion)
+}
+
+// TestConnectAPIKeyFallback V-1957-05: API Key 探测失败回退 cookie login
+// （真实密码 qbt_ 开头误判场景）。
+func TestConnectAPIKeyFallback(t *testing.T) {
+	c := newVersionTestClient(t, "qbt_realpassword", func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/auth/login"):
+			http.SetCookie(w, &http.Cookie{Name: "SID", Value: "sid", Path: "/"})
+			fmt.Fprint(w, "Ok.")
+		case strings.HasSuffix(r.URL.Path, "/app/version") || strings.HasSuffix(r.URL.Path, "/app/webapiVersion"):
+			// key 失效期（无 cookie）两探测均 401；login 后 cookie 生效返回版本。
+			if len(r.Cookies()) == 0 {
+				w.WriteHeader(http.StatusUnauthorized)
+				fmt.Fprint(w, "Fails.")
+				return
+			}
+			if strings.HasSuffix(r.URL.Path, "/app/webapiVersion") {
+				fmt.Fprint(w, "2.11.4")
+				return
+			}
+			fmt.Fprint(w, "4.6.0")
+		default:
+			w.WriteHeader(http.StatusOK)
+		}
+	})
+	require.NoError(t, c.Connect(context.Background()))
+	require.False(t, c.apiKeyMode, "探测失败后应回退 cookie 模式")
+	require.Equal(t, "4.6.0", c.version)
+}
+
+// TestAddPausedParamFork add paused→stopped/seedMode 参数分叉（真实
+// buildMultipartBody+版本预填——V-1957-01 场景）。
 func TestAddPausedParamFork(t *testing.T) {
-	c := newQBClientForVersionTest("pass")
+	c := newVersionTestClient(t, "pass", func(w http.ResponseWriter, r *http.Request) {})
 	c.version = "5.1.4"
 	c.apiVersion = "2.16.0"
 	c.isV5 = true
-	buf, _, err := c.buildMultipartBody([]byte("dummy-torrent-data"), model.AddTorrentOptions{
+	buf, _, err := c.buildMultipartBody(context.Background(), []byte("dummy-torrent-data"), model.AddTorrentOptions{
 		SavePath: "/tmp", Paused: true, SkipChecking: true,
 	})
 	require.NoError(t, err)
@@ -81,12 +163,11 @@ func TestAddPausedParamFork(t *testing.T) {
 	require.Contains(t, body, `name="stopped"`, "qb5 应投 stopped")
 	require.Contains(t, body, `name="seedMode"`, "webapi≥2.16 应投 seedMode")
 
-	// v4 形态。
-	c2 := newQBClientForVersionTest("pass")
+	c2 := newVersionTestClient(t, "pass", func(w http.ResponseWriter, r *http.Request) {})
 	c2.version = "4.6.0"
 	c2.apiVersion = "2.11.4"
 	c2.isV5 = false
-	buf2, _, err := c2.buildMultipartBody([]byte("dummy-torrent-data"), model.AddTorrentOptions{
+	buf2, _, err := c2.buildMultipartBody(context.Background(), []byte("dummy-torrent-data"), model.AddTorrentOptions{
 		SavePath: "/tmp", Paused: true, SkipChecking: true,
 	})
 	require.NoError(t, err)
@@ -96,14 +177,41 @@ func TestAddPausedParamFork(t *testing.T) {
 	require.NotContains(t, body2, `name="stopped"`)
 }
 
-// TestSIDCookiePrefix SID cookie 名双形态匹配验证〔login 的 cookie 提取逻辑〕。
-func TestSIDCookiePrefix(t *testing.T) {
-	// 逻辑同 login 的匹配条件——抽为可测形态。
-	matchSID := func(name string) bool {
-		return name == "SID" || (len(name) > 8 && name[:8] == "QBT_SID_")
-	}
-	require.True(t, matchSID("SID"))
-	require.True(t, matchSID("QBT_SID_8080"))
-	require.False(t, matchSID("OTHER"))
-	require.False(t, matchSID("QBT_SID"))
+// TestFlipV5RollbackOnSecond404 V-1957-04: 翻转重试仍 404 → 回滚+报错。
+func TestFlipV5RollbackOnSecond404(t *testing.T) {
+	c := newVersionTestClient(t, "pass", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	})
+	c.version = "5.1.4"
+	c.isV5 = false
+	_, err := c.flipV5AndRetry(context.Background(), nil, false)
+	require.Error(t, err, "双侧 404 应回滚报错")
+	require.False(t, c.isV5, "翻转应回滚到原值 false")
+	require.True(t, c.v5Flipped, "翻转标志保持（防并发抖动）")
+}
+
+// TestPauseTorrentSuccessByVersion V-1957-04: PauseTorrent 全路径
+// 〔isV5=true→stop 200→checkActionResponse 通过〕。
+func TestPauseTorrentSuccessByVersion(t *testing.T) {
+	c := newVersionTestClient(t, "pass", func(w http.ResponseWriter, r *http.Request) {
+		http.SetCookie(w, &http.Cookie{Name: "SID", Value: "sid", Path: "/"})
+		fmt.Fprint(w, "Ok.")
+	})
+	c.version = "5.1.4"
+	c.apiVersion = "2.11.4"
+	c.isV5 = true
+	require.NoError(t, c.login(context.Background()))
+	require.NoError(t, c.PauseTorrent(context.Background(), "aaabbbccc"))
+}
+
+// TestPauseTorrentNon200Error V-1957-04: 动作 500 → 报错（原吞）。
+func TestPauseTorrentNon200Error(t *testing.T) {
+	c := newVersionTestClient(t, "pass", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	})
+	c.version = "5.1.4"
+	c.isV5 = true
+	err := c.PauseTorrent(context.Background(), "aaabbbccc")
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "500")
 }

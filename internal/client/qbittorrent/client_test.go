@@ -324,7 +324,7 @@ func TestFindBencodeEnd_UnexpectedChar(t *testing.T) {
 }
 
 func TestBuildMultipartBody(t *testing.T) {
-	c := &QBClient{cfg: &model.ClientConfig{Name: "test"}}
+	c := &QBClient{cfg: &model.ClientConfig{Name: "test"}, version: "4.6.0", apiVersion: "2.11.4"}
 	data := loadTestTorrent(t)
 	opts := model.AddTorrentOptions{
 		SavePath:    "/data/pt",
@@ -334,7 +334,7 @@ func TestBuildMultipartBody(t *testing.T) {
 		UploadLimit: 1024,
 	}
 
-	buf, contentType, err := c.buildMultipartBody(data, opts)
+	buf, contentType, err := c.buildMultipartBody(context.Background(), data, opts)
 	if err != nil {
 		t.Fatalf("buildMultipartBody: %v", err)
 	}
@@ -361,9 +361,9 @@ func TestBuildMultipartBody(t *testing.T) {
 }
 
 func TestBuildMultipartBody_Minimal(t *testing.T) {
-	c := &QBClient{cfg: &model.ClientConfig{Name: "test"}}
+	c := &QBClient{cfg: &model.ClientConfig{Name: "test"}, version: "4.6.0", apiVersion: "2.11.4"}
 	data := loadTestTorrent(t)
-	buf, contentType, err := c.buildMultipartBody(data, model.AddTorrentOptions{})
+	buf, contentType, err := c.buildMultipartBody(context.Background(), data, model.AddTorrentOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -398,11 +398,11 @@ func TestQBClient_Connect_V5(t *testing.T) {
 	if err := c.Connect(context.Background()); err != nil {
 		t.Fatalf("Connect: %v", err)
 	}
-	if c.pauseEndpoint() != "/api/v2/torrents/stop" {
-		t.Errorf("expected stop endpoint for v5, got %s", c.pauseEndpoint())
+	if c.pauseEndpoint(context.Background()) != "/api/v2/torrents/stop" {
+		t.Errorf("expected stop endpoint for v5, got %s", c.pauseEndpoint(context.Background()))
 	}
-	if c.resumeEndpoint() != "/api/v2/torrents/start" {
-		t.Errorf("expected start endpoint for v5, got %s", c.resumeEndpoint())
+	if c.resumeEndpoint(context.Background()) != "/api/v2/torrents/start" {
+		t.Errorf("expected start endpoint for v5, got %s", c.resumeEndpoint(context.Background()))
 	}
 }
 
@@ -943,8 +943,10 @@ func TestQBClient_postForm_SetsContentType(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotContentType = r.Header.Get("Content-Type")
 		_, _ = io.ReadAll(r.Body)
-		fmt.Fprint(w, "Ok.")
+		// §59.751: SetCookie 必须在 body 写前（header 先发后 SetCookie 无效——
+		// 新 login cookie 守卫抓出的 mock 顺序 bug）。
 		http.SetCookie(w, &http.Cookie{Name: "SID", Value: "sid"})
+		fmt.Fprint(w, "Ok.")
 	}))
 	defer server.Close()
 
@@ -1279,7 +1281,7 @@ func TestQBClient_AddFromFile_ServerError(t *testing.T) {
 }
 
 func TestBuildMultipartBody_AllOptions(t *testing.T) {
-	c := &QBClient{cfg: &model.ClientConfig{Name: "test"}}
+	c := &QBClient{cfg: &model.ClientConfig{Name: "test"}, version: "4.6.0", apiVersion: "2.11.4"}
 	data := loadTestTorrent(t)
 	opts := model.AddTorrentOptions{
 		SavePath:         "/data/pt",
@@ -1294,7 +1296,7 @@ func TestBuildMultipartBody_AllOptions(t *testing.T) {
 		SeedingTimeLimit: 3600,
 	}
 
-	buf, contentType, err := c.buildMultipartBody(data, opts)
+	buf, contentType, err := c.buildMultipartBody(context.Background(), data, opts)
 	if err != nil {
 		t.Fatalf("buildMultipartBody: %v", err)
 	}
@@ -1324,14 +1326,14 @@ func TestBuildMultipartBody_AllOptions(t *testing.T) {
 // autoTMM=false 字段。修复前 false 时跳过该字段，qB 用全局 DefaultTMMEnabled（默认 true）
 // 导致 savepath 被忽略（用户配的 SavePath 不生效）。
 func TestBuildMultipartBody_AutoTMMFalse(t *testing.T) {
-	c := &QBClient{cfg: &model.ClientConfig{Name: "test"}}
+	c := &QBClient{cfg: &model.ClientConfig{Name: "test"}, version: "4.6.0", apiVersion: "2.11.4"}
 	data := loadTestTorrent(t)
 	opts := model.AddTorrentOptions{
 		SavePath: "/data/pt",
 		AutoTMM:  false,
 	}
 
-	buf, _, err := c.buildMultipartBody(data, opts)
+	buf, _, err := c.buildMultipartBody(context.Background(), data, opts)
 	if err != nil {
 		t.Fatalf("buildMultipartBody: %v", err)
 	}

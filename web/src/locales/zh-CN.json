@@ -82,7 +82,8 @@
     "unitMinutes": "分钟",
     "unitHours": "小时",
     "unitDays": "天",
-    "download": "下载"
+    "download": "下载",
+    "passwordOrApiKey": "密码或 API Key（qbt_ 开头·仅 qb≥5.2）"
   },
   "auth": {
     "login": "登录",
