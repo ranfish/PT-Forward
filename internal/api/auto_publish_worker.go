@@ -650,6 +650,8 @@ func (w *AutoPublishWorker) publishCluster(ctx context.Context, rec *model.AutoP
 				// §59.728: 任务级推种分类/标签（该任务全簇生效）
 				PushCategory: task.PushCategory,
 				PushTags:     parseRecordPushTags(task.PushTags),
+				// §59.747: 自动链触发来源（原 executor 写死 manual 全误标）
+				Trigger: "auto",
 			})
 			recordSiteDetail(w.db, rec, autoPublishSiteDetail{Site: siteName, Status: res.Status,
 				Reason: res.Message}, w.logger)

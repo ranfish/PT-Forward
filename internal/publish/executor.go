@@ -54,6 +54,17 @@ type ExecuteInput struct {
 	// 手动发布页面级配置/自动发布任务级配置/补推从记录回放。空=现状零标。
 	PushCategory string
 	PushTags     []string
+	// Trigger §59.747: 发布记录触发来源（manual/batch/auto——空默认 manual）。
+	// 根修：原 executor 写死 "manual"（auto 链记录全误标——242 铁证零例外）。
+	Trigger string
+}
+
+// triggerOfInput §59.747: 触发来源归一（空默认 manual——历史调用方零改动）。
+func triggerOfInput(in ExecuteInput) string {
+	if in.Trigger == "" {
+		return "manual"
+	}
+	return in.Trigger
 }
 
 // PreAuditDetail 预检明细（幸运官方结构 §59.150）。
@@ -455,7 +466,7 @@ func (e *PublishExecutor) recordResultFullWithLogs(ctx context.Context, in Execu
 		SkipReason:     note,
 		PublishURL:     url,
 		Logs:           logs,
-		Trigger:        "manual",
+		Trigger:        triggerOfInput(in),
 		BatchGroupID:   in.BatchGroupID,
 		Title:          titleForRecord(meta), // §59.653 刀3：记实投值（列=实投·列空回源名——「日志=发出的」）
 		DownloaderID:   rv.ClientUID,
@@ -494,7 +505,7 @@ func (e *PublishExecutor) recordResultFull(ctx context.Context, in ExecuteInput,
 		Status:         model.PublishResultStatus(status),
 		SkipReason:     note,
 		PublishURL:     url,
-		Trigger:        "manual",
+		Trigger:        triggerOfInput(in),
 		BatchGroupID:   in.BatchGroupID,
 		Title:          titleForRecord(meta), // §59.653 刀3：记实投值（列=实投·列空回源名——「日志=发出的」）
 		DownloaderID:   rv.ClientUID,

@@ -513,3 +513,75 @@ func TestPipeline_Update(t *testing.T) {
 		t.Errorf("expected completed, got %s", got.Status)
 	}
 }
+
+// TestTriggerOfInput §59.747: 触发来源归一（空默认 manual——历史调用方零改动）。
+func TestTriggerOfInput(t *testing.T) {
+	if got := triggerOfInput(ExecuteInput{}); got != "manual" {
+		t.Errorf("空默认应 manual, got %q", got)
+	}
+	if got := triggerOfInput(ExecuteInput{Trigger: "auto"}); got != "auto" {
+		t.Errorf("auto 应透传, got %q", got)
+	}
+	if got := triggerOfInput(ExecuteInput{Trigger: "batch"}); got != "batch" {
+		t.Errorf("batch 应透传, got %q", got)
+	}
+}
+
+// TestListResultsFiltered_StatusSeededSplit §59.747: 站上已有事实化分流——
+// duplicate+seeded=0=可补推；duplicate+seeded=1/existing=站上已有。
+// 242 铁证：52 行 duplicate 中 30 行 seeded=1 统一标「可补推」误导。
+func TestListResultsFiltered_StatusSeededSplit(t *testing.T) {
+	p := NewPipeline(setupPipelineTestDB(t), zap.NewNop(), nil)
+	seed := []model.PublishResultRecord{
+		{Status: "duplicate", Seeded: false, TorrentID: "101"}, // 可补推
+		{Status: "duplicate", Seeded: false, TorrentID: "102"}, // 可补推
+		{Status: "duplicate", Seeded: true, TorrentID: "103"},  // 已做种→站上已有
+		{Status: "existing", Seeded: false},                    // 无 ID 辅种→站上已有
+		{Status: "pushed", Seeded: true},
+	}
+	for i := range seed {
+		if err := p.db.Create(&seed[i]).Error; err != nil {
+			t.Fatalf("seed: %v", err)
+		}
+	}
+	ctx := context.Background()
+
+	// 筛「站上已有·可补推」= duplicate AND seeded=0 → 2 行。
+	rows, total, err := p.ListResultsFiltered(ctx, 1, 50, "duplicate", "", "", "", "")
+	if err != nil {
+		t.Fatalf("query: %v", err)
+	}
+	if total != 2 {
+		t.Errorf("duplicate 筛选应 2 行（可补推）, got %d", total)
+	}
+	for _, r := range rows {
+		if r.Seeded {
+			t.Errorf("duplicate 筛选混入已做种行: %+v", r)
+		}
+	}
+
+	// 筛「站上已有」= duplicate+seeded=1 OR existing → 2 行。
+	rows, total, err = p.ListResultsFiltered(ctx, 1, 50, "existing", "", "", "", "")
+	if err != nil {
+		t.Fatalf("query: %v", err)
+	}
+	if total != 2 {
+		t.Errorf("existing 筛选应 2 行（已做种+辅种）, got %d", total)
+	}
+	got := map[string]bool{}
+	for _, r := range rows {
+		got[r.TorrentID] = true
+	}
+	if !got["103"] {
+		t.Errorf("existing 筛选漏已做种 duplicate 行 103")
+	}
+
+	// 其余状态不受影响。
+	_, total, err = p.ListResultsFiltered(ctx, 1, 50, "pushed", "", "", "", "")
+	if err != nil {
+		t.Fatalf("query: %v", err)
+	}
+	if total != 1 {
+		t.Errorf("pushed 筛选应 1 行, got %d", total)
+	}
+}

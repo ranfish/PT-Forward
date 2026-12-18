@@ -524,6 +524,8 @@ func (h *PublishTorrentsHandler) handleExecuteSiteBatch(w http.ResponseWriter, r
 					TargetSite:   req.TargetSite,
 					BatchGroupID: batchGroupID, // 匿名走站点级 form_config.Anonymous（§59.166 单源）
 					PushCategory: req.PushCategory,
+					// §59.747: 批量链触发来源
+					Trigger: "batch",
 					PushTags:     req.PushTags,
 				})
 			}

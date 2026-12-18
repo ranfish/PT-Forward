@@ -39,6 +39,7 @@
           @change="onFilterChange"
         >
           <a-select-option value="manual">手动</a-select-option>
+          <a-select-option value="auto">自动</a-select-option>
           <a-select-option value="batch">批量</a-select-option>
           <a-select-option value="reseed">辅种</a-select-option>
           <a-select-option value="wizard">向导</a-select-option>
@@ -103,7 +104,7 @@
           <a-tag color="blue">{{ record.target_site }}</a-tag>
         </template>
         <template v-else-if="column.key === 'status'">
-          <a-tag :color="statusColor(record.status)">{{ statusLabel(record.status) }}</a-tag>
+          <a-tag :color="statusColor(record.status)">{{ statusLabel(record.status, record.seeded) }}</a-tag>
         </template>
         <template v-else-if="column.key === 'seeded'">
           <a-tag v-if="record.seeded" color="green">已加种</a-tag>
@@ -508,7 +509,12 @@ function detailHref(url: string): string {
   return 'https://' + url
 }
 
-function statusLabel(status: string): string {
+function statusLabel(status: string, seeded?: number | boolean): string {
+  // §59.747: duplicate 按 seeded 事实分流——已做种〔=1/true〕显示「站上已有」
+  // （不可补推——242 铁证 52 行中 30 行已种统一标误导）；未做种保持可补推文案。
+  if (status === 'duplicate' && (seeded === 1 || seeded === true)) {
+    return '站上已有'
+  }
   const map: Record<string, string> = {
     completed: '成功',
     edited: '已编辑',
@@ -547,6 +553,7 @@ function triggerColor(trigger: string): string {
 function triggerLabel(trigger: string): string {
   const map: Record<string, string> = {
     manual: '手动',
+    auto: '自动', // §59.747: 自动链触发（原 executor 写死 manual 全误标）
     batch: '批量',
     reseed: '辅种',
     wizard: '向导',

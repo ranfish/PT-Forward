@@ -159,7 +159,7 @@ type PublishResultRecord struct {
 	ErrorMessage string     `json:"error_message" gorm:"size:500"`
 	CompletedAt  *time.Time `json:"completed_at"`
 
-	Trigger      string `json:"trigger" gorm:"size:20"`              // manual/batch/reseed/wizard
+	Trigger      string `json:"trigger" gorm:"size:20"`              // manual/auto/batch/reseed/wizard（§59.747 auto 补录）
 	BatchGroupID string `json:"batch_group_id" gorm:"size:36;index"` // 批量发布 UUID
 	Title        string `json:"title" gorm:"size:500"`
 	Subtitle     string `json:"subtitle" gorm:"size:500"`

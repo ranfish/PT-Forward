@@ -584,6 +584,15 @@ func (p *Pipeline) ListResultsFiltered(ctx context.Context, page, pageSize int, 
 			// §59.374 B2: 加种失败筛选——跨状态子集（seed_error 非空
 			// 且未加种成功——uploaded 状态专属形态）
 			q = q.Where("seed_error != '' AND seeded = 0")
+		} else if status == "duplicate" {
+			// §59.747: 可补推事实分流——duplicate+未做种=可行动（tid 在手
+			// 且本地未做种）；已做种行走 existing 筛选。242 铁证：52 行
+			// duplicate 中 30 行 seeded=1〔已做种不可补推〕统一标误导。
+			q = q.Where("status = 'duplicate' AND seeded = 0")
+		} else if status == "existing" {
+			// §59.747: 站上已有=已做种形态（duplicate+seeded=1——补推完成
+			// 或本地已种）OR 无 ID 辅种（existing——242 零行语义保留）。
+			q = q.Where("(status = 'duplicate' AND seeded = 1) OR status = 'existing'")
 		} else {
 			q = q.Where("status = ?", status)
 		}
