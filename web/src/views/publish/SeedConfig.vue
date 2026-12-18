@@ -96,24 +96,24 @@
         >
           <ReloadOutlined /> 批量重获（{{ tableData.length }}）
         </a-button>
-        <!-- §59.514 附八 P2: 全库重建重组标题（任务化+进度+graceful 停止——
+        <!-- §59.514 附八 P2: 主标题重建（原「全库重建重组标题」——任务化+进度+graceful 停止——
              逻辑升级后存量刷列的标准运维通道·全库语义=宁可多花时间修正
              错误标题也不能让错误发布到站点·用户定案文案明示范围） -->
         <a-tooltip title="对全库（所有下载器/路径）已获取种子按当前版本规则重建重组标题——涉及重组逻辑的版本升级后建议点一次">
           <a-button :loading="recomputeActive" @click="startRecompute">
-            <SyncOutlined /> 全库重建重组标题{{ recomputeProgressText }}
-          </a-button>
-        </a-tooltip>
-        <!-- §59.516 v0.0.1461: 简介引用清洗——版本过滤词扩充后原地清洗存量获取数据 -->
-        <a-tooltip title="按当前生效的声明过滤规则原地清洗已获取的简介与声明引用块——过滤词新版本扩充后点一次即可清洗存量">
-          <a-button style="margin-left: 8px" :loading="declBackfillActive" @click="startDeclBackfill">
-            <ClearOutlined /> 简介引用清洗{{ declBackfillProgressText }}
+            <SyncOutlined /> 主标题重建{{ recomputeProgressText }}
           </a-button>
         </a-tooltip>
         <!-- §59.746: 副标题清洗——清理形态/词扩充后原地清洗存量获取数据（新数据落库前已自动清洗） -->
         <a-tooltip title="按当前生效的副标题过滤规则原地清洗已获取的副标题（组名水印/自定义词）——过滤词新版本扩充或自行添加后点一次即可清洗存量">
           <a-button style="margin-left: 8px" :loading="subtitleBackfillActive" @click="startSubtitleBackfill">
             <ClearOutlined /> 副标题清洗{{ subtitleBackfillProgressText }}
+          </a-button>
+        </a-tooltip>
+        <!-- §59.516 v0.0.1461: 简介引用清洗——版本过滤词扩充后原地清洗存量获取数据 -->
+        <a-tooltip title="按当前生效的声明过滤规则原地清洗已获取的简介与声明引用块——过滤词新版本扩充后点一次即可清洗存量">
+          <a-button style="margin-left: 8px" :loading="declBackfillActive" @click="startDeclBackfill">
+            <ClearOutlined /> 简介引用清洗{{ declBackfillProgressText }}
           </a-button>
         </a-tooltip>
         <!-- §59.539: 禁转标记复检——标记跟随（消失→放行/还在→滚动续期） -->
