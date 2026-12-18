@@ -1,6 +1,9 @@
 package titleparser
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func makeTestProfile() TechProfile {
 	return TechProfile{
@@ -443,5 +446,29 @@ func TestReassembleFromTechProfile_SkipReassemble(t *testing.T) {
 	r := ReassembleFromTechProfile(p, tf)
 	if r != "" {
 		t.Errorf("SkipReassemble should return empty, got %q", r)
+	}
+}
+
+// §59.743 行为验证：hdr10_to_hdr=true → HDR10 重组为 HDR〔青蛙审核规范〕。
+func TestV105HDR10ToHDR_Enabled(t *testing.T) {
+	tf := V105TitleFormat()
+	tf.HDR10ToHDR = true
+	tp := TechProfile{MainTitle: "Darkest Hour 2017", Year: "2017", Resolution: "2160p", HDR: "HDR10", VideoCodec: "HEVC", ReleaseGroup: "UBITS"}
+	rt := ReassembleFromTechProfile(tp, tf)
+	if strings.Contains(rt, "HDR10") {
+		t.Errorf("hdr10_to_hdr=true 重组仍含 HDR10: %s", rt)
+	}
+	if !strings.Contains(rt, "HDR") {
+		t.Errorf("重组应含 HDR: %s", rt)
+	}
+}
+
+// §59.743 对照锚：默认（无开关）保持 HDR10〔不改语义〕。
+func TestV105HDR10ToHDR_DefaultKept(t *testing.T) {
+	tf := V105TitleFormat()
+	tp := TechProfile{MainTitle: "Darkest Hour 2017", Year: "2017", Resolution: "2160p", HDR: "HDR10", VideoCodec: "HEVC", ReleaseGroup: "UBITS"}
+	rt := ReassembleFromTechProfile(tp, tf)
+	if !strings.Contains(rt, "HDR10") {
+		t.Errorf("默认应保持 HDR10: %s", rt)
 	}
 }
