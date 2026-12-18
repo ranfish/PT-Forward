@@ -113,8 +113,8 @@
           <div style="font-size: 11px; color: #999; margin-top: 2px">{{ t('seeding.maxActiveSeedingHint') }}</div>
         </a-form-item>
 <!-- §59.655 刀4：superSeedingDefault 表单删（双死列退役） -->
-        <a-collapse :bordered="false" style="margin-top: 8px; background: transparent">
-          <a-collapse-panel key="advanced" header="高级选项">
+<!-- §59.746 附三（用户定案 2026-12-18）：高级选项取消折叠——默认展开·不需要折叠功能〔原 a-collapse 包装退役〕 -->
+        <a-divider orientation="left" plain>高级选项</a-divider>
             <a-form-item label="下载规则全局生效" :label-col="{ span: 4 }">
               <a-switch v-model:checked="deleteRulesGlobal" @change="onDeleteRulesGlobalChange" />
               <span style="margin-left: 8px; color: #999; font-size: 12px;">开启后所有启用的下载规则自动对所有刷流下载器生效，无需逐个配置</span>
@@ -230,8 +230,6 @@
             <a-form-item label="清理评分权重(JSON)">
               <a-textarea v-model:value="configForm.cleanupScoreWeights" :rows="2" placeholder="JSON: seed_time, ratio, ..." />
             </a-form-item>
-          </a-collapse-panel>
-        </a-collapse>
 
         <a-divider orientation="left" plain>规则任务（同一下载器可建多个·各绑各的规则）</a-divider>
         <div style="margin-bottom: 12px">
