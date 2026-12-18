@@ -179,11 +179,10 @@
         <template v-if="column.key === 'actions'">
           <a-space>
             <a-button type="link" size="small" @click="$router.push(`/sites/${record.id}`)">{{ t('common.detail') }}</a-button>
-            <!-- §59.740: 「编辑」→「凭证」——弹窗已是纯凭证页〔§59.737 刀1〕 -->
-            <a-button type="link" size="small" @click="openModal(record)">{{ t('site.editSiteCredentials') }}</a-button>
+            <!-- §59.740: 「编辑」→「凭证」——弹窗已是纯凭证页〔§59.737 刀1〕·§59.741 短文案省列宽 -->
+            <a-button type="link" size="small" @click="openModal(record)">{{ t('site.credential') }}</a-button>
             <a-button type="link" size="small" :loading="syncingSingleId === record.id" @click="syncSingleStats(record.id)">{{ t('site.syncStats') }}</a-button>
             <a-button type="link" size="small" @click="testConnection(record.id)">{{ t('common.test') }}</a-button>
-            <a-button type="link" size="small" :loading="dlTestingId === record.id" @click="downloadTest(record.id)">下载测试</a-button>
           </a-space>
         </template>
       </template>
@@ -294,7 +293,6 @@ const submitting = ref(false)
 const syncing = ref(false)
 const batchSyncing = ref(false)
 const syncingSingleId = ref<number | null>(null)
-const dlTestingId = ref<number | null>(null)
 const exporting = ref(false)
 const importing = ref(false)
 const editingSite = ref<SiteListItem | null>(null)
@@ -529,23 +527,6 @@ async function testConnection(id: number) {
     }
   } catch (e: unknown) {
     message.error(e instanceof Error ? e.message : String(e))
-  }
-}
-
-async function downloadTest(id: number) {
-  dlTestingId.value = id
-  try {
-    const resp = await sitesApi.downloadTest(id)
-    const data = resp.data?.data
-    if (data?.success) {
-      message.success(`下载测试成功: ${data.info_hash?.substring(0, 12) || ''} (${data.size ? formatBytes(data.size) : ''})`)
-    } else {
-      message.warning(data?.message || '下载测试失败')
-    }
-  } catch (e: unknown) {
-    message.error(e instanceof Error ? e.message : String(e))
-  } finally {
-    dlTestingId.value = null
   }
 }
 

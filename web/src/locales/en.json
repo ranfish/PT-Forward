@@ -397,7 +397,8 @@
     "createModeDomainLocked": "Auto-filled by system whitelist",
     "reseedTarget": "Reseed Probe",
     "publishUnsupported": "Publish not adapted",
-    "editSiteCredentials": "Site Credentials"
+    "editSiteCredentials": "Site Credentials",
+    "credential": "Creds"
   },
   "downloader": {
     "title": "Downloader Management",
