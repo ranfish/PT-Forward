@@ -33,6 +33,10 @@ type Fetcher struct {
 	siteProvider SiteAdapterProvider
 	settingsRepo *setting.Repository
 
+	// §59.746: 副标题过滤（NewFetcher 内部构造——零签名变化·调用方零
+	// 改动；repo 为 nil〔测试构造〕时 Filter 跳过保持旧行为）。
+	subtitleFilter *SubtitleFilter
+
 	// §59.330 P4 补丁：IYUU 兜底最后候选错误（瞬态分类穿透链尾）
 	mu          sync.Mutex
 	lastIYUUErr error
@@ -70,10 +74,11 @@ func (f *Fetcher) SetImageHostManager(mgr *imagehost.Manager) {
 
 func NewFetcher(db *gorm.DB, logger *zap.Logger, siteProvider SiteAdapterProvider, settingsRepo *setting.Repository) *Fetcher {
 	return &Fetcher{
-		db:           db,
-		logger:       logger.With(zap.String("component", "metadata")),
-		siteProvider: siteProvider,
-		settingsRepo: settingsRepo,
+		db:             db,
+		logger:         logger.With(zap.String("component", "metadata")),
+		siteProvider:   siteProvider,
+		settingsRepo:   settingsRepo,
+		subtitleFilter: NewSubtitleFilter(settingsRepo, logger),
 	}
 }
 
@@ -766,7 +771,9 @@ func (f *Fetcher) buildMetadata(ctx context.Context, infoHash, siteName, torrent
 		SiteName:          siteName,
 		TorrentID:         torrentID,
 		Title:             util.StripSiteOperationMarkers(detail.Title),
-		Subtitle:          util.StripSiteOperationMarkers(detail.Subtitle),
+		// §59.746: 副标题双层过滤（Sanitizer 剥运营标记后串联——干净文本
+		// 做尾段锚更准；RSS 自动链+手动链全覆盖·落库前单点生效）。
+		Subtitle: f.filterSubtitle(ctx, util.StripSiteOperationMarkers(detail.Subtitle)),
 		SourceCategory:    detail.Category,
 		SourceDescription: detail.Description,
 		// §59.236 ③: desc 站方原文不保存——Description 只由主链

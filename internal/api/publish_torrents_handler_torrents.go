@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ranfish/pt-forward/internal/metadata"
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/ranfish/pt-forward/internal/publish"
 	"github.com/ranfish/pt-forward/internal/site"
@@ -788,6 +789,42 @@ func (h *PublishTorrentsHandler) handleSetDeclarationFilters(w http.ResponseWrit
 		"custom":  h.declFilter.GetCustomPatterns(r.Context()),
 		"builtin": publish.BuiltinPatterns(),
 		"message": "已保存（系统内置词不受影响）",
+	})
+}
+
+// handleGetSubtitleFilters §59.746: GET /publish/subtitle-filters——builtin/custom 两组（镜像声明过滤）。
+func (h *PublishTorrentsHandler) handleGetSubtitleFilters(w http.ResponseWriter, r *http.Request) {
+	if h.subtitleFilter == nil {
+		Success(w, map[string]interface{}{"builtin": []string{}, "custom": []string{}})
+		return
+	}
+	Success(w, map[string]interface{}{
+		"builtin": metadata.BuiltinSubtitleWords(),
+		"custom":  h.subtitleFilter.GetCustomWords(r.Context()),
+	})
+}
+
+// handleSetSubtitleFilters §59.746: POST /publish/subtitle-filters——整集覆盖保存（镜像声明过滤）。
+func (h *PublishTorrentsHandler) handleSetSubtitleFilters(w http.ResponseWriter, r *http.Request) {
+	if h.subtitleFilter == nil {
+		Error(w, http.StatusServiceUnavailable, 50001, "副标题过滤器未初始化")
+		return
+	}
+	var req struct {
+		Words []string `json:"words"`
+	}
+	if !decodeJSONBody(w, r, &req) {
+		return
+	}
+	if err := h.subtitleFilter.SaveCustomWords(r.Context(), req.Words); err != nil {
+		h.logger.Error("save subtitle filter words failed", zap.String("op", "save_subtitle_words"), zap.Int("count", len(req.Words)), zap.Error(err))
+		Error(w, http.StatusInternalServerError, 50000, "保存失败，请查看服务端日志")
+		return
+	}
+	Success(w, map[string]interface{}{
+		"custom":  h.subtitleFilter.GetCustomWords(r.Context()),
+		"builtin": metadata.BuiltinSubtitleWords(),
+		"message": "已保存（内置词不受影响）",
 	})
 }
 

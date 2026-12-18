@@ -110,6 +110,12 @@
             <ClearOutlined /> 简介引用清洗{{ declBackfillProgressText }}
           </a-button>
         </a-tooltip>
+        <!-- §59.746: 副标题清洗——清理形态/词扩充后原地清洗存量获取数据（新数据落库前已自动清洗） -->
+        <a-tooltip title="按当前生效的副标题过滤规则原地清洗已获取的副标题（组名水印/自定义词）——过滤词新版本扩充或自行添加后点一次即可清洗存量">
+          <a-button style="margin-left: 8px" :loading="subtitleBackfillActive" @click="startSubtitleBackfill">
+            <ClearOutlined /> 副标题清洗{{ subtitleBackfillProgressText }}
+          </a-button>
+        </a-tooltip>
         <!-- §59.539: 禁转标记复检——标记跟随（消失→放行/还在→滚动续期） -->
         <a-button style="margin-left: 8px" :loading="ntrRunning" @click="runNoTransferRecheck">
           <SafetyCertificateOutlined /> 禁转复检
@@ -975,6 +981,59 @@ function pollDeclBackfill() {
   }, 3000)
 }
 
+// ==================== §59.746: 副标题清洗（镜像简介引用清洗） ====================
+const subtitleBackfillActive = ref(false)
+const subtitleBackfillProgressText = ref('')
+let subtitleBackfillTimer: ReturnType<typeof setTimeout> | undefined
+// §59.612（审计 28 刀1）: 轮询停机门闩——同 declBackfillStopped 语义
+let subtitleBackfillStopped = false
+
+async function startSubtitleBackfill() {
+  try {
+    const resp = await seedConfigApi.subtitleBackfillStart()
+    if (subtitleBackfillStopped) return
+    const total = resp.data?.data?.total ?? 0
+    message.success(`副标题清洗任务已开始（预筛 ${total} 行）`)
+    subtitleBackfillActive.value = true
+    pollSubtitleBackfill()
+  } catch (e) {
+    message.error(String(e))
+  }
+}
+
+// §59.612（审计 28 刀1）: 停轮询 helper——置停机门闩 + 清当前句柄并置空
+function stopSubtitleBackfillPoll() {
+  subtitleBackfillStopped = true
+  if (subtitleBackfillTimer) {
+    clearTimeout(subtitleBackfillTimer)
+    subtitleBackfillTimer = undefined
+  }
+}
+
+function pollSubtitleBackfill() {
+  if (subtitleBackfillStopped) return
+  if (subtitleBackfillTimer) clearTimeout(subtitleBackfillTimer)
+  subtitleBackfillTimer = setTimeout(async () => {
+    try {
+      const resp = await seedConfigApi.subtitleBackfillProgress()
+      if (subtitleBackfillStopped) return
+      const d = resp.data?.data
+      if (!d || !d.active) {
+        subtitleBackfillActive.value = false
+        subtitleBackfillProgressText.value = ''
+        message.success(`副标题清洗完成（处理 ${d?.done ?? 0} 行·更新 ${d?.changed ?? 0} 行${d?.failed ? ` 失败 ${d.failed}` : ''}）`)
+        await fetchList()
+        return
+      }
+      subtitleBackfillProgressText.value = `（${d.done}/${d.total}）`
+      pollSubtitleBackfill()
+    } catch {
+      subtitleBackfillActive.value = false
+      subtitleBackfillProgressText.value = ''
+    }
+  }, 3000)
+}
+
 // ==================== 批量获取 ====================
 
 const showBatchFetch = ref(false)
@@ -1049,6 +1108,7 @@ onBeforeUnmount(() => {
   // 切断续期链（停机门闩+清句柄置空），searchTimer 防抖直接清
   stopRecomputePoll()
   stopDeclBackfillPoll()
+  stopSubtitleBackfillPoll()
   if (searchTimer) clearTimeout(searchTimer)
 })
 </script>

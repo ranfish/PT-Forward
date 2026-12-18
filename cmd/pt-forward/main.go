@@ -615,6 +615,9 @@ func main() {
 	metadataFetcher := metadata.NewFetcher(db, log, siteProvider, settingsRepo)
 	// §59.485: 音乐封面转存图床注入（获取链资产固化）
 	metadataFetcher.SetImageHostManager(imageHostMgr)
+	// §59.746: 副标题过滤实例（rules UI+backfill 消费——Fetcher 内部
+	// 另有一实例·无状态多实例安全）。
+	subtitleFilter := metadata.NewSubtitleFilter(settingsRepo, log)
 	// §56.13 方案 B: Engine 已在前面注入到 adapter.Factory（line 244），
 	// fetcher 不再需要 SetEngine（adapter 内部已用 Engine 提取）。
 	publishPipeline.SetMetadataFetcher(metadataFetcher)
@@ -658,6 +661,8 @@ func main() {
 	})
 	sourceDetector.RefreshCache(context.Background())
 	router.SetupManualForward(publishPipeline, siteProvider, clientManager, declFilter, bdinfoScanner, metadataFetcher, coverageSvc, sourceDetector, complianceChecker, imageHostMgr)
+	// §59.746: 副标题过滤注入（rules UI+backfill）。
+	router.SetSubtitleFilter(subtitleFilter)
 	router.SetConfigEventBus(configEventBus)
 	router.SetCloudFPBreakerFn(cloudFPService.IsBreakerOpen)
 

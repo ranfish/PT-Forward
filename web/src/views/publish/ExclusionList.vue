@@ -187,6 +187,41 @@
         </div>
       </a-tab-pane>
 
+      <!-- §59.746 Tab: 副标题过滤（内置锁定+自定义两组——双层语义） -->
+      <a-tab-pane key="subtitle-filters" tab="副标题过滤">
+        <a-alert type="info" show-icon style="margin-bottom: 12px"
+          message="副标题清洗对齐站规（主标题已有发布组信息时，副标题组名水印需删除·如青蛙/熊猫）。两层语义：内置=组名+标注词尾段剥；自定义=任意子串删除（全权语义·请确认词的准确性）。新数据获取落库前自动清洗；存量数据点「发布数据→副标题清洗」。" />
+        <!-- 系统内置（锁定·随版本更新） -->
+        <div style="margin-bottom: 6px; font-size: 13px; font-weight: 600">
+          系统内置（{{ subtitleBuiltin.length }} 条·组名水印形态·随版本自动更新·不可删除）
+        </div>
+        <div style="margin-bottom: 4px; max-height: 160px; overflow-y: auto; border: 1px solid #eee; border-radius: 4px; padding: 6px; background: #fafafa">
+          <a-tag v-for="p in subtitleBuiltin" :key="p" style="margin: 2px">
+            🔒 {{ p }}
+          </a-tag>
+        </div>
+
+        <!-- 用户自定义（可增删·任意子串删除） -->
+        <div style="margin: 12px 0 6px; font-size: 13px; font-weight: 600">自定义（{{ subtitleWords.length }} 条·任意子串删除·可增删）</div>
+        <div style="margin-bottom: 8px">
+          <a-button type="primary" size="small" @click="addSubtitleWord">添加词</a-button>
+        </div>
+        <a-list :data-source="subtitleWords" bordered size="small">
+          <template #renderItem="{ index }">
+            <a-list-item>
+              <div style="display: flex; gap: 8px; align-items: center; width: 100%">
+                <a-input v-model:value="subtitleWords[index]" size="small" style="flex: 1" placeholder="任意子串——副标题中命中即删除" />
+                <a-button size="small" danger @click="subtitleWords.splice(index, 1)">删除</a-button>
+              </div>
+            </a-list-item>
+          </template>
+        </a-list>
+        <div style="margin-top: 12px">
+          <a-button type="primary" :loading="subtitleSaving" @click="saveSubtitleWords">保存</a-button>
+          <a-button style="margin-left: 8px" @click="fetchSubtitleWords">重置</a-button>
+        </div>
+      </a-tab-pane>
+
       <!-- §59.20 Tab 4: 小组源站映射（只读） -->
       <a-tab-pane key="group-mappings" tab="小组映射">
         <a-alert type="info" show-icon style="margin-bottom: 12px"
@@ -398,6 +433,7 @@ onMounted(() => {
   fetchExclusions()
   fetchCompliance()
   fetchDeclPatterns()
+  fetchSubtitleWords()
   fetchGroupMappings()
 })
 
@@ -431,6 +467,37 @@ async function saveDeclPatterns() {
     message.error((e as Error).message)
   } finally {
     declSaving.value = false
+  }
+}
+
+// ============ §59.746 Tab: 副标题过滤（内置锁定+自定义·双层语义） ============
+const subtitleBuiltin = ref<string[]>([])
+const subtitleWords = ref<string[]>([])
+const subtitleSaving = ref(false)
+
+async function fetchSubtitleWords() {
+  try {
+    const resp = await publishTorrentsApi.getSubtitleFilters()
+    subtitleBuiltin.value = resp.data?.data?.builtin || []
+    subtitleWords.value = resp.data?.data?.custom || []
+  } catch { /* silent */ }
+}
+
+function addSubtitleWord() {
+  subtitleWords.value.push('')
+}
+
+async function saveSubtitleWords() {
+  subtitleSaving.value = true
+  try {
+    const filtered = subtitleWords.value.filter(w => w.trim() !== '')
+    await publishTorrentsApi.setSubtitleFilters(filtered)
+    subtitleWords.value = filtered
+    message.success('自定义副标题过滤词已保存（内置词不受影响）')
+  } catch (e: unknown) {
+    message.error((e as Error).message)
+  } finally {
+    subtitleSaving.value = false
   }
 }
 

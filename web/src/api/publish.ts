@@ -80,6 +80,13 @@ export const publishTorrentsApi = {
   setDeclarationFilters(patterns: string[]) {
     return client.put<ApiResponse<{ builtin: string[]; custom: string[]; message: string }>>('/publish/torrents/declaration-filters', { patterns })
   },
+  // §59.746: 副标题过滤（内置锁定+自定义——双层语义）。
+  getSubtitleFilters() {
+    return client.get<ApiResponse<{ builtin: string[]; custom: string[] }>>('/publish/torrents/subtitle-filters')
+  },
+  setSubtitleFilters(words: string[]) {
+    return client.put<ApiResponse<{ builtin: string[]; custom: string[]; message: string }>>('/publish/torrents/subtitle-filters', { words })
+  },
 }
 
 export const manualForwardApi = {
@@ -336,6 +343,16 @@ export const seedConfigApi = {
   },
   declBackfillCancel() {
     return client.post<ApiResponse<{ message: string }>>('/publish/seeds/declaration-backfill-cancel')
+  },
+  // §59.746: 副标题清洗（任务化·进度·graceful 停止——镜像简介引用清洗）
+  subtitleBackfillStart() {
+    return client.post<ApiResponse<{ message: string; total: number }>>('/publish/seeds/subtitle-backfill-task')
+  },
+  subtitleBackfillProgress() {
+    return client.get<ApiResponse<{ active: boolean; total: number; done: number; failed: number; changed: number; finished: boolean; error?: string }>>('/publish/seeds/subtitle-backfill-progress')
+  },
+  subtitleBackfillCancel() {
+    return client.post<ApiResponse<{ message: string }>>('/publish/seeds/subtitle-backfill-cancel')
   },
   // §59.539: 禁转标记复检——手动触发/状态/配置
   noTransferRecheckRun() {

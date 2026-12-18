@@ -257,6 +257,12 @@ func (rt *Router) SetupManualForward(pipeline *publish.Pipeline, siteProvider *s
 	}
 }
 
+// SetSubtitleFilter §59.746: 副标题过滤注入（rules UI+backfill 消费——
+// 与 Fetcher 内部实例同 settings 源·无状态多实例安全）。
+func (rt *Router) SetSubtitleFilter(f *metadata.SubtitleFilter) {
+	rt.publishTorrentsHandler.SetSubtitleFilter(f)
+}
+
 // SetScreenshotCacheDays §59.63: 截图链接缓存观察期（天，<=0 关闭）——批量链与手动链同配。
 func (rt *Router) SetScreenshotCacheDays(days int) {
 	rt.publishTorrentsHandler.SetScreenshotCacheDays(days)

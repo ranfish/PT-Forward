@@ -10,6 +10,7 @@ import (
 
 	"github.com/ranfish/pt-forward/internal/compliance"
 	"github.com/ranfish/pt-forward/internal/coverage"
+	"github.com/ranfish/pt-forward/internal/metadata"
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/ranfish/pt-forward/internal/publish"
 	"github.com/ranfish/pt-forward/internal/reseed"
@@ -31,6 +32,10 @@ type PublishTorrentsHandler struct {
 	siteProvider          SiteProviderGetter
 	sourceDetector        *publish.SourceSiteDetector
 	declFilter            *publish.DeclarationFilter
+	// §59.746: 副标题过滤（rules UI 消费——Fetcher 落库链另有内部实例·无状态多实例安全）
+	subtitleFilter        *metadata.SubtitleFilter
+	// §59.746: 副标题存量清洗任务状态（镜像 declBackfill）。
+	subtitleBackfill      subtitleBackfillState
 	reseedEngine          *reseed.Engine
 	metadataFetcher       MetadataFetcherProvider
 	complianceChecker     *compliance.Checker
@@ -421,6 +426,9 @@ func (h *PublishTorrentsHandler) SetSourceDetector(d *publish.SourceSiteDetector
 
 func (h *PublishTorrentsHandler) SetDeclarationFilter(f *publish.DeclarationFilter) { h.declFilter = f }
 
+// SetSubtitleFilter §59.746: 副标题过滤注入（rules UI+backfill 消费）。
+func (h *PublishTorrentsHandler) SetSubtitleFilter(f *metadata.SubtitleFilter) { h.subtitleFilter = f }
+
 func (h *PublishTorrentsHandler) SetMetadataFetcher(f MetadataFetcherProvider) { h.metadataFetcher = f }
 
 func (h *PublishTorrentsHandler) SetComplianceChecker(c *compliance.Checker) { h.complianceChecker = c }
@@ -482,6 +490,11 @@ func (h *PublishTorrentsHandler) ServeHTTP(w http.ResponseWriter, r *http.Reques
 		h.handleGetDeclarationFilters(w, r)
 	case strings.HasSuffix(path, "/publish/torrents/declaration-filters") && r.Method == http.MethodPut:
 		h.handleSetDeclarationFilters(w, r)
+	// §59.746: 副标题过滤 rules 端点（镜像声明过滤）。
+	case strings.HasSuffix(path, "/publish/torrents/subtitle-filters") && r.Method == http.MethodGet:
+		h.handleGetSubtitleFilters(w, r)
+	case strings.HasSuffix(path, "/publish/torrents/subtitle-filters") && r.Method == http.MethodPut:
+		h.handleSetSubtitleFilters(w, r)
 	case strings.HasSuffix(path, "/publish/torrents/preview-title") && r.Method == http.MethodPost:
 		h.handlePreviewTitle(w, r)
 	case strings.HasSuffix(path, "/publish/torrents/preview-title-batch") && r.Method == http.MethodPost:
@@ -533,6 +546,13 @@ func (h *PublishTorrentsHandler) ServeHTTP(w http.ResponseWriter, r *http.Reques
 		h.handleDeclBackfillProgress(w, r)
 	case strings.HasSuffix(path, "/publish/seeds/declaration-backfill-cancel") && r.Method == http.MethodPost:
 		h.handleDeclBackfillCancel(w, r)
+	// §59.746: 副标题存量清洗三件套（镜像 declaration backfill）。
+	case strings.HasSuffix(path, "/publish/seeds/subtitle-backfill-task") && r.Method == http.MethodPost:
+		h.handleSubtitleBackfillTask(w, r)
+	case strings.HasSuffix(path, "/publish/seeds/subtitle-backfill-progress") && r.Method == http.MethodGet:
+		h.handleSubtitleBackfillProgress(w, r)
+	case strings.HasSuffix(path, "/publish/seeds/subtitle-backfill-cancel") && r.Method == http.MethodPost:
+		h.handleSubtitleBackfillCancel(w, r)
 	case strings.HasSuffix(path, "/publish/seeds/fix-source-description") && r.Method == http.MethodPost:
 		h.handleFixSourceDescription(w, r)
 	case strings.HasSuffix(path, "/publish/seeds/fix-stale-dolby") && r.Method == http.MethodPost:
