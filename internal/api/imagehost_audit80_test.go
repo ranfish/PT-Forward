@@ -211,3 +211,78 @@ func TestImageHostAudit80_StaticAnchors(t *testing.T) {
 		t.Error("V-03: downloadURL 应校验 url（scheme 面）")
 	}
 }
+
+// §59.752/V-1894-03 锚：pixhost_domain 非法值——400+审计 fail+detail 含
+// 被拒取值+零写入（校验前移 V-1894-02：default/strategy 不落库）。
+func TestImageHostAudit1894_InvalidPixhostDomain(t *testing.T) {
+	db, srv, flush := newIH80Env(t)
+
+	// 预置既有值（校验前移后应零写入——原值不变）。
+	preCtx := context.Background()
+	if err := db.Where("key = ?", "image_host_strategy").Delete(&setting.Setting{}).Error; err != nil {
+		t.Fatalf("clean: %v", err)
+	}
+
+	// 非法 pixhost_domain + 合法 default/strategy——整体 400。
+	code, out := apiCall(t, srv, "PUT", "/api/v1/settings/image-host",
+		map[string]any{"default": "pixhost", "strategy": "screenshot", "pixhost_domain": "bogus"})
+	if code != 400 {
+		t.Fatalf("非法值应 400, got %d: %v", code, out)
+	}
+
+	// V-1894-02: 零写入——strategy 不得落库（校验在写之前）。
+	var cnt int64
+	db.Model(&setting.Setting{}).Where("key = ?", "image_host_strategy").Count(&cnt)
+	if cnt != 0 {
+		t.Errorf("校验失败应零写入: image_host_strategy 已落库（校验顺序缺陷）")
+	}
+	_ = preCtx
+
+	// V-1894-01: 审计 fail + detail 含被拒取值（flush 同款：Stop 后落库）。
+	flush()
+	var logs []model.OperationAuditLog
+	db.Where("module = ? AND action = ?", "image_host", "update_config").Find(&logs)
+	if len(logs) == 0 {
+		t.Fatalf("应有审计记录")
+	}
+	last := logs[len(logs)-1]
+	if last.Result != "fail" {
+		t.Errorf("非法值审计应 fail, got %q（V-1894-01：原恒 success）", last.Result)
+	}
+	if !strings.Contains(last.Detail, "pixhost_domain=bogus") {
+		t.Errorf("审计 detail 应含被拒取值: %q", last.Detail)
+	}
+}
+
+// §59.752/V-1894-03 锚：合法 pixhost_domain——200+落库+审计 success+detail。
+func TestImageHostAudit1894_ValidPixhostDomain(t *testing.T) {
+	db, srv, flush := newIH80Env(t)
+
+	code, out := apiCall(t, srv, "PUT", "/api/v1/settings/image-host",
+		map[string]any{"pixhost_domain": "to-only"})
+	if code != 200 {
+		t.Fatalf("合法值应 200, got %d: %v", code, out)
+	}
+
+	var s setting.Setting
+	if err := db.Where("key = ?", "image_host_pixhost_domain").First(&s).Error; err != nil {
+		t.Fatalf("应落库: %v", err)
+	}
+	if s.Value != "to-only" {
+		t.Errorf("落库值: got %q", s.Value)
+	}
+
+	flush()
+	var logs []model.OperationAuditLog
+	db.Where("module = ? AND action = ?", "image_host", "update_config").Find(&logs)
+	if len(logs) == 0 {
+		t.Fatalf("应有审计记录")
+	}
+	last := logs[len(logs)-1]
+	if last.Result != "success" {
+		t.Errorf("合法值审计应 success, got %q", last.Result)
+	}
+	if !strings.Contains(last.Detail, "pixhost_domain=to-only") {
+		t.Errorf("审计 detail 应含取值: %q", last.Detail)
+	}
+}

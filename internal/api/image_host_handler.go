@@ -93,13 +93,31 @@ func (h *ImageHostHandler) handlePut(w http.ResponseWriter, r *http.Request) {
 	// §59.678 附（80 复审观察②）：审计 defer 成败分流（原成功路径记账·
 	// 任一 settings.Set 失败提前 return 时无审计——失败变更也应留痕）。
 	// 凭据安全口径——只记「已设置」标志·永不落明文。
+	// §59.752/V-1894-01: auditDetail 补 pixhost_domain（被拒取值留痕）。
 	updateResult := "success"
 	auditDetail := "default=" + req.Default + " strategy=" + req.Strategy +
 		" agsvpt_email_set=" + fmt.Sprintf("%v", req.AGSVPTEmail != "") +
-		" agsvpt_password_set=" + fmt.Sprintf("%v", req.AGSVPTPassword != "")
+		" agsvpt_password_set=" + fmt.Sprintf("%v", req.AGSVPTPassword != "") +
+		" pixhost_domain=" + req.PixhostDomain
 	defer func() {
 		auditLog(r, "image_host", "update_config", "settings", "", auditDetail, updateResult)
 	}()
+
+	// §59.752/V-1894-02: 入参值域校验前移——所有写入之前统一校验
+	// （原 pixhost_domain 校验在 default/strategy 写入后：400 请求已
+	// 部分写入——「请求失败实际部分成功」）。校验失败零写入。
+	if req.PixhostDomain != "" {
+		valid := map[string]bool{
+			"auto": true, "to": true, "cc": true, "st": true,
+			"to-only": true, "cc-only": true, "st-only": true,
+		}
+		if !valid[req.PixhostDomain] {
+			// V-1894-01: 非法值审计记 fail（原恒 success 与真实结果相反）。
+			updateResult = "fail"
+			Error(w, http.StatusBadRequest, 40001, "无效的 pixhost 域名偏好: "+req.PixhostDomain)
+			return
+		}
+	}
 
 	// §59.167 PT31 实战修复：AGSVPT 首配链断裂——原顺序 default 先校验
 	// mgr.SetDefault("agsvpt") 必失败（host 仅启动时按已有凭证注册；首配时
@@ -133,16 +151,9 @@ func (h *ImageHostHandler) handlePut(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// §59.699: pixhost 域名偏好——落库+运行时热更（值域校验：auto/X/X-only）
+	// §59.699: pixhost 域名偏好——落库+运行时热更（值域校验已前移至
+	// §59.752/V-1894-02 的统一校验区——此处只写）。
 	if req.PixhostDomain != "" {
-		valid := map[string]bool{
-			"auto": true, "to": true, "cc": true, "st": true,
-			"to-only": true, "cc-only": true, "st-only": true,
-		}
-		if !valid[req.PixhostDomain] {
-			Error(w, http.StatusBadRequest, 40001, "无效的 pixhost 域名偏好: "+req.PixhostDomain)
-			return
-		}
 		if err := h.settings.Set(ctx, setting.KeyImageHostPixhostDomain, req.PixhostDomain); err != nil {
 			updateResult = "fail"
 			Error(w, http.StatusInternalServerError, 50000, "保存域名偏好失败")

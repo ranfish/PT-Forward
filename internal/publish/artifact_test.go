@@ -2,6 +2,9 @@ package publish
 
 import (
 	"context"
+	"image"
+	"image/color"
+	"image/png"
 	"os"
 	"strings"
 	"os/exec"
@@ -268,22 +271,37 @@ func readSource(t *testing.T) string {
 	return string(b)
 }
 
-// §59.700: png 量化锚——ffmpeg 存在性 skip 兜底〔测试环境不硬绑〕。
+// §59.700/§59.752 V-1895-02: png 量化锚——环境门三态〔①系统 ffmpeg+
+// lavfi〔CI 装了 ffmpeg〕②项目 bin/amd64/ffmpeg〔交付二进制·无 lavfi——
+// Go 生成 PNG 样本〕③都没有 skip〕。原单门 LookPath 导致：CI 无 ffmpeg
+// 永远 skip 零覆盖；交付二进制有 ffmpeg 但无 lavfi 样本生成失败必红。
 // 断言：产物体积收敛〔<10MB 图床限〕+颜色类型 3〔调色板〕。
 func TestQuantizePNG(t *testing.T) {
-	if _, err := exec.LookPath("ffmpeg"); err != nil {
-		t.Skip("ffmpeg not in PATH——量化链环境依赖跳过")
-	}
+	ffmpegPath, lavfiOK := quantizeTestFFmpeg(t)
+
 	g := &PublishArtifactGenerator{logger: zap.NewNop()}
-	// 构造 4K 高熵 png 样本〔ffmpeg 真彩生成——渐变+噪声混合形态〕
 	dir := t.TempDir()
 	src := filepath.Join(dir, "shot_test.png")
-	gen := exec.Command("ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
-		"-f", "lavfi", "-i", "testsrc2=size=3840x2160:duration=1:rate=1",
-		"-frames:v", "1", src)
-	if out, err := gen.CombinedOutput(); err != nil {
-		t.Fatalf("样本生成失败: %v (%s)", err, out)
+
+	// 样本生成：lavfi 可用走 ffmpeg testsrc2；否则 Go 生成真彩 PNG
+	// （image/png 标准库——无环境依赖）。
+	if lavfiOK {
+		gen := exec.Command(ffmpegPath, "-hide_banner", "-loglevel", "error", "-y",
+			"-f", "lavfi", "-i", "testsrc2=size=3840x2160:duration=1:rate=1",
+			"-frames:v", "1", src)
+		if out, err := gen.CombinedOutput(); err != nil {
+			t.Fatalf("样本生成失败: %v (%s)", err, out)
+		}
+	} else {
+		if err := writeTestPNG(src, 3840, 2160); err != nil {
+			t.Fatalf("Go 生成样本失败: %v", err)
+		}
 	}
+
+	// quantizePNG 用 PATH 中的 ffmpeg（exec.Command("ffmpeg")）——
+	// 测试侧把 ffmpegPath 所在目录前置 PATH。
+	t.Setenv("PATH", filepath.Dir(ffmpegPath)+":"+os.Getenv("PATH"))
+
 	data, err := g.quantizePNG(context.Background(), src)
 	if err != nil {
 		t.Fatalf("§59.700: 量化失败: %v", err)
@@ -298,8 +316,8 @@ func TestQuantizePNG(t *testing.T) {
 	if len(data) > 26 && data[25] != 3 {
 		t.Errorf("§59.700: 量化产物应为调色板色型 3·got %d", data[25])
 	}
-	// §59.702: 提亮链锚——quantizePNG 的 vf/lavfi 链含 eq=brightness=0.10
-	// （源码级断言——运行级由 CI ffmpeg 真跑覆盖）
+	// §59.702: 提亮链锚——quantizePNG 的 vf/lavfi 链含 lutrgb
+	// （源码级断言——运行级由上 ffmpeg 真跑覆盖）
 	srcData := readSource(t)
 	if !strings.Contains(srcData, "lutrgb=r=val*1.1,palettegen") || !strings.Contains(srcData, "lutrgb=r=val*1.1,paletteuse") {
 		t.Error("§59.702: quantizePNG 滤镜链缺 lutrgb 提亮前置——提亮回归")
@@ -321,4 +339,54 @@ func TestQuantizePNG(t *testing.T) {
 	if _, err := g.shotUploadData(context.Background(), bad); err == nil {
 		t.Error("§59.700: 坏 png 应诚实失败〔非量化版不上传〕——错误被吞")
 	}
+}
+
+// quantizeTestFFmpeg §59.752/V-1895-02: 三态 ffmpeg 定位——①系统 PATH 的
+// ffmpeg（探 lavfi 能力）②项目 bin/amd64/ffmpeg（交付二进制——无 lavfi
+// 用 Go 生成样本）③都无 skip。
+func quantizeTestFFmpeg(t *testing.T) (string, bool) {
+	t.Helper()
+	// ① 系统 ffmpeg + lavfi 探测。
+	if p, err := exec.LookPath("ffmpeg"); err == nil {
+		probe := exec.Command(p, "-hide_banner", "-loglevel", "error",
+			"-f", "lavfi", "-i", "nullsrc=s=64x64:d=0.1", "-frames:v", "1", "-f", "null", "-")
+		if err := probe.Run(); err == nil {
+			return p, true
+		}
+		return p, false
+	}
+	// ② 项目交付二进制（验证可执行——缺运行库如 libzimg 时 skip 而非必红）。
+	for _, cand := range []string{"bin/amd64/ffmpeg", "../../bin/amd64/ffmpeg"} {
+		if _, err := os.Stat(cand); err == nil {
+			abs, _ := filepath.Abs(cand)
+			if err := exec.Command(abs, "-version").Run(); err == nil {
+				return abs, false
+			}
+			t.Skipf("项目 ffmpeg 存在但不可运行（缺运行库）: %v", err)
+		}
+	}
+	t.Skip("ffmpeg 不在 PATH 且项目 bin/amd64/ffmpeg 不存在——量化链环境依赖跳过")
+	return "", false
+}
+
+// writeTestPNG §59.752/V-1895-02: Go 生成高熵真彩 PNG 样本（image/png
+// 标准库——无 ffmpeg 依赖；渐变+伪噪声混合形态供调色板量化压测）。
+func writeTestPNG(path string, w, h int) error {
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			img.Set(x, y, color.RGBA{
+				R: uint8((x*137 + y*13) % 256),
+				G: uint8((x*7 + y*199) % 256),
+				B: uint8((x*251 + y*3) % 256),
+				A: 255,
+			})
+		}
+	}
+	return png.Encode(f, img)
 }

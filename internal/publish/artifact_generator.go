@@ -357,6 +357,10 @@ func (g *PublishArtifactGenerator) uploadCapturedShots(ctx context.Context, loca
 // 版不上传·用户定案——张数门 ≥3 自然拦·人工重截兜底）。jpeg 链零变化。
 func (g *PublishArtifactGenerator) quantizePNG(ctx context.Context, shotPath string) ([]byte, error) {
 	palPath := shotPath + ".pal.png"
+	// §59.752/V-1895-01: 临时文件清理前置——命令执行前注册 defer（原在
+	// 成功后注册：ffmpeg 已创建输出后失败〔磁盘满/kill〕时残留）。
+	// os.Remove 对不存在文件返回错误可忽略。
+	defer func() { _ = os.Remove(palPath) }() //nolint:gosec // 截图临时目录内部路径
 	// §59.702: 提亮 10% 前置（用户画质定案——HDR tonemap 后观感偏暗·lutrgb
 	// 非 GPL）。val*1.1 乘法形式（无逗号/冒号——ffmpeg filter chain 语法
 	// 兼容·语义≈eq additive 10%——乘法低值少提/高值多提·HDR 暗部场景
@@ -366,15 +370,15 @@ func (g *PublishArtifactGenerator) quantizePNG(ctx context.Context, shotPath str
 	if out, err := cmd1.CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("palettegen: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
-	defer func() { _ = os.Remove(palPath) }() // update_handler.go 同款惯例
 	qPath := shotPath + ".q.png"
+	// §59.752/V-1895-01: 同款前置清理。
+	defer func() { _ = os.Remove(qPath) }() //nolint:gosec // 截图临时目录内部路径
 	cmd2 := exec.CommandContext(ctx, "ffmpeg", "-hide_banner", "-loglevel", "error",
 		"-y", "-i", shotPath, "-i", palPath, "-lavfi",
 		"lutrgb=r=val*1.1:g=val*1.1:b=val*1.1,paletteuse=dither=bayer:bayer_scale=4", qPath) //nolint:gosec // 截图临时目录内部路径
 	if out, err := cmd2.CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("paletteuse: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
-	defer func() { _ = os.Remove(qPath) }()
 	return os.ReadFile(qPath) //nolint:gosec // 截图临时目录内部路径
 }
 
