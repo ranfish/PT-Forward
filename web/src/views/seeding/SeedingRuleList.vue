@@ -152,8 +152,13 @@
           </a-select>
         </a-form-item>
         <a-form-item v-if="actionMode === 'limit_speed'" :label="t('seeding.speedLimitLabel')">
-          <a-input-number v-model:value="form.limit_speed_mb" :min="0" style="width: calc(100% - 50px)" />
-          <span style="margin-left: 8px; color: #999">MB/s</span>
+          <!-- §59.753: 限速值单位可选〔KB/s MB/s——复用 speedUnits 基建+
+          条件表单 :113 同款 input+select 模式。原写死 MB/s——小限速值
+          0.1MB 只能输 102.4 之外无精确 KB 形态〕。 -->
+          <a-input-number v-model:value="form.limit_speed_mb" :min="0" style="flex: 1; min-width: 100px" />
+          <a-select v-model:value="limitSpeedUnitIdx" style="width: 75px">
+            <a-select-option v-for="(u, ui) in speedUnits" :key="ui" :value="ui">{{ u.value }}</a-select-option>
+          </a-select>
         </a-form-item>
         <!-- §59.670 刀4：解除条件（实态门 release 方向——trigger 未中时评估·
              空=永久限速〔当前行为〕。配置不做边界〔照配不误〕——黄条/灰字
@@ -575,6 +580,8 @@ const speedUnits = [
   { value: 'KB/s', factor: 1024 },
   { value: 'MB/s', factor: 1024 * 1024 },
 ]
+// §59.753: 限速值单位索引（默认 1=MB/s——回显按字节智能切换）。
+const limitSpeedUnitIdx = ref(1)
 
 function displayValueForField(field: string, storeVal: string, unitIdx: number): string {
   const u = fieldUnit(field)
@@ -927,7 +934,17 @@ function openModal(record?: DeleteRule) {
       enabled: record.enabled ?? true,
       delete_num: record.delete_num ?? 1,
       fit_time: record.fit_time ?? 0,
-      limit_speed_mb: Math.round((record.limit_speed_bytes ?? 0) / 1048576 * 100) / 100,
+      // §59.753: 回显按字节智能选单位（≥1MB 用 MB·否则 KB——精确显示
+      // 小限速值）+limitSpeedUnitIdx 同步。
+      limit_speed_mb: (() => {
+        const bytes = record.limit_speed_bytes ?? 0
+        if (bytes > 0 && bytes < 1024 * 1024) {
+          limitSpeedUnitIdx.value = 0
+          return Math.round(bytes / 1024 * 100) / 100
+        }
+        limitSpeedUnitIdx.value = 1
+        return Math.round(bytes / 1048576 * 100) / 100
+      })(),
       reannounce_before: record.reannounce_before ?? true,
       reannounce_wait_ms: record.reannounce_wait_ms ?? 2000,
       reannounce_retries: record.reannounce_retries ?? 2,
@@ -967,7 +984,10 @@ async function handleSubmit() {
     form.release_conditions = releaseConditionsToJSON()
     // §59.596: fit_time 显示值按单位换算落秒（0=立即语义 0×any=0 天然兼容）
     form.fit_time = durationStoreValue(fitTimeDisplay.value, fitTimeUnit.value, 1)
-    const payload = { ...form, limit_speed_bytes: Math.round((form.limit_speed_mb || 0) * 1048576) }
+    // §59.753: 限速值按所选单位换算落字节（复用 speedUnits factor——
+    // 原恒 ×1048576〔MB 假设〕）。
+    const speedFactor = speedUnits[limitSpeedUnitIdx.value]?.factor ?? 1024 * 1024
+    const payload = { ...form, limit_speed_bytes: Math.round((form.limit_speed_mb || 0) * speedFactor) }
     // §59.631 刀3：新动作 ActionParams 组装
     const ap: Record<string, unknown> = {}
     switch (actionMode.value) {
