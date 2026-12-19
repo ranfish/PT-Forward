@@ -1328,3 +1328,77 @@ type testRetryConsumer struct{ fn func(*pusher.PushedEvent) }
 
 func (c *testRetryConsumer) ID() string                                           { return "test-retry" }
 func (c *testRetryConsumer) OnPushed(ctx context.Context, ev *pusher.PushedEvent) { c.fn(ev) }
+
+// §59.752/V-1929-01: 自定义正则消费恢复的行为锚（§59.726 误删——
+// 从 5d058ae7^ 恢复同款用例）。
+func TestEngine_FetchOnce_RegexReplacement(t *testing.T) {
+	eng, db := newEngineWithDB(t)
+	makeSite(db, t, "regexsite", "regexsite.com")
+
+	srv := serveRssWithItems(t, rssItem(
+		"[GroupX] Some Title [1080p]",
+		"https://regexsite.com/download.php?id=701",
+		"701",
+		"cc333dd444ee555ff666aa777bb88cc99dd00",
+		"3000000000",
+	))
+
+	sub := makeSub(db, t, "regex-sub", "regexsite", []string{srv.URL})
+	sub.UseCustomRegex = true
+	sub.RegexStr = `^\[.*?\]\s*`
+	sub.ReplaceStr = ""
+	require.NoError(t, db.Save(sub).Error)
+
+	eng.fetcher = NewFetcherWithClient(srv.Client(), zap.NewNop())
+
+	var dispatched []model.TorrentEvent
+	d := event.NewDispatcher(zap.NewNop())
+	d.Register("rss_new", &mocks.EventHandler{
+		Fn: func(ctx context.Context, events []model.TorrentEvent) error {
+			dispatched = append(dispatched, events...)
+			return nil
+		},
+	})
+	eng.SetDispatcher(d)
+
+	eng.fetchOnce(context.Background(), sub)
+
+	require.Len(t, dispatched, 1)
+	require.Equal(t, "Some Title [1080p]", dispatched[0].Title)
+}
+
+func TestEngine_FetchOnce_RegexReplacement_InvalidRegex(t *testing.T) {
+	eng, db := newEngineWithDB(t)
+	makeSite(db, t, "regexsite2", "regexsite2.com")
+
+	srv := serveRssWithItems(t, rssItem(
+		"[GroupX] Title",
+		"https://regexsite2.com/download.php?id=702",
+		"702",
+		"dd444ee555ff666aa777bb88cc99dd00ee11",
+		"2000000000",
+	))
+
+	sub := makeSub(db, t, "regex-sub2", "regexsite2", []string{srv.URL})
+	sub.UseCustomRegex = true
+	sub.RegexStr = "[invalid"
+	sub.ReplaceStr = ""
+	require.NoError(t, db.Save(sub).Error)
+
+	eng.fetcher = NewFetcherWithClient(srv.Client(), zap.NewNop())
+
+	var dispatched []model.TorrentEvent
+	d := event.NewDispatcher(zap.NewNop())
+	d.Register("rss_new", &mocks.EventHandler{
+		Fn: func(ctx context.Context, events []model.TorrentEvent) error {
+			dispatched = append(dispatched, events...)
+			return nil
+		},
+	})
+	eng.SetDispatcher(d)
+
+	eng.fetchOnce(context.Background(), sub)
+
+	require.Len(t, dispatched, 1)
+	require.Equal(t, "[GroupX] Title", dispatched[0].Title)
+}

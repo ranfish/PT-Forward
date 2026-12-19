@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"regexp"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -23,8 +24,42 @@ import (
 	"gorm.io/gorm"
 )
 
-// §59.726: 自定义正则整链已删〔getOrCompileRegex 缓存+消费段——影响面≈0
-// +三环境零使用·发布标题走 v1.05 权威链〕。
+// §59.726→§59.752/V-1929-01: 自定义正则恢复消费〔原以「死配置零使用」
+// 删除——但功能有行为锚且「三环境零配置」≠「功能未生效」：存量启用
+// 订阅升级后标题清洗静默消失无迁移无提示。恢复消费段+缓存单点〕。
+// regexSubCache 编译缓存（LRU 上限 32——防恶意/大量 pattern 内存增长）。
+var (
+	regexSubCacheMu sync.RWMutex
+	regexSubCache   = map[string]*regexp.Regexp{}
+	regexSubKeys    []string
+)
+
+const regexSubCacheMax = 32
+
+func getOrCompileRegex(pattern string) (*regexp.Regexp, error) {
+	regexSubCacheMu.RLock()
+	re, ok := regexSubCache[pattern]
+	regexSubCacheMu.RUnlock()
+	if ok {
+		return re, nil
+	}
+	regexSubCacheMu.Lock()
+	defer regexSubCacheMu.Unlock()
+	if re, ok := regexSubCache[pattern]; ok {
+		return re, nil
+	}
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		return nil, err
+	}
+	if len(regexSubCache) >= regexSubCacheMax && len(regexSubKeys) > 0 {
+		delete(regexSubCache, regexSubKeys[0])
+		regexSubKeys = regexSubKeys[1:]
+	}
+	regexSubCache[pattern] = re
+	regexSubKeys = append(regexSubKeys, pattern)
+	return re, nil
+}
 
 // defaultCronSpec §59.712: cron 空/兜底默认——「*/5 * * * *」（每 5 分钟）。
 const defaultCronSpec = "*/5 * * * *"
@@ -1271,7 +1306,18 @@ func (e *Engine) fetchOnce(ctx context.Context, sub *model.RSSSubscription) {
 				}
 			}
 
-			// §59.726: 自定义正则标题替换段已删〔影响面≈0·零使用〕
+			// §59.752/V-1929-01: 自定义正则标题替换恢复（§59.726 误删——
+			// 存量启用订阅的标题清洗静默失效）。
+			if sub.UseCustomRegex && sub.RegexStr != "" {
+				if re, rErr := getOrCompileRegex(sub.RegexStr); rErr != nil {
+					e.logger.Warn("invalid custom regex",
+						zap.String("subscription", sub.Name),
+						zap.String("regex", sub.RegexStr),
+						zap.Error(rErr))
+				} else {
+					event.Title = re.ReplaceAllString(event.Title, sub.ReplaceStr)
+				}
+			}
 
 			seen := &model.RSSTorrentSeen{
 				SiteName:       event.SiteName,

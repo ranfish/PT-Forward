@@ -144,6 +144,11 @@ func (a *NexusPHPAdapter) detectDiscountHdwing(ctx context.Context, config *mode
 	}
 	body, _ := readBody(resp)
 	drainBody(resp)
+	// §59.752/V-1935-01: 详情页 404 → notFound（原 csrf miss 落
+	// configError——复检 404 终态化链对真实站点不生效）。
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, notFoundError("hdwing 详情页 404（种子已删）: " + torrentID)
+	}
 	csrfM := reHdwingCsrfMeta.FindStringSubmatch(string(body))
 	if csrfM == nil {
 		return nil, configError("未在详情页找到 csrf token")
@@ -221,6 +226,12 @@ func (a *NexusPHPAdapter) detectDiscountAPI(ctx context.Context, config *model.S
 	}
 	defer func() { drainBody(resp) }()
 
+	// §59.752/V-1935-01: 404 → notFound（原 404 HTML 被解析为
+	// DiscountNone+nil——复检 404 被当「免费已过期」）。
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, notFoundError("优惠API 404（种子已删）: " + torrentID)
+	}
+
 	body, err := readBody(resp)
 	if err != nil {
 		return nil, err
@@ -264,6 +275,12 @@ func (a *NexusPHPAdapter) detectDiscountPage(ctx context.Context, config *model.
 	}
 	defer func() { drainBody(resp) }()
 
+	// §59.752/V-1935-01: 404 → notFound（同 API 分支——原 404 HTML
+	// 被解析为 DiscountNone+nil）。
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, notFoundError("优惠详情页 404（种子已删）: " + torrentID)
+	}
+
 	body, err := readBody(resp)
 	if err != nil {
 		return nil, err
@@ -292,6 +309,12 @@ func (a *NexusPHPAdapter) DetectHR(ctx context.Context, config *model.SiteConfig
 		return nil, networkError("请求HR详情页失败", err)
 	}
 	defer func() { drainBody(resp) }()
+
+	// §59.752/V-1932-01: HR 入口 404 → notFound（原 404 HTML 解析为
+	// HasHR=false 假成功）。
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, notFoundError("HR详情页 404（种子已删）: " + torrentID)
+	}
 
 	body, err := readBody(resp)
 	if err != nil {

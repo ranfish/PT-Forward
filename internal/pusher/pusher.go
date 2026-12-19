@@ -236,12 +236,9 @@ func (p *Pusher) Push(ctx context.Context, req *PushRequest) *PushResult {
 			if err == nil && len(torrentData) > 0 {
 				break
 			}
-			// §59.730: 404 熔断（直链路）——notFound=同 tid 永久终局
-			// 〔用户机制：不在重发也是换 id〕——重试无意义直接失败。
-			if IsNotFoundDownloadErr(err) {
-				result.Error = fmt.Errorf("download torrent: %w", err)
-				return result
-			}
+			// §59.752/V-1933-01: 直链 404 不再直接终局——签名过期/清理的
+			// enclosure 404 模板路径仍可恢复（§59.727「直下失败走模板」
+			// 语义——仅模板路 404 才终局：种子真删的权威判定）。
 			// miss/失败走模板旧链（重试退避语义不变）
 			dlCtx2, dlCancel2 := context.WithTimeout(ctx, 30*time.Second)
 			torrentData, err = adapter.DownloadTorrent(dlCtx2, siteCfg, req.TorrentID)
@@ -249,7 +246,8 @@ func (p *Pusher) Push(ctx context.Context, req *PushRequest) *PushResult {
 			if err == nil && len(torrentData) > 0 {
 				break
 			}
-			// §59.730: 404 熔断（模板路）——同款直接终止不烧 2/5/10s 三轮。
+			// §59.730: 404 熔断（模板路——种子不存在权威判定）——同款
+			// 直接终止不烧 2/5/10s 三轮。
 			if IsNotFoundDownloadErr(err) {
 				result.Error = fmt.Errorf("download torrent: %w", err)
 				return result
@@ -414,8 +412,10 @@ func IsNotFoundDownloadErr(err error) bool {
 	if errors.As(err, &appErr) && appErr.Code == 31006 {
 		return true
 	}
-	msg := err.Error()
-	return strings.Contains(msg, "种子不存在") || strings.Contains(msg, "Not Found")
+	// §59.752/V-1933-02: 大小写不敏感（原 "Not Found" 对 404 not found/
+	// 404 NOT FOUND 常见小写/大写文本漏判——熔断失效继续三轮重试）。
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "种子不存在") || strings.Contains(msg, "not found")
 }
 
 func (p *Pusher) resolveSkipChecking(ctx context.Context, req *PushRequest, dlClient anchorQuerier) bool {
