@@ -132,8 +132,8 @@
                   :placeholder="t('settings.filterRules.inputNumeric')"
                 />
                 <a-select v-model:value="cond.sizeUnit" style="width: 80px">
-                  <a-select-option value="MB">MB</a-select-option>
-                  <a-select-option value="GB">GB</a-select-option>
+                  <!-- §59.753 方案1: 三档复用 sizeUnits composable（原二档硬编码） -->
+                  <a-select-option v-for="u in sizeUnits" :key="u.value" :value="u.value">{{ u.value }}</a-select-option>
                 </a-select>
               </div>
               <a-select
@@ -238,6 +238,7 @@ import { formatBytes } from '@/utils/format'
 import { filterRulesApi } from '@/api/filter-rules'
 import type { FilterRule, RuleCondition } from '@/api/types'
 import { usePagination } from '@/composables/usePagination'
+import { bytesToSizeInput, sizeInputToBytes, sizeUnits } from '@/composables/useUnitFactor'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
@@ -315,21 +316,24 @@ function removeCondition(idx: number) {
 }
 
 function conditionsToForm(conditions: RuleCondition[]) {
-  return (conditions || []).map((c) => ({
-    key: c.key || 'title',
-    compareType: c.compare_type || 'contain',
-    value: c.value || '',
-    numValue: c.key === 'size' ? (Number(c.value || 0) >= 1073741824 ? Number(c.value || 0) / 1073741824 : Number(c.value || 0) / 1048576) : 0,
-    sizeUnit: c.key === 'size' ? (Number(c.value || 0) >= 1073741824 || Number(c.value || 0) === 0 ? 'GB' : 'MB') : 'GB',
-  }))
+  // §59.753 方案1: 回显换 composable 单源〔bytesToSizeInput 智能三档——
+  // 原魔数二档 1048576/1073741824〕。
+  return (conditions || []).map((c) => {
+    const sizeIn = c.key === 'size' ? bytesToSizeInput(Number(c.value || 0)) : { value: 0, unit: 'GB' }
+    return {
+      key: c.key || 'title',
+      compareType: c.compare_type || 'contain',
+      value: c.value || '',
+      numValue: c.key === 'size' ? sizeIn.value : 0,
+      sizeUnit: sizeIn.unit,
+    }
+  })
 }
 
 function formToConditions() {
   return form.conditionList.map(c => {
-    let sizeVal = c.numValue || 0
-    if (c.key === 'size') {
-      sizeVal = c.sizeUnit === 'GB' ? sizeVal * 1073741824 : sizeVal * 1048576
-    }
+    // §59.753 方案1: 提交换 composable 单源〔sizeInputToBytes〕。
+    const sizeVal = c.key === 'size' ? sizeInputToBytes(c.numValue || 0, c.sizeUnit) : 0
     return {
       key: c.key,
       compare_type: c.compareType,

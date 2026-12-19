@@ -340,6 +340,7 @@ import type { DeleteRule } from '@/api/types'
 import DurationInput from '@/components/DurationInput.vue'
 import { durationStoreValue, durationDisplayValue, convertDuration, smartDurationUnit, isDurationUnit } from '@/utils/duration'
 import type { DurationUnit } from '@/utils/duration'
+import { sizeUnits, speedUnits, bytesToSpeedInput, speedInputToBytes } from '@/composables/useUnitFactor'
 
 const { t } = useI18n()
 const loading = ref(false)
@@ -571,16 +572,8 @@ function onDurationUnitChange(cond: ConditionItem, newUnit: DurationUnit) {
   cond.unit = newUnit
 }
 
-const sizeUnits = [
-  { value: 'MB', factor: 1024 * 1024 },
-  { value: 'GB', factor: 1024 * 1024 * 1024 },
-  { value: 'TB', factor: 1024 * 1024 * 1024 * 1024 },
-]
-const speedUnits = [
-  { value: 'KB/s', factor: 1024 },
-  { value: 'MB/s', factor: 1024 * 1024 },
-]
-// §59.753: 限速值单位索引（默认 1=MB/s——回显按字节智能切换）。
+// §59.753 方案1: sizeUnits/speedUnits 收编共享 composable〔useUnitFactor
+// 单源——原本地副本删〕。限速值单位索引（默认 1=MB/s——回显智能切换）。
 const limitSpeedUnitIdx = ref(1)
 
 function displayValueForField(field: string, storeVal: string, unitIdx: number): string {
@@ -934,16 +927,11 @@ function openModal(record?: DeleteRule) {
       enabled: record.enabled ?? true,
       delete_num: record.delete_num ?? 1,
       fit_time: record.fit_time ?? 0,
-      // §59.753: 回显按字节智能选单位（≥1MB 用 MB·否则 KB——精确显示
-      // 小限速值）+limitSpeedUnitIdx 同步。
+      // §59.753 方案1: 回显换 composable 单源〔bytesToSpeedInput 智能选档〕。
       limit_speed_mb: (() => {
-        const bytes = record.limit_speed_bytes ?? 0
-        if (bytes > 0 && bytes < 1024 * 1024) {
-          limitSpeedUnitIdx.value = 0
-          return Math.round(bytes / 1024 * 100) / 100
-        }
-        limitSpeedUnitIdx.value = 1
-        return Math.round(bytes / 1048576 * 100) / 100
+        const r = bytesToSpeedInput(record.limit_speed_bytes ?? 0)
+        limitSpeedUnitIdx.value = r.unitIdx
+        return r.value
       })(),
       reannounce_before: record.reannounce_before ?? true,
       reannounce_wait_ms: record.reannounce_wait_ms ?? 2000,
@@ -984,10 +972,8 @@ async function handleSubmit() {
     form.release_conditions = releaseConditionsToJSON()
     // §59.596: fit_time 显示值按单位换算落秒（0=立即语义 0×any=0 天然兼容）
     form.fit_time = durationStoreValue(fitTimeDisplay.value, fitTimeUnit.value, 1)
-    // §59.753: 限速值按所选单位换算落字节（复用 speedUnits factor——
-    // 原恒 ×1048576〔MB 假设〕）。
-    const speedFactor = speedUnits[limitSpeedUnitIdx.value]?.factor ?? 1024 * 1024
-    const payload = { ...form, limit_speed_bytes: Math.round((form.limit_speed_mb || 0) * speedFactor) }
+    // §59.753 方案1: 提交换 composable 单源〔speedInputToBytes〕。
+    const payload = { ...form, limit_speed_bytes: speedInputToBytes(form.limit_speed_mb || 0, limitSpeedUnitIdx.value) }
     // §59.631 刀3：新动作 ActionParams 组装
     const ap: Record<string, unknown> = {}
     switch (actionMode.value) {

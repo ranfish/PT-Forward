@@ -248,8 +248,8 @@
                     :placeholder="t('subscription.volumeSize')"
                   />
                   <a-select v-model:value="cond.sizeUnit" style="width: 80px">
-                    <a-select-option value="MB">MB</a-select-option>
-                    <a-select-option value="GB">GB</a-select-option>
+                    <!-- §59.753 方案1: 三档复用 sizeUnits composable（原二档硬编码） -->
+                    <a-select-option v-for="u in sizeUnits" :key="u.value" :value="u.value">{{ u.value }}</a-select-option>
                   </a-select>
                 </div>
                 <!-- §59.718: free 值下拉形态删〔key 选项已移除——旧数据经 migration208 清空〕 -->
@@ -283,6 +283,7 @@ import { message, Modal } from 'ant-design-vue'
 import { useI18n } from 'vue-i18n'
 import { subscriptionsApi } from '@/api/subscriptions'
 import { settingsApi } from '@/api/settings'
+import { bytesToSizeInput, sizeInputToBytes, sizeUnits } from '@/composables/useUnitFactor'
 import DurationInput from '@/components/DurationInput.vue'
 import { durationStoreValue, durationDisplayValue, smartDurationUnit } from '@/utils/duration'
 import type { DurationUnit } from '@/utils/duration'
@@ -496,13 +497,17 @@ async function fetchSubscription() {
     }
     const conds = subscription.value.conditions || []
     if (Array.isArray(conds) && conds.length) {
-      ruleConditions.value = conds.map((c: RuleCondition) => ({
-        key: String(c.key || 'title'),
-        compareType: String(c.compare_type || 'contain'),
-        value: String(c.value || ''),
-        numValue: c.key === 'size' ? (Number(c.value || 0) >= 1073741824 ? Number(c.value || 0) / 1073741824 : Number(c.value || 0) / 1048576) : 0,
-        sizeUnit: c.key === 'size' ? (Number(c.value || 0) >= 1073741824 || Number(c.value || 0) === 0 ? 'GB' : 'MB') : 'GB',
-      }))
+      // §59.753 方案1: 回显换 composable 单源〔bytesToSizeInput 智能三档〕。
+      ruleConditions.value = conds.map((c: RuleCondition) => {
+        const sizeIn = c.key === 'size' ? bytesToSizeInput(Number(c.value || 0)) : { value: 0, unit: 'GB' }
+        return {
+          key: String(c.key || 'title'),
+          compareType: String(c.compare_type || 'contain'),
+          value: String(c.value || ''),
+          numValue: c.key === 'size' ? sizeIn.value : 0,
+          sizeUnit: sizeIn.unit,
+        }
+      })
     }
   } catch (e: unknown) {
     message.error((e as Error).message)
@@ -665,10 +670,8 @@ async function saveRules() {
   rulesSaving.value = true
   try {
     const conditions = ruleConditions.value.map(c => {
-      let sizeVal = c.numValue || 0
-      if (c.key === 'size') {
-        sizeVal = c.sizeUnit === 'GB' ? sizeVal * 1073741824 : sizeVal * 1048576
-      }
+      // §59.753 方案1: 提交换 composable 单源〔sizeInputToBytes〕。
+      const sizeVal = c.key === 'size' ? sizeInputToBytes(c.numValue || 0, c.sizeUnit) : 0
       return {
         key: c.key,
         compare_type: c.compareType,

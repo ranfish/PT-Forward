@@ -155,7 +155,7 @@ import {
   ClockCircleOutlined,
   PieChartOutlined,
 } from '@ant-design/icons-vue'
-import { formatBytes } from '@/utils/format'
+import { formatBytes, formatSpeed } from '@/utils/format'
 import { seedingApi, seedingStatsApi } from '@/api/seeding'
 import { useEnumLabels } from '@/utils/enumLabels'
 import { useTorrentColumns } from '@/composables/useTorrentColumns'
@@ -277,14 +277,8 @@ let siteChart: echarts.ECharts | null = null
 let todayPieChart: echarts.ECharts | null = null
 let historyPieChart: echarts.ECharts | null = null
 
-function formatSpeed(bytesPerSec: number) {
-  if (!bytesPerSec) return '0 B/s'
-  const units = ['B/s', 'KB/s', 'MB/s', 'GB/s']
-  let i = 0
-  let val = bytesPerSec
-  while (val >= 1024 && i < units.length - 1) { val /= 1024; i++ }
-  return `${val.toFixed(1)} ${units[i]}`
-}
+// §59.753/§59.43 铁律: 私有 formatSpeed 副本删——改系统单源
+// （utils/format formatSpeed 行为完全同款——逐字节一致）。
 
 async function fetchSpeedTrend() {
   if (!configs.value?.length) return
