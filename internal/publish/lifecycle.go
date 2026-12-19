@@ -168,15 +168,11 @@ func (m *LifecycleManager) getEffectiveConfig(ctx context.Context, subscriptionI
 		return
 	}
 
-	if sub.LifecyclePauseSeeders > 0 {
-		pause = sub.LifecyclePauseSeeders
-	}
-	if sub.LifecycleDeleteSeeders > 0 {
-		delete = sub.LifecycleDeleteSeeders
-	}
-	if sub.LifecycleDeleteSeedHours > 0 {
-		hours = sub.LifecycleDeleteSeedHours
-	}
+	// §59.752/V-1917-01: 订阅级三字段断链——UI/API 已删〔json:"-"〕
+	// 后存量非零值仍是不可见/不可关闭的暂停删除开关（每 30 分钟
+	// lifecycle 调度消费）——真正断链：订阅级覆盖分支退役，仅用全局
+	// 阈值（三环境实测零·migration 零值化已由 §59.714 语义门覆盖）。
+	_ = sub
 	return
 }
 

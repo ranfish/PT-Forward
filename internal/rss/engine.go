@@ -417,8 +417,11 @@ func (e *Engine) retryBlocked(ctx context.Context, sub *model.RSSSubscription, e
 			IsFree:             true,
 			FreeEndAt:          ev.FreeEndAt,
 			SubscriptionID:     subID,
-			AutoTransfer:       sub.AutoTransfer,
-			TransferClientUIDs: sub.TransferClientUIDs,
+			// §59.752/V-1918-01: AutoTransfer/TransferClientUIDs 断链
+			// （UI/API 已删 json:"-"——存量非零值不可见/不可关闭的
+			// 自动转移开关——置零值断链+migration 212 清零存量）。
+			AutoTransfer:       false,
+			TransferClientUIDs: nil,
 			PushedAt:           time.Now(),
 			Seeders:            ev.Seeders,
 			Leechers:           ev.Leechers,
@@ -1363,8 +1366,9 @@ func (e *Engine) fetchOnce(ctx context.Context, sub *model.RSSSubscription) {
 						IsFree:             isFree,
 						FreeEndAt:          ev.FreeEndAt,
 						SubscriptionID:     uintToString(sub.ID),
-						AutoTransfer:       sub.AutoTransfer,
-						TransferClientUIDs: sub.TransferClientUIDs,
+						// §59.752/V-1918-01: 断链同 :420。
+						AutoTransfer:       false,
+						TransferClientUIDs: nil,
 						PushedAt:           time.Now(),
 						DownloadURL:        ev.DownloadURL,
 						Seeders:            ev.Seeders,

@@ -347,14 +347,16 @@ func gpwScreenshotGate(shots []string) (bool, string) {
 			}
 		}
 		if !ok {
-			return true, "海豹站规 2.2.1 图床白名单：" + host + " 不在白名单内（八域+pixhost 全系）——请更换图床配置后重截"
+			return true, "海豹站规 2.2.1 图床白名单：" + host + " 不在白名单内（11 个允许域）——请更换图床配置后重截"
 		}
 		// 后缀判（剥 query/fragment）
 		path := u.Path
 		if i := strings.IndexAny(path, "?#"); i >= 0 {
 			path = path[:i]
 		}
-		if !strings.EqualFold(strings.ToLower(path[len(path)-4:]), ".png") {
+		// §59.752/V-1908-01: 路径长度守卫（原 <4 越界 panic——宿主根
+		// URL 如 https://pixhost.to/ 通过 host 检查后直达越界行）。
+		if len(path) < 4 || !strings.EqualFold(strings.ToLower(path[len(path)-4:]), ".png") {
 			return true, "海豹站规 2.2.1 要求 PNG 截图（" + path + " 为非 png）——设置→截图格式切 png→Tab3 重截→重发（重截后缓存自动写穿覆盖）"
 		}
 	}

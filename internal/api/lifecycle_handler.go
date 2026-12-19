@@ -94,8 +94,9 @@ func (h *LifecycleHandler) handleGetConfig(w http.ResponseWriter, r *http.Reques
 }
 
 func (h *LifecycleHandler) handleUpdateConfig(w http.ResponseWriter, r *http.Request) {
-	// §59.666 审计71 V-02/V-03/V-04: 阈值模型统一（int·0=不启用——与
-	// 订阅级 LifecyclePauseSeeders 同模型）+边界校验+错误回传+审计。
+	// §59.666 审计71 V-02/V-03/V-04: 阈值模型统一（int·0=不启用）+边界
+	// 校验+错误回传+审计。§59.752/V-1917-02: 订阅级三字段已弃用断链
+	// 〔json:"-"·getEffectiveConfig 仅全局阈值〕——注释同步。
 	var req struct {
 		PauseSeeders    *int `json:"pauseSeeders"`
 		DeleteSeeders   *int `json:"deleteSeeders"`

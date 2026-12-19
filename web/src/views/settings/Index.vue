@@ -336,7 +336,9 @@ async function fetchSettings() {
       cleanupNotificationDays: parseInt(data.data_cleanup_notification_days) || 30,
       cleanupPublishTaskDays: parseInt(data.data_cleanup_publish_task_days) || 30,
       cleanupReseedMatchDays: parseInt(data.data_cleanup_reseed_match_days) || 30,
-      rssCleanupDays: parseInt(data.rss_cleanup_days ?? '7') || 0,
+      // §59.752/V-1916-02: 非法值回落 7（原 ||0——NaN 显示 0 与后端
+      // readCleanupDays 回落 7 不一致，用户一保存把 0 写回真变不清理）。
+      rssCleanupDays: Number.isNaN(parseInt(data.rss_cleanup_days ?? '7')) ? 7 : (parseInt(data.rss_cleanup_days ?? '7') || 0),
       cleanupPtgenCacheDays: parseInt(data.data_cleanup_ptgen_cache_days) || 90,
       cleanupSeedingArchiveDays: parseInt(data.data_cleanup_seeding_archive_days) || 90,
       cleanupAuditLogDays: parseInt(data.data_cleanup_audit_log_days) || 90,

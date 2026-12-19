@@ -187,6 +187,8 @@ func TestLifecycleManager_HRReleased(t *testing.T) {
 }
 
 func TestLifecycleManager_SubscriptionOverride(t *testing.T) {
+	// §59.752/V-1917-01: 断链锚——订阅级 LifecyclePauseSeeders 非零
+	// 不再覆盖全局阈值（原 override 生效=不可见/不可关闭的暂停开关）。
 	db := setupLifecycleDB(t)
 	sub := &model.RSSSubscription{
 		Name:                  "test-sub",
@@ -194,7 +196,7 @@ func TestLifecycleManager_SubscriptionOverride(t *testing.T) {
 		SiteName:              "testsite",
 		ClientUID:             2,
 		URLs:                  []string{"http://example.com/rss"},
-		LifecyclePauseSeeders: 20,
+		LifecyclePauseSeeders: 20, // 存量非零——断链后不应生效
 	}
 	if err := db.Create(sub).Error; err != nil {
 		t.Fatalf("create sub: %v", err)
@@ -208,14 +210,14 @@ func TestLifecycleManager_SubscriptionOverride(t *testing.T) {
 	createTestMember(t, db, group.ID, "target", 25, model.MemberStatusSeedingConfirmed, false)
 
 	m := NewLifecycleManager(db, zap.NewNop())
-	m.SetDefaults(50, 100, 168)
+	m.SetDefaults(50, 100, 168) // 全局 pause=50：seeders=25 不触发
 
 	result, err := m.CheckOnce(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.PausedMembers != 1 {
-		t.Errorf("subscription override (pause=20) should trigger pause at seeders=25, got paused=%d", result.PausedMembers)
+	if result.PausedMembers != 0 {
+		t.Errorf("§59.752 断链后订阅级 override 不再生效（seeders=25<全局50 不应暂停）, got paused=%d", result.PausedMembers)
 	}
 }
 

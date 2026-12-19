@@ -416,6 +416,9 @@ async function toggleBuiltInFree(checked: boolean | string | number) {
   try {
     await subscriptionsApi.update(id, { scrapeFree: !!checked })
     subscription.value.scrapeFree = !!checked
+    // §59.752/V-1921-01: 双入口状态同步——配置 tab 的 configForm.scrapeFree
+    // 同步更新（原只更新 subscription——配置 tab 显示旧值且保存覆盖回旧值）。
+    configForm.scrapeFree = !!checked
     message.success(t('common.success'))
   } catch (e: unknown) {
     message.error((e as Error).message)
@@ -509,11 +512,14 @@ async function fetchSubscription() {
 }
 
 async function saveConfig() {
-  // §59.713: G>C 动态提示〔读全局清理键——超配提示实际生效值〕
+  // §59.713/§59.752 V-1916-01: G>C 动态提示〔读全局清理键——超配提示实际
+  // 生效值〕。层级修正：settingsApi.get 返回 {data:{data:{items:{key:value}}}}
+  // 〔原 data.data.rss_cleanup_days 恒 undefined 回落 7——动态提示退化静态〕。
   if ((configForm.publishedWithinDays ?? 0) > 0) {
     try {
       const resp = await settingsApi.get('rss_cleanup_days')
-      const cleanupDays = parseInt(resp.data?.data?.rss_cleanup_days ?? '7')
+      const items = (resp.data?.data?.items as unknown as Record<string, string>) || {}
+      const cleanupDays = parseInt(items['rss_cleanup_days'] ?? '7')
       if (!Number.isNaN(cleanupDays) && cleanupDays > 0 && (configForm.publishedWithinDays ?? 0) > cleanupDays) {
         message.warning(t('subscription.gateExceedsCleanup', { days: cleanupDays }))
       }

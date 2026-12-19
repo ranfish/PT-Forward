@@ -439,16 +439,10 @@ func (e *Engine) buildPushRequest(ctx context.Context, clientUID uint, event *pu
 				}
 				req.Tags = tagsStr
 			}
-			req.AddPaused = sub.AddPaused
-			// 智能默认（§55.18）：配了 SavePath 强制 AutoTMM=false（保证 savepath 生效，
-			// 避免 qB 全局 TMM=true 覆盖 savepath）；没配 SavePath 保持用户配置（默认 false）。
-			if sub.SavePath != "" {
-				req.AutoTMM = false
-			} else {
-				req.AutoTMM = sub.AutoTMM
-			}
-			req.UploadLimitKB = sub.UploadLimitKB
-			req.DownloadLimitKB = sub.DownloadLimitKB
+			// §59.752/V-1919-01: 四字段断链（AddPaused/AutoTMM/
+			// UploadLimitKB/DownloadLimitKB——UI/API 已删 json:"-"·
+			// 存量非零值不可见/不可清理的隐藏行为。置零值断链+
+			// migration 212 清零存量。推种行为回归下载器侧/下载规则决定）。
 		}
 	}
 
