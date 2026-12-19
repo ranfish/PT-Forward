@@ -90,8 +90,10 @@ func TestMigration208RSSFreeUnification(t *testing.T) {
 	if got2.ScrapeFree {
 		t.Errorf("② free=false 弃——ScrapeFree 保持 false")
 	}
-	if len(got2.Conditions) != 0 {
-		t.Errorf("② 条件应清空: %+v", got2.Conditions)
+	// §59.755/V-1965-04: free=false 条件保留（legacy 仅收费语义——
+	// 原断言「条件应清空」对应旧的静默丢弃·现为显式保留）。
+	if len(got2.Conditions) != 1 || got2.Conditions[0].Key != "free" || got2.Conditions[0].Value != "false" {
+		t.Errorf("② free=false 条件应保留: %+v", got2.Conditions)
 	}
 
 	got3 := load(sub3.ID)
