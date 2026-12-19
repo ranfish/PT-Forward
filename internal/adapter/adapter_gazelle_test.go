@@ -336,6 +336,11 @@ func TestGazelle_UploadTorrent_Fail(t *testing.T) {
 	if !errors.As(err, &appErr) || appErr.Code != 15001 {
 		t.Fatalf("expected AppError 15001, got %v", err)
 	}
+	// §59.752/V-1905-02: 失败锚验站方文案（原只验码——body 双读致
+	// 文案恒空被掩盖：修复后 Message 应含 fixture 的 Invalid param）。
+	if !strings.Contains(appErr.Message, "Invalid param") {
+		t.Errorf("站方失败文案应透出（V-1905 双读根修锚）: %q", appErr.Message)
+	}
 	if result != nil {
 		t.Error("expected nil result")
 	}

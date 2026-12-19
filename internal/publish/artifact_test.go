@@ -316,11 +316,14 @@ func TestQuantizePNG(t *testing.T) {
 	if len(data) > 26 && data[25] != 3 {
 		t.Errorf("§59.700: 量化产物应为调色板色型 3·got %d", data[25])
 	}
-	// §59.702: 提亮链锚——quantizePNG 的 vf/lavfi 链含 lutrgb
-	// （源码级断言——运行级由上 ffmpeg 真跑覆盖）
+	// §59.702/§59.752 V-1897-01: 提亮链锚——按实际滤镜链三段断言（原
+	// 断言引用不存在子串 `lutrgb=r=val*1.1,palettegen`——源码是
+	// r:g:b 全形态——假锚永远 Error）。
 	srcData := readSource(t)
-	if !strings.Contains(srcData, "lutrgb=r=val*1.1,palettegen") || !strings.Contains(srcData, "lutrgb=r=val*1.1,paletteuse") {
-		t.Error("§59.702: quantizePNG 滤镜链缺 lutrgb 提亮前置——提亮回归")
+	for _, seg := range []string{"r=val*1.1", ":g=val*1.1", ":b=val*1.1", "palettegen", "paletteuse"} {
+		if !strings.Contains(srcData, seg) {
+			t.Errorf("§59.702: quantizePNG 滤镜链缺 %q——提亮回归", seg)
+		}
 	}
 	// jpeg 链零变化锚：shotUploadData 对非 png 直读
 	jpg := filepath.Join(dir, "shot_test.jpg")

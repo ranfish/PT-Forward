@@ -629,7 +629,11 @@ func (a *GazelleAdapter) UploadTorrent(ctx context.Context, config *model.SiteCo
 	// §59.706: fill 数据注入 ExtraFields〔建组八字段+artists 数据源——
 	// fill 优先·PTGen 兜底〕——组已存在〔groupID 在场〕时跳过〔挂组无
 	// 建组投递〕。
-	if groupID == "" && groupFill.Title != "" {
+	// §59.752/V-1906-02: 注入条件与数据源能力对齐——fill 有效性是
+	// Title|Poster（上游 :1083〕，原条件只看 Title——「Poster 有值
+	// Title 空」的合法 fill 被整体跳过（海报回落 PTGen）。逐字段注入
+	// 本就带非空判断——条件放宽三段。
+	if groupID == "" && (groupFill.Title != "" || groupFill.Poster != "" || groupFill.ArtistsFill != "") {
 		if req.ExtraFields == nil {
 			req.ExtraFields = map[string]string{}
 		}
@@ -879,11 +883,14 @@ func (a *GazelleAdapter) UploadTorrent(ctx context.Context, config *model.SiteCo
 		}, nil
 	}
 	// ② 注意页形态〔公开种——页内「重新下载种子」链接直取 tid〕
-	body2, err := readBody(resp)
+	// §59.752/V-1905/06/09: 单次读取——body2 先读+body 二次读恒空
+	//（readBody 无缓存——io.ReadAll 消费后第二读 0 字节）——失败页
+	// 站方文案必然丢失（三版本同缺陷链根修：读一次全分支复用）。
+	body, err := readBody(resp)
 	if err != nil {
 		return nil, err
 	}
-	page := string(body2)
+	page := string(body)
 	if strings.Contains(page, "种子已经上传成功") {
 		// 注意页链接形态 torrents.php?id=X&torrentid=Y〔&amp; 转义〕——宽匹配
 		if m := regexp.MustCompile(`torrentid=(\d+)`).FindStringSubmatch(page); m != nil {
@@ -896,11 +903,6 @@ func (a *GazelleAdapter) UploadTorrent(ctx context.Context, config *model.SiteCo
 			}, nil
 		}
 		return nil, parseError("Web 发布成功〔注意页〕但 tid 提取失败——请到站点确认", nil)
-	}
-
-	body, err := readBody(resp)
-	if err != nil {
-		return nil, err
 	}
 
 	// 〔Web 通道〕失败两形态（§59.70X 探路实测）：

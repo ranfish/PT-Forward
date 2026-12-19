@@ -363,8 +363,8 @@ func (g *PublishArtifactGenerator) quantizePNG(ctx context.Context, shotPath str
 	defer func() { _ = os.Remove(palPath) }() //nolint:gosec // 截图临时目录内部路径
 	// §59.702: 提亮 10% 前置（用户画质定案——HDR tonemap 后观感偏暗·lutrgb
 	// 非 GPL）。val*1.1 乘法形式（无逗号/冒号——ffmpeg filter chain 语法
-	// 兼容·语义≈eq additive 10%——乘法低值少提/高值多提·HDR 暗部场景
-	// 观感差异微）。
+	// 兼容。§59.752/V-1897-03: 乘法非加法——低值少提/高值多提〔1.1x
+	// 比例缩放〕·HDR 暗部场景观感差异微——与 additive 10% 语义不同）。
 	cmd1 := exec.CommandContext(ctx, "ffmpeg", "-hide_banner", "-loglevel", "error",
 		"-y", "-i", shotPath, "-vf", "lutrgb=r=val*1.1:g=val*1.1:b=val*1.1,palettegen=max_colors=172", palPath) //nolint:gosec // 截图临时目录内部路径
 	if out, err := cmd1.CombinedOutput(); err != nil {
