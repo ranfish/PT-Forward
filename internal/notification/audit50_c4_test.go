@@ -24,12 +24,12 @@ func TestAudit50_C4_EventTable(t *testing.T) {
 	}
 	// 四大类抽样+字段完整性
 	samples := map[string]EventDef{
-		"seeding.push_failed":            {Level: "Error", DefaultMode: "realtime"},
-		"seeding.torrent.added":          {Level: "Success", DefaultMode: "batch"},
-		"publish.completed":              {Level: "Success", DefaultMode: "digest"},
-		"reseed.injected":                {Level: "Success", DefaultMode: "batch"},
-		"system.site.frozen":             {Level: "Error", DefaultMode: "realtime"},
-		"system.transfer.success":        {Level: "Info", DefaultMode: "batch"},
+		"seeding.push_failed":     {Level: "Error", DefaultMode: "realtime"},
+		"seeding.torrent.added":   {Level: "Success", DefaultMode: "batch"},
+		"publish.completed":       {Level: "Success", DefaultMode: "digest"},
+		"reseed.injected":         {Level: "Success", DefaultMode: "batch"},
+		"system.site.frozen":      {Level: "Error", DefaultMode: "realtime"},
+		"system.transfer.success": {Level: "Info", DefaultMode: "batch"},
 	}
 	for name, want := range samples {
 		def, ok := LookupEventDef(name)

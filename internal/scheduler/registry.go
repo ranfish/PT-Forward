@@ -50,13 +50,13 @@ func (e *TaskEntry) snapshot() TaskEntry {
 }
 
 type Registry struct {
-	mu      sync.RWMutex
-	tasks   map[string]*TaskEntry
-	logger  *zap.Logger
-	cron    *cron.Cron
-	ids     map[string]cron.EntryID
-	ctx     context.Context
-	cancel  context.CancelFunc
+	mu     sync.RWMutex
+	tasks  map[string]*TaskEntry
+	logger *zap.Logger
+	cron   *cron.Cron
+	ids    map[string]cron.EntryID
+	ctx    context.Context
+	cancel context.CancelFunc
 	// drainTimeout §59.658 审计66 V-02: Stop 排空超时（默认 30s·
 	// 同包测试可缩短以覆盖超时分支）
 	drainTimeout time.Duration

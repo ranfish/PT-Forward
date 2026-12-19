@@ -15,17 +15,18 @@ import (
 // $Resolutions——值=表单直投字符串非数字 ID）。
 //
 // 值集设计要点（六轮回归定案）：
-//   · source/medium 域均挂 medium.* canonical 键（§59.664 source 域键
-//     复用 medium 词条先例——家园同款；medium 域语义=GPW processing 处理维）
-//   · "---" 项（F6）：WEB/HDTV 投 "---"（GPW $Processings 合法值+表单
-//     默认对齐——inject 注释原设计「webdl→WEB+processing=---」）
-//   · DIY 双项（F7 用户模型定案：DIY=修改过的原盘·独立处理维值）：
-//     label "DIY"（BD 族）+ "UHD DIY"（UHD 族）——触发链零新代码：
-//     mediumStdKeyOf 包含匹配（"Blu-ray DIY"→最长键 medium.bluray）+
-//     diyMediumOption 通用联动（§59.407——RawTitle DIY 词形+label 含
-//     DIY 项自动分发）
-//   · codec 值大小写站方精确形态（XviD/DivX·第二轮 P2 修正）
-//   · resolution 冷门键（r1440p/r4320p/r8640p/sd 等）挂 Other 兜底
+//
+//	· source/medium 域均挂 medium.* canonical 键（§59.664 source 域键
+//	  复用 medium 词条先例——家园同款；medium 域语义=GPW processing 处理维）
+//	· "---" 项（F6）：WEB/HDTV 投 "---"（GPW $Processings 合法值+表单
+//	  默认对齐——inject 注释原设计「webdl→WEB+processing=---」）
+//	· DIY 双项（F7 用户模型定案：DIY=修改过的原盘·独立处理维值）：
+//	  label "DIY"（BD 族）+ "UHD DIY"（UHD 族）——触发链零新代码：
+//	  mediumStdKeyOf 包含匹配（"Blu-ray DIY"→最长键 medium.bluray）+
+//	  diyMediumOption 通用联动（§59.407——RawTitle DIY 词形+label 含
+//	  DIY 项自动分发）
+//	· codec 值大小写站方精确形态（XviD/DivX·第二轮 P2 修正）
+//	· resolution 冷门键（r1440p/r4320p/r8640p/sd 等）挂 Other 兜底
 //
 // 外科式 patch（非全量覆写——保用户自定义其余配置）；幂等（已配置
 // 键跳过——migration202 同款约定）。空态三问：海豹站不存在（其它环境）
@@ -53,13 +54,14 @@ func init() {
 
 // patchGazelleFormFields 补 8 个逻辑域→表单字段名映射。
 // 键设计（六轮回归定案）：
-//   · "medium"→"processing"：executor jobs 段（FieldDomainMedium 域映射
-//     ——medium 域 value_mappings 反查）的写入目标
-//   · "processing"→"processing"：gpw_inject 直读（原盘 override 段
-//     cfg.FormFields["processing"]）——双键各服务一段，缺一断一链
-//   · "techinfo"→"mediainfo"：配了即让 assembleDescription 不把 MI 写
-//     入描述（防双份——MI 走 mediainfo[] 专有字段，adapter 用
-//     req.MediaInfo 直写不读此键——值仅需非空）
+//
+//	· "medium"→"processing"：executor jobs 段（FieldDomainMedium 域映射
+//	  ——medium 域 value_mappings 反查）的写入目标
+//	· "processing"→"processing"：gpw_inject 直读（原盘 override 段
+//	  cfg.FormFields["processing"]）——双键各服务一段，缺一断一链
+//	· "techinfo"→"mediainfo"：配了即让 assembleDescription 不把 MI 写
+//	  入描述（防双份——MI 走 mediainfo[] 专有字段，adapter 用
+//	  req.MediaInfo 直写不读此键——值仅需非空）
 func patchGazelleFormFields(cfg map[string]any) {
 	ff, _ := cfg["form_fields"].(map[string]any)
 	if ff == nil {
@@ -67,14 +69,14 @@ func patchGazelleFormFields(cfg map[string]any) {
 		cfg["form_fields"] = ff
 	}
 	fields := map[string]string{
-		"description":      "release_desc", // 种子层描述（组描述走 inject gpw_desc）
-		"techinfo":         "mediainfo",    // MI 专有字段标记（防描述双份）
-		"source":           "source",       // 片源（GPW Sources 值集）
-		"medium":           "processing",   // executor 域映射目标
-		"processing":       "processing",   // inject 原盘 override 直读
+		"description":      "release_desc",     // 种子层描述（组描述走 inject gpw_desc）
+		"techinfo":         "mediainfo",        // MI 专有字段标记（防描述双份）
+		"source":           "source",           // 片源（GPW Sources 值集）
+		"medium":           "processing",       // executor 域映射目标
+		"processing":       "processing",       // inject 原盘 override 直读
 		"processing_other": "processing_other", // 碟规格（BD25/50/66/100）
-		"codec":            "codec",        // 编码（GPW Codecs 值集）
-		"standard":         "resolution",   // 分辨率（GPW Resolutions 值集）
+		"codec":            "codec",            // 编码（GPW Codecs 值集）
+		"standard":         "resolution",       // 分辨率（GPW Resolutions 值集）
 	}
 	for k, v := range fields {
 		// §59.704 刀B 后续（migration206 同案加固）：空串键=历史残留噪声

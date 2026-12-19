@@ -15,8 +15,9 @@ import (
 
 // §59.656 刀3 锚：recordExecution 节流行为。
 // 覆盖：①同日同键→repeat_count+1〔不 INSERT 新行〕
-//       ②不同日→INSERT 新行 ③不同键→INSERT 新行
-//       ④插入的行 repeat_count=1
+//
+//	②不同日→INSERT 新行 ③不同键→INSERT 新行
+//	④插入的行 repeat_count=1
 func TestRecordExecutionThrottle(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open(t.TempDir()+"/throttle.db"), &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Silent),

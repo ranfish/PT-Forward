@@ -70,32 +70,32 @@ type TorrentInfo struct {
 	IsFinished bool   `json:"is_finished"`
 	// §59.635: qb content_path（实际文件位置——移动期间=缓存路径·
 	// 移动完成=save+name。空=tr/旧版（客户端不提供）——qb IsStorageMoving 主门判据）
-	ContentPath   string    `json:"content_path"`
-	IsPaused      bool      `json:"is_paused"`
-	Removed       bool      `json:"removed"`
-	State         string    `json:"state"`
-	Error         string    `json:"error"`
-	TrackerMsg    string    `json:"tracker_msg"`
-	NumComplete   int       `json:"num_complete"`
-	NumIncomplete int       `json:"num_incomplete"`
-	Ratio         float64   `json:"ratio"`
-	SavePath      string    `json:"save_path"`
-	Comment       string    `json:"comment,omitempty"` // §59.61: 种子 comment（TR/qb 同步，簇直达判据凭证）
-	Tags          []string  `json:"tags"`
-	TotalSize     int64     `json:"total_size"`
-	Category      string    `json:"category"`
-	Progress      float64   `json:"progress"`
-	Uploaded      int64     `json:"uploaded"`
-	Downloaded    int64     `json:"downloaded"`
-	UploadSpeed   int64     `json:"upload_speed"`
-	DownloadSpeed int64     `json:"download_speed"`
+	ContentPath   string   `json:"content_path"`
+	IsPaused      bool     `json:"is_paused"`
+	Removed       bool     `json:"removed"`
+	State         string   `json:"state"`
+	Error         string   `json:"error"`
+	TrackerMsg    string   `json:"tracker_msg"`
+	NumComplete   int      `json:"num_complete"`
+	NumIncomplete int      `json:"num_incomplete"`
+	Ratio         float64  `json:"ratio"`
+	SavePath      string   `json:"save_path"`
+	Comment       string   `json:"comment,omitempty"` // §59.61: 种子 comment（TR/qb 同步，簇直达判据凭证）
+	Tags          []string `json:"tags"`
+	TotalSize     int64    `json:"total_size"`
+	Category      string   `json:"category"`
+	Progress      float64  `json:"progress"`
+	Uploaded      int64    `json:"uploaded"`
+	Downloaded    int64    `json:"downloaded"`
+	UploadSpeed   int64    `json:"upload_speed"`
+	DownloadSpeed int64    `json:"download_speed"`
 	// UploadLimit §59.670 刀1: 种子当前上传限速实态（0=未限·>0=bytes/s——
 	// qB up_limit 原生 bytes/s·tr uploadLimited+uploadLimit(KB/s)×1024 归一）。
 	// 实态门判据：限/解双向指令的「现状」唯一权威源（下载器持有·我方零簿记）。
 	UploadLimit int64     `json:"upload_limit"`
 	SeedTime    int64     `json:"seed_time"`
-	AddedAt       time.Time `json:"added_at"`
-	TrackerURL    string    `json:"tracker_url"`
+	AddedAt     time.Time `json:"added_at"`
+	TrackerURL  string    `json:"tracker_url"`
 	// v0.0.265: 所有 tracker URL（用于多站点匹配，transmission 填全量，qbittorrent 仅主 tracker）
 	TrackerURLs []string `json:"tracker_urls"`
 	// §59.710: tracker 总数（qB info 响应 trackers_count；TR trackerStats
@@ -161,11 +161,11 @@ type SharedPathMapping struct {
 // 的态——做种/暂停做种均含〔暂停≠文件损坏〕；排除 checkingUP〔校验中
 // 结果未知〕/error/missingFiles/moving〔§59.635 竞态〕/全下载态）。
 var seedReadyStates = map[string]bool{
-	"uploading":  true, // 做种
-	"stalledUP":  true, // 做种停滞（无 peer·资源完整）
-	"forcedUP":   true, // 强制做种
-	"pausedUP":   true, // 暂停做种（qB 4.x 枚举·资源完整）
-	"stoppedUP":  true, // §59.723: 停止做种（qB 5.x 枚举——pausedUP 更名·资源完整）
+	"uploading": true, // 做种
+	"stalledUP": true, // 做种停滞（无 peer·资源完整）
+	"forcedUP":  true, // 强制做种
+	"pausedUP":  true, // 暂停做种（qB 4.x 枚举·资源完整）
+	"stoppedUP": true, // §59.723: 停止做种（qB 5.x 枚举——pausedUP 更名·资源完整）
 }
 
 // SeedReadyState §59.650: 锚定种状态判定（pusher/reseed 双消费——

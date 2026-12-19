@@ -57,22 +57,22 @@ type sunnyptEnvelope struct {
 
 // sunnyptItem /torrents 列表条目（实测 id=453 全字段）。
 type sunnyptItem struct {
-	ID          int64             `json:"id"`
-	Title       string            `json:"title"`
-	Subtitle    string            `json:"subtitle"`
-	MediaType   string            `json:"media_type"`
-	Category    sunnyptCategoryRf `json:"category"`
-	Size        int64             `json:"size"`
-	CreatedAt   string            `json:"created_at"`
-	Seeders     int               `json:"seeders"`
-	Leechers    int               `json:"leechers"`
-	Completed   int               `json:"completed"`
-	IMDbID      string            `json:"imdb_id"`
-	TMDbID      int64             `json:"tmdb_id"`
-	Tags        []string          `json:"tags"`
-	HitAndRun   bool              `json:"hit_and_run"`
-	Promotion   sunnyptPromotion  `json:"promotion"`
-	DetailsURL  string            `json:"details_url"`
+	ID         int64             `json:"id"`
+	Title      string            `json:"title"`
+	Subtitle   string            `json:"subtitle"`
+	MediaType  string            `json:"media_type"`
+	Category   sunnyptCategoryRf `json:"category"`
+	Size       int64             `json:"size"`
+	CreatedAt  string            `json:"created_at"`
+	Seeders    int               `json:"seeders"`
+	Leechers   int               `json:"leechers"`
+	Completed  int               `json:"completed"`
+	IMDbID     string            `json:"imdb_id"`
+	TMDbID     int64             `json:"tmdb_id"`
+	Tags       []string          `json:"tags"`
+	HitAndRun  bool              `json:"hit_and_run"`
+	Promotion  sunnyptPromotion  `json:"promotion"`
+	DetailsURL string            `json:"details_url"`
 }
 
 type sunnyptCategoryRf struct {
@@ -95,16 +95,16 @@ type sunnyptTorrentsResp struct {
 
 // sunnyptProfile /profile 响应（实测）。
 type sunnyptProfile struct {
-	ID          int64   `json:"id"`
-	Username    string  `json:"username"`
-	Level       string  `json:"level"`
-	Uploaded    int64   `json:"uploaded"`
-	Downloaded  int64   `json:"downloaded"`
-	Ratio       float64 `json:"ratio"`
-	Bonus       float64 `json:"bonus"`
-	SeedingCount int    `json:"seeding_count"`
-	LeechingCount int   `json:"leeching_count"`
-	DownloadAllowed bool `json:"download_allowed"`
+	ID              int64   `json:"id"`
+	Username        string  `json:"username"`
+	Level           string  `json:"level"`
+	Uploaded        int64   `json:"uploaded"`
+	Downloaded      int64   `json:"downloaded"`
+	Ratio           float64 `json:"ratio"`
+	Bonus           float64 `json:"bonus"`
+	SeedingCount    int     `json:"seeding_count"`
+	LeechingCount   int     `json:"leeching_count"`
+	DownloadAllowed bool    `json:"download_allowed"`
 }
 
 // sunnyptCategoryNames 分类 id→系统类目（/categories 实测 9 项）。
@@ -119,7 +119,7 @@ var sunnyptTagCanonical = map[string]string{
 	"中字":           "chinese_subtitle",
 	"国语":           "chinese_audio",
 	"Dolby Vision": "dolby_vision",
-	"HDR":           "hdr10",
+	"HDR":          "hdr10",
 	"完结":           "complete",
 	"动画":           "animation",
 }

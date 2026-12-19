@@ -2,10 +2,10 @@ package adapter
 
 import (
 	"bytes"
-	"fmt"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -799,7 +799,7 @@ func TestGazelleContainerOf(t *testing.T) {
 	// ② MI General Format 硬映射四主形
 	cases := map[string]string{
 		"General\nUnique ID : x\nFormat : Matroska\nFormat version : Version 4": "MKV",
-		"General\nFormat : MPEG-4\nFormat profile : Base Media":                  "MP4",
+		"General\nFormat : MPEG-4\nFormat profile : Base Media":                 "MP4",
 		"General\nFormat : BDAV\nFormat profile : BDAV@1.23":                    "m2ts",
 		"General\nFormat : AVI\nFormat info : Audio Video Interleave":           "AVI",
 	}
@@ -840,7 +840,7 @@ func TestGazelleContainerOf(t *testing.T) {
 // §59.704 刀B: IMDb 提取三形态（URL/纯编号/双层源优先级）。
 func TestGpwIMDbIDOf(t *testing.T) {
 	req := &model.PublishRequest{
-		IMDbLink:     "https://www.imdb.com/title/tt1135487/",
+		IMDbLink:    "https://www.imdb.com/title/tt1135487/",
 		ExtraFields: map[string]string{"gpw_imdb": "tt9999999"},
 	}
 	if v := gpwIMDbIDOf(req); v != "tt1135487" {

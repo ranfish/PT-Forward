@@ -276,7 +276,7 @@ type gpwPTGenFields struct {
 	// Year §59.462 附七: PTGen 实测 "year":"1980" 字符串形态（非数字）
 	// ——json.Number 双兼容（字符串/数字同解；int 形态遇字符串值
 	// Unmarshal 整体失败致全零值——诊断5 实证）。
-	Year json.Number
+	Year  json.Number
 	Genre []string
 	// Poster §59.704 刀A: 海报兜底层（poster_url 键——model.PTGenResult
 	// 同名字段形态；Poster 列空时建组 image 必填的数据源）。
@@ -347,7 +347,7 @@ func gpwScreenshotGate(shots []string) (bool, string) {
 			}
 		}
 		if !ok {
-			return true, "海豹站规 2.2.1 图床白名单：" + host + " 不在白名单内（12 个允许域）——请更换图床配置后重截"
+			return true, fmt.Sprintf("海豹站规 2.2.1 图床白名单：%s 不在白名单内（%d 个允许域）——请更换图床配置后重截", host, len(gpwImageHostWhitelist))
 		}
 		// 后缀判（剥 query/fragment）
 		path := u.Path

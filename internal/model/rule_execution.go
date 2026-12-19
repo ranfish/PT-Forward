@@ -11,14 +11,14 @@ type RuleExecution struct {
 	ID        uint      `json:"id" gorm:"primaryKey;autoIncrement"`
 	CreatedAt time.Time `json:"created_at"`
 
-	RuleID    uint   `json:"rule_id" gorm:"not null;index"`       // 规则（悬空容忍：规则删除后历史仍可读——§59.251）
-	RuleAlias string `json:"rule_alias" gorm:"size:100"`          // 规则名快照（删除后可读）
-	ClientUID uint   `json:"client_uid" gorm:"not null;index"`    // 下载器
-	InfoHash  string `json:"info_hash" gorm:"size:40;index"`      // 种子（种子级——与簇/站无关）
-	TorrentName string `json:"torrent_name" gorm:"size:500"`      // 展示名快照
+	RuleID      uint   `json:"rule_id" gorm:"not null;index"`    // 规则（悬空容忍：规则删除后历史仍可读——§59.251）
+	RuleAlias   string `json:"rule_alias" gorm:"size:100"`       // 规则名快照（删除后可读）
+	ClientUID   uint   `json:"client_uid" gorm:"not null;index"` // 下载器
+	InfoHash    string `json:"info_hash" gorm:"size:40;index"`   // 种子（种子级——与簇/站无关）
+	TorrentName string `json:"torrent_name" gorm:"size:500"`     // 展示名快照
 
-	Action      string `json:"action" gorm:"size:30;not null"`    // 执行动作
-	ActionParams string `json:"action_params" gorm:"type:text"`   // 执行时参数快照
+	Action       string `json:"action" gorm:"size:30;not null"` // 执行动作
+	ActionParams string `json:"action_params" gorm:"type:text"` // 执行时参数快照
 
 	// §59.655 刀2：任务维度（可观测「哪个任务执行的」——下载域任务化
 	// 评估写入；刷流域/发布任务侧零值——任务删除后悬空容忍〔§59.251

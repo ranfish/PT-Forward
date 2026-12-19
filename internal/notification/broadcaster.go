@@ -9,12 +9,12 @@ import (
 
 // Broadcaster 事件（SSE 消息载荷——U-P1-9 payload=FormattedMessage+event）。
 type StreamEvent struct {
-	Event     string                `json:"event"`               // 触发的通知事件名（如 publish.failed）
-	Title     string                `json:"title"`               // FormattedMessage.Title
-	Message   string                `json:"message"`             // FormattedMessage.Message
-	Level     string                `json:"level"`               // FormattedMessage.Level
-	Priority  int                   `json:"priority"`            // D-2 优先级（1=高/2=中/3=低）
-	Timestamp time.Time             `json:"timestamp"`           // emit 时间
+	Event     string    `json:"event"`     // 触发的通知事件名（如 publish.failed）
+	Title     string    `json:"title"`     // FormattedMessage.Title
+	Message   string    `json:"message"`   // FormattedMessage.Message
+	Level     string    `json:"level"`     // FormattedMessage.Level
+	Priority  int       `json:"priority"`  // D-2 优先级（1=高/2=中/3=低）
+	Timestamp time.Time `json:"timestamp"` // emit 时间
 }
 
 // NotificationBroadcaster D-4（U-P1-9）：SSE 通知流广播器。

@@ -32,13 +32,13 @@ import (
 
 // Aggregator 聚合引擎（Service 内嵌——batch/digest 缓冲与 flush 单点）。
 type Aggregator struct {
-	mu           sync.Mutex
-	batchBuf     map[uint][]batchEntry // channelID → batch 缓冲
-	digestBuf    map[uint][]digestEntry
-	digestTpl    map[uint]string // channelID → DigestTemplate 快照（D-7·buffer 时取最新）
-	logger       *zap.Logger
-	nowFn        func() time.Time // §59.292 时钟注入（测试 flake 修复）
-	flushFn      func(ctx context.Context, channelID uint, msg model.FormattedMessage) // 发送注入（Service 闭包：查通道+健康门+failover+sendToChannel+record）
+	mu        sync.Mutex
+	batchBuf  map[uint][]batchEntry // channelID → batch 缓冲
+	digestBuf map[uint][]digestEntry
+	digestTpl map[uint]string // channelID → DigestTemplate 快照（D-7·buffer 时取最新）
+	logger    *zap.Logger
+	nowFn     func() time.Time                                                      // §59.292 时钟注入（测试 flake 修复）
+	flushFn   func(ctx context.Context, channelID uint, msg model.FormattedMessage) // 发送注入（Service 闭包：查通道+健康门+failover+sendToChannel+record）
 }
 
 // digestEntry D-7：digest 条目带时间戳（U-P1-2 模板 {{.TimeRange}} 数据源）。

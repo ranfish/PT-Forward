@@ -1018,12 +1018,12 @@ func newDefaultLogger() *zap.Logger {
 }
 
 type dateRotatingWriter struct {
-	mu       sync.Mutex
-	dir      string
-	prefix   string
-	current  *os.File
-	curDate  string
-	compress bool
+	mu         sync.Mutex
+	dir        string
+	prefix     string
+	current    *os.File
+	curDate    string
+	compress   bool
 	retainDays int // §59.656 刀1：过期删除天数（0=永久保留）
 }
 

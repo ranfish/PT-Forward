@@ -8,14 +8,14 @@ import (
 )
 
 type trTorrent struct {
-	HashString     string   `json:"hashString"`
-	Name           string   `json:"name"`
-	TotalSize      int64    `json:"totalSize"`
-	PercentDone    float64  `json:"percentDone"`
-	UploadedEver   int64    `json:"uploadedEver"`
-	DownloadedEver int64    `json:"downloadedEver"`
-	RateUpload     int64    `json:"rateUpload"`
-	RateDownload   int64    `json:"rateDownload"`
+	HashString     string  `json:"hashString"`
+	Name           string  `json:"name"`
+	TotalSize      int64   `json:"totalSize"`
+	PercentDone    float64 `json:"percentDone"`
+	UploadedEver   int64   `json:"uploadedEver"`
+	DownloadedEver int64   `json:"downloadedEver"`
+	RateUpload     int64   `json:"rateUpload"`
+	RateDownload   int64   `json:"rateDownload"`
 	// §59.670 刀1: 限速实态（tr 原生 uploadLimit 单位 KB/s·uploadLimited 开关）
 	UploadLimited  bool     `json:"uploadLimited"`
 	UploadLimitKB  int64    `json:"uploadLimit"`

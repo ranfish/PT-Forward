@@ -22,8 +22,8 @@ type releaseMockClient struct {
 	clears []string
 }
 
-func (m *releaseMockClient) GetID() uint         { return m.id }
-func (m *releaseMockClient) GetName() string     { return "release-mock" }
+func (m *releaseMockClient) GetID() uint     { return m.id }
+func (m *releaseMockClient) GetName() string { return "release-mock" }
 func (m *releaseMockClient) ClearUploadLimit(_ context.Context, hash string) error {
 	m.clears = append(m.clears, hash)
 	return nil

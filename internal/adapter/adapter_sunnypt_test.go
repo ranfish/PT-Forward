@@ -13,8 +13,8 @@ import (
 // TestSunnyptGroupOfName @ 尾段组名提取（-Nimbus@Sunny→Nimbus）。
 func TestSunnyptGroupOfName(t *testing.T) {
 	cases := []struct {
-		name  string
-		want  string
+		name string
+		want string
 	}{
 		{"Spider-Man Brand New Day 2026 2160p iT WEB-DL H.265 DV HDR DDP5.1 Atmos-Nimbus@Sunny", "Nimbus"},
 		{"The End of Oak Street 2026 2160p MA WEB-DL DDP5.1 Atmos DV HDR H.265-Nimbus@Sunny", "Nimbus"},

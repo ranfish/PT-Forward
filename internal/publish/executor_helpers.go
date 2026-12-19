@@ -78,7 +78,6 @@ func sourceBDInfoOf(meta *model.TorrentMetadata) string {
 	return src.BDInfo
 }
 
-
 // parseScreenshotsCol screenshots 列解析（§59.47 四消费点同款）。
 // §59.159 修复：列存储形态为 JSON 数组（["url1","url2"]）——FieldsFunc 硬拆
 // 会保留引号 → [img]"url"[/img] 坏格式 → LuckAudit 审核拒绝（实战 86 分 1 错误）。

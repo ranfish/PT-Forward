@@ -79,9 +79,9 @@ type SeedingClientConfig struct {
 	SpaceAlarmGB        float64 `json:"space_alarm_gb" gorm:"default:10"`
 	MinDiskSpacePercent float64 `json:"-" gorm:"default:0"` // §59.720 Deprecated: 比例砍除〔伪容量根除〕
 
-	MaxActiveUploads    int  `json:"max_active_uploads" gorm:"default:0"`
-	MaxActiveDownloads  int  `json:"max_active_downloads" gorm:"default:0"`
-	MaxActiveSeeding    int  `json:"max_active_seeding" gorm:"default:100"`
+	MaxActiveUploads   int `json:"max_active_uploads" gorm:"default:0"`
+	MaxActiveDownloads int `json:"max_active_downloads" gorm:"default:0"`
+	MaxActiveSeeding   int `json:"max_active_seeding" gorm:"default:100"`
 	// §59.655 刀4：super_seeding_default 列退役（两域引擎零消费·双死字段）
 
 	Scope string `json:"scope" gorm:"size:16;not null;default:'managed'"`
@@ -180,19 +180,19 @@ type DeleteRule struct {
 
 	FitTime int `json:"fit_time" gorm:"default:0"`
 
-	Action          string `json:"action" gorm:"size:20;not null;default:'delete'"` // §59.631: 下载规则动作族（delete/pause/resume/upload_limit/super_seeding/set_category/set_tags/set_save_path/reannounce/recheck——刀2 分派）
+	Action string `json:"action" gorm:"size:20;not null;default:'delete'"` // §59.631: 下载规则动作族（delete/pause/resume/upload_limit/super_seeding/set_category/set_tags/set_save_path/reannounce/recheck——刀2 分派）
 	// §59.631 刀1：动作参数 JSON（新动作专用——upload_limit 的 limit_bytes_per_sec/
 	// set_category 的 category 等·key 集合按动作类型固定·校验随分派）。旧三动作
 	// （delete/pause/limit_speed）参数走既有散字段（存量兼容——「旧散字段保留
 	// 三旧动作全家·ActionParams 只装七新动作」终稿定案）。
-	ActionParams    string `json:"action_params" gorm:"type:text"`
+	ActionParams string `json:"action_params" gorm:"type:text"`
 	// §59.670 刀2：解除条件（实态门 release 方向——trigger 未中时评估）。
 	// 结构同 Conditions（JSON 条件数组·复用全部字段/操作符）；空=不解除
 	// （永久限速·当前行为保持）。仅限速类动作生效（对等指令只配对出现——
 	// Q3 定案·非限速动作配了不执行）。
 	ReleaseConditions string `json:"release_conditions" gorm:"type:text"`
 	// ReleaseLogic 解除条件组合逻辑（and/or·默认 or=任一命中即解除——宽松方向）。
-	ReleaseLogic      string `json:"release_logic" gorm:"size:10;default:'or'"`
+	ReleaseLogic    string `json:"release_logic" gorm:"size:10;default:'or'"`
 	DeleteNum       int    `json:"delete_num" gorm:"default:1"`
 	LimitSpeedBytes int64  `json:"limit_speed_bytes" gorm:"default:0"`
 

@@ -2,9 +2,9 @@ package transmission
 
 import (
 	"context"
-	"os"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 
 	"github.com/ranfish/pt-forward/internal/model"
@@ -96,5 +96,5 @@ func TestTRIsStorageMoving(t *testing.T) {
 	})
 }
 
-func mkdirAll(dir string) error { return os.MkdirAll(dir, 0o755) }
+func mkdirAll(dir string) error  { return os.MkdirAll(dir, 0o755) }
 func removeAll(dir string) error { return os.RemoveAll(dir) }

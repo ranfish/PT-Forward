@@ -16,10 +16,10 @@ func TestFillLinksFromEntryInfo(t *testing.T) {
 	faqlink := `<td class="rowhead">链接</td><td class="rowfollow"><a class="faqlink" href="https://movie.douban.com/subject/9999999/">豆瓣</a>`
 
 	cases := []struct {
-		name    string
-		html    string
-		douban  string // 期望
-		imdb    string
+		name   string
+		html   string
+		douban string // 期望
+		imdb   string
 	}{
 		{"词条区命中（无 faqlink）", entryDouban + entryIMDb, "https://movie.douban.com/subject/35242942", "https://www.imdb.com/title/tt14033502"},
 		{"词条区+faqlink 同现（detail 已有 faqlink 值不被覆盖）", faqlink + entryDouban, "https://movie.douban.com/subject/9999999", ""},

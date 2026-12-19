@@ -36,8 +36,8 @@ func TestRecordPushTagsOnlyUploadedFamily(t *testing.T) {
 		{"pushed_existing", "发布种", `["官方发布"]`},
 		{"uploaded", "发布种", `["官方发布"]`},
 		{"uploaded_existing", "发布种", `["官方发布"]`},
-		{"duplicate", "", ""},    // 站上已有——不落
-		{"failed", "", ""},       // 失败——不落
+		{"duplicate", "", ""},       // 站上已有——不落
+		{"failed", "", ""},          // 失败——不落
 		{"skipped_covered", "", ""}, // 预判置灰——不落
 	} {
 		// 复刻 recordResultFullWithLogs 的落库判定逻辑段

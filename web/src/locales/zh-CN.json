@@ -465,7 +465,7 @@
     "exportHint": "产物为 zip（按站点分目录）；任务后台执行不阻塞",
     "exportTasks": "导出任务",
     "exportProgress": "进度",
-    "exportDetail": "明细",
+    "exportDetail": "成功/跳过",
     "exportError": "错误",
     "exportSkipped": "跳过 {count} 颗",
     "exportDeleteConfirm": "删除该任务及其产物？",

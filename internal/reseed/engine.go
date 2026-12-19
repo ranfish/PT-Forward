@@ -35,7 +35,7 @@ type Engine struct {
 	currentCloudFPCache   *cloudFPCache
 	currentDomainResolver *domainResolver
 	// §59.692 刀2：辅种门 109 全局黑名单检查器〔nil=不检查——测试兼容〕
-	complianceChecker     *compliance.Checker
+	complianceChecker *compliance.Checker
 }
 
 func NewEngine(db *gorm.DB, logger *zap.Logger) *Engine {

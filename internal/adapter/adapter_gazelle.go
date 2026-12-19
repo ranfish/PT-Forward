@@ -1023,10 +1023,12 @@ type gpwGroupFill struct {
 
 // gpwLookupGroup §59.704 刀B: movie_info 查组〔GET 只读·api_key 认证〕。
 // 响应形态（public/api.php+sections/api/index.php 权威——双层包裹）：
-//   外层 {"status":200,"response":<run()>}
-//   run() 组存在 {"status":"success","message":{"Dupe":true,"GroupID":N}}
-//   run() 组不存在 {"status":"success","response":<fill_info>}〔fill 数据〕
-//   run() 站方抓取失败 {"status":"error","message":"Internal Error"}
+//
+//	外层 {"status":200,"response":<run()>}
+//	run() 组存在 {"status":"success","message":{"Dupe":true,"GroupID":N}}
+//	run() 组不存在 {"status":"success","response":<fill_info>}〔fill 数据〕
+//	run() 站方抓取失败 {"status":"error","message":"Internal Error"}
+//
 // 返回：组 ID（Dupe=true）/空串（组不存在——fill 数据经第三返回值带出
 // 供建组使用）/error（网络失败——调用方同样放行建组）。
 func (a *GazelleAdapter) gpwLookupGroup(ctx context.Context, config *model.SiteConfig, baseURL, imdbID string) (string, gpwGroupFill, error) {
@@ -1059,13 +1061,13 @@ func (a *GazelleAdapter) gpwLookupGroup(ctx context.Context, config *model.SiteC
 			} `json:"message"`
 			// §59.706: fill 响应形态 B（组不存在）——建组数据源
 			Fill struct {
-				Title       string `json:"Title"`
-				SubTitle    string `json:"SubTitle"`
-				Plot        string `json:"Plot"`
-				MainPlot    string `json:"MainPlot"`
+				Title       string      `json:"Title"`
+				SubTitle    string      `json:"SubTitle"`
+				Plot        string      `json:"Plot"`
+				MainPlot    string      `json:"MainPlot"`
 				Year        interface{} `json:"Year"`
-				Genre       []string `json:"Genre"`
-				Poster      string `json:"Poster"`
+				Genre       []string    `json:"Genre"`
+				Poster      string      `json:"Poster"`
 				FullCredits []struct {
 					Role   string `json:"role"`
 					Name   string `json:"name"`
@@ -1756,8 +1758,9 @@ func gpwGroupIDFromLocation(loc string) string {
 var reGPWWebError = regexp.MustCompile(`BodyHeader-nav">\s*([^<]{2,40})\s*</h2>[\s\S]{0,300}?<p>([^<]{2,300})</p>`)
 
 // gpwParseWebUploadError Web 发布失败响应的错误文案解析〔两形态·探路实测〕：
-//   ① error() 页（title「错误」）：Description 区
-//   ② 表单页重渲染（title「发布」）：页内「Invalid param: …」文本节点
+//
+//	① error() 页（title「错误」）：Description 区
+//	② 表单页重渲染（title「发布」）：页内「Invalid param: …」文本节点
 func gpwParseWebUploadError(page string) string {
 	// 形态① error() 页（BodyHeader-nav h2 + p Description——GazellePW
 	// 特有错误页模板）
@@ -1816,4 +1819,3 @@ func (a *GazelleAdapter) gpwLookupLatestTorrentID(ctx context.Context, config *m
 	}
 	return strconv.Itoa(maxID), nil
 }
-

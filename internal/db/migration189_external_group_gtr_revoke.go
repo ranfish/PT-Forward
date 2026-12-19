@@ -13,11 +13,14 @@ import (
 //
 // 修正双轨：
 // ① 本 migration：DELETE external_release_groups GTR 行（撤回 188 收录·
-//    幂等——22 已 OTA 1693 行在·其它环境无行 no-op）
+//
+//	幂等——22 已 OTA 1693 行在·其它环境无行 no-op）
+//
 // ② 官组行归 data/sites.json 春天 groups（权威 seed 源·SeedGroupMappings
-//    每次启动幂等建行：GTR→不可说·springsunday.net·is_official——
-//    与 migration 无顺序依赖：不同表·seed goroutine 与 migration
-//    goroutine 并行安全）
+//
+//	每次启动幂等建行：GTR→不可说·springsunday.net·is_official——
+//	与 migration 无顺序依赖：不同表·seed goroutine 与 migration
+//	goroutine 并行安全）
 //
 // 判定链变化：LookupExternalGroup miss（外站行删）+ LookupGroup 命中
 // （官组行建）→ Ⅱ级站方标题组名走官组路径落穿状态流——与外站组判定

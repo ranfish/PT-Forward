@@ -2,6 +2,7 @@ package db
 
 import (
 	"encoding/json"
+	"log"
 
 	"gorm.io/gorm"
 )
@@ -34,14 +35,26 @@ func init() {
 			}
 			out := make([]map[string]interface{}, 0, len(conds))
 			hasTrue := false
+			// §59.752/V-1921-02/V-1965-04: free=false 条件保留（原直接
+			// 丢弃——legacy「仅收费」过滤被静默放宽为全收）+迁移计数
+			// 日志（真实 false 丢弃有留痕）。
+			droppedFalse := 0
 			for _, c := range conds {
 				if k, _ := c["key"].(string); k == "free" {
 					if v, _ := c["value"].(string); v == "true" || v == "是" {
 						hasTrue = true
+						continue // true→ScrapeFree 承载
 					}
-					continue // free 条件移除（true→ScrapeFree·false 无人用直接弃）
+					droppedFalse++
+					// false 保留为显式条件（原语义=排除免费——后端规则
+					// 引擎仍按 key=free value=false 判定）。
+					out = append(out, c)
+					continue
 				}
 				out = append(out, c)
+			}
+			if droppedFalse > 0 {
+				log.Printf("[migration208] subscription %d: kept %d free=false condition(s) (legacy exclude-free semantics)", row.ID, droppedFalse)
 			}
 			outJSON, err := json.Marshal(out)
 			if err != nil {

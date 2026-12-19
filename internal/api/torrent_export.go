@@ -91,9 +91,9 @@ func (e *TorrentExporter) filterTorrents(torrents []*model.TorrentInfo, savePath
 
 // exportPathSite 级联聚合节点。
 type exportPathSite struct {
-	Path  string             `json:"path"`
-	Sites []exportSiteCount  `json:"sites"`
-	Total int                `json:"total"`
+	Path  string            `json:"path"`
+	Sites []exportSiteCount `json:"sites"`
+	Total int               `json:"total"`
 }
 
 // exportSiteCount 站点+计数。
@@ -291,7 +291,7 @@ func (e *TorrentExporter) runExportTask(taskID uint, clientUID uint, savePath, s
 		data, source, errStr := e.exportSingle(bgCtx, clientUID, seed)
 		reportRows = append(reportRows, model.ExportReportRow{
 			Hash: seed.Hash, Name: seed.Name, SavePath: seed.SavePath,
-			Site: e.resolveSiteName(seed.TrackerURL),
+			Site:   e.resolveSiteName(seed.TrackerURL),
 			Source: source, Error: errStr,
 		})
 		switch source {

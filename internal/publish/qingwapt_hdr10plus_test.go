@@ -44,8 +44,8 @@ func qingwaptTagsMapping() []model.FormValueMapping {
 func TestQingwaptHDR10PlusDualTag(t *testing.T) {
 	e := &PublishExecutor{logger: zap.NewNop()}
 	cfg := &model.PublishFormConfig{
-		Framework:    "np",
-		FormFields:   map[string]string{"tags": "tags[4][]"},
+		Framework:  "np",
+		FormFields: map[string]string{"tags": "tags[4][]"},
 		ValueMappings: map[string][]model.FormValueMapping{
 			"tags": qingwaptTagsMapping(),
 		},
@@ -87,8 +87,8 @@ func TestQingwaptHDR10PlusDualTag(t *testing.T) {
 func TestQingwaptHDR10SingleTag(t *testing.T) {
 	e := &PublishExecutor{logger: zap.NewNop()}
 	cfg := &model.PublishFormConfig{
-		Framework:    "np",
-		FormFields:   map[string]string{"tags": "tags[4][]"},
+		Framework:  "np",
+		FormFields: map[string]string{"tags": "tags[4][]"},
 		ValueMappings: map[string][]model.FormValueMapping{
 			"tags": qingwaptTagsMapping(),
 		},

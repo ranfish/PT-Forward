@@ -110,6 +110,7 @@ func (h *PublishTorrentsHandler) handleDeclBackfillCancel(w http.ResponseWriter,
 //  2. statement 空/NULL + detail_source_json 有非空非 NOGROUP 非 other 的
 //     release_group（§59.542 追记四：上轮清洗全剥后官组种 statement 变空
 //     ·关键词 LIKE 找不到它们→re-append 无法触达）
+//
 // declBackfillSelectRows 行口径（§59.746 附用户定案：**全库**——三按钮
 // 统一口径；原「生效词 LIKE 超集 ∪ re-append 候选」并集预筛退役——全库
 // 行逐个交给 Filter/ComposeStatement 仲裁〔词不命中的行零变化·幂等〕。

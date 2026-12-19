@@ -8,8 +8,10 @@ import (
 // §59.670 刀1 锚：ClearUploadLimit/SetUploadLimit 请求形态（限/解语义分叉）。
 //
 // qB 语义（torrentscontroller.cpp:1616 源码铁证）：
-//   setUploadLimit limit=0 → qB 内部转 -1 → cleanLimitValue(-1)=0 = 无限制（解除）
-//   setUploadLimit limit=N(>0) → 限 N bytes/s
+//
+//	setUploadLimit limit=0 → qB 内部转 -1 → cleanLimitValue(-1)=0 = 无限制（解除）
+//	setUploadLimit limit=N(>0) → 限 N bytes/s
+//
 // 锚锁点：Clear 发 "0"·Set 发原值——形态分叉由下载器侧语义兜底，我方只发对数字。
 func TestQBClient_UploadLimit_RequestShape(t *testing.T) {
 	mock := &qbMock{version: "4.6.3"}

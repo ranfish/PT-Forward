@@ -1,4 +1,3 @@
-
 package adapter
 
 import (
@@ -19,7 +18,7 @@ func TestDetectHRAndDiscount_404NotFound(t *testing.T) {
 	}))
 	defer srv.Close()
 	cfg := &model.SiteConfig{
-		Domain:            srv.URL,
+		Domain:             srv.URL,
 		DetailsURLTemplate: "/details.php?id={id}",
 	}
 	a := NewNexusPHPAdapter(NewHTTPDoer(), zap.NewNop())

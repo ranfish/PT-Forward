@@ -186,8 +186,8 @@ func TestImageHostAudit80_StaticAnchors(t *testing.T) {
 		`auditLog(r, "image_host", "update_config"`,
 		`auditLog(r, "image_host", "test"`,
 		`testResult = "fail"`,
-		"default_applied",       // V-05
-		"请查看服务端日志",       // V-02/V-04 err 收敛
+		"default_applied",               // V-05
+		"请查看服务端日志",                      // V-02/V-04 err 收敛
 		`healthMap[name] = "unhealthy"`, // V-04
 	} {
 		if !strings.Contains(handler, want) {

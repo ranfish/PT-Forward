@@ -108,9 +108,9 @@ func (m *mockDownloaderClient) ClearUploadLimit(_ context.Context, h string) err
 	}
 	return nil
 }
-func (m *mockDownloaderClient) PauseAllDownloads(_ context.Context) error                 { return nil }
-func (m *mockDownloaderClient) ResumeAllDownloads(_ context.Context) error                { return nil }
-func (m *mockDownloaderClient) GetFreeSpace(_ context.Context) (int64, error)             { return 0, nil }
+func (m *mockDownloaderClient) PauseAllDownloads(_ context.Context) error     { return nil }
+func (m *mockDownloaderClient) ResumeAllDownloads(_ context.Context) error    { return nil }
+func (m *mockDownloaderClient) GetFreeSpace(_ context.Context) (int64, error) { return 0, nil }
 func (m *mockDownloaderClient) CheckExists(_ context.Context, _ string) (bool, error) {
 	return false, nil
 }

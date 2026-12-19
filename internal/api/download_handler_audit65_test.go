@@ -61,13 +61,13 @@ func addJSON(t *testing.T, h *DownloadHandler, body string) *httptest.ResponseRe
 func TestHandleAdd_SSRFGate_V01(t *testing.T) {
 	h, _ := newDownloadAuditEnv(t)
 	bad := []string{
-		"file:///etc/passwd",                    // 非 http/https scheme
-		"gopher://example.com/x",                // 非 http/https scheme
-		"http://127.0.0.1:8080/t.torrent",       // 环回
-		"http://10.0.0.5/t.torrent",             // 私网 A 段
-		"http://192.168.1.1/t.torrent",          // 私网 C 段
-		"http://169.254.169.254/latest/meta",    // 链路本地/云元数据
-		"http://localhost:8765/healthz",         // localhost 主机名
+		"file:///etc/passwd",                 // 非 http/https scheme
+		"gopher://example.com/x",             // 非 http/https scheme
+		"http://127.0.0.1:8080/t.torrent",    // 环回
+		"http://10.0.0.5/t.torrent",          // 私网 A 段
+		"http://192.168.1.1/t.torrent",       // 私网 C 段
+		"http://169.254.169.254/latest/meta", // 链路本地/云元数据
+		"http://localhost:8765/healthz",      // localhost 主机名
 	}
 	for _, u := range bad {
 		body, _ := json.Marshal(map[string]any{"clientId": 1, "url": u})

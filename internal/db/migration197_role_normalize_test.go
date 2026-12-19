@@ -9,7 +9,7 @@ import (
 )
 
 // §59.655 刀2 回归锚：migration197 role 空值归正。
-// 覆盖：①配置行 role='' 按客户端归正 ②seeding 客户端上的 download
+// 覆盖：①配置行 role=” 按客户端归正 ②seeding 客户端上的 download
 // 任务归正（migration196 兜底错误修正）③download 客户端任务不动
 // ④悬空 client 行保守归 download ⑤幂等重跑。
 func TestMigration197_RoleNormalize(t *testing.T) {

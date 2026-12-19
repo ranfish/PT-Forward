@@ -117,18 +117,18 @@ func TestQueryNewClusters_ThreeGates(t *testing.T) {
 	older, newer := t0.Add(-time.Hour), t0.Add(10*time.Minute)
 
 	// 矩阵：
-	db.Create(mkSnap("h1", "簇1", "unfetched", 1.0, newer))       // 应命中（三关全过）
-	db.Create(mkSnap("h2", "簇2", "unfetched", 1.0, older))       // 不命中（水位线前存量）
-	db.Create(mkSnap("h3", "簇3", "unfetched", 0.5, newer))       // 不命中（progress 门）
-	db.Create(mkSnap("h4", "簇4", "pending", 1.0, newer))         // 不命中（非 unfetched）
-	db.Create(mkSnap("h5", "簇5", "", 1.0, newer))                // 命中（空值=自愈候选——IN 含）
-	db.Create(mkSnap("h5b", "簇5", "unfetched", 1.0, newer))      // 簇5 幸存行（MAX(id)=h5b 行·命中）
+	db.Create(mkSnap("h1", "簇1", "unfetched", 1.0, newer))  // 应命中（三关全过）
+	db.Create(mkSnap("h2", "簇2", "unfetched", 1.0, older))  // 不命中（水位线前存量）
+	db.Create(mkSnap("h3", "簇3", "unfetched", 0.5, newer))  // 不命中（progress 门）
+	db.Create(mkSnap("h4", "簇4", "pending", 1.0, newer))    // 不命中（非 unfetched）
+	db.Create(mkSnap("h5", "簇5", "", 1.0, newer))           // 命中（空值=自愈候选——IN 含）
+	db.Create(mkSnap("h5b", "簇5", "unfetched", 1.0, newer)) // 簇5 幸存行（MAX(id)=h5b 行·命中）
 	// §59.719 刀A：已登记簇〔任意状态〕不应命中——anti-join
-	db.Create(mkSnap("h6", "簇6", "unfetched", 1.0, newer))       // 已登记〔done〕——不命中
+	db.Create(mkSnap("h6", "簇6", "unfetched", 1.0, newer)) // 已登记〔done〕——不命中
 	db.Create(&model.AutoPublishRecord{TaskID: 1, ClientUID: 1, SavePath: "/p", Name: "簇6", InfoHash: "h6", Status: "done"})
-	db.Create(mkSnap("h7", "簇7", "unfetched", 1.0, newer))       // 已登记〔failed 非终态〕——不命中〔归既有复查管道〕
+	db.Create(mkSnap("h7", "簇7", "unfetched", 1.0, newer)) // 已登记〔failed 非终态〕——不命中〔归既有复查管道〕
 	db.Create(&model.AutoPublishRecord{TaskID: 1, ClientUID: 1, SavePath: "/p", Name: "簇7", InfoHash: "h7", Status: "failed"})
-	db.Create(mkSnap("h8", "簇8", "unfetched", 1.0, newer))       // 未登记——命中〔真新簇〕
+	db.Create(mkSnap("h8", "簇8", "unfetched", 1.0, newer)) // 未登记——命中〔真新簇〕
 
 	var rows []newClusterRow
 	db.WithContext(ctx).

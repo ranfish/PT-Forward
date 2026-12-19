@@ -1,3 +1,6 @@
+//go:build !diagnose
+// +build !diagnose
+
 package main
 
 import (

@@ -109,7 +109,6 @@ func TestRawnamePersist_P_EnglishTitlePositive(t *testing.T) {
 
 // ===== S 层静态形态锚 =====
 
-
 // S1+S2：丢弃形态消失+赋值在成功分支（无条件形态消失）。
 func TestRawnamePersist_StaticAnchor(t *testing.T) {
 	src, err := os.ReadFile("torrent_arbitration.go")

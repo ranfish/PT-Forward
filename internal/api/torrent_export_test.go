@@ -408,3 +408,26 @@ func TestExportTaskEmptyPoolFailed(t *testing.T) {
 		t.Error("失败应携带 error_message")
 	}
 }
+
+// §59.752/V-1965-05 锚：DeleteTask 状态门〔pending/running 拒删·
+// completed/failed 可删——V-1911-03〕。
+func TestDeleteTask_RunningRejected(t *testing.T) {
+	e, db := newExportEnv(t)
+	// running 任务。
+	task := &model.TorrentExportTask{Status: "running"}
+	if err := db.Create(task).Error; err != nil {
+		t.Fatal(err)
+	}
+	err := e.DeleteTask(context.Background(), task.ID)
+	if err == nil {
+		t.Fatal("running 任务应拒删（V-1911-03）")
+	}
+	// completed 可删。
+	task2 := &model.TorrentExportTask{Status: "completed"}
+	if err := db.Create(task2).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := e.DeleteTask(context.Background(), task2.ID); err != nil {
+		t.Errorf("completed 任务应可删: %v", err)
+	}
+}

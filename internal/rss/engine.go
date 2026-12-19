@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"regexp"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -100,7 +100,7 @@ const detectCacheTTL = 5 * time.Minute
 // §59.729: detect 失败退避分级〔用户机制定案：PT 站「种在就可访问·不在
 // 重发也是换 id」→ 404=同 tid 永久终局；网络瞬态可自愈；403=封控信号〕。
 const (
-	detectFailPermanent  = 24 * time.Hour  // 404：负缓存长时效（进程生命周期近似）
+	detectFailPermanent  = 24 * time.Hour   // 404：负缓存长时效（进程生命周期近似）
 	detectFailBackoff30m = 30 * time.Minute // 网络瞬态
 	detectFailBackoff1h  = time.Hour        // 403/封控
 )
@@ -441,21 +441,21 @@ func (e *Engine) retryBlocked(ctx context.Context, sub *model.RSSSubscription, e
 			discount = model.DiscountFree
 		}
 		e.eventBus.Publish(&pusher.PushedEvent{
-			ClientUID:          sub.ClientUID,
-			SiteName:           ev.SiteName,
-			TorrentID:          ev.TorrentID,
-			InfoHash:           ev.InfoHash,
-			Title:              ev.Title,
-			Size:               ev.Size,
-			Discount:           discount,
-			HasHR:              ev.HasHR,
-			IsFree:             true,
-			FreeEndAt:          ev.FreeEndAt,
-			SubscriptionID:     subID,
-		// §59.752/V-1930-02: blocked 回锅重推补 DownloadURL（直链根修
-		// 原仅覆盖首次推送——回锅空 URL 回落模板链对 per-torrent sign
-		// 站恒 404）。
-		DownloadURL:        ev.DownloadURL,
+			ClientUID:      sub.ClientUID,
+			SiteName:       ev.SiteName,
+			TorrentID:      ev.TorrentID,
+			InfoHash:       ev.InfoHash,
+			Title:          ev.Title,
+			Size:           ev.Size,
+			Discount:       discount,
+			HasHR:          ev.HasHR,
+			IsFree:         true,
+			FreeEndAt:      ev.FreeEndAt,
+			SubscriptionID: subID,
+			// §59.752/V-1930-02: blocked 回锅重推补 DownloadURL（直链根修
+			// 原仅覆盖首次推送——回锅空 URL 回落模板链对 per-torrent sign
+			// 站恒 404）。
+			DownloadURL: ev.DownloadURL,
 			// §59.752/V-1918-01: AutoTransfer/TransferClientUIDs 断链
 			// （UI/API 已删 json:"-"——存量非零值不可见/不可关闭的
 			// 自动转移开关——置零值断链+migration 212 清零存量）。
@@ -1414,17 +1414,17 @@ func (e *Engine) fetchOnce(ctx context.Context, sub *model.RSSSubscription) {
 				isFree := ev.Discount == model.DiscountFree || ev.Discount == model.Discount2xFree || ev.Discount == model.DiscountAssumeFree
 				if e.eventBus != nil {
 					e.eventBus.Publish(&pusher.PushedEvent{
-						ClientUID:          sub.ClientUID,
-						SiteName:           ev.SiteName,
-						TorrentID:          ev.TorrentID,
-						InfoHash:           ev.InfoHash,
-						Title:              ev.Title,
-						Size:               ev.Size,
-						Discount:           ev.Discount,
-						HasHR:              ev.HasHR,
-						IsFree:             isFree,
-						FreeEndAt:          ev.FreeEndAt,
-						SubscriptionID:     uintToString(sub.ID),
+						ClientUID:      sub.ClientUID,
+						SiteName:       ev.SiteName,
+						TorrentID:      ev.TorrentID,
+						InfoHash:       ev.InfoHash,
+						Title:          ev.Title,
+						Size:           ev.Size,
+						Discount:       ev.Discount,
+						HasHR:          ev.HasHR,
+						IsFree:         isFree,
+						FreeEndAt:      ev.FreeEndAt,
+						SubscriptionID: uintToString(sub.ID),
 						// §59.752/V-1918-01: 断链同 :420。
 						AutoTransfer:       false,
 						TransferClientUIDs: nil,

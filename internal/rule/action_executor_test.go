@@ -15,18 +15,18 @@ import (
 
 // mockClient 记录指令调用序列（十动作分派验证）。
 type mockClient struct {
-	deleteHashes  []string
-	pauseHashes   []string
-	resumeHashes  []string
-	reannounceC   int
-	recheckC      int
-	uploadLimits  map[string]int64
-	clears        []string // §59.670 刀2：ClearUploadLimit 调用记录
-	superSeeding  map[string]bool
-	categories    map[string]string
-	tags          map[string][]string
-	savePaths     map[string]string
-	failOn        map[string]error
+	deleteHashes []string
+	pauseHashes  []string
+	resumeHashes []string
+	reannounceC  int
+	recheckC     int
+	uploadLimits map[string]int64
+	clears       []string // §59.670 刀2：ClearUploadLimit 调用记录
+	superSeeding map[string]bool
+	categories   map[string]string
+	tags         map[string][]string
+	savePaths    map[string]string
+	failOn       map[string]error
 }
 
 func (m *mockClient) GetName() string { return "mock" }
@@ -125,9 +125,9 @@ func TestActionExecutor_Dispatch(t *testing.T) {
 	ctx := context.Background()
 
 	cases := []struct {
-		action  string
-		params  string
-		verify  func(m *mockClient) bool
+		action string
+		params string
+		verify func(m *mockClient) bool
 	}{
 		{"pause", "", func(m *mockClient) bool { return len(m.pauseHashes) == 1 }},
 		{"resume", "", func(m *mockClient) bool { return len(m.resumeHashes) == 1 }},

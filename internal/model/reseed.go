@@ -245,7 +245,6 @@ type HashBatchMatcher interface {
 	BatchMatchHashes(ctx context.Context, config *SiteConfig, hashes []string) ([]*HashMatchResult, error)
 }
 
-
 // ReseedIYUULog 辅种 IYUU 查询日志
 type ReseedIYUULog struct {
 	ID              uint      `json:"id" gorm:"primaryKey;autoIncrement"`

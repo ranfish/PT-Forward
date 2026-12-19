@@ -36,7 +36,7 @@ func TestScannerIgnoredSync_StaticAnchor(t *testing.T) {
 		switch fd.Name.Name {
 		case "SetIgnoredPaths":
 			var lockEnd, unlockPos token.Pos
-				// 两遍遍历：第一遍收集锁区间（Unlock 在 Assign 之后遍历——单遍
+			// 两遍遍历：第一遍收集锁区间（Unlock 在 Assign 之后遍历——单遍
 			// 判定拿不到后置 Pos·§59.618 锚工程坑）
 			ast.Inspect(fd.Body, func(n ast.Node) bool {
 				if ce, ok := n.(*ast.CallExpr); ok {

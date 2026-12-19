@@ -24,41 +24,41 @@ type SiteProviderGetter interface {
 }
 
 type PublishTorrentsHandler struct {
-	baseCtx               context.Context          // §59.562 刀3: service ctx——后台任务停机信号（main 根 ctx）
-	executor              *publish.PublishExecutor // §59.156 切片 2 新发布执行器（复用 pipeline 组件）
-	db                    *gorm.DB
-	coverage              *coverage.Service
-	clientMgr             MFClientProvider
-	siteProvider          SiteProviderGetter
-	sourceDetector        *publish.SourceSiteDetector
-	declFilter            *publish.DeclarationFilter
+	baseCtx        context.Context          // §59.562 刀3: service ctx——后台任务停机信号（main 根 ctx）
+	executor       *publish.PublishExecutor // §59.156 切片 2 新发布执行器（复用 pipeline 组件）
+	db             *gorm.DB
+	coverage       *coverage.Service
+	clientMgr      MFClientProvider
+	siteProvider   SiteProviderGetter
+	sourceDetector *publish.SourceSiteDetector
+	declFilter     *publish.DeclarationFilter
 	// §59.746: 副标题过滤（rules UI 消费——Fetcher 落库链另有内部实例·无状态多实例安全）
-	subtitleFilter        *metadata.SubtitleFilter
+	subtitleFilter *metadata.SubtitleFilter
 	// §59.746: 副标题存量清洗任务状态（镜像 declBackfill）。
-	subtitleBackfill      subtitleBackfillState
-	reseedEngine          *reseed.Engine
-	metadataFetcher       MetadataFetcherProvider
-	complianceChecker     *compliance.Checker
-	seedPipeline          SeedArtifactAnalyzer
-	bdinfoQueue           *publish.BDInfoScanQueue // §59.319 P1: 原盘扫描队列
-	bdinfoScanner         *publish.BDInfoScanner   // §59.319 P1: 识别门磁盘侧
-	shotStrategy          ScreenshotStrategyRunner
-	screenshotCacheDays   int // §59.63: 截图链接缓存观察期（天，<=0 关闭）
-	ptgen                 PTGenAnalyzer
-	resourceResolver      *publish.ResourceResolver
-	preflightCache        map[string]preflightEntry // §59.176: 站点发布前置检查缓存（5 分钟）
-	preflightMu           sync.Mutex
-	logger                *zap.Logger
-	bgState               backgroundQueryState
-	batchFetch            batchFetchState
-	siteBatch             siteBatchState         // §59.166 一站多种批量任务
-	recompute             recomputeState         // §59.514 附八 P2: 重建任务化
-	noTransferRecheck     noTransferRecheckState // §59.539 禁转标记复检
+	subtitleBackfill    subtitleBackfillState
+	reseedEngine        *reseed.Engine
+	metadataFetcher     MetadataFetcherProvider
+	complianceChecker   *compliance.Checker
+	seedPipeline        SeedArtifactAnalyzer
+	bdinfoQueue         *publish.BDInfoScanQueue // §59.319 P1: 原盘扫描队列
+	bdinfoScanner       *publish.BDInfoScanner   // §59.319 P1: 识别门磁盘侧
+	shotStrategy        ScreenshotStrategyRunner
+	screenshotCacheDays int // §59.63: 截图链接缓存观察期（天，<=0 关闭）
+	ptgen               PTGenAnalyzer
+	resourceResolver    *publish.ResourceResolver
+	preflightCache      map[string]preflightEntry // §59.176: 站点发布前置检查缓存（5 分钟）
+	preflightMu         sync.Mutex
+	logger              *zap.Logger
+	bgState             backgroundQueryState
+	batchFetch          batchFetchState
+	siteBatch           siteBatchState         // §59.166 一站多种批量任务
+	recompute           recomputeState         // §59.514 附八 P2: 重建任务化
+	noTransferRecheck   noTransferRecheckState // §59.539 禁转标记复检
 	// §59.666 审计71 V-01: 背压控制器（一种多站批次槽位——main 接线·nil=未接线零动作）
-	backpressureCtrl *publish.BackpressureController
-	noTransferRecheckSync func()                 // §59.539 配置变更即时重注册 cron（main 注入）
-	declBackfill          declBackfillState      // §59.516 v0.0.1461: 简介引用清洗任务
-	strategySem           chan struct{}          // §59.58: 截图策略并发额度（批量链挤爆 CPU/代理实测定案）
+	backpressureCtrl      *publish.BackpressureController
+	noTransferRecheckSync func()            // §59.539 配置变更即时重注册 cron（main 注入）
+	declBackfill          declBackfillState // §59.516 v0.0.1461: 简介引用清洗任务
+	strategySem           chan struct{}     // §59.58: 截图策略并发额度（批量链挤爆 CPU/代理实测定案）
 }
 
 type backgroundQueryState struct {

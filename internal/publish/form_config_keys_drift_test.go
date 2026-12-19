@@ -12,9 +12,9 @@ import (
 // 第二级路径/merged 继承不变（双断言）。
 func TestKeysDrift(t *testing.T) {
 	cases := []struct {
-		name            string
-		cvKeys, dvKeys  []string
-		want            bool
+		name           string
+		cvKeys, dvKeys []string
+		want           bool
 	}{
 		{"191 形态（键错位显形）", []string{"tag.remux"}, []string{"tag.hdr10"}, true},
 		{"复合键覆盖（HDR 双键）", []string{"tag.hdr10", "tag.hdr10_plus"}, []string{"tag.hdr10"}, false},
@@ -40,7 +40,7 @@ func TestMergeDraft_KeysDriftReported_MergedInherited(t *testing.T) {
 		FormFields: map[string]string{"tags": "tags[4][]"},
 		ValueMappings: map[string][]model.FormValueMapping{
 			"tags": {
-				{Label: "HDR", Value: "7", StandardKeys: []string{"tag.remux"}}, // 191 错键
+				{Label: "HDR", Value: "7", StandardKeys: []string{"tag.remux"}},           // 191 错键
 				{Label: "中字", Value: "6", StandardKeys: []string{"tag.chinese_subtitle"}}, // 健康对照
 			},
 		},
@@ -49,7 +49,7 @@ func TestMergeDraft_KeysDriftReported_MergedInherited(t *testing.T) {
 		FormFields: map[string]string{"tags": "tags[4][]"},
 		ValueMappings: map[string][]model.FormValueMapping{
 			"tags": {
-				{Label: "HDR", Value: "7", StandardKeys: []string{"tag.hdr10"}},    // Loose 反查（label 同 value 同）
+				{Label: "HDR", Value: "7", StandardKeys: []string{"tag.hdr10"}},           // Loose 反查（label 同 value 同）
 				{Label: "中字", Value: "6", StandardKeys: []string{"tag.chinese_subtitle"}}, // 反查命中=健康
 			},
 		},

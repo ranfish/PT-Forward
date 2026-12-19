@@ -155,8 +155,8 @@ func TestEvaluateReleasesPhase(t *testing.T) {
 	}}
 
 	recs := []model.SeedingTorrentRecord{
-		{ID: 201, ClientUID: 1, InfoHash: "h1", SiteName: "s1", Status: model.SeedingStatusSeeding},   // 未 trigger+条件命中 → 解
-		{ID: 202, ClientUID: 1, InfoHash: "h5", SiteName: "s1", Status: model.SeedingStatusSeeding},   // trigger 已中 → 不评估
+		{ID: 201, ClientUID: 1, InfoHash: "h1", SiteName: "s1", Status: model.SeedingStatusSeeding}, // 未 trigger+条件命中 → 解
+		{ID: 202, ClientUID: 1, InfoHash: "h5", SiteName: "s1", Status: model.SeedingStatusSeeding}, // trigger 已中 → 不评估
 	}
 	ec := &evaluateContext{
 		client: &mockDownloaderClient{},

@@ -65,9 +65,9 @@ const (
 	// §59.699: pixhost 域名偏好——值域 {auto, to, cc, st, to-only, cc-only,
 	// st-only}（auto=硬编码序；X=优先；X-only=锁定）。
 	KeyImageHostPixhostDomain = "image_host_pixhost_domain"
-	KeyAGSVPTEmail       = "agsvpt_email"
-	KeyAGSVPTPassword    = "agsvpt_password"
-	KeyPTGenEndpoints    = "ptgen_endpoints"
+	KeyAGSVPTEmail            = "agsvpt_email"
+	KeyAGSVPTPassword         = "agsvpt_password"
+	KeyPTGenEndpoints         = "ptgen_endpoints"
 )
 
 var DefaultSeeds = map[string]string{
@@ -95,28 +95,28 @@ var DefaultSeeds = map[string]string{
 	KeyDataCleanupNotificationDays:   "30",
 	KeyDataCleanupPublishTaskDays:    "30",
 	KeyDataCleanupReseedMatchDays:    "30",
-	KeyDataCleanupPTGenCacheDays:     "30",  // §59.656 刀2：90→30〔用户定案例外〕
+	KeyDataCleanupPTGenCacheDays:     "30", // §59.656 刀2：90→30〔用户定案例外〕
 	KeyDataCleanupSeedingArchiveDays: "90",
 	KeyDataCleanupAuditLogDays:       "90",
 	KeyTorrentTrafficRetentionDays:   "7", // §59.656 定案：7 天（原 1 天——§59.152 定案被升维覆盖·raw 数据 7 天兜底）
 	KeyRSSCleanupDays:                "7", // §59.713: default 7（0=不清）
 	// §59.656 刀1：新清理键默认值
-	KeyDataCleanupRuleExecutionsDays: "30",  // L3 轨迹 30 天
-	KeyDataCleanupQueryStateDays:     "30",  // L3 轨迹（名实修正归轨迹）30 天
-	KeyDataCleanupCoverageCacheDays:  "7",   // L6 缓存 7 天
+	KeyDataCleanupRuleExecutionsDays: "30",      // L3 轨迹 30 天
+	KeyDataCleanupQueryStateDays:     "30",      // L3 轨迹（名实修正归轨迹）30 天
+	KeyDataCleanupCoverageCacheDays:  "7",       // L6 缓存 7 天
 	KeyDataCoverageMaxRows:           "1000000", // L6 上限门 100 万〔防御性〕
 
 	KeySeedingDeleteRulesGlobal: "false",
 
 	KeyTransferCooldownSeconds: "30",
 
-	KeyImageHostDefault:  "pixhost",
+	KeyImageHostDefault: "pixhost",
 	// §59.699: 域名偏好默认 auto〔零行为变化——存量无感〕
 	KeyImageHostPixhostDomain: "auto",
-	KeyImageHostStrategy: "auto",
-	KeyAGSVPTEmail:       "",
-	KeyAGSVPTPassword:    "",
-	KeyPTGenEndpoints:    "",
+	KeyImageHostStrategy:      "auto",
+	KeyAGSVPTEmail:            "",
+	KeyAGSVPTPassword:         "",
+	KeyPTGenEndpoints:         "",
 }
 
 func SeedDefaults(ctx context.Context, repo *Repository, seeds map[string]string, logger *zap.Logger) {

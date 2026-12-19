@@ -6,9 +6,9 @@ package api
 // 行为锚：seed_list_filter_test.go 九态+observing（拆分前后同绿）。
 
 import (
-	"github.com/ranfish/pt-forward/internal/compliance"
 	"context"
 	"fmt"
+	"github.com/ranfish/pt-forward/internal/compliance"
 	"net/http"
 	"sort"
 	"strings"

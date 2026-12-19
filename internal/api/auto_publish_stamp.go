@@ -17,12 +17,13 @@ import (
 // §59.630 刀2：自动盖章四件套公共函数（定案 11/16——人工/自动共用同一实现）。
 //
 // 四件（代码实证 handlePutSeed §59.247 人工审核的完整动作）：
-//  ① 9 字段门槛：调用方保证（自动链=classify pending 态隐含·人工链=显式校验）
-//  ② 权威行 reviewed=true
-//  ③ 簇同步（syncClusterReviewedByHashes §59.93——缺则簇内 metadata Reviewed
-//     分裂→selectSourceMeta 口径分裂·仙履奇缘 54 副本实锤先例）
-//  ④ 快照重算（reclassifySnapshots §59.598 钩②——缺则物化列 Status 停留
-//     pending·列表 stale）
+//
+//	① 9 字段门槛：调用方保证（自动链=classify pending 态隐含·人工链=显式校验）
+//	② 权威行 reviewed=true
+//	③ 簇同步（syncClusterReviewedByHashes §59.93——缺则簇内 metadata Reviewed
+//	   分裂→selectSourceMeta 口径分裂·仙履奇缘 54 副本实锤先例）
+//	④ 快照重算（reclassifySnapshots §59.598 钩②——缺则物化列 Status 停留
+//	   pending·列表 stale）
 //
 // 自动链唯一入口=自动发布任务作用域（定案 11：域外簇永不走此函数——人工
 // 流程零变化）；来源判别=登记表存在性（零新列）。

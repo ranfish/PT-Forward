@@ -172,6 +172,7 @@ func (e *PublishExecutor) arbitrateNameTokens(meta *model.TorrentMetadata, tp *t
 //   - 其余采信 name：文件树缺席（nil/空）·多视频集号 token 缺席
 //     （Quacks 哲学 token miss 不覆盖）·E01 起多文件区间（Quacks E01-E06
 //     /Time 两季正例）。
+//
 // 残留窗口（§59.613 定案不预实施）：E01 起部分包（与完整合集同形需
 // PTGen 总集数对照）/中文集号文件名（token 不识别）。
 func fileTreeContradictsPack(fileTree map[string]int64) bool {

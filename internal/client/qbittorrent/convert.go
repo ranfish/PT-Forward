@@ -30,7 +30,7 @@ type qbTorrent struct {
 	AddedOn       int64   `json:"added_on"`
 	Tracker       string  `json:"tracker"`
 	// §59.710: 种子 tracker 总数〔混合双级判定——>1 走 API 保 announce-list 完整性〕
-	TrackersCount int     `json:"trackers_count"`
+	TrackersCount int `json:"trackers_count"`
 
 	// §59.31: qb 5.2+ 聚合 announce 信号（旧版无此键，零值回退全量轮询档）
 	HasTrackerError       bool `json:"has_tracker_error"`

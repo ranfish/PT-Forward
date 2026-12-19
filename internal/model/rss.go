@@ -119,8 +119,8 @@ type RSSSubscription struct {
 	ScrapeHR   bool `json:"scrape_hr" gorm:"default:false"`
 
 	// §59.726 弃用〔速率与过滤卡片删——引擎零消费〕：DB 列保留兼容存量。
-	SkipSameSize    bool `json:"skip_same_size" gorm:"default:false"`       // Deprecated: §59.726
-	AddCountPerHour int  `json:"add_count_per_hour" gorm:"default:0"`       // Deprecated: §59.726
+	SkipSameSize    bool `json:"skip_same_size" gorm:"default:false"` // Deprecated: §59.726
+	AddCountPerHour int  `json:"add_count_per_hour" gorm:"default:0"` // Deprecated: §59.726
 
 	Tags []string `json:"tags" gorm:"type:json;size:512;serializer:json"`
 
@@ -133,16 +133,16 @@ type RSSSubscription struct {
 	// 推送通知后续开发·自动转移归下载器配置〔ClientConfig.TransferTargetUID
 	// ——下载器配置的转移目标保留不动〕。三环境零配置·DB 列保留兼容存量·
 	// 引擎链代码保留〔fetchOnce 塞 PushedEvent 两处不动——字段零值自然静默〕。
-	AutoTransfer       bool   `json:"-" gorm:"column:auto_transfer;default:false"`                      // Deprecated: §59.715
+	AutoTransfer       bool   `json:"-" gorm:"column:auto_transfer;default:false"`                    // Deprecated: §59.715
 	TransferClientUIDs []uint `json:"-" gorm:"column:transfer_client_uids;type:json;serializer:json"` // Deprecated: §59.715
 
 	// §59.715 弃用〔自动化卡片删除·同 AutoTransfer 批〕
-	PublishEnabled bool     `json:"-" gorm:"default:false"`                         // Deprecated: §59.715
-	PublishTargets []string `json:"-" gorm:"type:json;serializer:json"`            // Deprecated: §59.715
+	PublishEnabled bool     `json:"-" gorm:"default:false"`             // Deprecated: §59.715
+	PublishTargets []string `json:"-" gorm:"type:json;serializer:json"` // Deprecated: §59.715
 
 	// §59.715 弃用〔推送通知后续开发——卡片删除同批〕
-	PushNotify bool   `json:"-" gorm:"default:false"`     // Deprecated: §59.715
-	NotifyID   string `json:"-" gorm:"size:50"`           // Deprecated: §59.715
+	PushNotify bool   `json:"-" gorm:"default:false"` // Deprecated: §59.715
+	NotifyID   string `json:"-" gorm:"size:50"`       // Deprecated: §59.715
 
 	FreeWaitEnabled    bool `json:"free_wait_enabled" gorm:"default:false"`
 	FreeWaitMaxWaitSec int  `json:"free_wait_max_wait_sec" gorm:"default:7200"`
@@ -155,10 +155,10 @@ type RSSSubscription struct {
 	RecheckMaxAgeH   int  `json:"-" gorm:"default:72"`    // Deprecated: 同上
 
 	// §59.726 弃用〔可行性评估卡片删——§17.4 设计从未实施〕：DB 列保留兼容存量。
-	FeasibilityEnabled    bool    `json:"feasibility_enabled" gorm:"default:false"`    // Deprecated: §59.726
-	FeasibilitySpeedLimit float64 `json:"feasibility_speed_limit"`                    // Deprecated: §59.726
-	FeasibilitySizeLimit  float64 `json:"feasibility_size_limit"`                     // Deprecated: §59.726
-	FeasibilitySafety     float64 `json:"feasibility_safety" gorm:"default:0.8"`      // Deprecated: §59.726
+	FeasibilityEnabled    bool    `json:"feasibility_enabled" gorm:"default:false"` // Deprecated: §59.726
+	FeasibilitySpeedLimit float64 `json:"feasibility_speed_limit"`                  // Deprecated: §59.726
+	FeasibilitySizeLimit  float64 `json:"feasibility_size_limit"`                   // Deprecated: §59.726
+	FeasibilitySafety     float64 `json:"feasibility_safety" gorm:"default:0.8"`    // Deprecated: §59.726
 
 	// §59.726 弃用〔速率与过滤卡片删〕：DB 列保留兼容存量。
 	SkipSameSizeWindowMin int  `json:"skip_same_size_window_min" gorm:"default:30"` // Deprecated: §59.726
@@ -275,16 +275,15 @@ type RSSSubscriptionRule struct {
 
 func (RSSSubscriptionRule) TableName() string { return "rss_subscription_rules" }
 
-
 // RSSFetchLog §59.368: RSS 拉取日志
 type RSSFetchLog struct {
-	ID             uint   `json:"id" gorm:"primaryKey;autoIncrement"`
-	SubscriptionID string `json:"subscription_id" gorm:"size:100;not null;index:idx_fetch_log_sub"`
-	Total          int    `json:"total" gorm:"default:0"`
-	NewCount       int    `json:"new_count" gorm:"default:0"`
-	Dispatched     int    `json:"dispatched" gorm:"default:0"`
-	Status         string `json:"status" gorm:"size:20;not null;default:'ok'"`
-	ErrorMsg       string `json:"error_msg" gorm:"size:500"`
+	ID             uint      `json:"id" gorm:"primaryKey;autoIncrement"`
+	SubscriptionID string    `json:"subscription_id" gorm:"size:100;not null;index:idx_fetch_log_sub"`
+	Total          int       `json:"total" gorm:"default:0"`
+	NewCount       int       `json:"new_count" gorm:"default:0"`
+	Dispatched     int       `json:"dispatched" gorm:"default:0"`
+	Status         string    `json:"status" gorm:"size:20;not null;default:'ok'"`
+	ErrorMsg       string    `json:"error_msg" gorm:"size:500"`
 	DetectCount    int       `json:"detect_count" gorm:"default:0"`
 	DetectFailures int       `json:"detect_failures" gorm:"default:0"`
 	CreatedAt      time.Time `json:"created_at"`

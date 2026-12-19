@@ -2,10 +2,10 @@ package scheduler
 
 import (
 	"context"
+	"go.uber.org/zap"
 	"sync"
 	"testing"
 	"time"
-	"go.uber.org/zap"
 )
 
 // TestAudit37_B1_RaceFree §37 刀2 B1: 并发 Trigger + List/Get，-race 零 DATA RACE

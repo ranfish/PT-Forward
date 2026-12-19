@@ -9,10 +9,11 @@ import (
 // §59.656 刀4 migration200：死表 3 张 drop。
 //
 // 死表判定（四轮回归确认）：
-//   ·publish_group_status_histories：§59.331 设计未实施——零写入零消费
-//   ·reseed_iyuu_logs/rss_fetch_logs：刀4 回归修正——有活跃写入代码——不 drop
-//   ·download_client_configs：§59.167 已定性废弃（migration4 源表）
-//   ·freeze_events：httpclient 冻结事件——已改内存事件不落库
+//
+//	·publish_group_status_histories：§59.331 设计未实施——零写入零消费
+//	·reseed_iyuu_logs/rss_fetch_logs：刀4 回归修正——有活跃写入代码——不 drop
+//	·download_client_configs：§59.167 已定性废弃（migration4 源表）
+//	·freeze_events：httpclient 冻结事件——已改内存事件不落库
 //
 // 242 实测：freeze_events 有 3087 行历史数据〔用户知情确认 drop〕。
 // 其余四张全零行。

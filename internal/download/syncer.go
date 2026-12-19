@@ -1,8 +1,8 @@
 package download
 
 import (
-	"encoding/json"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"path/filepath"
@@ -12,8 +12,8 @@ import (
 	"github.com/ranfish/pt-forward/internal/client"
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/ranfish/pt-forward/internal/rule"
-	"github.com/ranfish/pt-forward/internal/site"
 	"github.com/ranfish/pt-forward/internal/setting"
+	"github.com/ranfish/pt-forward/internal/site"
 	"github.com/ranfish/pt-forward/internal/util"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -30,9 +30,9 @@ type Syncer struct {
 	// trigger 侧 ClearUnmatched 只保 trigger 匹配集·共用实例会把 release
 	// 计时每轮清掉→永不达 FitTime→解除永不执行）。
 	releaseFitTimer *rule.FitTimer
-	runtimeCfg *setting.RuntimeConfig
-	logger     *zap.Logger
-	schedules  map[uint]*clientSchedule // §59.251: 键=client UID
+	runtimeCfg      *setting.RuntimeConfig
+	logger          *zap.Logger
+	schedules       map[uint]*clientSchedule // §59.251: 键=client UID
 	// §59.603 刀3: hidden 化重算回调（闭包注入——§59.577 SetGroupKindChecker
 	// 先例·main 装配期注入 api 层 ReclassifyByHashes；nil 容忍——单测）
 	onHiddenReclassify func(ctx context.Context, hashes []string)
@@ -65,15 +65,15 @@ type clientSchedule struct {
 
 func NewSyncer(db *gorm.DB, clientMgr *client.Manager, runtimeCfg *setting.RuntimeConfig, logger *zap.Logger) *Syncer {
 	return &Syncer{
-		db:         db,
-		repo:       NewRepository(db),
-		clientMgr:  clientMgr,
-		ruleModule: rule.NewModule(db),
-		fitTimer:   rule.NewFitTimer(),
+		db:              db,
+		repo:            NewRepository(db),
+		clientMgr:       clientMgr,
+		ruleModule:      rule.NewModule(db),
+		fitTimer:        rule.NewFitTimer(),
 		releaseFitTimer: rule.NewFitTimer(),
-		runtimeCfg: runtimeCfg,
-		logger:     logger,
-		schedules:  make(map[uint]*clientSchedule),
+		runtimeCfg:      runtimeCfg,
+		logger:          logger,
+		schedules:       make(map[uint]*clientSchedule),
 		// §59.655 刀2 回归补丁：任务水位 map 初始化（刀2 首发遗漏——
 		// 测试自建 make 掩盖了生产构造缺口〔§59.651 教训同款：测试构造
 		// ≠生产构造〕——nil map 写入即 panic）
@@ -938,9 +938,10 @@ func (s *Syncer) evaluateTaskRules(ctx context.Context, c model.DownloaderClient
 // per 规则（限速类+解除条件已配+限速值>0）× per 种子（trigger 未中——
 // matchedSet 无该 hash：首中即停下触发规则管辖的种子不评估解除·天然减少
 // 振荡面〔发现 E〕）：
-//  MatchReleaseRule 命中 → releaseFitTimer（独立实例防两方向计时互踩——
-//  MarkMatched 首记/IsFit 保持门槛）→ ExecuteRelease（实态门在执行器内部：
-//  无判据放行/未限 skip 无事发生/被限即清——终态哲学只看现状）。
+//
+//	MatchReleaseRule 命中 → releaseFitTimer（独立实例防两方向计时互踩——
+//	MarkMatched 首记/IsFit 保持门槛）→ ExecuteRelease（实态门在执行器内部：
+//	无判据放行/未限 skip 无事发生/被限即清——终态哲学只看现状）。
 //
 // 返回 per-rule 解除条件命中集（聚合层 releaseFitTimer.ClearUnmatched 用——
 // 条件停命中即清计时·对齐 ruleActive 模式）。执行后不 RemoveRule：条件持续
@@ -1067,7 +1068,6 @@ func trackerHostOf(u string) string {
 	}
 	return ""
 }
-
 
 // filterManagedTorrents §59.631 刀4（缺口③）：scope=managed 的在管种子过滤
 // （DownloadTask 存在性判据——「仅 PT-Forward 推送」语义：订阅链+转移+发布

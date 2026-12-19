@@ -764,13 +764,17 @@ func (c *QBClient) IsStorageMoving(ctx context.Context, torrent *model.TorrentIn
 // + API fallback）。
 //
 // 单 tracker〔count<=1〕→ L1 文件直读+announce 前缀回填：
-//   ·torrent_dir/{hash}.torrent = qB BT_backup 剥离 announce 的存储文件
-//   ·前缀插入 "d8:announce{len}:{trackerURL}"——bencode dict 键按字典序
-//     announce 恒在最前（BEP3 规范）——文件 bytes[0]='d' 后拼入
-//   ·字节级正确性 20/20 实证〔回填产物与 API export 完全一致——qB
-//     API 本质=同款拼装〕
+//
+//	·torrent_dir/{hash}.torrent = qB BT_backup 剥离 announce 的存储文件
+//	·前缀插入 "d8:announce{len}:{trackerURL}"——bencode dict 键按字典序
+//	  announce 恒在最前（BEP3 规范）——文件 bytes[0]='d' 后拼入
+//	·字节级正确性 20/20 实证〔回填产物与 API export 完全一致——qB
+//	  API 本质=同款拼装〕
+//
 // 多 tracker〔count>1〕→ 直接 API〔announce-list 完整性保证——文件版
-//   无 tracker 列表不可恢复〕
+//
+//	无 tracker 列表不可恢复〕
+//
 // 文件缺失/异常 → API fallback
 func (c *QBClient) ExportTorrentWithTracker(ctx context.Context, hash string, trackerURL string, trackerCount int) ([]byte, error) {
 	// L1: 文件直读+回填〔仅单 tracker〕

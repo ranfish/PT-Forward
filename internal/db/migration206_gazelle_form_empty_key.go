@@ -10,10 +10,11 @@ import (
 //
 // 案源：243/29 实测 DryRun〔刀不留人〕发现 processing 恒空——根因=
 // 存量 form_config 的 form_fields["medium"]="""（**空串键·历史残留**）：
-//   ·migration205 幂等检查 `if _, exists := ff[k]; !exists`——键在即跳过
-//     （空串≠不存在——外科式「保用户自定义」把历史残留噪声也保了）
-//   ·executor jobs 段 `ok && field != ""`——空串=域映射空转
-//   ·value_mappings 的 medium 值集〔migration205 已补〕成死配置
+//
+//	·migration205 幂等检查 `if _, exists := ff[k]; !exists`——键在即跳过
+//	  （空串≠不存在——外科式「保用户自定义」把历史残留噪声也保了）
+//	·executor jobs 段 `ok && field != ""`——空串=域映射空转
+//	·value_mappings 的 medium 值集〔migration205 已补〕成死配置
 //
 // 空串键定性：配置噪声非用户自定义——空串域被运行时 `field != ""` 检查
 // 跳过=配了零行为——不存在「有意配空串关闭域」的语义（无消费面）。

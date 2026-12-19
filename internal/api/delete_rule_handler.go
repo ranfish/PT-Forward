@@ -112,9 +112,12 @@ func (h *DeleteRuleHandler) handleGet(w http.ResponseWriter, r *http.Request, id
 
 // validateRuleActionConfig §59.652 配置层动作校验：
 // ① recheck/set_save_path 已收缩为手动专用（IO 风暴/数据物理移动
-//    风险——创建即拒绝·存量与 API 直造由执行层兜底拦截）
+//
+//	风险——创建即拒绝·存量与 API 直造由执行层兜底拦截）
+//
 // ② set_category/set_tags 参数必填（「选了动作忘填参数」在创建层
-//    显性提醒——早于执行层 fail·防静默破坏）
+//
+//	显性提醒——早于执行层 fail·防静默破坏）
 func validateRuleActionConfig(action, actionParams string) error {
 	switch action {
 	case "recheck", "set_save_path":
@@ -460,8 +463,6 @@ func (h *DeleteRuleHandler) handleDelete(w http.ResponseWriter, r *http.Request,
 	auditLog(r, "delete_rule", "delete", "rule", fmt.Sprintf("%d", id), rule.Alias, "success")
 	Success(w, nil)
 }
-
-
 
 func (h *DeleteRuleHandler) handleTestRule(w http.ResponseWriter, r *http.Request, id uint) {
 	var dr model.DeleteRule

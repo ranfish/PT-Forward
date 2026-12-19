@@ -511,10 +511,12 @@ func (c *TRClient) GetIncompleteDir(ctx context.Context) (string, bool, error) {
 // tr RPC 无 moving/current_dir 字段（源码实证）——用「源目录消失」判据：
 // files().move 全部完成+leftover 清理后 name 目录消失=移动全链完成的原子
 // 标志（纯 Stat 零大小计算）。四态：
-//   未配置/未启用 → false（无缓存路径无移动窗口）
-//   映射 miss     → false+warn（探测路径无效——Stat 原路径必不存在会误读就位）
-//   同路径        → false（incomplete==save 怪配置——tr is_same 短路零移动）
-//   源目录存在    → true（移动中）·消失 → false（就位）
+//
+//	未配置/未启用 → false（无缓存路径无移动窗口）
+//	映射 miss     → false+warn（探测路径无效——Stat 原路径必不存在会误读就位）
+//	同路径        → false（incomplete==save 怪配置——tr is_same 短路零移动）
+//	源目录存在    → true（移动中）·消失 → false（就位）
+//
 // Stat/RPC err 保守等（err 返回上层门按等待处理）。
 func (c *TRClient) IsStorageMoving(ctx context.Context, torrent *model.TorrentInfo) (bool, error) {
 	if torrent == nil {

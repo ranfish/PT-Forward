@@ -15,10 +15,10 @@ import (
 func init() {
 	RegisterMigration(201, "key_value_normalize", func(gormDB *gorm.DB) error {
 		fixes := map[string]string{
-			"data_cleanup_audit_log_days":    "90→30",  // L2 审计
-			"data_cleanup_ptgen_cache_days":  "90→30",  // L6 ptgen 例外
+			"data_cleanup_audit_log_days":       "90→30", // L2 审计
+			"data_cleanup_ptgen_cache_days":     "90→30", // L6 ptgen 例外
 			"data_cleanup_seeding_archive_days": "90→30", // 状态自愈
-			"torrent_traffic_retention_days": "1→7",   // L5 raw
+			"torrent_traffic_retention_days":    "1→7",   // L5 raw
 		}
 		for key, change := range fixes {
 			var current string

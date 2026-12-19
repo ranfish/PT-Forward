@@ -741,11 +741,11 @@ func (h *DownloadHandler) handleConfigs(w http.ResponseWriter, r *http.Request, 
 			return
 		}
 		cfg := model.SeedingClientConfig{
-			ClientUID:   req.ClientUID,
-			Role:        "download",
-			Enabled:     req.Enabled,
+			ClientUID:    req.ClientUID,
+			Role:         "download",
+			Enabled:      req.Enabled,
 			MainDataCron: req.MainDataCron,
-			Scope:       req.Scope,
+			Scope:        req.Scope,
 		}
 		// §59.720: max_active_seeding 显式 -1〔不限制〕——原 gorm default 100
 		// 在联动建行时静默写入〔242 官种门 100 拦 241 实证——用户从未配过

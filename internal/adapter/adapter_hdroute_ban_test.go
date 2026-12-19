@@ -18,9 +18,9 @@ func TestHDRoute_ForcedNoTransferFlags(t *testing.T) {
 		{"Movie 2023 1080p-R2HD", "hdroute.net", true},
 		{"Movie 2023 1080p.DV.HDR", "hdroute.net", true},
 		{"Movie 2023 1080p@HDR", "hdroute.net", true},
-		{"Movie 2023 1080p-CMCT", "hdroute.net", false},   // 非官组后缀
-		{"Movie 2023 1080p-HDR", "hdhome.org", false},       // 非 HDRoute 域
-		{"Movie 2023 1080p", "hdroute.net", false},           // 无后缀
+		{"Movie 2023 1080p-CMCT", "hdroute.net", false}, // 非官组后缀
+		{"Movie 2023 1080p-HDR", "hdhome.org", false},   // 非 HDRoute 域
+		{"Movie 2023 1080p", "hdroute.net", false},      // 无后缀
 	}
 	for _, c := range cases {
 		// 模拟 adapter 逻辑

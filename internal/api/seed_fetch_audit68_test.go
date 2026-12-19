@@ -49,8 +49,8 @@ func newAudit68Wiring(t *testing.T, db *gorm.DB) func() {
 func TestRunFetchPostArtifacts_ResetsReviewed_V01(t *testing.T) {
 	db := newAudit68DB(t)
 	h := &PublishTorrentsHandler{
-		db:              db,
-		logger:          zap.NewNop(),
+		db:               db,
+		logger:           zap.NewNop(),
 		resourceResolver: publish.NewResourceResolver(db),
 	}
 

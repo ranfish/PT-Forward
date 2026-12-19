@@ -9,8 +9,8 @@ import (
 
 	"github.com/ranfish/pt-forward/internal/event"
 	"github.com/ranfish/pt-forward/internal/model"
-	"github.com/ranfish/pt-forward/internal/rule"
 	"github.com/ranfish/pt-forward/internal/pusher"
+	"github.com/ranfish/pt-forward/internal/rule"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
@@ -40,20 +40,20 @@ type Engine struct {
 	// releaseFitTimer §59.670 刀2：解除方向独立计时实例（防两方向互踩——
 	// trigger 侧 ClearUnmatchedAndGet 只保 trigger 匹配集·共用实例会把
 	// release 计时每轮清掉→永不达 FitTime→解除永不执行）。
-	releaseFitTimer  *FitTimer
+	releaseFitTimer *FitTimer
 	// taskScheds §59.670 刀3：刷流域 per-任务评估水位（任务 eval_cron 到期
 	// 判据——对齐下载域 taskScheds 模式〔键=任务 ID·mark 带 client 归属·
 	// 孤儿清理只清本 client 键〕）。scheduler 驱动非单协程实证——独立锁
 	// 守护（下载域免锁基于 Run 单协程实证·本域不成立）。
-	taskScheds   map[uint]seedingTaskMark
-	taskSchedsMu sync.Mutex
-	freeWaitMonitor  *FreeWaitMonitor
+	taskScheds      map[uint]seedingTaskMark
+	taskSchedsMu    sync.Mutex
+	freeWaitMonitor *FreeWaitMonitor
 	// §59.631 刀2：统一动作分派引擎（七新动作族·lazy）
 	actionExecutor *rule.ActionExecutor
-	refreshCancel    context.CancelFunc
-	wg               sync.WaitGroup
-	pusher           *pusher.Pusher
-	pendingEvents    chan *pusher.PushedEvent
+	refreshCancel  context.CancelFunc
+	wg             sync.WaitGroup
+	pusher         *pusher.Pusher
+	pendingEvents  chan *pusher.PushedEvent
 
 	unregisteredChecking atomic.Bool
 
@@ -106,7 +106,7 @@ func NewEngine(db *gorm.DB, logger *zap.Logger) *Engine {
 		releaseFitTimer: NewFitTimer(),
 		// §59.670 刀3：per-任务水位 map（构造初始化——测试自建 make 掩盖
 		// 生产构造缺口〔§59.651 教训：测试构造≠生产构造〕nil map 写入即 panic）
-		taskScheds: make(map[uint]seedingTaskMark),
+		taskScheds:      make(map[uint]seedingTaskMark),
 		freeWaitMonitor: NewFreeWaitMonitor(db, logger),
 		pendingEvents:   make(chan *pusher.PushedEvent, 1000),
 		spaceAlarmLast:  make(map[uint]time.Time),

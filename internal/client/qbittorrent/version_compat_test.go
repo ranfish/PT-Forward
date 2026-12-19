@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"sync/atomic"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/ranfish/pt-forward/internal/model"
@@ -254,22 +254,33 @@ func TestAddFromFileAPIKeyBearer(t *testing.T) {
 	}
 }
 
-// TestFlipV5ResumeFamily §59.752/V-1959-02 锚：resume 族 404 翻转重试
-// 用 start/resume 端点（原写死 pause/stop——恢复被投成暂停）。
-func TestFlipV5ResumeFamily(t *testing.T) {
-	var hitPath string
-	c := newVersionTestClient(t, "pass", func(w http.ResponseWriter, r *http.Request) {
-		hitPath = r.URL.Path
-		w.WriteHeader(http.StatusOK)
-	})
-	c.version = "4.6.0"
-	// 模拟 resume 端点 404 后翻转：wasV5=false → flipped=true → resume 族
-	// 应重试 start。
-	_, err := c.flipV5AndRetry(context.Background(), nil, "resume", false)
-	if err != nil {
-		t.Fatalf("flipV5AndRetry: %v", err)
+// TestFlipV5Families §59.752/V-1959-02/V-1965-05 锚：四向表驱动
+// （action × wasV5——pause/resume 族×v4/v5 两向——原写死 pause/stop
+// 恢复被投成暂停）。
+func TestFlipV5Families(t *testing.T) {
+	cases := []struct {
+		action   string
+		wasV5    bool
+		wantPath string
+	}{
+		{"pause", false, "/api/v2/torrents/stop"},   // v4 pause 404 → 翻 v5 → stop
+		{"pause", true, "/api/v2/torrents/pause"},   // v5 stop 404 → 翻 v4 → pause
+		{"resume", false, "/api/v2/torrents/start"}, // v4 resume 404 → 翻 v5 → start
+		{"resume", true, "/api/v2/torrents/resume"}, // v5 start 404 → 翻 v4 → resume
 	}
-	if hitPath != "/api/v2/torrents/start" {
-		t.Errorf("resume 族翻转应重试 start（V-1959-02）: got %q", hitPath)
+	for _, tc := range cases {
+		var hitPath string
+		c := newVersionTestClient(t, "pass", func(w http.ResponseWriter, r *http.Request) {
+			hitPath = r.URL.Path
+			w.WriteHeader(http.StatusOK)
+		})
+		c.version = "4.6.0"
+		_, err := c.flipV5AndRetry(context.Background(), nil, tc.action, tc.wasV5)
+		if err != nil {
+			t.Fatalf("flipV5AndRetry(%s,%v): %v", tc.action, tc.wasV5, err)
+		}
+		if hitPath != tc.wantPath {
+			t.Errorf("flipV5(%s,%v) 应重试 %s: got %q", tc.action, tc.wasV5, tc.wantPath, hitPath)
+		}
 	}
 }

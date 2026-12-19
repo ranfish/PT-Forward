@@ -10,13 +10,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ranfish/pt-forward/internal/compliance"
 	"github.com/ranfish/pt-forward/internal/description"
 	"github.com/ranfish/pt-forward/internal/httpclient"
 	"github.com/ranfish/pt-forward/internal/metadata"
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/ranfish/pt-forward/internal/publish"
 	"github.com/ranfish/pt-forward/internal/titleparser"
-	"github.com/ranfish/pt-forward/internal/compliance"
 	"github.com/ranfish/pt-forward/internal/util"
 	"go.uber.org/zap"
 )
@@ -283,7 +283,8 @@ func sanitizeBatchItemErr(err error) string {
 	}
 }
 
-func isTransientFetchErr(err error) bool {	if err == nil {
+func isTransientFetchErr(err error) bool {
+	if err == nil {
 		return false
 	}
 	s := err.Error()

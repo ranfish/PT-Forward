@@ -36,10 +36,10 @@ import (
 
 	"github.com/ranfish/pt-forward/internal/metadata"
 	"github.com/ranfish/pt-forward/internal/model"
-	rulepkg "github.com/ranfish/pt-forward/internal/rule"
 	"github.com/ranfish/pt-forward/internal/publish"
-	"github.com/ranfish/pt-forward/internal/util"
+	rulepkg "github.com/ranfish/pt-forward/internal/rule"
 	"github.com/ranfish/pt-forward/internal/site"
+	"github.com/ranfish/pt-forward/internal/util"
 )
 
 const (
@@ -55,12 +55,12 @@ const (
 // AutoPublishWorker 自动发布工作器（住 api 包——同包复用 handler 全部能力
 // 含私有方法·CompletionWatcher 持 pipeline 先例对齐）。
 type AutoPublishWorker struct {
-	h        *PublishTorrentsHandler
-	db       *gorm.DB
-	logger   *zap.Logger
-	baseCtx  context.Context // §59.562 刀3：service ctx——停机总闸
-	source   string          // batchFetch 进度来源标记（⑰：worker 触发的获取标 worker）
-	stopOnce sync.Once
+	h          *PublishTorrentsHandler
+	db         *gorm.DB
+	logger     *zap.Logger
+	baseCtx    context.Context // §59.562 刀3：service ctx——停机总闸
+	source     string          // batchFetch 进度来源标记（⑰：worker 触发的获取标 worker）
+	stopOnce   sync.Once
 	actionExec *rulepkg.ActionExecutor // §59.631 刀4：规则执行引擎（lazy）
 }
 

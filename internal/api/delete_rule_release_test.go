@@ -98,4 +98,3 @@ func TestDeleteRuleHandler_ReleaseFields(t *testing.T) {
 		t.Errorf("⑥ 非法条件应 400·实得 %d", w.Code)
 	}
 }
-

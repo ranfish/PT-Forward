@@ -24,8 +24,8 @@ func TestParseJSONRuleIDs(t *testing.T) {
 		{"[]", nil},
 		{"", nil},
 		{"not-json", nil},
-		{"[0,5]", []uint{5}},    // 零值过滤
-		{"[5,-1]", nil},          // 负数=整包解析失败→nil 保守（脏数据跳过任务）
+		{"[0,5]", []uint{5}}, // 零值过滤
+		{"[5,-1]", nil},      // 负数=整包解析失败→nil 保守（脏数据跳过任务）
 	}
 	for _, tc := range cases {
 		got := parseJSONRuleIDs(tc.raw)
@@ -46,7 +46,7 @@ func TestFilterContextsByPath(t *testing.T) {
 	mk := func(path string) *rule.Context { return &rule.Context{InfoHash: path, SavePath: path} }
 	ctxs := []*rule.Context{
 		mk("/downloads/frds"),
-		mk("/downloads/frds/"), // 尾斜杠同路径
+		mk("/downloads/frds/"),      // 尾斜杠同路径
 		mk("/downloads/frds-extra"), // 前缀相似——不应误配
 		mk("/downloads/temp"),
 	}
@@ -216,7 +216,7 @@ type mockEvalClient struct {
 	pulls int
 }
 
-func (m *mockEvalClient) GetID() uint    { return m.id }
+func (m *mockEvalClient) GetID() uint     { return m.id }
 func (m *mockEvalClient) GetName() string { return "mock" }
 func (m *mockEvalClient) GetAllTorrents(ctx context.Context) ([]*model.TorrentInfo, error) {
 	m.pulls++

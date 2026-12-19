@@ -11,12 +11,13 @@ import (
 // §59.655 刀1 migration196：rule_tasks 存量收编（双轨期开局——旧列保留）。
 //
 // 收编形态（用户零感知·§59.655 ⑥c 定案）：
-//   · SeedingClientConfig 每行 → 自动生成「默认任务」一条
-//   · role=download 行：DeleteRuleIDs（CSV→JSON）+ AutoDeleteCron（评估
-//     节奏）+ Enabled + Scope 迁入
-//   · role=seeding 行：DeleteRuleIDs（CSV→JSON）+ Enabled + Scope 迁入
-//     （③甲：节奏不迁——刷流域跟全局 30min）
-//   · 绑定为空的行不生成任务（零规则绑定=无任务可迁·零噪声）
+//
+//	· SeedingClientConfig 每行 → 自动生成「默认任务」一条
+//	· role=download 行：DeleteRuleIDs（CSV→JSON）+ AutoDeleteCron（评估
+//	  节奏）+ Enabled + Scope 迁入
+//	· role=seeding 行：DeleteRuleIDs（CSV→JSON）+ Enabled + Scope 迁入
+//	  （③甲：节奏不迁——刷流域跟全局 30min）
+//	· 绑定为空的行不生成任务（零规则绑定=无任务可迁·零噪声）
 //
 // 幂等：UNIQUE(client_uid, name) 冲突跳过（重跑零副作用）+
 // schema_migrations applied 防重跑。旧列【保留】（双轨期·刀4 退役）。
@@ -66,12 +67,12 @@ func init() {
 		defer rows.Close()
 
 		type seedRow struct {
-			clientUID    uint
-			role         string
-			ruleIDsCSV   string
-			evalCron     string
-			enabled      bool
-			scope        string
+			clientUID  uint
+			role       string
+			ruleIDsCSV string
+			evalCron   string
+			enabled    bool
+			scope      string
 		}
 		var seeds []seedRow
 		for rows.Next() {

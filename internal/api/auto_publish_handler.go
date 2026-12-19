@@ -94,7 +94,7 @@ func (h *AutoPublishHandler) handleListTasks(w http.ResponseWriter, r *http.Requ
 			Where("task_id = ? AND status = ?", tasks[i].ID, "failed").Count(&t.RecordFailed)
 		h.db.WithContext(r.Context()).Model(&model.AutoPublishRecord{}).
 			Where("task_id = ? AND status IN ?", tasks[i].ID,
-			[]string{"discovered", "fetching", "waiting_artifacts", "classified", "publishing"}).
+				[]string{"discovered", "fetching", "waiting_artifacts", "classified", "publishing"}).
 			Count(&t.RecordActive)
 		out = append(out, t)
 	}
@@ -161,12 +161,12 @@ func (h *AutoPublishHandler) handleCreateTask(w http.ResponseWriter, r *http.Req
 		}
 	}
 	task := model.AutoPublishTask{
-		Name:        strings.TrimSpace(req.Name),
-		Enabled:     req.Enabled,
-		ClientUID:   req.ClientUID,
-		SavePath:    strings.TrimSpace(req.SavePath),
-		TargetSites: string(sitesJSON),
-		RuleIDs:     rulesJSON,
+		Name:         strings.TrimSpace(req.Name),
+		Enabled:      req.Enabled,
+		ClientUID:    req.ClientUID,
+		SavePath:     strings.TrimSpace(req.SavePath),
+		TargetSites:  string(sitesJSON),
+		RuleIDs:      rulesJSON,
 		PushCategory: req.PushCategory,
 		PushTags:     pushTagsJSON,
 	}

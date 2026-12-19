@@ -127,7 +127,7 @@ func (h *OrphanHandler) handleScan(w http.ResponseWriter, r *http.Request) {
 	Success(w, map[string]interface{}{
 		"orphans":       orphans,
 		"count":         len(orphans),
-		"scanned_at":    scannedAt, // 锁外只读局部快照（§59.618）
+		"scanned_at":    scannedAt,        // 锁外只读局部快照（§59.618）
 		"skipped_paths": res.SkippedPaths, // §59.314 客户端不可达跳过的路径（UI 警示）
 	})
 }

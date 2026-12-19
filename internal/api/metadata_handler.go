@@ -240,10 +240,10 @@ func (h *MetadataHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	// 创建分支按构造行校验。取消审核（false）无需门槛。
 	if req.Reviewed != nil && *req.Reviewed {
 		merged := &model.TorrentMetadata{
-			Title:        req.Title,
-			Subtitle:     req.Subtitle,
-			Description:  req.Description,
-			Screenshots:  req.Screenshots,
+			Title:       req.Title,
+			Subtitle:    req.Subtitle,
+			Description: req.Description,
+			Screenshots: req.Screenshots,
 		}
 		var existing model.TorrentMetadata
 		eq := h.db.WithContext(r.Context()).Where("info_hash = ?", req.InfoHash)

@@ -463,7 +463,7 @@
     "exportHint": "Produces a zip organized by site; task runs in background",
     "exportTasks": "Export Tasks",
     "exportProgress": "Progress",
-    "exportDetail": "Detail",
+    "exportDetail": "Succeeded/Skipped",
     "exportError": "Error",
     "exportSkipped": "{count} skipped",
     "exportDeleteConfirm": "Delete this task and its artifact?",

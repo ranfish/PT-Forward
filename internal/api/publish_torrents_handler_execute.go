@@ -2,8 +2,8 @@ package api
 
 import (
 	"context"
-	"errors"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
@@ -306,9 +306,10 @@ func (h *PublishTorrentsHandler) handleExecutePublishBatch(w http.ResponseWriter
 
 // acquireBackpressureSlot §59.666 审计71 V-01: 批次 goroutine 背压取槽
 // （等待式）。返回 release 回调（nil=拒绝该站本轮）。语义：
-//   ·站点冷却〔ErrBackpressureSitePaused〕→ 拒发（熔断）
-//   ·并发/队列满→ PauseOnPressure=true 拒发〔压力暂停〕·false 等槽
-//     〔波次·200ms 轮询·批次 ctx 终止放弃〕
+//
+//	·站点冷却〔ErrBackpressureSitePaused〕→ 拒发（熔断）
+//	·并发/队列满→ PauseOnPressure=true 拒发〔压力暂停〕·false 等槽
+//	  〔波次·200ms 轮询·批次 ctx 终止放弃〕
 func (h *PublishTorrentsHandler) acquireBackpressureSlot(ctx context.Context, siteName string) func(success bool) {
 	if h.backpressureCtrl == nil {
 		return func(bool) {} // 未接线零动作（测试/降级形态）
@@ -348,10 +349,10 @@ func (h *PublishTorrentsHandler) acquireBackpressureSlot(ctx context.Context, si
 // 任务化：立即返回 taskId，进度走 site-batch-progress 轮询（断线无伤）。
 func (h *PublishTorrentsHandler) handleExecuteSiteBatch(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		InfoHashes  []string `json:"infoHashes"`
-		TargetSite  string   `json:"targetSite"`
-		PushCategory string  `json:"pushCategory"`
-		PushTags    []string `json:"pushTags"`
+		InfoHashes   []string `json:"infoHashes"`
+		TargetSite   string   `json:"targetSite"`
+		PushCategory string   `json:"pushCategory"`
+		PushTags     []string `json:"pushTags"`
 	}
 	if !decodeJSONBody(w, r, &req) {
 		return
@@ -528,8 +529,8 @@ func (h *PublishTorrentsHandler) handleExecuteSiteBatch(w http.ResponseWriter, r
 					BatchGroupID: batchGroupID, // 匿名走站点级 form_config.Anonymous（§59.166 单源）
 					PushCategory: req.PushCategory,
 					// §59.747: 批量链触发来源
-					Trigger: "batch",
-					PushTags:     req.PushTags,
+					Trigger:  "batch",
+					PushTags: req.PushTags,
 				})
 			}
 			// §59.166 韧性终案（用户确认）：熔断感知重试——circuit open=请求未发出

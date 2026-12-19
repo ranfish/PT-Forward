@@ -111,7 +111,7 @@ func buildExprEnv(rc *RuleContext) *exprEnv {
 		ScoringScore:  rc.ScoringScore,
 		ScoringRank:   rc.ScoringRank,
 		LowScoreCount: rc.LowScoreCount,
-		PublishedTime:     rc.PublishedTime,
+		PublishedTime: rc.PublishedTime,
 	}
 
 	if rc.Record.FreeEndAt != nil {

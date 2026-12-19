@@ -32,19 +32,19 @@ type TechProfile struct {
 	ChinesePrefix string `json:"chinese_prefix"` // 18. 中文名前缀 [中文名]
 
 	// === 技术参数字段（权威源：MediaInfo，8 字段）===
-	Resolution    string `json:"resolution"` // 5. 分辨率（4320p/2160p/1080p/720p/480p/1440p）
-	HDR           string `json:"hdr"`
-	FrameRate     string `json:"frame_rate"`     // §59.226 附二十一: 帧率（MI 原值优先/标题 60fps 兜底）              // 10. HDR 类型（HDR10/HDR10+/DoVi/DoVi HDR/HDR Vivid/HLG）
-	BitDepth      string `json:"bit_depth"`      // 11. bit 信息（8bit/10bit）
-	MIEncoded     bool   `json:"-"`              // §59.626: General 段压制工具值语义词表（域分离后纯净铁证）
-	VideoWLPresent bool  `json:"-"`              // §59.626: Video 段 WL 在场（流编码器域原始信号——IsEncode spec 复合消费）
-	MIHasVideo    bool   `json:"-"`              // §59.151: MI 存在 Video 层（判据可信前提）
-	MIWebVerdict  string `json:"-"`              // §59.517: WEB 族引擎裁决（official/civilian/空=不判定）
-	MIWebRule     string `json:"-"`              // §59.517: 引擎命中规则名（仲裁 note 透出）
-	FromBDInfo    bool   `json:"-"`              // §59.319 附十六: MI 输入为 BDInfo 报告（原盘铁证——报告仅原盘存在）
-	VideoCodec    string `json:"video_codec"`    // 12. 视频编码（x264/x265/HEVC/AVC/AV1...）
-	AudioCodec    string `json:"audio_codec"`    // 13. 音频编码（DDP/DD/DTS/DTS-HD MA/TrueHD/FLAC/AAC...）
-	AudioChannels string `json:"audio_channels"` // 14. 声道数（2.0/5.1/7.1）
+	Resolution     string `json:"resolution"` // 5. 分辨率（4320p/2160p/1080p/720p/480p/1440p）
+	HDR            string `json:"hdr"`
+	FrameRate      string `json:"frame_rate"`     // §59.226 附二十一: 帧率（MI 原值优先/标题 60fps 兜底）              // 10. HDR 类型（HDR10/HDR10+/DoVi/DoVi HDR/HDR Vivid/HLG）
+	BitDepth       string `json:"bit_depth"`      // 11. bit 信息（8bit/10bit）
+	MIEncoded      bool   `json:"-"`              // §59.626: General 段压制工具值语义词表（域分离后纯净铁证）
+	VideoWLPresent bool   `json:"-"`              // §59.626: Video 段 WL 在场（流编码器域原始信号——IsEncode spec 复合消费）
+	MIHasVideo     bool   `json:"-"`              // §59.151: MI 存在 Video 层（判据可信前提）
+	MIWebVerdict   string `json:"-"`              // §59.517: WEB 族引擎裁决（official/civilian/空=不判定）
+	MIWebRule      string `json:"-"`              // §59.517: 引擎命中规则名（仲裁 note 透出）
+	FromBDInfo     bool   `json:"-"`              // §59.319 附十六: MI 输入为 BDInfo 报告（原盘铁证——报告仅原盘存在）
+	VideoCodec     string `json:"video_codec"`    // 12. 视频编码（x264/x265/HEVC/AVC/AV1...）
+	AudioCodec     string `json:"audio_codec"`    // 13. 音频编码（DDP/DD/DTS/DTS-HD MA/TrueHD/FLAC/AAC...）
+	AudioChannels  string `json:"audio_channels"` // 14. 声道数（2.0/5.1/7.1）
 	// §59.453: MI General 容器 Format（Matroska/MPEG-4/BDAV...）——
 	// 好学格式槽消费（文件格式语义）；标题解析无此维度（MI 唯一源）。
 	ContainerFormat string `json:"container_format,omitempty"`

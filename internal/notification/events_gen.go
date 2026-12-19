@@ -23,8 +23,8 @@ type EventDef struct {
 // +NF-2 建议 2 种）。
 var eventDefs = map[string]EventDef{
 	// ===== 刷流引擎（seeding.*·6 种）=====
-	"seeding.torrent.added":   {Name: "seeding.torrent.added", Level: "Success", DefaultMode: "batch"},
-	"seeding.torrent.deleted": {Name: "seeding.torrent.deleted", Level: "Info", DefaultMode: "batch"},
+	"seeding.torrent.added":    {Name: "seeding.torrent.added", Level: "Success", DefaultMode: "batch"},
+	"seeding.torrent.deleted":  {Name: "seeding.torrent.deleted", Level: "Info", DefaultMode: "batch"},
 	"seeding.torrent.rejected": {Name: "seeding.torrent.rejected", Level: "Info", DefaultMode: "batch"},
 	"seeding.scored":           {Name: "seeding.scored", Level: "Info", DefaultMode: "batch"},
 	"seeding.skipped":          {Name: "seeding.skipped", Level: "Info", DefaultMode: "batch"},
@@ -38,22 +38,22 @@ var eventDefs = map[string]EventDef{
 	"publish.site_paused":        {Name: "publish.site_paused", Level: "Error", DefaultMode: "realtime"},
 
 	// ===== 辅种引擎（reseed.*·2 种）=====
-	"reseed.injected":     {Name: "reseed.injected", Level: "Success", DefaultMode: "batch"},
+	"reseed.injected":      {Name: "reseed.injected", Level: "Success", DefaultMode: "batch"},
 	"reseed.inject_failed": {Name: "reseed.inject_failed", Level: "Error", DefaultMode: "realtime"},
 
 	// ===== 系统/站点（system.*·9+2 种——含 NF-2 建议 transfer 两事件）=====
-	"system.site.frozen":               {Name: "system.site.frozen", Level: "Error", DefaultMode: "realtime"},
-	"system.site.unfrozen":             {Name: "system.site.unfrozen", Level: "Info", DefaultMode: "realtime"},
-	"system.disk.full":                 {Name: "system.disk.full", Level: "Error", DefaultMode: "realtime"},
-	"system.disk.recovered":            {Name: "system.disk.recovered", Level: "Info", DefaultMode: "realtime"},
-	"system.rss_fetch_error":           {Name: "system.rss_fetch_error", Level: "Error", DefaultMode: "realtime"},
-	"system.scrape_error":              {Name: "system.scrape_error", Level: "Error", DefaultMode: "realtime"},
-	"system.client_offline":            {Name: "system.client_offline", Level: "Error", DefaultMode: "realtime"},
-	"system.backpressure_queue_full":   {Name: "system.backpressure_queue_full", Level: "Error", DefaultMode: "realtime"},
-	"system.lifecycle_member_paused":   {Name: "system.lifecycle_member_paused", Level: "Info", DefaultMode: "realtime"},
-	"system.lifecycle_group_deleted":   {Name: "system.lifecycle_group_deleted", Level: "Info", DefaultMode: "realtime"},
-	"system.transfer.success":          {Name: "system.transfer.success", Level: "Info", DefaultMode: "batch"},        // NF-2 建议
-	"system.transfer.failed":           {Name: "system.transfer.failed", Level: "Error", DefaultMode: "realtime"},   // NF-2 建议
+	"system.site.frozen":             {Name: "system.site.frozen", Level: "Error", DefaultMode: "realtime"},
+	"system.site.unfrozen":           {Name: "system.site.unfrozen", Level: "Info", DefaultMode: "realtime"},
+	"system.disk.full":               {Name: "system.disk.full", Level: "Error", DefaultMode: "realtime"},
+	"system.disk.recovered":          {Name: "system.disk.recovered", Level: "Info", DefaultMode: "realtime"},
+	"system.rss_fetch_error":         {Name: "system.rss_fetch_error", Level: "Error", DefaultMode: "realtime"},
+	"system.scrape_error":            {Name: "system.scrape_error", Level: "Error", DefaultMode: "realtime"},
+	"system.client_offline":          {Name: "system.client_offline", Level: "Error", DefaultMode: "realtime"},
+	"system.backpressure_queue_full": {Name: "system.backpressure_queue_full", Level: "Error", DefaultMode: "realtime"},
+	"system.lifecycle_member_paused": {Name: "system.lifecycle_member_paused", Level: "Info", DefaultMode: "realtime"},
+	"system.lifecycle_group_deleted": {Name: "system.lifecycle_group_deleted", Level: "Info", DefaultMode: "realtime"},
+	"system.transfer.success":        {Name: "system.transfer.success", Level: "Info", DefaultMode: "batch"},    // NF-2 建议
+	"system.transfer.failed":         {Name: "system.transfer.failed", Level: "Error", DefaultMode: "realtime"}, // NF-2 建议
 }
 
 // LookupEventDef 事件定义查询（未知事件 ok=false——调用方 warn）。

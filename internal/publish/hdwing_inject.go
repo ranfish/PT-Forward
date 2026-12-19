@@ -217,7 +217,6 @@ func hdwingMedStdKeysOf(med *model.FormValueMapping) []string {
 	return med.StandardKeys
 }
 
-
 // mediumFidelitySites §59.626: 标注保真域白名单（按需生长——站方实证
 // 改回/拒/「尊重原站」声明再进）。财神（§59.536 站方主动改回 WEB-DL）/
 // 优堡（「来源与实际文件名不符」拒——一致性域保守归保真）/瓷器（2026-12-01

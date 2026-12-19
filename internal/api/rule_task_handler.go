@@ -17,10 +17,11 @@ import (
 // RuleTaskHandler §59.655 刀1：下载规则任务 CRUD（1:N 任务级绑定）。
 //
 // 防呆（创建/更新时校验）：
-//  ① client 存在性（Where id = uid——§59.251 clients 表查询铁律）
-//  ② 任务 role 匹配下载器 role（MatchClientRuleTask：seeding 客户端
-//     只能建 seeding 任务·其余只能建 download 任务）
-//  ③ name 非空 + UNIQUE(client_uid, name)
+//
+//	① client 存在性（Where id = uid——§59.251 clients 表查询铁律）
+//	② 任务 role 匹配下载器 role（MatchClientRuleTask：seeding 客户端
+//	   只能建 seeding 任务·其余只能建 download 任务）
+//	③ name 非空 + UNIQUE(client_uid, name)
 type RuleTaskHandler struct {
 	db     *gorm.DB
 	logger *zap.Logger

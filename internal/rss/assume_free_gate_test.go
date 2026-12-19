@@ -57,11 +57,11 @@ func TestFetchScrapeFreeGateAssumeFree(t *testing.T) {
 		wantSkip     bool
 	}
 	for _, c := range []tc{
-		{true, false, false, true},  // 普通站非免费 → skip〔原行为〕
-		{true, true, false, false},  // 免费 → 放行
+		{true, false, false, true},   // 普通站非免费 → skip〔原行为〕
+		{true, true, false, false},   // 免费 → 放行
 		{false, false, false, false}, // 不筛免费 → 放行
-		{true, false, true, false},  // §59.742: assume-free 站 NONE → 放行
-		{true, true, true, false},   // assume-free 站免费 → 放行
+		{true, false, true, false},   // §59.742: assume-free 站 NONE → 放行
+		{true, true, true, false},    // assume-free 站免费 → 放行
 	} {
 		skip := c.scrapeFree && !c.isFree && !c.siteAssumeFr
 		require.Equal(t, c.wantSkip, skip, "case %+v", c)

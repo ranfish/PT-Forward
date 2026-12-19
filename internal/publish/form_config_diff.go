@@ -482,7 +482,7 @@ func MergeDraftWithCurrent(current, draft *model.PublishFormConfig) (*model.Publ
 					Domain: domain, Kind: "changed", Label: dv.Label,
 					CurrentValue: cv.Value, DraftValue: dv.Value,
 					CurrentKeys: cv.StandardKeys,
-					DraftKeys: dv.StandardKeys, // §59.690: 顺带补全（键视角信息完备·不双信号）
+					DraftKeys:   dv.StandardKeys, // §59.690: 顺带补全（键视角信息完备·不双信号）
 				})
 			} else if cv, ok := curByValue[dv.Value]; ok {
 				// 第二级：value 命中（站方 label 文案微调）——keys/Auto 继承
@@ -502,7 +502,7 @@ func MergeDraftWithCurrent(current, draft *model.PublishFormConfig) (*model.Publ
 					Domain: domain, Kind: "renamed", Label: cv.Label + " → " + dv.Label,
 					CurrentValue: cv.Value, DraftValue: dv.Value,
 					CurrentKeys: cv.StandardKeys,
-					DraftKeys: dv.StandardKeys, // §59.690: 顺带补全
+					DraftKeys:   dv.StandardKeys, // §59.690: 顺带补全
 				})
 			} else {
 				// 真 新增选项：draft 松查 keys 过分叉族校验（extended 侧
@@ -571,13 +571,14 @@ var domainToCategory = map[string]string{
 
 // keysDrift §59.690: 键漂移判定（「draft 反查键 ∈ current 键集」语义）。
 // dv 用原始反查键（不经 pairDivergentKeys——drift 语义纯=词条库认知）：
-//   dv 反查空      → 不报（无权威可比·特化 label 零噪音）
-//   cv 键集空      → 报（弱提示——修道院该补/优堡 §59.664 有意摘键
-//                    〔机器不可分·前端两文案区分〕）
-//   dv 键 ∉ cv 键集 → 报（强提示——键错位〔191 类：青蛙 tag.remux 挂
-//                    HDR 槽·反查 tag.hdr10 ∉ 当场显形〕）
-//   dv 键 ∈ cv 键集 → 不报（复合键覆盖单键认知=健康——HDR 双键
-//                    [tag.hdr10,tag.hdr10_plus] 覆盖反查单键零假警报）
+//
+//	dv 反查空      → 不报（无权威可比·特化 label 零噪音）
+//	cv 键集空      → 报（弱提示——修道院该补/优堡 §59.664 有意摘键
+//	                 〔机器不可分·前端两文案区分〕）
+//	dv 键 ∉ cv 键集 → 报（强提示——键错位〔191 类：青蛙 tag.remux 挂
+//	                 HDR 槽·反查 tag.hdr10 ∉ 当场显形〕）
+//	dv 键 ∈ cv 键集 → 不报（复合键覆盖单键认知=健康——HDR 双键
+//	                 [tag.hdr10,tag.hdr10_plus] 覆盖反查单键零假警报）
 func keysDrift(cvKeys, dvKeys []string) bool {
 	if len(dvKeys) == 0 {
 		return false

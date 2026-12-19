@@ -133,4 +133,3 @@ func TestWatcherMoveGate_MovingTimeout(t *testing.T) {
 	}
 	// orphan 落库（candidate 状态 orphan——env 有 DB 校验省略：条目删除+日志已证）
 }
-

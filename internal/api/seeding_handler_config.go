@@ -36,13 +36,13 @@ func (h *SeedingHandler) handleGetConfig(w http.ResponseWriter, r *http.Request,
 
 func (h *SeedingHandler) handleCreateConfig(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		ClientUID                uint    `json:"clientId"`
-		Enabled                  bool    `json:"enabled"`
-		MainDataCron             string  `json:"mainDataCron"`
-		DiskProtectEnabled       bool    `json:"diskProtectEnabled"`
-		MinDiskSpaceGB           float64 `json:"minDiskSpaceGB"`
-		MaxActiveUploads         int     `json:"maxActiveUploads"`
-		MaxActiveDownloads       int     `json:"maxActiveDownloads"`
+		ClientUID          uint    `json:"clientId"`
+		Enabled            bool    `json:"enabled"`
+		MainDataCron       string  `json:"mainDataCron"`
+		DiskProtectEnabled bool    `json:"diskProtectEnabled"`
+		MinDiskSpaceGB     float64 `json:"minDiskSpaceGB"`
+		MaxActiveUploads   int     `json:"maxActiveUploads"`
+		MaxActiveDownloads int     `json:"maxActiveDownloads"`
 		// §59.720: EmergencyBuffer/MinDiskSpacePercent 两比例字段已删〔伪容量根除〕
 		SpaceAlarmEnabled        bool    `json:"spaceAlarmEnabled"`
 		SpaceAlarmGB             float64 `json:"spaceAlarmGb"`

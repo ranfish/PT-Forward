@@ -543,7 +543,6 @@ func (e *Engine) createRecordFromPush(ctx context.Context, clientUID uint, event
 	}
 }
 
-
 // markExpiredIfTorrentGone §59.731/§59.752 V-1934-01: 404 终态化单点
 // 〔下载「种子不存在」=同 tid 永久终局→blocked/seen 标 expired——
 // retryBlocked 不再回锅。原内联 SQL 提取为函数：测试可走真实路径

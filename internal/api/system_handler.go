@@ -98,9 +98,13 @@ func (h *SystemHandler) HandlePing(w http.ResponseWriter, r *http.Request) {
 // 明文回读+POST 裸替换仅 warn 日志——审计指「可读可改·破坏性不可逆
 // 窗口完全暴露」）。本刀三层：
 // ①GET 不回明文——仅返回 configured+指纹（sha256 前 8 位·非密钥
-//   本体·运维核对用）——明文回读面清零
+//
+//	本体·运维核对用）——明文回读面清零
+//
 // ②POST 需 confirm=true 显式确认（密钥替换=旧密文永久不可解——
-//   高破坏操作必须二次确认·前端零调用实证〔纯 API 面〕零兼容破坏）
+//
+//	高破坏操作必须二次确认·前端零调用实证〔纯 API 面〕零兼容破坏）
+//
 // ③auditLog 成败（操作者+指纹——触发可追溯）
 // 密钥轮换流程（密文迁移）超本刀范围——破坏性警示文案保留。
 func (h *SystemHandler) handleEncryptionKey(w http.ResponseWriter, r *http.Request) {

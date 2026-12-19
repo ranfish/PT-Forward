@@ -17,8 +17,6 @@ type SupportedSite struct {
 	AuthType            string `json:"auth_type"`
 	CookiecloudDomain   string `json:"cookiecloud_domain"`
 	DownloadURLTemplate string `json:"download_url_template"`
-	// §59.752/V-1955-04: RSS feed 模板（{rss_key} 占位——API 站订阅 URL 构造）。
-	RSSURLTemplate string `json:"rss_url_template,omitempty"`
 	// §59.478: 详情页 URL 模板（空=框架默认 /details.php?id={id}·
 	// 皇后 plugin_details.php 老种新版面案）
 	DetailsURLTemplate string            `json:"details_url_template,omitempty"`

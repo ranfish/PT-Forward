@@ -1,10 +1,10 @@
 package api
 
 import (
-	"strconv"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -537,7 +537,6 @@ func urlFieldsForType(t string) []string {
 		return nil
 	}
 }
-
 
 // handleHealth 审计 50 刀1（U-P1-1）：通道健康状态端点——返回 Healthy/
 // ConsecutiveFailures/MaxErrorsPerHour（设计「新增 API health」落地）。

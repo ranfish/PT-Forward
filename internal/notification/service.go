@@ -2,7 +2,6 @@ package notification
 
 import (
 	"context"
-	"sync"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -11,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ranfish/pt-forward/internal/httpclient"
@@ -34,9 +34,9 @@ type Service struct {
 
 	// 审计 50 刀3（D-1/D-3）：去重缓存（key=event:resourceID·TTL 清理）+
 	// per-channel 限流（投递失败计数窗口——#422 语义）。
-	dedupMu    sync.Mutex
-	dedupMap   map[string]time.Time
-	rateLimit  map[uint]*rateWindow
+	dedupMu   sync.Mutex
+	dedupMap  map[string]time.Time
+	rateLimit map[uint]*rateWindow
 
 	// 审计 50 刀4（D-4·U-P1-9）：SSE 推送广播器（前端实时通知流）。
 	broadcaster *NotificationBroadcaster
@@ -45,7 +45,7 @@ type Service struct {
 // rateWindow D-3：per-channel 投递窗口（MaxErrorsPerHour 小时内失败计数
 // 限流——设计 #422「Allow 不再接收 level 参数（限流改为投递失败计数）」）。
 type rateWindow struct {
-	fails      int
+	fails       int
 	windowStart time.Time
 }
 
@@ -585,7 +585,6 @@ func (s *Service) CleanupHistory(ctx context.Context, retainDays int) error {
 	return repo.CleanupOldHistory(ctx, retainDays)
 }
 
-
 // isDuplicate D-1（U-P1-7）：event:resourceID 去重（TTL 窗口 10min——短窗
 // 防轰炸·非长窗防重发。成功投递后不清理〔通知场景允许周期性重复〕——
 // 只有 TTL 到期自然过期）。
@@ -643,7 +642,6 @@ func (s *Service) recordRateFail(channelID uint) {
 	}
 }
 
-
 // effectivePriority D-2（U-P2-1）：Priority 非零用原值；零值按 Level 推导
 // （error→1 高/warn→2 中/其余→3 低）。设计原文「默认 2」是无 level 信号的
 // 兜底——本实现 level 感知推导（error 通知在任何严格通道不被降级）。
@@ -660,7 +658,6 @@ func (s *Service) effectivePriority(msg model.FormattedMessage) int {
 		return 3
 	}
 }
-
 
 // SetBroadcaster D-4：SSE 广播器注入（main 接线——nil=无前端通知流·安全跳过）。
 func (s *Service) SetBroadcaster(b *NotificationBroadcaster) {

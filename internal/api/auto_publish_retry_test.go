@@ -203,4 +203,3 @@ func newRetryTestWorker(t *testing.T) *AutoPublishWorker {
 	}
 	return &AutoPublishWorker{db: db, logger: zap.NewNop()}
 }
-

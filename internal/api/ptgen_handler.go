@@ -14,18 +14,18 @@ import (
 )
 
 type PTGenHandler struct {
-	db       *gorm.DB
-	logger   *zap.Logger
-	provider *ptgen.Provider
+	db           *gorm.DB
+	logger       *zap.Logger
+	provider     *ptgen.Provider
 	settingsRepo ptgen.SettingGetter // §59.656 刀1 回归：TTL 键化
 }
 
 func NewPTGenHandler(db *gorm.DB, logger *zap.Logger, settingsRepo ptgen.SettingGetter) *PTGenHandler {
 	return &PTGenHandler{
-		db:       db,
-		logger:   logger,
-		provider:      ptgen.NewProvider(db, logger, settingsRepo),
-		settingsRepo:  settingsRepo,
+		db:           db,
+		logger:       logger,
+		provider:     ptgen.NewProvider(db, logger, settingsRepo),
+		settingsRepo: settingsRepo,
 	}
 }
 

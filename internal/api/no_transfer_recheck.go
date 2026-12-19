@@ -23,12 +23,12 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
 	"sync"
-	"fmt"
-"time"
+	"time"
 
 	"github.com/ranfish/pt-forward/internal/metadata"
 	"github.com/ranfish/pt-forward/internal/metadata/extract"
@@ -102,7 +102,7 @@ func (h *PublishTorrentsHandler) RunNoTransferRecheck(ctx context.Context) {
 	}
 	h.noTransferRecheck.running = true
 	h.noTransferRecheck.lastRunAt = time.Now() // §59.662 审计70 V-05: 频控锚
-	h.noTransferRecheck.failSample = nil      // §59.662: 样本随轮清零
+	h.noTransferRecheck.failSample = nil       // §59.662: 样本随轮清零
 	h.noTransferRecheck.mu.Unlock()
 	defer func() {
 		if p := recover(); p != nil {

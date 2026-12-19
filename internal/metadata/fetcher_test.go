@@ -1,9 +1,9 @@
 package metadata
 
 import (
-	"strings"
 	"context"
 	"github.com/ranfish/pt-forward/internal/util"
+	"strings"
 	"testing"
 
 	"go.uber.org/zap"

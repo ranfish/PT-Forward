@@ -43,7 +43,7 @@ func TestEffectivePublishGate(t *testing.T) {
 
 // TestGateRejection §59.713 锚：时效门四态〔门内放/超门拒/超清理拒/PublishedAt 空跳过〕。
 func TestGateRejection(t *testing.T) {
-	old := time.Now().AddDate(0, 0, -5)    // 5 天前
+	old := time.Now().AddDate(0, 0, -5)      // 5 天前
 	veryOld := time.Now().AddDate(0, 0, -10) // 10 天前
 	recent := time.Now().AddDate(0, 0, -1)   // 1 天前
 	nilAt := (*time.Time)(nil)
@@ -68,8 +68,8 @@ func TestGateRejection(t *testing.T) {
 // TestOfficialRejection §59.713 锚：官种门〔命中放/未命中拒/无组名拒/无 detector 拒〕。
 func TestOfficialRejection(t *testing.T) {
 	eng := &Engine{sourceDetector: &fakeDetector{mapping: map[string]string{
-		"FRDS":   "朋友",
-		"CMCTV":  "瓷器",
+		"FRDS":  "朋友",
+		"CMCTV": "瓷器",
 	}}}
 	ctx := context.Background()
 

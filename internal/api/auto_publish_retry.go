@@ -19,12 +19,12 @@ import (
 // retryableFailurePrefixes §59.689 可重试白名单（网络/瞬态 6 形态——
 // 249:6625/243:409/242:174/12:52/fnos:25 全环境实证复盘）。
 var retryableFailurePrefixes = []string{
-	"获取下载器",               // client not found or not connected（RPC 断连·fd 墙期主力）
-	"上传请求失败",             // Post 网络错误
-	"读取响应失败",             // http2 response body closed
+	"获取下载器",        // client not found or not connected（RPC 断连·fd 墙期主力）
+	"上传请求失败",       // Post 网络错误
+	"读取响应失败",       // http2 response body closed
 	"上传超时且站方复查不可用", // 超时=不确定态（种子可能已成功——重试靠 existing 承接）
-	"未知响应",                 // 二元判定失败——种子可能已在站上（重试撞 existing=设计内收敛）
-	"本地导出种子失败",         // qB 导出网络错（TR 无此种子已前置排除）
+	"未知响应",         // 二元判定失败——种子可能已在站上（重试撞 existing=设计内收敛）
+	"本地导出种子失败",     // qB 导出网络错（TR 无此种子已前置排除）
 }
 
 // isRetryablePublishFailure §59.689 发布失败可重试判定。
@@ -61,7 +61,7 @@ const maxRetryCount = 3
 // waiting_artifacts + retry_count+1（下轮 A 段消费重走全链——
 // 与人工重试同路径=幂等性已验证）。
 // 筛选四条件：failed ∧ retryable=1 ∧ retry_count<3 ∧ task.enabled
-//（enabled 门：任务停/删→不捞——「重新入途」需任务活跃）。
+// （enabled 门：任务停/删→不捞——「重新入途」需任务活跃）。
 func (w *AutoPublishWorker) dispatchAutoRetries(ctx context.Context) {
 	if ctx.Err() != nil {
 		return // 停机语义（对齐 A/B 段模式）
@@ -69,7 +69,7 @@ func (w *AutoPublishWorker) dispatchAutoRetries(ctx context.Context) {
 	var recs []model.AutoPublishRecord
 	if err := w.db.WithContext(ctx).
 		Where("status = ? AND retryable = 1 AND retry_count < ? AND task_id IN (SELECT id FROM auto_publish_tasks WHERE enabled = 1)",
-			"failed", maxRetryCount).
+						"failed", maxRetryCount).
 		Order("updated_at ASC"). // 最老失败优先（FIFO）
 		Limit(retryQuotaPerCycle).
 		Find(&recs).Error; err != nil || len(recs) == 0 {
@@ -104,7 +104,7 @@ func (w *AutoPublishWorker) dispatchAutoRetries(ctx context.Context) {
 
 // filterRetryTargetSites §59.689 站级过滤：任务目标站 − 上次不可重试
 // 失败站（读站级 detail 该站最新一行）——只重发「有成功可能的站」
-//（防 3 次打扰不可重试站：浓度类失败重发=站方观感灾难）。
+// （防 3 次打扰不可重试站：浓度类失败重发=站方观感灾难）。
 // covered 置灰由预判层（⑯a 现有机制）处理——本过滤只管策略层。
 // 人工重试不套本过滤（用户意志覆盖策略——浓度升了/换账号了用户自判）。
 func filterRetryTargetSites(rec *model.AutoPublishRecord, targetSites []string) []string {
@@ -135,7 +135,7 @@ func filterRetryTargetSites(rec *model.AutoPublishRecord, targetSites []string) 
 // ---- interval 门（站点配置唯一源·跳过式）----
 
 // sitePublishIntervalSeconds §59.689 读取站点发布间隔配置
-//（站点详情→发布配置→发布间隔——手动/自动链直接使用·链路零自造规则）。
+// （站点详情→发布配置→发布间隔——手动/自动链直接使用·链路零自造规则）。
 func (w *AutoPublishWorker) sitePublishIntervalSeconds(ctx context.Context, siteName string) int {
 	var sec int
 	if err := w.db.WithContext(ctx).Table("sites").

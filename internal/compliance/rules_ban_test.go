@@ -7,7 +7,7 @@ import (
 )
 
 // §59.692 锚：109+CatEDU=110 条全局劣质黑名单数据完整性
-//（default_rules.json 录入锁——任一组缺失/格式错=锚红〕。
+// （default_rules.json 录入锁——任一组缺失/格式错=锚红〕。
 func TestDefaultRules_BanGroupCount(t *testing.T) {
 	rules, err := LoadDefaultRules()
 	if err != nil {

@@ -18,7 +18,7 @@ type AutoPublishTask struct {
 	// 水位线 T0：任务置 ON 时刻（worker 查询面 created_at > T0 过滤）。
 	EnabledAt *time.Time `json:"enabled_at"`
 
-	ClientUID uint   `json:"client_uid" gorm:"not null;uniqueIndex:idx_auto_publish_task_path"`  // 下载器单选
+	ClientUID uint   `json:"client_uid" gorm:"not null;uniqueIndex:idx_auto_publish_task_path"`         // 下载器单选
 	SavePath  string `json:"save_path" gorm:"size:500;not null;uniqueIndex:idx_auto_publish_task_path"` // 路径单选（精确等值匹配·定案 13）
 
 	TargetSites string `json:"target_sites" gorm:"type:text;not null"` // JSON 数组·多选（SiteTiles 选站点选）
@@ -63,7 +63,7 @@ type AutoPublishRecord struct {
 	Detail string `json:"detail" gorm:"type:text"`
 
 	// §59.689 失败自动重试三层计数（migration204）：
-	RetryCount    int `json:"retry_count" gorm:"not null;default:0"`     // failed 后自动重试次数（3 次封顶·人工重试清零）
+	RetryCount    int `json:"retry_count" gorm:"not null;default:0"`    // failed 后自动重试次数（3 次封顶·人工重试清零）
 	WaitingRounds int `json:"waiting_rounds" gorm:"not null;default:0"` // 瞬态自愈次数（20 次封顶·唯一计数点=瞬态分支）
 	Retryable     int `json:"retryable" gorm:"not null;default:0"`      // 前置判定持久化（failed 落库时分类器判定·簇级=任一站可重试）
 }

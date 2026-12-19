@@ -30,17 +30,17 @@ package rule
 // 行为等价迁移（域内状态机副作用留在域侧——本引擎只做指令+记录）。
 
 import (
-	"time"
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 
 	"github.com/ranfish/pt-forward/internal/companion"
-	"github.com/ranfish/pt-forward/internal/util"
 	"github.com/ranfish/pt-forward/internal/model"
+	"github.com/ranfish/pt-forward/internal/util"
 )
 
 // DownloaderClient 动作指令执行接口（model.DownloaderClient 的子集——
@@ -149,10 +149,11 @@ func (e *ActionExecutor) Execute(ctx context.Context, in ActionInput) (bool, str
 // 时由评估方调用——规则的 Action 不变·release 是反向评估而非新动作类型）。
 //
 // 实态门（§59.652 无判据放行哲学同构）：
-//   ·AllTorrents 无该种子判据 → 放行（防门自身假阴性）
-//   ·实态未限（UploadLimit<=0）→ skip 不落记录（无事发生——防冗余 RPC·
-//     幂等门「跳过=无事发生」同语义）
-//   ·实态被限（无论谁限的——终态哲学只看现状）→ ClearUploadLimit
+//
+//	·AllTorrents 无该种子判据 → 放行（防门自身假阴性）
+//	·实态未限（UploadLimit<=0）→ skip 不落记录（无事发生——防冗余 RPC·
+//	  幂等门「跳过=无事发生」同语义）
+//	·实态被限（无论谁限的——终态哲学只看现状）→ ClearUploadLimit
 //
 // 动作边界：非限速类动作调用=配置面异常（评估方已过滤·此处防御回 false）。
 // 执行记录 action 标签=clear_upload_limit（与限速行区分——审计可观测方向）。

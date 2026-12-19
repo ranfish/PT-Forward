@@ -7,7 +7,6 @@ import (
 	"testing"
 )
 
-
 // TestDownloadURL_ZeroProxy §59.704 方案 A 锚：源图下载恒直连——
 // 环境变量代理在场时仍直连〔方案 A 的语义核心：下载与代理状态解耦——
 // §59.704 案根因=dbposter〔doubaninfo 直连域〕下载被迫走 image_host_

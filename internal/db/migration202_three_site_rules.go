@@ -8,17 +8,17 @@ import (
 
 // migration202 §59.664 支线三站规则（用户 2026-12-10 定案）：
 //
-//   ·末日（agsv）：WEB-DL(10) 槽摘 medium.webrip 键——原该键使 §59.549
-//     源保真改写把 WEBRip 重编码投 WEB-DL（站方检测 MI·两案实证媒介应
-//     Encode=7）。摘键后 webrip spec→medium.encode→Encode（§59.626 的
-//     WEB-DL+MIEncoded→Encode 路径不受影响·末日不在标注保真白名单）。
-//   ·家园（hdhome）：补 source 域（form_fields.source=source_sel +
-//     value_mappings 六值集——docs/32 §8.1 权威表）。原无 source 配置·
-//     来源恒空未选择（两案实证应 UHD Blu-ray=9——UHD 压制 spec 空+
-//     src_type='UHD BluRay'）。
-//   ·优堡（ubits）：高分国剧(21) 槽摘 tag.high_rating 键——站规「限
-//     官方资源」非官种不可选择·推断链 high_rating 经该键误投。executor
-//     标签门（首发同型）为主防线·本摘键为数据层第二防线。
+//	·末日（agsv）：WEB-DL(10) 槽摘 medium.webrip 键——原该键使 §59.549
+//	  源保真改写把 WEBRip 重编码投 WEB-DL（站方检测 MI·两案实证媒介应
+//	  Encode=7）。摘键后 webrip spec→medium.encode→Encode（§59.626 的
+//	  WEB-DL+MIEncoded→Encode 路径不受影响·末日不在标注保真白名单）。
+//	·家园（hdhome）：补 source 域（form_fields.source=source_sel +
+//	  value_mappings 六值集——docs/32 §8.1 权威表）。原无 source 配置·
+//	  来源恒空未选择（两案实证应 UHD Blu-ray=9——UHD 压制 spec 空+
+//	  src_type='UHD BluRay'）。
+//	·优堡（ubits）：高分国剧(21) 槽摘 tag.high_rating 键——站规「限
+//	  官方资源」非官种不可选择·推断链 high_rating 经该键误投。executor
+//	  标签门（首发同型）为主防线·本摘键为数据层第二防线。
 //
 // 外科式 patch（非全量覆写——保用户自定义配置其余部分）；幂等
 // （已 patch 形态重跑零变化）。

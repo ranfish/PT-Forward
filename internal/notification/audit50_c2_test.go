@@ -110,7 +110,7 @@ func TestAudit50_C2_DigestGrouping(t *testing.T) {
 		}
 	}
 	// info 组截断（7 条→列 5+「+2 条」）
-	if containsStr(msg.Message, "info" + tName(5)) {
+	if containsStr(msg.Message, "info"+tName(5)) {
 		t.Error("B3: info 第 6 条应截断")
 	}
 	if !containsStr(msg.Message, "+2") {

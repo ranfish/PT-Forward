@@ -10,7 +10,7 @@ import (
 )
 
 // §59.689 锚：migration204 三列（重试计数持久化根基）+幂等+默认 0
-//（=存量回填 A：老失败不自动重试·只有新失败走自动重试）。
+// （=存量回填 A：老失败不自动重试·只有新失败走自动重试）。
 func TestMigration204_AutoPublishRetryColumns(t *testing.T) {
 	gormDB, err := gorm.Open(sqlite.Open("file:m204_test?mode=memory&cache=shared"), &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Silent),

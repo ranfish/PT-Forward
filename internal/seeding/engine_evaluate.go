@@ -10,9 +10,9 @@ import (
 
 	"github.com/ranfish/pt-forward/internal/audit"
 	"github.com/ranfish/pt-forward/internal/companion"
-	"github.com/ranfish/pt-forward/internal/util"
 	"github.com/ranfish/pt-forward/internal/model"
 	rul "github.com/ranfish/pt-forward/internal/rule"
+	"github.com/ranfish/pt-forward/internal/util"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
@@ -130,18 +130,18 @@ type EvaluateResult struct {
 }
 
 type evaluateContext struct {
-	clientUID   uint
-	client      model.DownloaderClient
-	records     []model.SeedingTorrentRecord
-	torrents    []*model.TorrentInfo
-	torrentMap  map[string]*model.TorrentInfo
-	maindata    *model.Maindata
-	freeSpace   int64
-	totalSpace  int64
-	weights     CleanupWeights
-	minScore    float64
-	minAge      float64
-	cfg         *model.SeedingClientConfig
+	clientUID  uint
+	client     model.DownloaderClient
+	records    []model.SeedingTorrentRecord
+	torrents   []*model.TorrentInfo
+	torrentMap map[string]*model.TorrentInfo
+	maindata   *model.Maindata
+	freeSpace  int64
+	totalSpace int64
+	weights    CleanupWeights
+	minScore   float64
+	minAge     float64
+	cfg        *model.SeedingClientConfig
 	// §59.655 刀3：任务化规则分组（每任务一份规则集——按任务分组评估
 	// 〔每任务独立 rules phase·跨任务后达终态=0b 继承·组内首中即停保留〕）
 	taskRules []*taskRuleGroup
@@ -263,19 +263,19 @@ func (e *Engine) prepareEvaluateContext(ctx context.Context, clientUID uint, cfg
 	}
 
 	return &evaluateContext{
-		clientUID:   clientUID,
-		client:      dlClient,
-		records:     records,
-		torrents:    torrents,
-		torrentMap:  torrentMap,
-		maindata:    maindata,
-		freeSpace:   freeSpace,
-		totalSpace:  totalSpace,
-		weights:     weights,
-		minScore:    minScore,
-		minAge:      minAgeHours,
-		cfg:       cfg,
-		taskRules: taskRuleGroups,
+		clientUID:  clientUID,
+		client:     dlClient,
+		records:    records,
+		torrents:   torrents,
+		torrentMap: torrentMap,
+		maindata:   maindata,
+		freeSpace:  freeSpace,
+		totalSpace: totalSpace,
+		weights:    weights,
+		minScore:   minScore,
+		minAge:     minAgeHours,
+		cfg:        cfg,
+		taskRules:  taskRuleGroups,
 	}, nil
 }
 
@@ -1360,7 +1360,6 @@ func (e *Engine) reannounceRuleBeforeDelete(ctx context.Context, client model.Do
 
 	return false
 }
-
 
 // recordRuleExec §59.631 刀2 回归审核 B 修：旧三动作的执行记录（rule_executions
 // 跨域历史覆盖面——七新动作走引擎自带记录·旧三域副作用形态此处补齐）。

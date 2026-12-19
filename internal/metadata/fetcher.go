@@ -767,13 +767,13 @@ func (f *Fetcher) persistCoverageHits(ctx context.Context, infoHash string, hits
 func (f *Fetcher) buildMetadata(ctx context.Context, infoHash, siteName, torrentID string, detail *model.TorrentDetail, engineMeta extract.Meta, localMI string) *model.TorrentMetadata {
 	now := time.Now()
 	meta := &model.TorrentMetadata{
-		InfoHash:          infoHash,
-		SiteName:          siteName,
-		TorrentID:         torrentID,
-		Title:             util.StripSiteOperationMarkers(detail.Title),
+		InfoHash:  infoHash,
+		SiteName:  siteName,
+		TorrentID: torrentID,
+		Title:     util.StripSiteOperationMarkers(detail.Title),
 		// §59.746: 副标题双层过滤（Sanitizer 剥运营标记后串联——干净文本
 		// 做尾段锚更准；RSS 自动链+手动链全覆盖·落库前单点生效）。
-		Subtitle: f.filterSubtitle(ctx, util.StripSiteOperationMarkers(detail.Subtitle)),
+		Subtitle:          f.filterSubtitle(ctx, util.StripSiteOperationMarkers(detail.Subtitle)),
 		SourceCategory:    detail.Category,
 		SourceDescription: detail.Description,
 		// §59.236 ③: desc 站方原文不保存——Description 只由主链

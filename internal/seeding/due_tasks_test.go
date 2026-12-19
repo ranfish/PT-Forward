@@ -20,11 +20,11 @@ func TestCronToIntervalSeeding(t *testing.T) {
 		{"*/5 * * * *", 5 * time.Minute},
 		{"*/30 * * * *", 30 * time.Minute},
 		{"*/1 * * * *", 1 * time.Minute},
-		{"* * * * *", 0},     // 无步长——回退
-		{"0 */2 * * *", 0},   // 小时粒度——回退（任务节奏域外）
-		{"garbage", 0},       // 非法
-		{"", 0},              // 空（存量行防御）
-		{"*/5 * * *", 0},     // 残缺
+		{"* * * * *", 0},   // 无步长——回退
+		{"0 */2 * * *", 0}, // 小时粒度——回退（任务节奏域外）
+		{"garbage", 0},     // 非法
+		{"", 0},            // 空（存量行防御）
+		{"*/5 * * *", 0},   // 残缺
 	}
 	for _, tc := range cases {
 		if got := cronToIntervalSeeding(tc.cron); got != tc.want {
@@ -177,8 +177,8 @@ func TestEvaluateDueSeedingTasks_ReleaseSeam(t *testing.T) {
 
 	// 限速+解除规则：trigger=seeder<3（命中）→限；trigger 改不命中+release 命中→解
 	rl := model.DeleteRule{Alias: "seam-rl", Action: "limit_speed", Enabled: true, LimitSpeedBytes: 1048576,
-		Conditions:         `[{"field":"seeder","operator":"smaller","value":"3"}]`,
-		ReleaseConditions:  `[{"field":"seeder","operator":"smaller","value":"3"}]`, ReleaseLogic: "or"}
+		Conditions:        `[{"field":"seeder","operator":"smaller","value":"3"}]`,
+		ReleaseConditions: `[{"field":"seeder","operator":"smaller","value":"3"}]`, ReleaseLogic: "or"}
 	db.Create(&rl)
 	db.Create(&model.RuleTask{ClientUID: 1, Role: "seeding", Name: "seam", Enabled: true,
 		RuleIDs: `[` + itoaSeeding(rl.ID) + `]`, EvalCron: "*/1 * * * *"})
@@ -220,7 +220,7 @@ func TestEvaluateDueSeedingTasks_ReleaseSeam(t *testing.T) {
 		Status: model.SeedingStatusSeeding, CreatedAt: time.Now().Add(-100 * time.Hour)}}
 	e.evaluateReleasesPhase(ctx, &evaluateContext{client: mc2,
 		torrentMap: map[string]*model.TorrentInfo{"hash1": mc2.seeds[0]},
-		records:   seamRecords},
+		records:    seamRecords},
 		tr, seamRecords, []RuleMatch{}, false, res, time.Now())
 	if len(mc2.clears) != 1 || res.Released != 1 {
 		t.Fatalf("轮2 应解除（release 接缝）: clears=%v released=%d", mc2.clears, res.Released)
