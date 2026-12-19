@@ -367,8 +367,14 @@ const form = reactive({
 
 // 弹窗侧 site 视图〔composable 数据源——editingSite 的响应式投影〕
 const editingSiteView = computed(() => editingSite.value ?? {})
-// §59.737 刀1: 弹窗 override（supported cache 已在页面 onMounted ensure——打开时 cache 就绪）
-const editingOverride = computed(() => getSiteFieldOverride(editingSite.value?.domain))
+// §59.752/V-1940-01: 缓存就绪门——getSiteFieldOverride 读模块级 _byDomain
+// （非响应式）——缓存就绪后 computed 不重算〔override 永久 undefined〕。
+// loaded ref 作为响应式依赖触发重算（对齐 SiteDetail :405 同款）。
+const supportedSitesLoaded = ref(false)
+const editingOverride = computed(() => {
+  if (!supportedSitesLoaded.value) return undefined
+  return getSiteFieldOverride(editingSite.value?.domain)
+})
 const {
   needsCookie,
   needsApiKey,
@@ -736,5 +742,9 @@ async function fetchGroupedSites() {
 onMounted(() => {
   fetchAll()
   fetchGroupedSites()
+  // §59.752/V-1940-01: 缓存就绪信号（含失败——不永久卡 override）。
+  ensureSupportedSitesCache()
+    .catch(() => { /* 失败走默认字段——loaded 仍置真允许重试 */ })
+    .finally(() => { supportedSitesLoaded.value = true })
 })
 </script>

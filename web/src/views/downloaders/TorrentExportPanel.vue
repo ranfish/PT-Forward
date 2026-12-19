@@ -53,8 +53,10 @@
     </a-table>
 
     <div style="margin: 12px 0 24px; display: flex; align-items: center; gap: 12px">
-      <a-button type="primary" :loading="creating" :disabled="seeds.length === 0" @click="startExport">
-        {{ t('downloader.exportStart', { count: selectedHashes.length || seeds.length }) }}
+      <!-- §59.752/V-1912-01/02: 导出门禁——需有种子+至少勾选一颗+路径已选
+      〔原空勾选=导出该维度全部·路径未选也能导出全库〕。 -->
+      <a-button type="primary" :loading="creating" :disabled="seeds.length === 0 || selectedHashes.length === 0 || !selectedPath" @click="startExport">
+        {{ t('downloader.exportStart', { count: selectedHashes.length }) }}
       </a-button>
       <a-typography-text type="secondary" style="font-size: 12px">
         {{ t('downloader.exportHint') }}

@@ -118,8 +118,11 @@
             <a-col :span="6">
               <a-form-item :label="t('site.asSource')">
                 <!-- §59.736 刀0: 官组映射门（对齐弹窗——无映射站不能开源站） -->
-                <a-tooltip :title="sourceGateBlocked ? '该站点无官组映射，不能作为源站' : ''">
-                  <a-switch v-model:checked="settingsForm.isSource" :disabled="sourceGateBlocked" />
+                <a-tooltip :title="sourceGateBlocked && !settingsForm.isSource ? '该站点无官组映射，不能作为源站' : ''">
+                  <!-- §59.752/V-1939-01: 禁用门兼容已开启——仅「准备开启且无映射」
+                  禁用（原恒禁用：已开启 isSource 的无映射站点无法关闭——
+                  设置被锁死）。 -->
+                  <a-switch v-model:checked="settingsForm.isSource" :disabled="sourceGateBlocked && !settingsForm.isSource" />
                 </a-tooltip>
               </a-form-item>
             </a-col>

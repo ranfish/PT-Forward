@@ -284,6 +284,8 @@ func (e *TorrentExporter) runExportTask(taskID uint, clientUID uint, savePath, s
 
 	exported, refetched, skipped := 0, 0, 0
 	reportRows := make([]model.ExportReportRow, 0, total)
+	// §59.752/V-1911-02: 同站重名计数〔重名 entry 追加短 hash〕。
+	seenNames := map[string]int{}
 
 	for i, seed := range seeds {
 		data, source, errStr := e.exportSingle(bgCtx, clientUID, seed)
@@ -301,7 +303,7 @@ func (e *TorrentExporter) runExportTask(taskID uint, clientUID uint, savePath, s
 			skipped++
 		}
 		if data != nil {
-			if werr := e.writeZipEntry(zw, seed, data); werr != nil {
+			if werr := e.writeZipEntry(zw, seed, data, seenNames); werr != nil {
 				failMsg(fmt.Sprintf("zip 写入失败（第 %d/%d 颗 %s）: %v", i+1, total, seed.Hash, werr))
 				return
 			}
@@ -345,10 +347,13 @@ func (e *TorrentExporter) runExportTask(taskID uint, clientUID uint, savePath, s
 }
 
 // exportSingle §59.710: 单颗导出〔能力接口优先→普通接口→L2 归属站重拉→跳过〕。
+// §59.752/V-1911-01: 失败原因分层串接〔原固定文案丢真实子因——排障
+// 无从下手〕。脱敏口径：URL/接口名可留〔不含凭证〕。
 func (e *TorrentExporter) exportSingle(ctx context.Context, clientUID uint, seed *model.TorrentInfo) ([]byte, string, string) {
 	// 超时控制
 	ctx2, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	errParts := []string{}
 
 	cl, err := e.clientMgr.Get(clientUID)
 	if err == nil && cl != nil {
@@ -358,13 +363,21 @@ func (e *TorrentExporter) exportSingle(ctx context.Context, clientUID uint, seed
 			if expErr == nil && len(data) > 0 {
 				return data, "exported", ""
 			}
+			if expErr != nil {
+				errParts = append(errParts, "L1 能力接口: "+expErr.Error())
+			}
 		} else {
 			// 普通接口〔TR 文件直读等〕
 			data, expErr := cl.ExportTorrent(ctx2, seed.Hash)
 			if expErr == nil && len(data) > 0 {
 				return data, "exported", ""
 			}
+			if expErr != nil {
+				errParts = append(errParts, "L1 普通接口: "+expErr.Error())
+			}
 		}
+	} else {
+		errParts = append(errParts, fmt.Sprintf("L1 客户端不可用: %v", err))
 	}
 
 	// L2: 归属站重拉〔adapter DownloadTorrent+seeding tid——无 tid 诚实失败〕
@@ -387,12 +400,25 @@ func (e *TorrentExporter) exportSingle(ctx context.Context, clientUID uint, seed
 						if dlErr == nil && len(data) > 0 {
 							return data, "site_refetch", ""
 						}
+						if dlErr != nil {
+							errParts = append(errParts, "L2 站点重拉: "+dlErr.Error())
+						}
+					} else {
+						errParts = append(errParts, fmt.Sprintf("L2 adapter 不可用: %v", adErr))
 					}
+				} else {
+					errParts = append(errParts, fmt.Sprintf("L2 site config 不可用: %v", scErr))
 				}
+			} else {
+				errParts = append(errParts, "L2 站名→domain 解析失败: "+siteName)
 			}
+		} else {
+			errParts = append(errParts, "L2 无 seeding tid 记录")
 		}
+	} else {
+		errParts = append(errParts, "L2 无归属站或 provider 不可用")
 	}
-	return nil, "skipped", fmt.Sprintf("L1 导出失败+L2 重拉不可用（%s/%s）", seed.TrackerURL, seed.Hash)
+	return nil, "skipped", strings.Join(errParts, "; ")
 }
 
 // ===== zip 打包 =====
@@ -406,9 +432,10 @@ func sanitizeFileName(name string) string {
 }
 
 // writeZipEntry §59.710: 单条 zip entry 流式写入〔按站点分目录——
-// {site}/{种子名}.torrent——用户裁定: 种子名命名无 hash 后缀·重名
-// 覆盖接受语义〕。
-func (e *TorrentExporter) writeZipEntry(zw *zip.Writer, seed *model.TorrentInfo, data []byte) error {
+// {site}/{种子名}.torrent〕。§59.752/V-1911-02: 同站重名不再覆盖
+// 〔注释原称覆盖但 zip 语义是并存两个 entry〕——重名追加短 hash
+// 后缀〔name [abcd1234].torrent〕保逐颗独立。
+func (e *TorrentExporter) writeZipEntry(zw *zip.Writer, seed *model.TorrentInfo, data []byte, seenNames map[string]int) error {
 	site := e.resolveSiteName(seed.TrackerURL)
 	if site == "" {
 		site = unknownSite
@@ -416,6 +443,12 @@ func (e *TorrentExporter) writeZipEntry(zw *zip.Writer, seed *model.TorrentInfo,
 	name := sanitizeFileName(seed.Name)
 	if name == "" {
 		name = seed.Hash
+	}
+	// V-1911-02: 重名去重〔同站计数>0 追加短 hash〕。
+	key := site + "/" + name
+	seenNames[key]++
+	if n := seenNames[key]; n > 1 {
+		name = fmt.Sprintf("%s [%s]", name, seed.Hash[:8])
 	}
 	entry := site + "/" + name + ".torrent"
 	fw, err := zw.Create(entry)
