@@ -418,27 +418,34 @@ func (c *QBClient) webapiAtLeast(major, minor int) bool {
 // V-1957-01：原只挂 pause/resume 端点，AddFromFile 在版本未知时按 v4
 // 投 paused/skip_checking 静默失效）。ctx 由调用方传入（观察项：
 // Background 脱离取消控制）。
-func (c *QBClient) ensureVersionKnown(ctx context.Context) {
+func (c *QBClient) ensureVersionKnown(ctx context.Context) bool {
 	c.mu.RLock()
 	known := c.version != ""
 	lastTry := c.lastVersionTry
 	c.mu.RUnlock()
-	if known || time.Since(lastTry) < 30*time.Second {
-		return
+	if known {
+		return true
+	}
+	if time.Since(lastTry) < 30*time.Second {
+		// 退避窗口内且仍未知——上次探测失败（V-1959-03: 返回已知
+		// 标志——调用方可区分「已知」与「探测失败」）。
+		return false
 	}
 	c.mu.Lock()
 	c.lastVersionTry = time.Now()
 	c.mu.Unlock()
-	c.detectVersion(ctx)
+	return c.detectVersion(ctx)
 }
 
 // flipV5AndRetry §59.750 ④: 404 学习式自适应——调 pause/resume 端点
 // 得 404（qb 版本判定错误：调 v4 pause 打 qb5 / 调 v5 stop 打 qb4）→
 // 翻转 isV5 用对侧端点重试一次。一次失败永久修正。
-func (c *QBClient) flipV5AndRetry(ctx context.Context, data url.Values, wasV5Endpoint bool) (*http.Response, error) {
+func (c *QBClient) flipV5AndRetry(ctx context.Context, data url.Values, action string, wasV5Endpoint bool) (*http.Response, error) {
 	// §59.751 V-1957-04: 翻转原子门——每客户端最多翻转一次（并发 404 交错
 	// 翻转抖动防线）；翻转后重试仍 404 则回滚并报错（原任意 404 永久
 	// 翻转+重试失败被吞）。
+	// §59.752/V-1959-02: 端点按 action 族映射（原写死 pause/stop——
+	// ResumeTorrent 404 被重试成暂停/停止=误操作做种状态）。
 	c.mu.Lock()
 	if c.v5Flipped {
 		c.mu.Unlock()
@@ -450,10 +457,22 @@ func (c *QBClient) flipV5AndRetry(ctx context.Context, data url.Values, wasV5End
 	c.mu.Unlock()
 	c.logger.Info("qb endpoint 404, version flipped and retry",
 		zap.String("client", c.cfg.Name),
+		zap.String("action", action),
 		zap.Bool("isV5_now", flipped))
-	alt := "/api/v2/torrents/pause"
-	if flipped {
-		alt = "/api/v2/torrents/stop"
+	// pause 族：v4=pause/v5=stop；resume 族：v4=resume/v5=start。
+	var alt string
+	if action == "resume" {
+		if flipped {
+			alt = "/api/v2/torrents/start"
+		} else {
+			alt = "/api/v2/torrents/resume"
+		}
+	} else {
+		if flipped {
+			alt = "/api/v2/torrents/stop"
+		} else {
+			alt = "/api/v2/torrents/pause"
+		}
 	}
 	resp, err := c.postForm(ctx, alt, data)
 	if err != nil {
@@ -551,9 +570,12 @@ func findBencodeEnd(data []byte, pos int) (int, error) {
 }
 
 func (c *QBClient) buildMultipartBody(ctx context.Context, torrentData []byte, opts model.AddTorrentOptions) (*bytes.Buffer, string, error) {
-	// §59.751 V-1957-01: add 参数分叉依赖 isV5/webapiAtLeast——版本未知
-	// 时先重测（AddFromFile 全路径覆盖）。
-	c.ensureVersionKnown(ctx)
+	// §59.751 V-1957-01/§59.752 V-1959-03: add 参数分叉依赖 isV5/
+	// webapiAtLeast——版本未知时先重测；探测仍失败则报错（诚实失败
+	// 优于静默按 v4 投参——add_paused 失效/全量校验的隐性行为破坏）。
+	if !c.ensureVersionKnown(ctx) {
+		return nil, "", c.newErr(11002, "qb 版本未知（探测失败·30s 退避内）——拒绝按默认版本投参（AddFromFile）")
+	}
 	var buf bytes.Buffer
 	w := multipart.NewWriter(&buf)
 

@@ -253,6 +253,14 @@ func (c *QBClient) AddFromFile(ctx context.Context, data []byte, opts model.AddT
 	}
 	req.Header.Set("Content-Type", contentType)
 	req.Header.Set("Referer", c.baseURL)
+	// §59.752/V-1962-01: API Key 模式 Bearer 注入（原漏——首请求即 401·
+	// 探针实证 addHits=1 Authorization=""——与 doRequest/postForm 对齐）。
+	c.mu.RLock()
+	apiKeyModeFirst := c.apiKeyMode
+	c.mu.RUnlock()
+	if apiKeyModeFirst {
+		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(c.cfg.Password))
+	}
 
 	resp, err := c.client.Do(req)
 	if err != nil {
@@ -434,7 +442,7 @@ func (c *QBClient) PauseTorrent(ctx context.Context, hash string) error {
 	// §59.750 ④: 404 学习式——端点选错（v4 pause 打 qb5）翻转重试。
 	if resp.StatusCode == http.StatusNotFound {
 		httpclient.DrainBody(resp)
-		resp, err = c.flipV5AndRetry(ctx, data, strings.HasSuffix(endpoint, "/stop"))
+		resp, err = c.flipV5AndRetry(ctx, data, "pause", strings.HasSuffix(endpoint, "/stop"))
 		if err != nil {
 			return c.wrapErr(11002, "pause torrent retry", err)
 		}
@@ -453,7 +461,7 @@ func (c *QBClient) ResumeTorrent(ctx context.Context, hash string) error {
 	// §59.750 ④: 404 学习式同款。
 	if resp.StatusCode == http.StatusNotFound {
 		httpclient.DrainBody(resp)
-		resp, err = c.flipV5AndRetry(ctx, data, strings.HasSuffix(endpoint, "/start"))
+		resp, err = c.flipV5AndRetry(ctx, data, "resume", strings.HasSuffix(endpoint, "/start"))
 		if err != nil {
 			return c.wrapErr(11002, "resume torrent retry", err)
 		}
@@ -603,7 +611,7 @@ func (c *QBClient) PauseAllDownloads(ctx context.Context) error {
 	// §59.750 ④: 404 学习式同款。
 	if resp.StatusCode == http.StatusNotFound {
 		httpclient.DrainBody(resp)
-		resp, err = c.flipV5AndRetry(ctx, data, strings.HasSuffix(endpoint, "/stop"))
+		resp, err = c.flipV5AndRetry(ctx, data, "pause", strings.HasSuffix(endpoint, "/stop"))
 		if err != nil {
 			return c.wrapErr(11002, "pause all retry", err)
 		}
@@ -622,7 +630,7 @@ func (c *QBClient) ResumeAllDownloads(ctx context.Context) error {
 	// §59.750 ④: 404 学习式同款。
 	if resp.StatusCode == http.StatusNotFound {
 		httpclient.DrainBody(resp)
-		resp, err = c.flipV5AndRetry(ctx, data, strings.HasSuffix(endpoint, "/start"))
+		resp, err = c.flipV5AndRetry(ctx, data, "resume", strings.HasSuffix(endpoint, "/start"))
 		if err != nil {
 			return c.wrapErr(11002, "resume all retry", err)
 		}

@@ -696,8 +696,17 @@ func (e *Engine) dryRunFreeState(ctx context.Context, ev *model.RSSTorrentEvent,
 	if err := e.db.WithContext(ctx).
 		Where("site_name = ? AND torrent_id = ?", ev.SiteName, ev.TorrentID).
 		First(&cached).Error; err == nil {
+		// §59.752/V-1921-03: 旧缓存 IsFree 直采校验——2x50 等历史形态
+		// 的 IsFree=true 在新语义（免费=Free/2xFree）下不成立——
+		// 非空档校验后置位。
 		if cached.IsFree {
-			ev.IsFree = true
+			lv := string(cached.Discount)
+			if lv == "" {
+				lv = cached.FreeLevel
+			}
+			if lv == "" || lv == string(model.DiscountFree) || lv == string(model.Discount2xFree) {
+				ev.IsFree = true
+			}
 		}
 		if cached.Discount != "" {
 			ev.DiscountLevel = cached.Discount

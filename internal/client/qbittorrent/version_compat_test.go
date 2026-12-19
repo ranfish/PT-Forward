@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"strings"
 	"testing"
 
@@ -184,7 +185,7 @@ func TestFlipV5RollbackOnSecond404(t *testing.T) {
 	})
 	c.version = "5.1.4"
 	c.isV5 = false
-	_, err := c.flipV5AndRetry(context.Background(), nil, false)
+	_, err := c.flipV5AndRetry(context.Background(), nil, "pause", false)
 	require.Error(t, err, "双侧 404 应回滚报错")
 	require.False(t, c.isV5, "翻转应回滚到原值 false")
 	require.True(t, c.v5Flipped, "翻转标志保持（防并发抖动）")
@@ -214,4 +215,61 @@ func TestPauseTorrentNon200Error(t *testing.T) {
 	err := c.PauseTorrent(context.Background(), "aaabbbccc")
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "500")
+}
+
+// TestAddFromFileAPIKeyBearer §59.752/V-1962-01 锚：API Key 模式 AddFromFile
+// 带 Authorization Bearer（原漏——探针实证 addHits=1 Authorization=""）。
+func TestAddFromFileAPIKeyBearer(t *testing.T) {
+	var addAuth string
+	var addHits int32
+	c := newVersionTestClient(t, "qbt_testkey123", func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/auth/login"):
+			// API Key 模式不走 login——如被调用则失败。
+			w.WriteHeader(http.StatusUnauthorized)
+		case strings.HasSuffix(r.URL.Path, "/torrents/add"):
+			atomic.AddInt32(&addHits, 1)
+			addAuth = r.Header.Get("Authorization")
+			w.WriteHeader(http.StatusOK)
+			fmt.Fprint(w, `{"added_torrent_ids":["abc"],"failure_count":0}`)
+		case strings.HasSuffix(r.URL.Path, "/app/version"):
+			fmt.Fprint(w, "5.2.2")
+		case strings.HasSuffix(r.URL.Path, "/app/webapiVersion"):
+			fmt.Fprint(w, "2.15.1")
+		default:
+			w.WriteHeader(http.StatusOK)
+		}
+	})
+	// 构造合法种子数据（bencode 最小形态）。
+	torrentData := []byte("d4:infod6:lengthi1eee")
+	_, err := c.AddFromFile(context.Background(), torrentData, model.AddTorrentOptions{SavePath: "/tmp"})
+	if err != nil {
+		t.Fatalf("AddFromFile 应成功: %v", err)
+	}
+	if atomic.LoadInt32(&addHits) == 0 {
+		t.Fatal("add 端点未被调用")
+	}
+	if addAuth != "Bearer qbt_testkey123" {
+		t.Errorf("API Key 模式 add 应带 Bearer（V-1962-01）: got %q", addAuth)
+	}
+}
+
+// TestFlipV5ResumeFamily §59.752/V-1959-02 锚：resume 族 404 翻转重试
+// 用 start/resume 端点（原写死 pause/stop——恢复被投成暂停）。
+func TestFlipV5ResumeFamily(t *testing.T) {
+	var hitPath string
+	c := newVersionTestClient(t, "pass", func(w http.ResponseWriter, r *http.Request) {
+		hitPath = r.URL.Path
+		w.WriteHeader(http.StatusOK)
+	})
+	c.version = "4.6.0"
+	// 模拟 resume 端点 404 后翻转：wasV5=false → flipped=true → resume 族
+	// 应重试 start。
+	_, err := c.flipV5AndRetry(context.Background(), nil, "resume", false)
+	if err != nil {
+		t.Fatalf("flipV5AndRetry: %v", err)
+	}
+	if hitPath != "/api/v2/torrents/start" {
+		t.Errorf("resume 族翻转应重试 start（V-1959-02）: got %q", hitPath)
+	}
 }

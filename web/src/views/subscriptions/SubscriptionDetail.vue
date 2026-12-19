@@ -300,7 +300,7 @@ interface RuleCond {
   sizeUnit: string
 }
 
-const { t } = useI18n()
+const { t, tm } = useI18n()
 const { translateFetchStatus } = useEnumLabels()
 
 const route = useRoute()
@@ -322,11 +322,13 @@ const selectedSeenIds = ref<string[]>([])
 const seenColumns = [
   { title: t('subscription.torrentId'), dataIndex: 'torrent_id', width: 100 },
   { title: t('subscription.title'), dataIndex: 'title', ellipsis: true },
-  // §59.751: 状态列中文翻译〔值域 pushed/expired/skipped_rule/seen/blocked——
-  // 后端 repository.go :121 权威枚举〕
+  // §59.751/§59.752 V-1958-01: 状态列中文翻译〔值域 pushed/expired/
+  // skipped_rule/seen/blocked——后端 repository.go :121 权威枚举〕。
+  // V-1958-01 修复：t() 对对象节点返回 key 字符串〔恒不生效〕——改
+  // tm()〔vue-i18n message tree 返回原始对象〕。
   { title: t('common.status'), dataIndex: 'status', width: 90,
     customRender: ({ text }: { text: string }) => {
-      const labels = t('subscription.seenStatusLabel') as unknown as Record<string, string>
+      const labels = tm('subscription.seenStatusLabel') as unknown as Record<string, string> | undefined
       return labels?.[text] || text
     } },
   { title: t('subscription.freeStatus'), dataIndex: 'is_free', width: 80,

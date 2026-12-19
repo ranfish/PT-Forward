@@ -95,7 +95,10 @@ func (a *NexusPHPAdapter) DownloadTorrentByURL(ctx context.Context, config *mode
 	return a.doDownloadRequest(ctx, req, config)
 }
 
-// validateDownloadURLHost V-1930-01: 直链下载同域校验。
+// validateDownloadURLHost V-1930-01/§59.752 V-1962-03: 直链下载同域校验。
+// §59.752 V-1962-03 修正：原「末两段判根」可被公共后缀绕过
+// （evil.co.uk vs site.co.uk 同判 .co.uk 放行——探针实证）。改为
+// host 精确相等或真子域〔HasSuffix "."+baseHost〕——无后缀表依赖。
 func validateDownloadURLHost(downloadURL, baseURL string) error {
 	u, err := url.Parse(strings.TrimSpace(downloadURL))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
@@ -105,18 +108,12 @@ func validateDownloadURLHost(downloadURL, baseURL string) error {
 	if bErr != nil || bu.Host == "" {
 		return &model.AppError{Code: 15001, Message: "站点地址无效: " + baseURL}
 	}
-	// 同域判定（host 精确相等；子域同根放行——主域后两段比对）。
-	if strings.EqualFold(u.Host, bu.Host) {
+	// 同域判定：host 精确相等，或 host 是站点 host 的真子域
+	// （img.site.org vs www.site.org）。
+	uh := strings.ToLower(u.Hostname())
+	bh := strings.ToLower(bu.Hostname())
+	if uh == bh || strings.HasSuffix(uh, "."+bh) {
 		return nil
-	}
-	uParts := strings.Split(strings.ToLower(u.Hostname()), ".")
-	bParts := strings.Split(strings.ToLower(bu.Hostname()), ".")
-	if len(uParts) >= 2 && len(bParts) >= 2 {
-		uRoot := uParts[len(uParts)-2] + "." + uParts[len(uParts)-1]
-		bRoot := bParts[len(bParts)-2] + "." + bParts[len(bParts)-1]
-		if uRoot == bRoot {
-			return nil // 同根子域（如 api.site.org vs www.site.org）
-		}
 	}
 	return &model.AppError{Code: 15001, Message: "下载链接跨域拒绝（SSRF 防线）: " + u.Host + " ≠ " + bu.Host}
 }

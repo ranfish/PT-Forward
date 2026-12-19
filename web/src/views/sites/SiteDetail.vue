@@ -172,10 +172,11 @@
               </a-form-item>
             </a-col>
             <a-col :span="8">
-              <!-- §59.736 刀0: useGlobalProxy 开关补位（弹窗精简前置——原仅弹窗有） -->
-              <a-form-item label="使用全局代理">
+              <!-- §59.736 刀0/§59.752 V-1939-02: useGlobalProxy 开关补位
+              （i18n 化——原硬编码中文）。 -->
+              <a-form-item :label="t('site.useGlobalProxy')">
                 <a-switch v-model:checked="settingsForm.useGlobalProxy" />
-                <div style="font-size: 11px; color: #999; margin-top: 2px">勾选后使用 /settings 中配置的全局代理</div>
+                <div style="font-size: 11px; color: #999; margin-top: 2px">{{ t('site.useGlobalProxyHint') }}</div>
               </a-form-item>
             </a-col>
             <a-col :span="8">

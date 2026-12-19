@@ -26,3 +26,20 @@ func TestNPUploadCSRFExtract(t *testing.T) {
 	}
 	_ = regexp.MustCompile // keep import
 }
+
+// §59.752/V-1962-03 锚：同域校验公共后缀绕过防线。
+func TestValidateDownloadURLHost_PublicSuffixBypass(t *testing.T) {
+	// evil.co.uk vs site.co.uk——原末两段判根放行〔探针实证〕。
+	err := validateDownloadURLHost("https://evil.co.uk/x.torrent", "https://site.co.uk")
+	if err == nil {
+		t.Error("公共后缀不同站点应拒绝（V-1962-03）")
+	}
+	// 真子域放行（host 是 base host 的子域：img.site.org ∈ site.org）。
+	if err := validateDownloadURLHost("https://img.site.org/x.torrent", "https://site.org"); err != nil {
+		t.Errorf("真子域应放行: %v", err)
+	}
+	// 精确相等放行。
+	if err := validateDownloadURLHost("https://site.org/x.torrent", "https://site.org"); err != nil {
+		t.Errorf("同 host 应放行: %v", err)
+	}
+}

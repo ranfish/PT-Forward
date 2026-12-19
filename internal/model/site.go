@@ -198,6 +198,8 @@ type SiteInfo struct {
 
 	DownloadMode        string `json:"download_mode"`
 	DownloadURLTemplate string `json:"download_url_template"`
+	// §59.752/V-1955-04: RSS feed 模板（API 站订阅 URL 构造——{rss_key} 占位）。
+	RSSURLTemplate     string `json:"rss_url_template,omitempty"`
 	DetailsURLTemplate  string `json:"details_url_template,omitempty"`
 	DownloadPagePattern string `json:"download_page_pattern"`
 	PasskeyAlias        string `json:"passkey_alias,omitempty"`

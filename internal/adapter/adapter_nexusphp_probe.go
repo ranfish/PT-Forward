@@ -362,6 +362,13 @@ func (a *NexusPHPAdapter) DetectHRAndDiscount(ctx context.Context, config *model
 	}
 	defer func() { drainBody(resp) }()
 
+	// §59.752/V-1962-02: 404 → notFound（原 404 HTML 被解析为
+	// HasHR=false+DiscountNone+nil 假成功——与 DetectHR/DetectDiscount
+	// 同款缺口·探针实证）。
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, nil, notFoundError("HR+折扣详情页 404（种子已删）: " + torrentID)
+	}
+
 	body, err := readBody(resp)
 	if err != nil {
 		return nil, nil, err

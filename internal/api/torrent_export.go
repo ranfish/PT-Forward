@@ -445,10 +445,15 @@ func (e *TorrentExporter) writeZipEntry(zw *zip.Writer, seed *model.TorrentInfo,
 		name = seed.Hash
 	}
 	// V-1911-02: 重名去重〔同站计数>0 追加短 hash〕。
+	// §59.752 观察项: hash 长度守卫（<8 用完整 hash——防异常短/空 panic）。
 	key := site + "/" + name
 	seenNames[key]++
 	if n := seenNames[key]; n > 1 {
-		name = fmt.Sprintf("%s [%s]", name, seed.Hash[:8])
+		suffix := seed.Hash
+		if len(suffix) >= 8 {
+			suffix = suffix[:8]
+		}
+		name = fmt.Sprintf("%s [%s]", name, suffix)
 	}
 	entry := site + "/" + name + ".torrent"
 	fw, err := zw.Create(entry)
@@ -508,6 +513,11 @@ func (e *TorrentExporter) DeleteTask(ctx context.Context, taskID uint) error {
 	var task model.TorrentExportTask
 	if err := e.db.WithContext(ctx).First(&task, taskID).Error; err != nil {
 		return err
+	}
+	// §59.752/V-1911-03: 运行中任务拒绝删除（goroutine 仍在写 zip——
+	// 删除留无主文件+DB 行消失后写路径失控）。
+	if task.Status == taskPending || task.Status == taskRunning {
+		return &model.AppError{Code: 40001, Message: "任务运行中不可删除（等待完成或失败后删除）"}
 	}
 	if task.ZipPath != "" {
 		_ = os.Remove(task.ZipPath)

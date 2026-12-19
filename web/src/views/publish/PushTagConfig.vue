@@ -73,7 +73,10 @@ async function loadCategories() {
   }
 }
 
-watch(() => props.clientId, loadCategories)
+// §59.752/V-1962-04: immediate 首载（PublishTorrents setup 即以持久化
+// client 初始化 selectedClient——挂载时 clientId 已存在·watch 不触发
+// → 分类下拉恒空零请求）。
+watch(() => props.clientId, loadCategories, { immediate: true })
 
 onMounted(() => {
   restore()

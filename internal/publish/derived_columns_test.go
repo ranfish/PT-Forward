@@ -71,9 +71,9 @@ func TestRefreshDerivedColumns_FreshGuard(t *testing.T) {
 	e, db := newDerivedTestExecutor(t)
 	// DB 行：BDI 就绪（新值）
 	dbMeta := &model.TorrentMetadata{
-		InfoHash:   "hash-guard",
-		Title:      "Movie.2024.1080p.BluRay.x264-DTS.MA.5.1-GROUP",
-		BDInfo:     "QUICK SUMMARY:\nVideo: AVC\nAudio: DTS-HD Master Audio / 5.1\n",
+		InfoHash: "hash-guard",
+		Title:    "Movie.2024.1080p.BluRay.x264-DTS.MA.5.1-GROUP",
+		BDInfo:   "QUICK SUMMARY:\nVideo: AVC\nAudio: DTS-HD Master Audio / 5.1\n",
 	}
 	if err := db.Create(dbMeta).Error; err != nil {
 		t.Fatalf("create: %v", err)

@@ -10,11 +10,11 @@
 package publish
 
 import (
-	"github.com/ranfish/pt-forward/internal/compliance"
 	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/ranfish/pt-forward/internal/compliance"
 	"net/http"
 	"strings"
 	"time"

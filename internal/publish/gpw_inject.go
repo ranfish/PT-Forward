@@ -347,7 +347,7 @@ func gpwScreenshotGate(shots []string) (bool, string) {
 			}
 		}
 		if !ok {
-			return true, "海豹站规 2.2.1 图床白名单：" + host + " 不在白名单内（11 个允许域）——请更换图床配置后重截"
+			return true, "海豹站规 2.2.1 图床白名单：" + host + " 不在白名单内（12 个允许域）——请更换图床配置后重截"
 		}
 		// 后缀判（剥 query/fragment）
 		path := u.Path

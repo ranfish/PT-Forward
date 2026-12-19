@@ -299,7 +299,11 @@ func (a *SunnyPTAdapter) findByID(ctx context.Context, config *model.SiteConfig,
 	}
 	// stale-miss refresh：快照未命中可能是 TTL 窗口内新种——强制刷新
 	// 一次重找（绕过 TTL 的直接重拉）。
-	a.forceRefresh(ctx, config)
+	// §59.752/V-1959-04: 刷新失败返回瞬态错误（原吞错后仍落 31006——
+	// 网络瞬态被终态化为永久负缓存）。
+	if rErr := a.forceRefresh(ctx, config); rErr != nil {
+		return nil, rErr
+	}
 	a.listMu.RLock()
 	items = a.listItems
 	a.listMu.RUnlock()
@@ -319,11 +323,14 @@ func sunnyptFindID(items []sunnyptItem, id string) *sunnyptItem {
 }
 
 // forceRefresh 绕过 TTL 直接重拉列表（stale-miss 场景）。
-func (a *SunnyPTAdapter) forceRefresh(ctx context.Context, config *model.SiteConfig) {
+func (a *SunnyPTAdapter) forceRefresh(ctx context.Context, config *model.SiteConfig) error {
 	a.listMu.Lock()
 	a.listExpiry = time.Time{} // 置零使下一次 fetchItemList 必刷新
 	a.listMu.Unlock()
-	_, _ = a.fetchItemList(ctx, config)
+	// §59.752/V-1959-04: 返回刷新错误（原吞 _——stale-miss 瞬态失败
+	// 后仍落 31006 永久负缓存）。
+	_, err := a.fetchItemList(ctx, config)
+	return err
 }
 
 // ── 搜索 ──
@@ -481,6 +488,11 @@ func (a *SunnyPTAdapter) DownloadTorrent(ctx context.Context, config *model.Site
 	defer func() { drainBody(resp) }()
 	if resp.StatusCode != http.StatusOK {
 		rb, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		// §59.752/V-1959-05: 404 → 31006 notFound（原通用 downloadError
+		// ——下载 404 熔断/blocked 回锅终态化识别不到·退化为常规重试）。
+		if resp.StatusCode == http.StatusNotFound {
+			return nil, &model.AppError{Code: 31006, Message: fmt.Sprintf("阳光: 种子不存在（下载 404）: %s", torrentID)}
+		}
 		return nil, downloadError(fmt.Sprintf("阳光下载 HTTP %d: %s", resp.StatusCode, truncate(string(rb), 120)), nil)
 	}
 	return io.ReadAll(io.LimitReader(resp.Body, 64<<20))

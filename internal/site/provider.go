@@ -78,6 +78,9 @@ func (p *Provider) applyOverridesToInfo(ctx context.Context, siteName string, in
 			}
 		case "download_url_template":
 			info.DownloadURLTemplate = o.FieldValue
+		case "rss_url_template":
+			// §59.752/V-1955-04: RSS feed 模板接入（原 JSON 字段静默丢弃）。
+			info.RSSURLTemplate = o.FieldValue
 		case "hash_strategy":
 			info.HashStrategy = o.FieldValue
 		case "size_strategy":
@@ -141,6 +144,9 @@ func (p *Provider) applyOverrides(ctx context.Context, siteName string, config *
 		case "download_url_template":
 			config.RSS.URLTemplate = o.FieldValue
 			config.DownloadURLTemplate = o.FieldValue
+		case "rss_url_template":
+			// §59.752/V-1955-04: config 侧同接入（RSS feed 模板）。
+			config.RSS.URLTemplate = o.FieldValue
 		case "hash_strategy":
 			config.RSS.HashStrategy = model.HashStrategy(o.FieldValue)
 		case "size_strategy":
@@ -328,6 +334,9 @@ func (p *Provider) applyOverridesFromList(config *model.SiteConfig, overrides []
 		case "download_url_template":
 			config.RSS.URLTemplate = o.FieldValue
 			config.DownloadURLTemplate = o.FieldValue
+		case "rss_url_template":
+			// §59.752/V-1955-04: config 侧同接入（RSS feed 模板）。
+			config.RSS.URLTemplate = o.FieldValue
 		case "hash_strategy":
 			config.RSS.HashStrategy = model.HashStrategy(o.FieldValue)
 		case "size_strategy":

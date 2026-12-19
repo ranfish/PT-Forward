@@ -49,8 +49,8 @@ func TestCoveredSitesOfCluster(t *testing.T) {
 	// §59.724 面3b: worker 链形态〔candidate_id=0·source_info_hash 直查〕
 	db.Create(&model.PublishResultRecord{CandidateID: 0, SourceInfoHash: hA, TargetSite: "站W", Status: "pushed"})
 	db.Create(&model.PublishResultRecord{CandidateID: 0, SourceInfoHash: hB, TargetSite: "站W2", Status: "duplicate"}) // 簇第二副本也命中
-	db.Create(&model.PublishResultRecord{CandidateID: 0, SourceInfoHash: hA, TargetSite: "站WF", Status: "failed"}) // worker failed 不进
-	db.Create(&model.PublishResultRecord{CandidateID: 0, SourceInfoHash: "", TargetSite: "站X", Status: "pushed"}) // 空 source 不命中
+	db.Create(&model.PublishResultRecord{CandidateID: 0, SourceInfoHash: hA, TargetSite: "站WF", Status: "failed"})    // worker failed 不进
+	db.Create(&model.PublishResultRecord{CandidateID: 0, SourceInfoHash: "", TargetSite: "站X", Status: "pushed"})     // 空 source 不命中
 
 	got := CoveredSitesOfCluster(nil, db, tm, hA)
 	for _, want := range []string{"站T", "站C", "站P", "站W", "站W2"} {

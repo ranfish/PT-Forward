@@ -399,7 +399,9 @@
     "reseedTarget": "Reseed Probe",
     "publishUnsupported": "Publish not adapted",
     "editSiteCredentials": "Site Credentials",
-    "credential": "Creds"
+    "credential": "Creds",
+    "useGlobalProxy": "Use Global Proxy",
+    "useGlobalProxyHint": "When checked, use the global proxy from /settings"
   },
   "downloader": {
     "title": "Downloader Management",

@@ -1,3 +1,9 @@
+//go:build diagnose
+// +build diagnose
+
+// §59.752/V-1962-07: 独立 build tag（与 main.go 的 func main 冲突——
+// go build ./... 失败「main redeclared」；diagnose 形态经
+// go build -tags diagnose 单独构建）。
 package main
 
 import (
