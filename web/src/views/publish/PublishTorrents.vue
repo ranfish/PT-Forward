@@ -47,7 +47,7 @@
         共 {{ total }} 簇
       </a-tag>
       <!-- §59.728: 推种分类/标签（本页发布携带——页面记忆） -->
-      <PushTagConfig ref="pushTagCfg" storage-key="ptf_publish_push_tags_one_many" />
+      <PushTagConfig ref="pushTagCfg" storage-key="ptf_publish_push_tags_one_many" :client-id="selectedClient" />
       <a-button size="small" style="margin-left: auto" @click="groupMappingOpen = true">
         制作组映射
       </a-button>

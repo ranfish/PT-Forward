@@ -48,4 +48,3 @@ func (p *Pipeline) OnPushed(ctx context.Context, event *pusher.PushedEvent) {
 		zap.String("info_hash", event.InfoHash),
 		zap.String("role", event.Role))
 }
-

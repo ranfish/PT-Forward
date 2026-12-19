@@ -28,12 +28,19 @@ func TestSunnyptGroupOfName(t *testing.T) {
 	}
 }
 
-// TestSunnyptDiscountOf promotion 字段→DiscountLevel。
+// TestSunnyptDiscountOf promotion 字段→DiscountLevel（§59.752/V-1955-02:
+// down/up 双维度完整映射——2XFREE/2X50/PERCENT_50 组合）。
 func TestSunnyptDiscountOf(t *testing.T) {
-	require.Equal(t, model.DiscountFree, sunnyptDiscountOf(&sunnyptItem{
+	require.Equal(t, model.Discount2xFree, sunnyptDiscountOf(&sunnyptItem{
 		Promotion: sunnyptPromotion{IsActive: true, DownMultiplier: 0, UpMultiplier: 2}}))
-	require.Equal(t, model.Discount2xUp, sunnyptDiscountOf(&sunnyptItem{
+	require.Equal(t, model.DiscountFree, sunnyptDiscountOf(&sunnyptItem{
+		Promotion: sunnyptPromotion{IsActive: true, DownMultiplier: 0, UpMultiplier: 1}}))
+	require.Equal(t, model.Discount2x50, sunnyptDiscountOf(&sunnyptItem{
 		Promotion: sunnyptPromotion{IsActive: true, DownMultiplier: 0.5, UpMultiplier: 2}}))
+	require.Equal(t, model.DiscountPercent50, sunnyptDiscountOf(&sunnyptItem{
+		Promotion: sunnyptPromotion{IsActive: true, DownMultiplier: 0.5, UpMultiplier: 1}}))
+	require.Equal(t, model.Discount2xUp, sunnyptDiscountOf(&sunnyptItem{
+		Promotion: sunnyptPromotion{IsActive: true, DownMultiplier: 1, UpMultiplier: 2}}))
 	require.Equal(t, model.DiscountNone, sunnyptDiscountOf(&sunnyptItem{
 		Promotion: sunnyptPromotion{IsActive: false, DownMultiplier: 1, UpMultiplier: 1}}))
 }

@@ -84,6 +84,8 @@ type sunnyptPromotion struct {
 	IsActive       bool    `json:"is_active"`
 	UpMultiplier   float64 `json:"up_multiplier"`
 	DownMultiplier float64 `json:"down_multiplier"`
+	// §59.752/V-1955-02: 促销截止（RFC3339——原未解析·FreeEndAt 恒空）。
+	Until string `json:"until"`
 }
 
 type sunnyptTorrentsResp struct {
@@ -363,16 +365,24 @@ func (a *SunnyPTAdapter) SearchTorrents(ctx context.Context, config *model.SiteC
 	return out, nil
 }
 
-// sunnyptDiscountOf promotion 字段→DiscountLevel（down_multiplier=0→Free·
-// up>1→2xUp）。
+// sunnyptDiscountOf promotion 字段→DiscountLevel（§59.752/V-1955-02:
+// down/up 双维度完整映射——原只判 down==0→Free·up>1→2xUp 丢失
+// 2XFREE/2X50/PERCENT_50 组合）。
 func sunnyptDiscountOf(it *sunnyptItem) model.DiscountLevel {
 	if !it.Promotion.IsActive {
 		return model.DiscountNone
 	}
+	down, up := it.Promotion.DownMultiplier, it.Promotion.UpMultiplier
 	switch {
-	case it.Promotion.DownMultiplier == 0:
+	case down == 0 && up > 1:
+		return model.Discount2xFree
+	case down == 0:
 		return model.DiscountFree
-	case it.Promotion.UpMultiplier > 1:
+	case down == 0.5 && up > 1:
+		return model.Discount2x50
+	case down == 0.5:
+		return model.DiscountPercent50
+	case up > 1:
 		return model.Discount2xUp
 	default:
 		return model.DiscountNone
@@ -509,6 +519,13 @@ func (a *SunnyPTAdapter) DetectDiscount(ctx context.Context, config *model.SiteC
 		r.Multiplier = 0
 	case it.Promotion.UpMultiplier > 1 && it.Promotion.IsActive:
 		r.Multiplier = it.Promotion.UpMultiplier
+	}
+	// §59.752/V-1955-02: until 解析填 FreeEndAt（促销截止——免费等待/
+	// 统计链下游消费）。
+	if it.Promotion.IsActive && it.Promotion.Until != "" {
+		if t, err := time.Parse(time.RFC3339, it.Promotion.Until); err == nil {
+			r.FreeEndAt = &t
+		}
 	}
 	return r, nil
 }

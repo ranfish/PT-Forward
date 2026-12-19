@@ -75,7 +75,7 @@
             发布{{ selectedTarget ? `到 ${selectedTarget}` : '' }}（{{ selectedInjectHashes.length }} 簇）
           </a-button>
           <!-- §59.728: 推种分类/标签（本页发布携带——页面记忆） -->
-          <PushTagConfig ref="pushTagCfg" storage-key="ptf_publish_push_tags_site_centric" />
+          <PushTagConfig ref="pushTagCfg" storage-key="ptf_publish_push_tags_site_centric" :client-id="selectedClient" />
         </div>
 
         <a-alert

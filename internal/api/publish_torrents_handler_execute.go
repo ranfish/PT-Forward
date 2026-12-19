@@ -281,6 +281,9 @@ func (h *PublishTorrentsHandler) handleExecutePublishBatch(w http.ResponseWriter
 				BatchGroupID: batchID,
 				PushCategory: req.PushCategory,
 				PushTags:     req.PushTags,
+				// §59.752/V-1954-01: 多站批量发布 trigger（原漏——落 manual
+				// 与单发手动不可区分）。
+				Trigger: "batch",
 			})
 			// §59.666: 结果驱动 ReleaseSlot（成功/失败计数进站点连续失败
 			// 追踪——熔断冷却的数据源）
@@ -817,6 +820,8 @@ func (h *PublishTorrentsHandler) handleBatchRepush(w http.ResponseWriter, r *htt
 				// 空——辅种不带标·用户定案）
 				PushCategory: rec.PushCategory,
 				PushTags:     parseRecordPushTags(rec.PushTags),
+				// §59.752/V-1954-01: 批量补推 trigger（原漏——与单发手动不可区分）。
+				Trigger: "batch",
 			})
 			if res != nil && res.Status == "pushed" {
 				out.Status = "pushed"

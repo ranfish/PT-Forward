@@ -16,11 +16,11 @@ import (
 // 测试文件。
 func TestPublishChainNoTitleReassembly(t *testing.T) {
 	exempt := map[string]bool{
-		"derived_columns.go":       true, // 单点本体（生产侧）
-		"derived_columns_test.go":  true,
-		"finalize_title.go":        true, // 函数定义（生产侧消费）
-		"finalize_title_test.go":   true,
-		"consumer_gate_test.go":    true, // 本锚
+		"derived_columns.go":      true, // 单点本体（生产侧）
+		"derived_columns_test.go": true,
+		"finalize_title.go":       true, // 函数定义（生产侧消费）
+		"finalize_title_test.go":  true,
+		"consumer_gate_test.go":   true, // 本锚
 	}
 	ban := []string{"FinalizeTitle(", "ReassembleFromTechProfile(", "V105TitleFormat()"}
 	files, err := os.ReadDir(".")

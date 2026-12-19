@@ -6,9 +6,9 @@ import (
 	"image/color"
 	"image/png"
 	"os"
-	"strings"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/ranfish/pt-forward/internal/util"

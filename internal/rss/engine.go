@@ -417,6 +417,10 @@ func (e *Engine) retryBlocked(ctx context.Context, sub *model.RSSSubscription, e
 			IsFree:             true,
 			FreeEndAt:          ev.FreeEndAt,
 			SubscriptionID:     subID,
+		// §59.752/V-1930-02: blocked 回锅重推补 DownloadURL（直链根修
+		// 原仅覆盖首次推送——回锅空 URL 回落模板链对 per-torrent sign
+		// 站恒 404）。
+		DownloadURL:        ev.DownloadURL,
 			// §59.752/V-1918-01: AutoTransfer/TransferClientUIDs 断链
 			// （UI/API 已删 json:"-"——存量非零值不可见/不可关闭的
 			// 自动转移开关——置零值断链+migration 212 清零存量）。

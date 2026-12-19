@@ -27,8 +27,9 @@ func TestFactory_Create_Generic(t *testing.T) {
 // 子集→现在全 10 项覆盖）。hdarea/hxpt/piggo 不注册是设计决策
 // （§59.533·API-only 站——附录G §1.3 禁止机械补齐）。
 func TestFrameworkDefaults_ContainsAll(t *testing.T) {
-	if len(FrameworkDefaults) != 10 {
-		t.Errorf("FrameworkDefaults has %d entries, expected 10（有意不注册 hdarea/hxpt/piggo——附录G §1.3）", len(FrameworkDefaults))
+	// §59.752/V-1955-01: 11 项（sunnypt 注册——新装链 id_strategy）。
+	if len(FrameworkDefaults) != 11 {
+		t.Errorf("FrameworkDefaults has %d entries, expected 11（有意不注册 hdarea/hxpt/piggo——附录G §1.3；sunnypt §59.752 注册）", len(FrameworkDefaults))
 	}
 	for fw, def := range FrameworkDefaults {
 		if def.HashStrategy == "" {

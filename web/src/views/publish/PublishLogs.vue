@@ -543,6 +543,7 @@ function formatCost(ms: number): string {
 function triggerColor(trigger: string): string {
   const map: Record<string, string> = {
     manual: 'blue',
+    auto: 'green', // §59.752/V-1954-02: auto 配色（原缺回退 default）
     batch: 'purple',
     reseed: 'cyan',
     wizard: 'geekblue',

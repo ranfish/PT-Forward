@@ -186,6 +186,16 @@ var FrameworkDefaults = map[string]FrameworkDefault{
 		IDStrategy:   "path_segment",
 		IDPattern:    "uuid",
 	},
+	// §59.752/V-1955-01: sunnypt 新装链——RSS link 是 /torrent/{id} 路径
+	// 形态（path_segment）+ guid/enclosure。原缺注册：SeedSites 落
+	// generic 的 query_param——新装 RSS 解析不出种子 ID（migration 211
+	// 条件 framework!='sunnypt' 跳过——仅升级环境修复）。
+	"sunnypt": {
+		HashStrategy: "guid",
+		SizeStrategy: "enclosure",
+		IDStrategy:   "path_segment",
+		IDPattern:    "id",
+	},
 	"generic": {
 		HashStrategy: "guid",
 		SizeStrategy: "enclosure",

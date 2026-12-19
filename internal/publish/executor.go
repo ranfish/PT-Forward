@@ -447,9 +447,15 @@ func (e *PublishExecutor) recordResultFullWithLogs(ctx context.Context, in Execu
 	}
 	// §59.728: 「我们上传」终态才落推种标签（pushed/pushed_existing/uploaded）；
 	// duplicate 不落〔站上已有——补推不带标·辅种语义——用户定案〕。
+	// §59.752/V-1931-02: nil 统一序列化 "[]"（原 nil→"null" 字符串——
+	// SQL json_each/统计偏差）。
 	pc, pt := in.PushCategory, ""
 	if status == "pushed" || status == "pushed_existing" || status == "uploaded" || status == "uploaded_existing" {
-		if b, err := json.Marshal(in.PushTags); err == nil {
+		tagsToMarshal := in.PushTags
+		if tagsToMarshal == nil {
+			tagsToMarshal = []string{}
+		}
+		if b, err := json.Marshal(tagsToMarshal); err == nil {
 			pt = string(b)
 		}
 	} else {

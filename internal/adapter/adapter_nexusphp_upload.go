@@ -77,6 +77,12 @@ func (a *NexusPHPAdapter) DownloadTorrentByURL(ctx context.Context, config *mode
 	if downloadURL == "" {
 		return nil, &model.AppError{Code: 15001, Message: "空下载链接"}
 	}
+	// §59.752/V-1930-01: SSRF/凭据外带防线——enclosure URL 来自 feed
+	// 内容〔可被恶意/篡改〕：scheme 限定 http/https + 主机与站点 base
+	// 同域校验（跨域直接拒绝——防内网探测与 Cookie 外带）。
+	if err := validateDownloadURLHost(downloadURL, baseURLOf(config)); err != nil {
+		return nil, err
+	}
 	if err := httpclient.GlobalDownloadLimiter.AcquireWithLimit(baseURLOf(config), config.DownloadHourlyLimit); err != nil {
 		return nil, downloadError("下载限流: "+err.Error(), nil)
 	}
@@ -87,6 +93,32 @@ func (a *NexusPHPAdapter) DownloadTorrentByURL(ctx context.Context, config *mode
 	setCommonHeaders(req, config.Cookie)
 
 	return a.doDownloadRequest(ctx, req, config)
+}
+
+// validateDownloadURLHost V-1930-01: 直链下载同域校验。
+func validateDownloadURLHost(downloadURL, baseURL string) error {
+	u, err := url.Parse(strings.TrimSpace(downloadURL))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return &model.AppError{Code: 15001, Message: "非法下载链接（非 http/https）: " + downloadURL}
+	}
+	bu, bErr := url.Parse(strings.TrimSpace(baseURL))
+	if bErr != nil || bu.Host == "" {
+		return &model.AppError{Code: 15001, Message: "站点地址无效: " + baseURL}
+	}
+	// 同域判定（host 精确相等；子域同根放行——主域后两段比对）。
+	if strings.EqualFold(u.Host, bu.Host) {
+		return nil
+	}
+	uParts := strings.Split(strings.ToLower(u.Hostname()), ".")
+	bParts := strings.Split(strings.ToLower(bu.Hostname()), ".")
+	if len(uParts) >= 2 && len(bParts) >= 2 {
+		uRoot := uParts[len(uParts)-2] + "." + uParts[len(uParts)-1]
+		bRoot := bParts[len(bParts)-2] + "." + bParts[len(bParts)-1]
+		if uRoot == bRoot {
+			return nil // 同根子域（如 api.site.org vs www.site.org）
+		}
+	}
+	return &model.AppError{Code: 15001, Message: "下载链接跨域拒绝（SSRF 防线）: " + u.Host + " ≠ " + bu.Host}
 }
 
 // doDownloadRequest §59.727: 下载响应校验共享段（DownloadTorrent 与
