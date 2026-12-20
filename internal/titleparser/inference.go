@@ -12,9 +12,10 @@ import (
 var filmGenreMarkers = []string{
 	"剧情", "动作", "爱情", "喜剧", "科幻", "恐怖", "惊悚", "犯罪", "悬疑", "战争",
 	"历史", "西部", "奇幻", "冒险", "传记", "家庭", "灾难", "古装", "武侠", "短片", "情色",
+	"同性", "运动", "黑色",
 	"drama", "action", "romance", "comedy", "sci-fi", "science", "horror",
 	"thriller", "crime", "mystery", "war", "history", "western", "fantasy",
-	"adventure", "biography", "family", "disaster", "short", "adult",
+	"adventure", "biography", "family", "disaster", "short", "adult", "sport",
 }
 
 // genreIsMusicResource §59.757: genre 的「音乐」是否指资源类型——

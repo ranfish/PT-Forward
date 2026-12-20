@@ -1220,8 +1220,8 @@ func inferTypeFromName(name string) string {
 	}
 
 	// 音乐/演唱会
-	// §59.757: "live." 移除——真人版电影〔Live Action〕误伤〔宁可漏判 fallback
-	// movie 也不错判 music——live 演唱会标题均含 concert/live.at 等更specific词〕
+	// §59.757: "live." 保留但排除 live.action〔真人版电影 Live Action 误伤——
+	// 回归审核修正：整体移除过宽致 Live.at 演唱会标题降级 movie〕
 	musicPatterns := []string{
 		"concert", "mv.", "music.video",
 		"tour.", "festival.", "symphony", "opera.",
@@ -1230,6 +1230,9 @@ func inferTypeFromName(name string) string {
 		if strings.Contains(lower, p) {
 			return "category.music"
 		}
+	}
+	if strings.Contains(lower, "live.") && !strings.Contains(lower, "live.action") {
+		return "category.music"
 	}
 
 	// 体育

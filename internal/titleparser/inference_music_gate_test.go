@@ -22,6 +22,9 @@ func TestInferCategory_MusicFilmGenreGate(t *testing.T) {
 		{"演唱会", "演唱会", "category.music", ""},
 		{"纯音乐英文", "Music", "category.music", ""},
 		{"concert", "concert", "category.music", ""},
+		// 回归审核补充：同性/运动并存=影视题材〔词表补全〕
+		{"同性_音乐并存", "同性 / 音乐", "category.movie", "音乐题材边缘 case 门拦"},
+		{"运动_音乐并存", "运动 / 音乐", "category.movie", ""},
 	}
 	for _, tt := range tests {
 		got := InferCategory(TitleComponents{}, "", tt.genre, "")
