@@ -1220,8 +1220,10 @@ func inferTypeFromName(name string) string {
 	}
 
 	// 音乐/演唱会
+	// §59.757: "live." 移除——真人版电影〔Live Action〕误伤〔宁可漏判 fallback
+	// movie 也不错判 music——live 演唱会标题均含 concert/live.at 等更specific词〕
 	musicPatterns := []string{
-		"concert", "live.", "mv.", "music.video",
+		"concert", "mv.", "music.video",
 		"tour.", "festival.", "symphony", "opera.",
 	}
 	for _, p := range musicPatterns {

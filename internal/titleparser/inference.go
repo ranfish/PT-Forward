@@ -6,6 +6,27 @@ import (
 	"github.com/ranfish/pt-forward/internal/util"
 )
 
+// filmGenreMarkers §59.757: 影视类型词表——genre 含任一词时「音乐」系
+// 题材标签而非资源类型〔保镖案：豆瓣 genre=剧情/动作/爱情/惊悚/音乐——
+// 音乐题材电影≠音乐资源，PT 音乐区只收音频〕
+var filmGenreMarkers = []string{
+	"剧情", "动作", "爱情", "喜剧", "科幻", "恐怖", "惊悚", "犯罪", "悬疑", "战争",
+	"历史", "西部", "奇幻", "冒险", "传记", "家庭", "灾难", "古装", "武侠", "短片", "情色",
+	"drama", "action", "romance", "comedy", "sci-fi", "science", "horror",
+	"thriller", "crime", "mystery", "war", "history", "western", "fantasy",
+	"adventure", "biography", "family", "disaster", "short", "adult",
+}
+
+// genreIsMusicResource §59.757: genre 的「音乐」是否指资源类型——
+// 仅当不含任何影视类型词时成立〔纯音乐条目：专辑/演唱会 genre 通常纯「音乐」〕；
+// 与影视词并存〔如「惊悚/音乐」〕= 题材标签，不触发 category.music。
+func genreIsMusicResource(genreLower string) bool {
+	if !util.ContainsAny(genreLower, "音乐", "music", "演唱会", "concert") {
+		return false
+	}
+	return !util.ContainsAny(genreLower, filmGenreMarkers...)
+}
+
 // InferCategory 从多源信号推断类型分类
 // 优先级: 源站分类 > 标题季集 > PTGen genre > 默认电影
 func InferCategory(c TitleComponents, sourceCategory string, ptgenGenre string, ptgenEpisodes string) string {
@@ -39,7 +60,8 @@ func InferCategory(c TitleComponents, sourceCategory string, ptgenGenre string, 
 		if util.ContainsAny(genreLower, "综艺", "variety", "show") {
 			return "category.tv_shows"
 		}
-		if util.ContainsAny(genreLower, "音乐", "music", "演唱会", "concert") {
+		// §59.757: 影视类型词门——「惊悚/音乐」并存=题材标签不触发
+		if genreIsMusicResource(genreLower) {
 			return "category.music"
 		}
 		if util.ContainsAny(genreLower, "体育", "sport") {
@@ -138,7 +160,8 @@ func ptgenGenreToSpecificCategory(ptgenGenre string) string {
 	if util.ContainsAny(genreLower, "综艺", "variety", "show") {
 		return "category.tv_shows"
 	}
-	if util.ContainsAny(genreLower, "音乐", "music", "演唱会", "concert") {
+	// §59.757: 影视类型词门——与 InferCategory ③ 同语义
+	if genreIsMusicResource(genreLower) {
 		return "category.music"
 	}
 	if util.ContainsAny(genreLower, "体育", "sport") {
