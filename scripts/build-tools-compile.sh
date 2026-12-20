@@ -1,14 +1,16 @@
 #!/bin/bash
-# build-tools-compile.sh — §59.628 三步确定性重建（构建容器内运行）
+# build-tools-compile.sh — §59.628/§59.756 四步确定性重建（构建容器内运行）
 #
 # ① FFmpeg 9.1 静态（libav*.a + ffmpeg/ffprobe 二进制，含 patches/ffmpeg dovi_reshape）
 # ② libplacebo 精简静态（-Ddovi=enabled·色彩数学+dovi 映射）
 # ③ mpv master 静态链（含 patches/mpv vf_dovi_reshape）
-# 产物 → /out/{ffmpeg,ffprobe,mpv}；mpv 全量构建日志 → /out/mpv-build.log
+# ④ MediaInfo v26.12 静态（CMake 识别层全开+I/O/输出层裁剪·§59.756
+#    MediaInfoLib/MediaInfo/ZenLib/brotli 四树 pin，CLI 壳 g++ 直链）
+# 产物 → /out/{ffmpeg,ffprobe,mpv,mediainfo}；mpv 全量构建日志 → /out/mpv-build.log
 #
 # 确定性重建：examples 树=构建输入非工作产物——checkout 锚定 commit →
 # reset-clean → 干净应用 patches → 编译。
-# 产物缓存：FFmpeg/libplacebo 层按「脚本指纹」缓存在 /cache（宿主挂载）——
+# 产物缓存：FFmpeg/libplacebo/MediaInfo 层按「脚本指纹」缓存在 /cache（宿主挂载）——
 # 脚本内容变化（pin/flags）自动失效全量重建；mpv 链接调试迭代分钟级。
 set -euo pipefail
 
@@ -29,6 +31,13 @@ mkdir -p "$OUT" "$CACHE"
 FFMPEG_PIN=f45a79f629
 LIBPLACEBO_PIN=01097db3
 MPV_PIN=6a981983
+
+# §59.756: MediaInfo 族四树 pin（v26.12 release commits；升级跟 upstream
+# release 走——MI 输入面开放需识别能力最大化，区别于 ffmpeg 按需锁死）
+MEDIAINFOLIB_PIN=063ffc875
+MEDIAINFO_CLI_PIN=ca59afe6e
+ZENLIB_PIN=33c466e
+BROTLI_PIN=ed738e8
 
 echo "=========================================================="
 echo "① FFmpeg 9.1 静态（pin $FFMPEG_PIN + patches/ffmpeg）"
@@ -194,6 +203,56 @@ cp "$FF_PREFIX/bin/ffmpeg" "$FF_PREFIX/bin/ffprobe" "$OUT/"
 
 echo ""
 echo "=========================================================="
+echo "④ MediaInfo v26.12 静态（CMake·§59.756 识别层全开+I/O/输出层裁剪）"
+echo "=========================================================="
+MI_PREFIX=$CACHE/mi
+mkdir -p "$MI_PREFIX"
+if [ -f "$OUT/mediainfo" ] && [ -f "$MI_PREFIX/.stamp" ] && [ "$(cat "$MI_PREFIX/.stamp" 2>/dev/null)" = "$STAMP" ]; then
+  echo "cache hit（脚本指纹 $STAMP）——跳过 MediaInfo 全量重建"
+else
+  # 源码树锚定（无补丁——上游源码直编；四树均 §59.756 确定性管理）
+  for entry in "MediaInfoLib:$MEDIAINFOLIB_PIN" "MediaInfo:$MEDIAINFO_CLI_PIN" "ZenLib:$ZENLIB_PIN" "brotli:$BROTLI_PIN"; do
+    tree="${entry%%:*}"; pin="${entry##*:}"
+    ( cd "$REPO/examples/$tree" && git checkout -f "$pin" && git checkout -- . 2>/dev/null || true )
+  done
+
+  rm -rf /tmp/mibuild && mkdir -p /tmp/mibuild && cd /tmp/mibuild
+  # §59.756 裁剪边界（区别于 ffmpeg 白名单制——MI 输入面开放解析层不裁）：
+  # 关=I/O 层网络 Reader（LIBCURL/LIBMMS）+输出层 graph 可视化（GRAPH）；
+  # 开=解析层全量（CMake feature 全 DEFAULT=上游推导）+ T35 显式 ON 双保险
+  # + brotli bundled 静态（box 解压识别能力保留+零运行时依赖）
+  cmake -S "$REPO/examples/MediaInfoLib/Project/CMake" -B mil \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DBUILD_SHARED_LIBS=OFF \
+    -DBUILD_ZENLIB=ON -DBUILD_ZLIB=OFF -DBUILD_BROTLI=ON \
+    -DMEDIAINFO_T35=ON -DMEDIAINFO_LIBCURL=OFF -DMEDIAINFO_LIBMMS=OFF -DMEDIAINFO_GRAPH=OFF \
+    2>&1 | tee "$OUT/mi-cmake.log" | tail -3
+  cmake --build mil -j"$(nproc)" 2>&1 | tee "$OUT/mi-build.log" | tail -3
+
+  # CLI 壳（CLI 3 源 + Common/Core.cpp，g++ 直链——上游 CMake 无 CLI target；
+  # -DUNICODE 对齐库侧 ABI〔ZenLib ENABLE_UNICODE 默认 ON→String=Ztring，
+  # 不定义则 String=std::string 符号签名错位〕；Common/Preferences.cpp 是
+  # VCL〔BCB 专用〕勿编）
+  CLI_SRC=$REPO/examples/MediaInfo/Source/CLI
+  MIL_SRC=$REPO/examples/MediaInfoLib/Source
+  MI_SRC=$REPO/examples/MediaInfo/Source
+  MI_LIB=$(find /tmp/mibuild/mil -name 'libmediainfo.a' | head -1)
+  ZEN_LIB=$(find /tmp/mibuild/mil -name 'libzen.a' | head -1)
+  BROTLI_LIBS=$(find /tmp/mibuild/mil -name 'libbrotli*.a' ! -name 'libbrotlienc*' | sort | tr '\n' ' ')
+  [ -n "$MI_LIB" ] && [ -n "$ZEN_LIB" ] && [ -n "$BROTLI_LIBS" ] || { echo "SELF-CHECK FAIL: 库产物定位失败（$MI_LIB/$ZEN_LIB/$BROTLI_LIBS）"; exit 1; }
+  g++ -std=c++17 -O2 -DUNICODE -o "$OUT/mediainfo" \
+    -I"$REPO/examples/ZenLib/Source" -I"$MIL_SRC" -I"$MIL_SRC/MediaInfo" -I"$MI_SRC" \
+    "$CLI_SRC/CLI_Main.cpp" "$CLI_SRC/CommandLine_Parser.cpp" "$CLI_SRC/Help.cpp" \
+    "$MI_SRC/Common/Core.cpp" \
+    -Wl,--start-group "$MI_LIB" "$ZEN_LIB" $BROTLI_LIBS -Wl,--end-group \
+    -lz -lpthread 2> "$OUT/mi-link.log" || { echo "CLI 链接失败"; cat "$OUT/mi-link.log" | head -8; exit 1; }
+  strip "$OUT/mediainfo"
+  echo "$STAMP" > "$MI_PREFIX/.stamp"
+fi
+ls -la "$OUT/mediainfo"
+
+echo ""
+echo "=========================================================="
 echo "编译后自检（组件矩阵逐项核对·缺项即失败）"
 echo "=========================================================="
 chk() { local l; l="$("$OUT/ffmpeg" -hide_banner "-$1" 2>/dev/null)" || true; echo "$l" | grep -qw "$2" || { echo "SELF-CHECK FAIL: $1 缺 $2"; exit 1; }; }
@@ -239,6 +298,20 @@ chk demuxers image2
 chk muxers null
 "$OUT/mpv" --no-config --vf=help 2>&1 | grep -q dovi_reshape || { echo "SELF-CHECK FAIL: mpv 缺 dovi_reshape"; exit 1; }
 echo "组件自检全过 ✓"
+
+echo ""
+echo "=== MediaInfo 识别锚（§59.756 锚点制——区别于 ffmpeg 白名单逐项制）==="
+# 轻锚：版本（CI 必过）
+"$OUT/mediainfo" --version 2>&1 | grep -q 'v26.12' || { echo "SELF-CHECK FAIL: mediainfo 版本非 v26.12"; exit 1; }
+# 深锚：AV1 T.35 HDR10+ 检测（青蛙 211861 案根修锚——样本在场才跑；
+# 29 构建：-e MI_HDR10PLUS_SAMPLE=/sample/xxx.mp4 -v 宿主样本目录:/sample:ro）
+if [ -n "${MI_HDR10PLUS_SAMPLE:-}" ] && [ -f "$MI_HDR10PLUS_SAMPLE" ]; then
+  "$OUT/mediainfo" "$MI_HDR10PLUS_SAMPLE" 2>&1 | grep -q 'SMPTE ST 2094' \
+    || { echo "SELF-CHECK FAIL: AV1 HDR10+ ST 2094 未检出"; exit 1; }
+  echo "MediaInfo 深锚通过（AV1 T.35 ST 2094 检出）✓"
+else
+  echo "MediaInfo 深锚跳过（MI_HDR10PLUS_SAMPLE 未提供）"
+fi
 
 echo ""
 echo "=== mpv 动态依赖（预期：libass/libzimg/libbluray/libjpeg + 系统）==="
