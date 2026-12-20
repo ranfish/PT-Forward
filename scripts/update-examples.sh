@@ -44,10 +44,11 @@ for dir in "$EXAMPLES_DIR"/*/; do
     # §59.628: mpv/FFmpeg 树由 scripts/build-tools-compile.sh 确定性管理
     # （checkout 锚定+补丁重放）——不参与通用 pull（人工 pull 会制造
     # detached HEAD/补丁冲突态，这正是 mpv 树曾 git pull 报错的根源）
-    # §59.756: MediaInfo 族三树同模式（MediaInfoLib/MediaInfo CLI 壳/ZenLib
-    # 依赖）——第④步 checkout 锚定编译，通用 pull 会漂移 pin
+    # §59.756: MediaInfo 族四树同模式（MediaInfoLib/MediaInfo CLI 壳/ZenLib/
+    # brotli 依赖）——第④步 checkout 锚定编译，通用 pull 会漂移 pin〔brotli
+    # checkout tag 后 detached HEAD——pull 必报错进 failed 列表〕
     case "$name" in
-        mpv|FFmpeg|MediaInfoLib|MediaInfo|ZenLib)
+        mpv|FFmpeg|MediaInfoLib|MediaInfo|ZenLib|brotli)
             printf "${YELLOW}[跳过]${RESET} %-30s §59.628/§59.756 构建脚本确定性管理\n" "$name"
             skipped=$((skipped + 1))
             continue

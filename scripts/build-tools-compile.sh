@@ -211,9 +211,14 @@ if [ -f "$OUT/mediainfo" ] && [ -f "$MI_PREFIX/.stamp" ] && [ "$(cat "$MI_PREFIX
   echo "cache hit（脚本指纹 $STAMP）——跳过 MediaInfo 全量重建"
 else
   # 源码树锚定（无补丁——上游源码直编；四树均 §59.756 确定性管理）
+  # 回归审核修正：pin 锚定失败必须显性 exit（原 `(cd && checkout -f && ... || true)`
+  # 复合式中 || true 因优先级吞掉 pin 失败——确定性静默破坏）；「丢弃本地改动」
+  # 单独一步保持容错（幂等无害）。
   for entry in "MediaInfoLib:$MEDIAINFOLIB_PIN" "MediaInfo:$MEDIAINFO_CLI_PIN" "ZenLib:$ZENLIB_PIN" "brotli:$BROTLI_PIN"; do
     tree="${entry%%:*}"; pin="${entry##*:}"
-    ( cd "$REPO/examples/$tree" && git checkout -f "$pin" && git checkout -- . 2>/dev/null || true )
+    ( cd "$REPO/examples/$tree" && git checkout -f "$pin" ) \
+      || { echo "FAIL: examples/$tree pin $pin 锚定失败"; exit 1; }
+    ( cd "$REPO/examples/$tree" && git checkout -- . 2>/dev/null ) || true
   done
 
   rm -rf /tmp/mibuild && mkdir -p /tmp/mibuild && cd /tmp/mibuild
@@ -240,6 +245,9 @@ else
   ZEN_LIB=$(find /tmp/mibuild/mil -name 'libzen.a' | head -1)
   BROTLI_LIBS=$(find /tmp/mibuild/mil -name 'libbrotli*.a' ! -name 'libbrotlienc*' | sort | tr '\n' ' ')
   [ -n "$MI_LIB" ] && [ -n "$ZEN_LIB" ] && [ -n "$BROTLI_LIBS" ] || { echo "SELF-CHECK FAIL: 库产物定位失败（$MI_LIB/$ZEN_LIB/$BROTLI_LIBS）"; exit 1; }
+  # --start-group：brotli 静态库依赖序免疫〔libbrotlidec 引用 brotlicommon 的
+  # _kBrotliPrefixCodeRanges——find|sort 字母序会 common 在前 dec 在后反序，group
+  # 循环解析兜根；亦覆盖未来库间循环引用〕
   g++ -std=c++17 -O2 -DUNICODE -o "$OUT/mediainfo" \
     -I"$REPO/examples/ZenLib/Source" -I"$MIL_SRC" -I"$MIL_SRC/MediaInfo" -I"$MI_SRC" \
     "$CLI_SRC/CLI_Main.cpp" "$CLI_SRC/CommandLine_Parser.cpp" "$CLI_SRC/Help.cpp" \
