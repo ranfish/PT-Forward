@@ -296,9 +296,10 @@ func scanAC3Frame(a *stream.AudioStream, data []byte, sawIndependent bool) (int,
 			// The embedded core is a snapshot of the independent-frame state,
 			// taken once: later dependent frames extend a, not the core.
 			if sawIndependent && a.CoreStream == nil {
+				// 6d1bd224 comma-ok 重放：断言失败保 CoreStream=nil（消费侧已有 nil 守卫）
 				if coreClone, ok := a.Clone().(*stream.AudioStream); ok {
-					coreClone.StreamType = stream.StreamTypeAC3Audio
 					a.CoreStream = coreClone
+					a.CoreStream.StreamType = stream.StreamTypeAC3Audio
 				}
 			}
 			if readBool() {

@@ -1,16 +1,25 @@
 // Copyright (c) 2026, s0up and the autobrr contributors.
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+// vendored-from: autobrr/go-bdinfo 69b06c7（2026-11-16）· §59.756 附九同步
+// 基准链：56ef0a7〔acd8b418 初次 vendored〕→ c4a4d2f〔3f8cfd21 §59.319 整体
+// 替换+comma-ok 重放〕→ 69b06c7〔本次：+SSIF MVC 修复/VC-1 隔行标志/流解析
+// 失败修复/video collection+timelines opt-in〕。本地保留：6d1bd224 comma-ok
+// 9 处安全化〔已重放〕+本地测试集。上游同步流程见 docs/31 §59.756 附九。
+
 package bdinfo
 
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/ranfish/pt-forward/internal/bdinfo/bdrom"
 	"github.com/ranfish/pt-forward/internal/bdinfo/report"
 	internalsettings "github.com/ranfish/pt-forward/internal/bdinfo/settings"
+	"github.com/ranfish/pt-forward/internal/bdinfo/video"
 )
 
 // Stage represents a coarse progress stage for Run.
@@ -72,10 +81,15 @@ func DefaultSettings(reportBaseDir string) Settings {
 
 // Options configure one Run call for a single disc folder or ISO path.
 type Options struct {
-	Path       string
-	ReportPath string
-	Settings   Settings
-	OnProgress func(ProgressEvent)
+	// VideoConsumer optionally collects complete video ES during the existing scan.
+	// A nonnil factory implies IncludeTimeline. Discovery never calls the factory.
+	VideoConsumer video.Factory
+	// IncludeTimeline retains exact MPLS/CLPI facts. The default avoids detail allocations.
+	IncludeTimeline bool
+	Path            string
+	ReportPath      string
+	Settings        Settings
+	OnProgress      func(ProgressEvent)
 }
 
 // DiscInfo contains high-level disc metadata.
@@ -111,9 +125,16 @@ type ScanInfo struct {
 
 // Result contains structured scan output plus rendered report content.
 type Result struct {
-	Disc      DiscInfo
-	Playlists []PlaylistInfo
-	Scan      ScanInfo
+	// Timelines describes playlists contributing to Run's selected report.
+	// Discovery returns timelines for every discovered playlist, or the explicit
+	// PlaylistOnly selection, independently of report filters. This is not HDR extraction.
+	Timelines []PlaylistTimeline
+	// Collection records factory decisions and transport outcomes separately from
+	// report generation. Discovery leaves it nil. Callback failures are nonfatal to Run.
+	Collection []video.StreamResult
+	Disc       DiscInfo
+	Playlists  []PlaylistInfo
+	Scan       ScanInfo
 	// Report is the text the CLI writes for the same settings: the full report,
 	// or one block when SummaryOnly or ForumsOnly is set.
 	Report string
@@ -130,6 +151,7 @@ type Result struct {
 // DiscoverPlaylists opens the disc and returns playlist metadata without scanning stream files.
 // Faster than Run for discovery: scans CLPI and MPLS only, skips the expensive M2TS read.
 // The returned Result has Disc and Playlists populated; Report, QuickSummary and ForumsBlock are always empty.
+// Requested timelines follow Playlists; main/biggest and summary settings do not narrow discovery.
 func DiscoverPlaylists(ctx context.Context, options Options) (Result, error) {
 	if options.Path == "" {
 		return Result{}, errors.New("path is required")
@@ -154,6 +176,7 @@ func DiscoverPlaylists(ctx context.Context, options Options) (Result, error) {
 		return Result{}, err
 	}
 	defer rom.Close()
+	rom.CaptureTimeline = options.IncludeTimeline || options.VideoConsumer != nil
 
 	if err := filterROMToPlaylist(rom, cfg.PlaylistOnly); err != nil {
 		return Result{}, err
@@ -197,6 +220,9 @@ func DiscoverPlaylists(ctx context.Context, options Options) (Result, error) {
 		Playlists: buildPlaylistInfo(playlists, true),
 		Scan:      buildScanInfo(scan),
 	}
+	if rom.CaptureTimeline {
+		result.Timelines = buildTimelines(playlists, rom.StreamFiles, false)
+	}
 
 	emit(options.OnProgress, ProgressEvent{
 		Stage:      StageDone,
@@ -234,6 +260,8 @@ func Run(ctx context.Context, options Options) (Result, error) {
 		return Result{}, err
 	}
 	defer rom.Close()
+	rom.CaptureTimeline = options.IncludeTimeline || options.VideoConsumer != nil
+	rom.VideoConsumer = options.VideoConsumer
 
 	if err := filterROMToPlaylist(rom, cfg.PlaylistOnly); err != nil {
 		return Result{}, err
@@ -291,6 +319,14 @@ func Run(ctx context.Context, options Options) (Result, error) {
 		QuickSummary: rendered.QuickSummary,
 		ForumsBlock:  rendered.ForumsBlock,
 		ReportPath:   reportPath,
+	}
+	if rom.CaptureTimeline {
+		result.Timelines = buildTimelines(rendered.Playlists, rom.StreamFiles, true)
+	}
+	if options.VideoConsumer != nil {
+		for _, name := range slices.Sorted(maps.Keys(rom.StreamFiles)) {
+			result.Collection = append(result.Collection, rom.StreamFiles[name].Collection...)
+		}
 	}
 
 	emit(options.OnProgress, ProgressEvent{

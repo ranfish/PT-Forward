@@ -507,6 +507,7 @@ func (v *VideoStream) Base() *Stream {
 
 func (v *VideoStream) Clone() Info {
 	clone := *v
+	// 6d1bd224 comma-ok 重放：断言失败保留浅拷贝默认值
 	if streamClone, ok := v.Stream.Clone().(*Stream); ok {
 		clone.Stream = *streamClone
 	}
@@ -673,6 +674,7 @@ func (a *AudioStream) Base() *Stream {
 
 func (a *AudioStream) Clone() Info {
 	clone := *a
+	// 6d1bd224 comma-ok 重放：断言失败保留浅拷贝默认值
 	if streamClone, ok := a.Stream.Clone().(*Stream); ok {
 		clone.Stream = *streamClone
 	}
@@ -738,6 +740,7 @@ func (g *GraphicsStream) Base() *Stream {
 
 func (g *GraphicsStream) Clone() Info {
 	clone := *g
+	// 6d1bd224 comma-ok 重放：断言失败保留浅拷贝默认值
 	if streamClone, ok := g.Stream.Clone().(*Stream); ok {
 		clone.Stream = *streamClone
 	}
@@ -764,6 +767,7 @@ func (t *TextStream) Base() *Stream {
 
 func (t *TextStream) Clone() Info {
 	clone := *t
+	// 6d1bd224 comma-ok 重放：断言失败保留浅拷贝默认值
 	if streamClone, ok := t.Stream.Clone().(*Stream); ok {
 		clone.Stream = *streamClone
 	}

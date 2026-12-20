@@ -5,6 +5,7 @@ package bdrom
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -16,6 +17,7 @@ import (
 	"github.com/ranfish/pt-forward/internal/bdinfo/fs"
 	"github.com/ranfish/pt-forward/internal/bdinfo/settings"
 	"github.com/ranfish/pt-forward/internal/bdinfo/stream"
+	"github.com/ranfish/pt-forward/internal/bdinfo/video"
 )
 
 const (
@@ -37,25 +39,20 @@ var (
 )
 
 func getCodecBuffer(capacity int) []byte {
-	get := func(p *sync.Pool) []byte {
-		if b, ok := p.Get().([]byte); ok {
-			return b[:0]
-		}
-		return nil
-	}
+	var pool *sync.Pool
 	switch capacity {
 	case maxStreamDataVideo:
-		if b := get(&videoBufPool); b != nil {
-			return b
-		}
+		pool = &videoBufPool
 	case maxStreamDataAudio:
-		if b := get(&audioBufPool); b != nil {
-			return b
-		}
+		pool = &audioBufPool
 	case maxStreamDataOther:
-		if b := get(&otherBufPool); b != nil {
-			return b
-		}
+		pool = &otherBufPool
+	default:
+		return make([]byte, 0, capacity)
+	}
+	// 6d1bd224 comma-ok 重放：Pool.New 失效时 Get 返回 nil——断言 panic 防御
+	if b, ok := pool.Get().([]byte); ok {
+		return b[:0]
 	}
 	return make([]byte, 0, capacity)
 }
@@ -146,7 +143,7 @@ func parsePATPMTPIDSection(section []byte) (uint16, bool) {
 	return 0, false
 }
 
-func detectPMTStreamOrder(ctx context.Context, fileInfo fs.FileInfo) ([]uint16, bool) {
+func detectPMTStreamOrder(ctx context.Context, fileInfo fs.FileInfo, mvc *ssifMVCProbe) ([]uint16, bool) {
 	if fileInfo == nil {
 		return nil, false
 	}
@@ -203,6 +200,9 @@ func detectPMTStreamOrder(ctx context.Context, fileInfo fs.FileInfo) ([]uint16, 
 		}
 	}
 	processPacket := func(pkt []byte) {
+		if mvc != nil {
+			mvc.packet(pkt, syncOffset)
+		}
 		if len(pkt) <= syncOffset || pkt[syncOffset] != 0x47 {
 			return
 		}
@@ -363,6 +363,9 @@ type StreamDiagnostics struct {
 }
 
 type StreamFile struct {
+	VideoConsumer   video.Factory
+	Collection      []video.StreamResult
+	PacketSize      int // Actual container framing observed during Scan; zero if unknown.
 	FileInfo        fs.FileInfo
 	Name            string
 	Size            int64
@@ -375,6 +378,9 @@ type StreamFile struct {
 }
 
 type streamState struct {
+	known               bool
+	isVideo             bool
+	video               *stream.VideoStream
 	windowPackets       uint64
 	windowBytes         uint64
 	dtsPrev             uint64
@@ -401,6 +407,7 @@ type streamState struct {
 	pesHeaderParsed     bool
 	pesPtsDtsFlags      byte
 	pesStarted          bool
+	pesCompleted        bool
 	pesStartCount       uint64
 	collectDiagnostics  bool
 	// pgs and pgsBuf hold the PGS stream and the head of its current PES transfer.
@@ -413,8 +420,9 @@ type streamState struct {
 }
 
 type scanClipTarget struct {
-	clip    *StreamClip
-	streams map[uint16]stream.Info
+	playlist *PlaylistFile
+	clip     *StreamClip
+	streams  map[uint16]stream.Info
 }
 
 // clipTargetCursor narrows clip-target scans to time-overlapping clips while
@@ -444,8 +452,9 @@ func buildClipTargets(playlists []*PlaylistFile, streamName string) []scanClipTa
 				playlistStreams = playlist.AngleStreams[clip.AngleIndex-1]
 			}
 			targets = append(targets, scanClipTarget{
-				clip:    clip,
-				streams: playlistStreams,
+				playlist: playlist,
+				clip:     clip,
+				streams:  playlistStreams,
 			})
 		}
 	}
@@ -567,9 +576,18 @@ func (s *StreamFile) Scan(playlists []*PlaylistFile, full bool) error {
 	return s.ScanWithProgress(context.Background(), playlists, full, nil)
 }
 
+// scanFileInfo keeps progress totals and stream reads on the same source.
+func (s *StreamFile) scanFileInfo(enableSSIF bool) fs.FileInfo {
+	if enableSSIF && s.InterleavedFile != nil && s.InterleavedFile.FileInfo != nil {
+		return s.InterleavedFile.FileInfo
+	}
+	return s.FileInfo
+}
+
 // ScanWithProgress reads the stream file in chunks. It checks ctx before each
 // chunk read and returns ctx.Err() as soon as the context is canceled.
-func (s *StreamFile) ScanWithProgress(ctx context.Context, playlists []*PlaylistFile, full bool, onBytesProcessed func(uint64)) error {
+func (s *StreamFile) ScanWithProgress(ctx context.Context, playlists []*PlaylistFile, full bool, onBytesProcessed func(uint64)) (scanErr error) {
+	s.PacketSize = 0
 	if s.FileInfo == nil {
 		return nil
 	}
@@ -615,14 +633,34 @@ func (s *StreamFile) ScanWithProgress(ctx context.Context, playlists []*Playlist
 	// report omits the STREAM DIAGNOSTICS table.
 	collectDiagnostics := true
 
-	fileInfo := s.FileInfo
-	if scanSettings.EnableSSIF && s.InterleavedFile != nil && s.InterleavedFile.FileInfo != nil {
-		fileInfo = s.InterleavedFile.FileInfo
-	}
+	fileInfo := s.scanFileInfo(scanSettings.EnableSSIF)
 	if fileInfo == nil {
 		return fmt.Errorf("missing stream file info")
 	}
-	initialPMTOrder, _ := detectPMTStreamOrder(ctx, fileInfo)
+	var collection *videoCollection
+	if s.VideoConsumer != nil {
+		collection = s.newVideoCollection(ctx, playlists, streamSource(s, scanSettings.EnableSSIF))
+	}
+	collectionClean := false
+	var collectionErr error
+	if collection != nil {
+		defer func() {
+			cause := errors.Join(collectionErr, scanErr)
+			s.Collection = collection.finish(cause, collectionClean)
+		}()
+	}
+	var mvc *ssifMVCProbe
+	if scanSettings.EnableSSIF && s.InterleavedFile != nil && s.InterleavedFile.FileInfo != nil {
+		mvc = newSSIFMVCProbe(ctx)
+	}
+	initialPMTOrder, _ := detectPMTStreamOrder(ctx, fileInfo, mvc)
+	if mvc != nil && ctx.Err() == nil {
+		for _, pid := range mvc.streams() {
+			if _, exists := s.Streams[pid]; !exists {
+				s.Streams[pid] = &stream.VideoStream{Stream: stream.Stream{PID: pid, StreamType: stream.StreamTypeMVCVideo}}
+			}
+		}
+	}
 
 	f, err := fileInfo.OpenRead()
 	if err != nil {
@@ -633,8 +671,34 @@ func (s *StreamFile) ScanWithProgress(ctx context.Context, playlists []*Playlist
 	s.Size = fileInfo.Length()
 
 	first := make([]byte, 192)
-	if _, err := io.ReadFull(f, first); err != nil {
-		return err
+	var n int
+	var firstErr error
+	if collection == nil {
+		n, firstErr = io.ReadFull(f, first)
+	} else {
+		// ReadFull drops an error accompanying a full buffer. Collection must retain
+		// that source failure without changing the report's initial-read behavior.
+		n, firstErr = collection.readPrefix(f, first)
+		if firstErr != nil && firstErr != io.EOF {
+			collectionErr = firstErr
+		}
+	}
+	if n != len(first) {
+		// A bare TS packet is complete at 188 bytes. The larger probe only serves
+		// M2TS framing; it must not turn this valid EOF into a truncated packet.
+		if n == 188 && first[0] == 0x47 && (firstErr == io.EOF || firstErr == io.ErrUnexpectedEOF) {
+			first = first[:188]
+		} else {
+			if collection != nil && n >= 188 && first[0] == 0x47 {
+				s.PacketSize = 188
+				collection.invalidatePacketDomain()
+				collection.packet(first[:188], 188, 0)
+			}
+			if firstErr == io.EOF && n > 0 {
+				return io.ErrUnexpectedEOF
+			}
+			return firstErr
+		}
 	}
 
 	packetSize := 192
@@ -648,10 +712,13 @@ func (s *StreamFile) ScanWithProgress(ctx context.Context, playlists []*Playlist
 	} else {
 		return fmt.Errorf("invalid TS sync for %s", s.Name)
 	}
+	s.PacketSize = packetSize
+	if collection != nil && packetSize != 192 {
+		collection.invalidatePacketDomain()
+	}
 
 	states := make(map[uint16]*streamState, len(s.Streams)+1)
 	var stateByPID [maxTSPID]*streamState
-	var streamByPID [maxTSPID]stream.Info
 	for pid, st := range s.Streams {
 		dataCap := maxStreamDataOther
 		if st != nil {
@@ -665,8 +732,19 @@ func (s *StreamFile) ScanWithProgress(ctx context.Context, playlists []*Playlist
 			}
 		}
 		state := &streamState{
+			known:              st != nil,
 			pesPacketRemaining: -2,
 			collectDiagnostics: collectDiagnostics,
+		}
+		if st != nil {
+			// Stream classification is fixed for this scan; avoid interface calls
+			// and a second PID lookup for every AVC/MVC transport packet.
+			state.isVideo = st.Base().IsVideoStream()
+			state.video, _ = st.(*stream.VideoStream)
+			if state.video != nil && state.video.StreamType == stream.StreamTypeMVCVideo {
+				// TSCodecMVC reports presence without inspecting or retaining payload.
+				dataCap = 0
+			}
 		}
 		if dataCap > 0 {
 			state.codecData = getCodecBuffer(dataCap)
@@ -686,7 +764,6 @@ func (s *StreamFile) ScanWithProgress(ctx context.Context, playlists []*Playlist
 		}
 		states[pid] = state
 		if int(pid) < maxTSPID {
-			streamByPID[int(pid)] = st
 			stateByPID[int(pid)] = state
 		}
 		if collectDiagnostics {
@@ -719,16 +796,17 @@ func (s *StreamFile) ScanWithProgress(ctx context.Context, playlists []*Playlist
 	clipCursor := newClipTargetCursor(clipTargets)
 
 	processPacket := func(pkt []byte) {
+		if collection != nil {
+			collection.packet(pkt, packetSize, syncOffset)
+		}
 		if len(pkt) <= syncOffset || pkt[syncOffset] != 0x47 {
 			return
 		}
 		pid := (uint16(pkt[syncOffset+1]&0x1f) << 8) | uint16(pkt[syncOffset+2])
 		pidIdx := int(pid)
 		var state *streamState
-		var st stream.Info
 		if pidIdx < maxTSPID {
 			state = stateByPID[pidIdx]
-			st = streamByPID[pidIdx]
 		}
 		if state == nil {
 			if unknownState == nil {
@@ -737,14 +815,14 @@ func (s *StreamFile) ScanWithProgress(ctx context.Context, playlists []*Playlist
 			}
 			state = unknownState
 		}
-		known := st != nil
+		known := state.known
 		if known {
 			if !seenByPID[pidIdx] {
 				seenByPID[pidIdx] = true
 				scanStreamOrder = append(scanStreamOrder, pid)
 			}
 		}
-		isVideo := st != nil && st.Base().IsVideoStream()
+		isVideo := state.isVideo
 
 		payloadStart := (pkt[syncOffset+1] & 0x40) != 0
 		adaptation := (pkt[syncOffset+3] >> 4) & 0x3
@@ -787,7 +865,7 @@ func (s *StreamFile) ScanWithProgress(ctx context.Context, playlists []*Playlist
 			// Match BDInfo: HEVC per-transfer tags are derived from the previous PES transfer
 			// (ScanStream runs when a new payload starts, ending the prior transfer).
 			if state.collectDiagnostics && isVideo {
-				if vs, ok := st.(*stream.VideoStream); ok && vs.StreamType == stream.StreamTypeHEVCVideo {
+				if vs := state.video; vs != nil && vs.StreamType == stream.StreamTypeHEVCVideo {
 					// Avoid stale tags: if we don't have any bytes for the prior transfer, treat it as no tag.
 					if state.hevcTagBuf == nil {
 						state.streamTag = ""
@@ -846,13 +924,11 @@ func (s *StreamFile) ScanWithProgress(ctx context.Context, playlists []*Playlist
 			}
 			s.parsePESHeaderTimestamp(state, isVideo, playlists, clipTargets, clipCursor, states, pid, &firstTS, &lastTS)
 		}
-		if len(payload) == 0 {
+		if state.pesStarted && state.pesPacketRemaining == 0 {
+			state.endTransfer()
 			return
 		}
-		if !state.pesStarted {
-			return
-		}
-		if state.pesPacketRemaining == 0 {
+		if len(payload) == 0 || !state.pesStarted {
 			return
 		}
 		if state.pesPacketRemaining > 0 && len(payload) > state.pesPacketRemaining {
@@ -866,7 +942,7 @@ func (s *StreamFile) ScanWithProgress(ctx context.Context, playlists []*Playlist
 		// HEVC tags are derived from slice headers and depend on SPS/PPS state; collect a bounded
 		// prefix of the current transfer and resolve when the next payload starts.
 		if state.collectDiagnostics && isVideo && len(payload) > 0 {
-			if vs, ok := st.(*stream.VideoStream); ok {
+			if vs := state.video; vs != nil {
 				if vs.StreamType == stream.StreamTypeHEVCVideo {
 					if state.hevcTagBuf == nil {
 						// Match BDInfo: before initialization, TSStreamBuffer captures up to 5MB
@@ -1018,6 +1094,10 @@ func (s *StreamFile) ScanWithProgress(ctx context.Context, playlists []*Playlist
 	// First read grabs 192 bytes to detect sync/packet size. For 188-byte TS packets this
 	// includes the first 4 bytes of the next packet; carry those forward.
 	carryLen := len(first) - packetSize
+	var sourceBytes int64
+	if collection != nil {
+		sourceBytes = int64(len(first))
+	}
 
 	// Buffer includes room for carry bytes and a remainder (up to packetSize-1).
 	buf := make([]byte, chunkSize+packetSize)
@@ -1029,8 +1109,8 @@ func (s *StreamFile) ScanWithProgress(ctx context.Context, playlists []*Playlist
 			return err
 		}
 		n, err := f.Read(buf[carryLen : carryLen+chunkSize])
-		if n == 0 && err != nil {
-			break
+		if collection != nil {
+			sourceBytes += int64(n)
 		}
 
 		n += carryLen
@@ -1048,6 +1128,15 @@ func (s *StreamFile) ScanWithProgress(ctx context.Context, playlists []*Playlist
 			copy(buf, buf[aligned:n])
 		}
 		if err != nil {
+			if collection != nil {
+				collectionClean = collectionErr == nil && err == io.EOF && carryLen == 0 && sourceBytes == fileInfo.Length()
+				if !collectionClean && collectionErr == nil {
+					collectionErr = err
+					if err == io.EOF {
+						collectionErr = io.ErrUnexpectedEOF
+					}
+				}
+			}
 			break
 		}
 	}
@@ -1096,6 +1185,12 @@ func (s *StreamFile) ScanWithProgress(ctx context.Context, playlists []*Playlist
 					tag = &state.streamTag
 				}
 				codec.ScanAVC(concrete, data, tag)
+			case stream.StreamTypeMVCVideo:
+				// Official TSCodecMVC reports presence and VBR, not decoded dimensions.
+				if state.pesCompleted {
+					concrete.IsVBR = true
+					concrete.IsInitialized = true
+				}
 			case stream.StreamTypeHEVCVideo:
 				codec.ScanHEVC(concrete, data, scanSettings)
 			case stream.StreamTypeMPEG2Video:
@@ -1127,9 +1222,11 @@ func (s *StreamFile) ScanWithProgress(ctx context.Context, playlists []*Playlist
 		}
 	}
 
-	s.finalizePlaylistVBR(playlists)
+	for _, playlist := range playlists {
+		playlist.updateVBRBitrates()
+	}
 	if len(pmtStreamOrder) == 0 {
-		if detectedOrder, ok := detectPMTStreamOrder(ctx, fileInfo); ok {
+		if detectedOrder, ok := detectPMTStreamOrder(ctx, fileInfo, nil); ok {
 			pmtStreamOrder = detectedOrder
 		}
 	}
@@ -1174,10 +1271,13 @@ func (s *StreamFile) ScanWithProgress(ctx context.Context, playlists []*Playlist
 	return nil
 }
 
-// endTransfer runs when a PES transfer completes, either at its declared length or
-// when the next payload unit starts. It mirrors BDInfo's per-transfer ScanStream for
-// PGS and records the transfer boundary for DTS-HD.
+// endTransfer handles a declared PES end or a new payload unit start. It mirrors
+// BDInfo's per-transfer ScanStream for PGS and records the boundary for DTS-HD.
+// pesCompleted excludes truncated bounded transfers, even at a new start.
 func (state *streamState) endTransfer() {
+	if state.pesStarted && state.pesHeaderRemaining == 0 && (state.pesPacketRemaining == -1 || state.pesPacketRemaining == 0) {
+		state.pesCompleted = true
+	}
 	if len(state.pgsBuf) > 0 {
 		codec.ScanPGS(state.pgs, state.pgsBuf)
 		state.pgsBuf = state.pgsBuf[:0]
@@ -1275,28 +1375,6 @@ func (s *StreamFile) updateStreamBitrates(playlists []*PlaylistFile, clipTargets
 	}
 }
 
-func (s *StreamFile) finalizePlaylistVBR(playlists []*PlaylistFile) {
-	if playlists == nil {
-		return
-	}
-	for _, playlist := range playlists {
-		packetSeconds := 0.0
-		for _, clip := range playlist.StreamClips {
-			if clip.AngleIndex == 0 {
-				packetSeconds += clip.PacketSeconds
-			}
-		}
-		if packetSeconds <= 0 {
-			continue
-		}
-		for _, playlistStream := range playlist.SortedStreams {
-			if playlistStream.Base().IsVBR {
-				playlistStream.Base().BitRate = int64(math.RoundToEven(float64(playlistStream.Base().PayloadBytes) * 8.0 / packetSeconds))
-			}
-		}
-	}
-}
-
 func (s *StreamFile) updateStreamBitrate(clipTargets []scanClipTarget, clipCursor *clipTargetCursor, pid uint16, pts uint64, ptsDiff int64, state *streamState) {
 	if state == nil {
 		return
@@ -1312,6 +1390,7 @@ func (s *StreamFile) updateStreamBitrate(clipTargets []scanClipTarget, clipCurso
 			if streamTime != 0 && (streamTime < clip.TimeIn || streamTime > clip.TimeOut) {
 				continue
 			}
+			target.playlist.scanMu.Lock()
 			clip.PayloadBytes += state.windowBytes
 			clip.PacketCount += state.windowPackets
 
@@ -1337,6 +1416,7 @@ func (s *StreamFile) updateStreamBitrate(clipTargets []scanClipTarget, clipCurso
 					}
 				}
 			}
+			target.playlist.scanMu.Unlock()
 		}
 	} else {
 		for _, target := range clipTargets {
@@ -1344,6 +1424,7 @@ func (s *StreamFile) updateStreamBitrate(clipTargets []scanClipTarget, clipCurso
 			if streamTime != 0 && (streamTime < clip.TimeIn || streamTime > clip.TimeOut) {
 				continue
 			}
+			target.playlist.scanMu.Lock()
 			clip.PayloadBytes += state.windowBytes
 			clip.PacketCount += state.windowPackets
 
@@ -1369,6 +1450,7 @@ func (s *StreamFile) updateStreamBitrate(clipTargets []scanClipTarget, clipCurso
 					}
 				}
 			}
+			target.playlist.scanMu.Unlock()
 		}
 	}
 
