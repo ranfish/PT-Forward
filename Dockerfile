@@ -36,9 +36,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 # 无 mediainfo 包；v25.04 正是青蛙 211861 案 AV1 T.35 盲区根因）；自编译 v26.12
 # 静态件随 §59.628 四件套 COPY（bin/amd64/mediainfo）。其余包纯 trixie 安装。
 # §59.756 附十: 字体精简 A+楷体增强——删 NotoSerifCJK×2（零消费实证·-51.3MB）
-# + fonts-arphic-ukai（楷体系字幕 fallback 命中 AR PL UKai CN·+16.8MB·净-34.5MB）；
-# 断言=目录内容级（恰好 2 文件+无 serif 字样）——防同名残留/改名/新增三种回涨
-# 形态；65 规则删除断言防全链污染回归（包升级文件改名时 build 红而非静默）。
+# + fonts-arphic-ukai（楷体系字幕 fallback 命中 AR PL UKai CN·+16.8MB·净-34.5MB）。
+# 断言均为内容级：noto 目录恰好 2 文件+无 serif 字样（防残留/改名/新增三种回涨
+# 形态——包正常新增非 Serif 文件时此白名单也会红：人工确认非 Serif 后放宽计数
+# ——显性误报优于静默漏报）；conf.d 无任何 arphic 规则（防 65 规则改名回涨=
+# generic 链全污染）。断言炸=build 红而非静默。
 # §59.628: apt 出清——−ffmpeg（93MB 闭包·mpv 已静态链自编 FFmpeg 9.1）
 # −libplacebo349（自编静态）−chromium/chromium-sandbox（777MB·§59.338 拆线
 # 后零成功零启用）；+libbluray2（原靠 ffmpeg 传递·mpv bd:// 刚需）
@@ -54,8 +56,8 @@ RUN apt-get update && \
     && rm -f /usr/share/fonts/opentype/noto/NotoSerifCJK-*.ttc \
     && [ "$(ls /usr/share/fonts/opentype/noto/ | wc -l)" -eq 2 ] \
     && [ -z "$(ls /usr/share/fonts/opentype/noto/ | grep -i serif)" ] \
-    && rm -f /etc/fonts/conf.d/65-fonts-arphic-ukai.conf \
-    && [ ! -e /etc/fonts/conf.d/65-fonts-arphic-ukai.conf ] \
+    && rm -f /etc/fonts/conf.d/*arphic-ukai*.conf \
+    && [ -z "$(ls /etc/fonts/conf.d/ 2>/dev/null | grep -i arphic)" ] \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd -r pt-forward && useradd -r -g pt-forward pt-forward
 # §59.756 附十: 楷体精确 alias——仅楷体系 Fontname 命中 ukai（Debian 65 规则
