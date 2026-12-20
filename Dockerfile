@@ -56,8 +56,8 @@ RUN apt-get update && \
     && rm -f /usr/share/fonts/opentype/noto/NotoSerifCJK-*.ttc \
     && [ "$(ls /usr/share/fonts/opentype/noto/ | wc -l)" -eq 2 ] \
     && [ -z "$(ls /usr/share/fonts/opentype/noto/ | grep -i serif)" ] \
-    && rm -f /etc/fonts/conf.d/*arphic-ukai*.conf \
-    && [ -z "$(ls /etc/fonts/conf.d/ 2>/dev/null | grep -i arphic)" ] \
+    && rm -f /etc/fonts/conf.d/*arphic*.conf \
+    && [ -z "$(ls /etc/fonts/conf.d/ 2>/dev/null | grep -iE 'arphic|ukai')" ] \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd -r pt-forward && useradd -r -g pt-forward pt-forward
 # §59.756 附十: 楷体精确 alias——仅楷体系 Fontname 命中 ukai（Debian 65 规则
