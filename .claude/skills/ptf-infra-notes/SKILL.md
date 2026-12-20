@@ -5,11 +5,11 @@ description: 'PT-Forward 基础设施备忘：mpv 编译（源码/编译脚本/D
 
 # PT-Forward 基础设施备忘
 
-## mpv 编译（§59.628 三步确定性重建——自编全家桶）
+## mpv 编译（§59.628/§59.756 四步确定性重建——自编全家桶）
 
 - **源码**：`examples/mpv/`（master `6a981983`）+ `examples/FFmpeg/`（9.1 `f45a79f629`）+ `examples/libplacebo/`（`01097db3`）
-- **编译脚本**：`scripts/build-tools-compile.sh`（三步：FFmpeg 9.1 静态 → libplacebo 精简静态 → mpv 静态链；内置 checkout 锚定+补丁应用·确定性重建）
-- **Docker 编译环境**：`docker/Dockerfile.mpv-build`（Debian trixie·**无 libav*-dev/libplacebo-dev**——否则 meson 抢占动态版断静态链）
+- **编译脚本**：`scripts/build-tools-compile.sh`（四步：FFmpeg 9.1 静态 → libplacebo 精简静态 → mpv 静态链 → MediaInfo v26.12 静态〔§59.756·CMake 识别层全开+I/O/输出层宏排除 LIBCURL/LIBMMS/GRAPH·CLI 壳 -DUNICODE 直链·四树 pin：MediaInfoLib/MediaInfo/ZenLib/brotli〕；内置 checkout 锚定+补丁应用·确定性重建）
+- **Docker 编译环境**：`docker/Dockerfile.mpv-build`（Debian trixie·cmake〔§59.756 第④步〕·**无 libav*-dev/libplacebo-dev**——否则 meson 抢占动态版断静态链）
 - **产出**：`bin/amd64/{mpv,ffmpeg,ffprobe}`（mpv 静态链 FFmpeg 9.1——根治 P5 偏色根因 A：trixie 7.1 dovi_rpu 解析器静默丢 RPU）
 - **重新编译**：`sg docker -c "docker run --rm -v $PWD:/work -v /tmp/opencode/tools-out:/out mpv-build bash /work/scripts/build-tools-compile.sh"`
 - **ARM 编译**：在任意 ARM Linux + Docker 上用相同脚本（meson 自动检测架构）
