@@ -32,29 +32,28 @@ FROM debian:trixie-slim
 # §56.27: 先装基础工具（trixie-slim 不含 wget）
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates wget && \
     rm -rf /var/lib/apt/lists/*
-# trixie 无 mediainfo 包，从 bookworm 源安装（glibc 向后兼容）
+# §59.756: mediainfo apt 出清——bookworm 借源段整段拆除（借源唯一理由是 trixie
+# 无 mediainfo 包；v25.04 正是青蛙 211861 案 AV1 T.35 盲区根因）；自编译 v26.12
+# 静态件随 §59.628 四件套 COPY（bin/amd64/mediainfo）。其余包纯 trixie 安装。
 # §59.628: apt 出清——−ffmpeg（93MB 闭包·mpv 已静态链自编 FFmpeg 9.1）
 # −libplacebo349（自编静态）−chromium/chromium-sandbox（777MB·§59.338 拆线
 # 后零成功零启用）；+libbluray2（原靠 ffmpeg 传递·mpv bd:// 刚需）
-RUN echo "deb http://deb.debian.org/debian bookworm main" > /etc/apt/bookworm.list && \
-    apt-get update && \
+RUN apt-get update && \
     apt-get install -y --no-install-recommends --no-install-suggests \
         tzdata \
-        mediainfo \
         fonts-noto-cjk \
         libass9 libfontconfig1 libharfbuzz0b libfribidi0 \
         libzimg2 libjpeg62-turbo \
         libbluray2 libstdc++6 libdav1d7 \
         tini \
-    && rm /etc/apt/bookworm.list \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd -r pt-forward && useradd -r -g pt-forward pt-forward
 
 COPY --from=builder /pt-forward /usr/local/bin/pt-forward
-# §59.628: 三自编译静态二进制（FFmpeg 9.1 全家桶·确定性重建见
-# scripts/build-tools-compile.sh + patches/{ffmpeg,mpv}）
-COPY bin/amd64/mpv bin/amd64/ffmpeg bin/amd64/ffprobe /usr/local/bin/
-RUN chmod 755 /usr/local/bin/pt-forward /usr/local/bin/mpv /usr/local/bin/ffmpeg /usr/local/bin/ffprobe
+# §59.756: 四自编译静态二进制（§59.628 三件套 + MediaInfo v26.12——识别层
+# 全开+I/O/输出层宏排除·深锚 AV1 T.35 ST 2094·确定性重建 build-tools-compile.sh）
+COPY bin/amd64/mpv bin/amd64/ffmpeg bin/amd64/ffprobe bin/amd64/mediainfo /usr/local/bin/
+RUN chmod 755 /usr/local/bin/pt-forward /usr/local/bin/mpv /usr/local/bin/ffmpeg /usr/local/bin/ffprobe /usr/local/bin/mediainfo
 # §59.336 附四: tini 作 PID 1——reap 子进程僵尸（chromium 已随 §59.628 出清，
 # tini 保留作通用 PID1 兜底 reaper）
 ENTRYPOINT ["/usr/bin/tini", "--"]

@@ -162,6 +162,9 @@ func TestExtractMediaInfo_HDRCombos(t *testing.T) {
 		{"HDR10", "HDR10"},
 		{"HDR10+", "HDR10+"},
 		{"SMPTE ST 2094 App 4, Version HDR10+ Profile A", "HDR10+"},
+		// §59.756: 真实 v26.12 输出形态（青蛙 211861 案根修锚——Kung Fu 实文件
+		// 三形态实测文本，防判据只对构造形态生效）
+		{"SMPTE ST 2094 App 4, Version 1, HDR10+ Profile B compatible", "HDR10+"},
 		{"Dolby Vision, Version 1.0, dvhe.05.06", "DoVi"},
 		{"Dolby Vision, dvhe.07.06, HDR10 compatible", "DoVi HDR"},
 		{"HDR Vivid, Version 1", "HDR Vivid"},

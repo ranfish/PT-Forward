@@ -86,6 +86,21 @@ func TestMediaTagInferer_HDR10Plus(t *testing.T) {
 	}
 }
 
+// TestMediaTagInferer_HDR10Plus_RealV26Text §59.756: 真实 v26.12 输出形态锚
+// （青蛙 211861 案根修回归——Kung Fu 实文件三形态实测文本；判据
+// "smpte st 2094"/"hdr10+" 双命中，且 hasHDR10 子串误触发由 if/else if 优先级隔离）
+func TestMediaTagInferer_HDR10Plus_RealV26Text(t *testing.T) {
+	inferer := NewMediaTagInferer()
+	real := "Video #1\nID : 1\nFormat : AV1\nHDR format : SMPTE ST 2094 App 4, Version 1, HDR10+ Profile B compatible\nBit depth : 10 bits\n"
+	tags := inferer.Infer(real, "电影", "")
+	if !containsTag(tags, "hdr10_plus") {
+		t.Errorf("v26.12 真实输出应产 hdr10_plus, got %v", tags)
+	}
+	if containsTag(tags, "hdr10") {
+		t.Errorf("hdr10 不应同时产出（if/else if 优先级隔离）, got %v", tags)
+	}
+}
+
 func TestMediaTagInferer_DolbyVision(t *testing.T) {
 	inferer := NewMediaTagInferer()
 	// dvhe.08 = DV+HDR10 双层（§59.151 Profile 语义——两 tag 同产）
