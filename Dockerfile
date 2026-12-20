@@ -35,6 +35,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 # §59.756: mediainfo apt 出清——bookworm 借源段整段拆除（借源唯一理由是 trixie
 # 无 mediainfo 包；v25.04 正是青蛙 211861 案 AV1 T.35 盲区根因）；自编译 v26.12
 # 静态件随 §59.628 四件套 COPY（bin/amd64/mediainfo）。其余包纯 trixie 安装。
+# §59.756 附十: 字体精简 A+楷体增强——删 NotoSerifCJK×2（零消费实证·-51.3MB）
+# + fonts-arphic-ukai（楷体系字幕 fallback 命中 AR PL UKai CN·+16.8MB·净-34.5MB）；
+# rm 后双文件断言防包升级静默回涨（断言炸=build 红）。
 # §59.628: apt 出清——−ffmpeg（93MB 闭包·mpv 已静态链自编 FFmpeg 9.1）
 # −libplacebo349（自编静态）−chromium/chromium-sandbox（777MB·§59.338 拆线
 # 后零成功零启用）；+libbluray2（原靠 ffmpeg 传递·mpv bd:// 刚需）
@@ -42,12 +45,21 @@ RUN apt-get update && \
     apt-get install -y --no-install-recommends --no-install-suggests \
         tzdata \
         fonts-noto-cjk \
+        fonts-arphic-ukai \
         libass9 libfontconfig1 libharfbuzz0b libfribidi0 \
         libzimg2 libjpeg62-turbo \
         libbluray2 libstdc++6 libdav1d7 \
         tini \
+    && rm -f /usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc \
+              /usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc \
+    && [ ! -e /usr/share/fonts/opentype/noto/NotoSerifCJK-Regular.ttc ] \
+    && [ ! -e /usr/share/fonts/opentype/noto/NotoSerifCJK-Bold.ttc ] \
+    && rm -f /etc/fonts/conf.d/65-fonts-arphic-ukai.conf \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd -r pt-forward && useradd -r -g pt-forward pt-forward
+# §59.756 附十: 楷体精确 alias——仅楷体系 Fontname 命中 ukai（Debian 65 规则
+# 全链污染已删：generic sans-serif/serif/monospace 恒走 NotoSansCJK 维持现状）
+COPY docker/fontconfig-local.conf /etc/fonts/local.conf
 
 COPY --from=builder /pt-forward /usr/local/bin/pt-forward
 # §59.756: 四自编译静态二进制（§59.628 三件套 + MediaInfo v26.12——识别层
