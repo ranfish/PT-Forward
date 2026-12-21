@@ -209,6 +209,17 @@ func (h *SystemHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// §59.759 联合回归 J1: 手动链防降级门〔checkUpdateCore 的 isNewer 判定
+	// 同步到触发门——§59.688 只防「确认≠release」，不防「release 回退」。
+	// 删 tag 后 latest 落回旧版：API 直调 POST 旧版本号=降级通道；黑名单
+	// 重试场景〔current=回滚后旧版, latest=黑名单版〕恒满足 isNewer 不冲突〕
+	if !isNewerVersion(h.version, release.TagName) {
+		Error(w, http.StatusBadRequest, 40002,
+			fmt.Sprintf("目标版本 %s 不高于当前 %s（防降级：release 已回退？请先 check-update 核对）",
+				release.TagName, h.version))
+		return
+	}
+
 	// §59.688 审计85 V-03：OTA 触发入审计（触发者+当前→目标版本——
 	// 后台下载替换结果的审计在 goroutine 终态补〔actor 快照〕）
 	otaActor := actorFromRequest(r)

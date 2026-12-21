@@ -110,6 +110,12 @@ func (h *SystemHandler) AutoUpdateTask(ctx context.Context) error {
 		// H1 弃权：busy 撞上——下轮 cron 重试（无限轮，终态必然等到空闲）
 		h.logger.Info("auto_update: busy, deferred to next cycle")
 		return nil
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		// §59.759 联合回归 J3: 停机中断非失败态（waitIdleOrTimeout ctx.Done
+		// 返回——与 S3/H1 nil 语义一致；防 runTask last_error 记
+		// 「context canceled」统计噪声）
+		h.logger.Info("auto_update: interrupted by shutdown")
+		return nil
 	default:
 		// 真实失败（下载/校验/替换）——runTask last_error 可见
 		return fmt.Errorf("auto OTA %s 失败: %w", result.LatestVersion, err)
