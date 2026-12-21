@@ -37,8 +37,10 @@ type SystemHandler struct {
 
 	// checkUpdateCache §59.354: 检查更新结果内存缓存（10 分钟——多环境
 	// 频繁轮询不再每次打 GitHub API；仅缓存终态成功响应，错误即时重试）
+	// §59.759 刀C: 载体核化为 checkUpdateCacheEntry（结构体 respMap——
+	// 与 HTTP 响应字段演进单点）。
 	checkCacheMu sync.Mutex
-	checkCache   map[string]interface{}
+	checkCache   *checkUpdateCacheEntry
 	checkCacheAt time.Time
 }
 

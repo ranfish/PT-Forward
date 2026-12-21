@@ -49,6 +49,7 @@ jobs:
             .
           docker create --name extract pt-forward-release:${GITHUB_REF_NAME}
           docker cp extract:/usr/local/bin/pt-forward ./pt-forward-linux-amd64
+          docker cp extract:/tools-manifest.json ./tools-manifest.json
           docker rm extract
           ls -la pt-forward-linux-amd64
           ./pt-forward-linux-amd64 --version
@@ -68,6 +69,20 @@ jobs:
 
       - name: Generate SHA256
         run: sha256sum pt-forward-linux-amd64 > pt-forward-linux-amd64.sha256
+
+      # §59.759 刀C: tools-manifest 校验门（builder 内生成+镜像提取——与
+      # 二进制同源同环境；gen-dict §59.219 常量单源模式）。fail 门防漏发：
+      # checkUpdateCore 的 stale 判定依赖 manifest，缺失走 fallback 兜底
+      # 但新工具要求对存量用户不可见——上游 fail 优于下游静默兜底。
+      - name: Verify tools manifest
+        run: |
+          if [ ! -s tools-manifest.json ]; then
+            echo "::error::tools-manifest.json 为空（镜像提取失败或 builder 生成失败）"
+            exit 1
+          fi
+          python3 -c "import json; m=json.load(open('tools-manifest.json')); assert m.get('schema_version')==1 and len(m.get('tools',{}))>0, 'manifest 结构非法'" \
+            || { echo "::error::tools-manifest.json 结构校验失败"; exit 1; }
+          cat tools-manifest.json
 
       # §59.503 附二: Release body 从 git log 生成（实际更新内容）——
       # GitHub 自动 notes 的 What's Changed 区块只列 PR，本仓库直推 main
@@ -92,4 +107,5 @@ jobs:
           files: |
             pt-forward-linux-amd64
             pt-forward-linux-amd64.sha256
+            tools-manifest.json
           body_path: release_body.md

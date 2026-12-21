@@ -91,11 +91,12 @@ func TestCheckUpdateFreshBypassesCache(t *testing.T) {
 	defer func() { githubAPI = orig }()
 
 	// 预填缓存（假旧值 v9.9.9-陈旧——模拟发布前写入）
+	// §59.759 刀C: 缓存载体核化为 checkUpdateCacheEntry（respMap 不变）
 	h.checkCacheMu.Lock()
-	h.checkCache = map[string]interface{}{
+	h.checkCache = &checkUpdateCacheEntry{respMap: map[string]interface{}{
 		"has_update": false, "current_version": h.version,
 		"latest_version": "v9.9.9-stale", "download_url": "http://example.com/old",
-	}
+	}}
 	h.checkCacheAt = time.Now()
 	h.checkCacheMu.Unlock()
 

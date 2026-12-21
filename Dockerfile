@@ -27,6 +27,9 @@ COPY . .
 COPY --from=frontend /build/web/dist frontend/dist
 ARG VERSION=dev
 RUN CGO_ENABLED=1 go build -ldflags="-s -w -X main.version=${VERSION}" -o /pt-forward ./cmd/pt-forward
+# §59.759 刀C: tools-manifest 在 builder 内生成（常量单源——与二进制
+# 同一编译环境；最终层 COPY + release workflow 提取上传为 asset）
+RUN go run ./cmd/gen-manifest > /tools-manifest.json
 
 FROM debian:trixie-slim
 # §56.27: 先装基础工具（trixie-slim 不含 wget）
@@ -65,6 +68,7 @@ RUN apt-get update && \
 COPY docker/fontconfig-local.conf /etc/fonts/local.conf
 
 COPY --from=builder /pt-forward /usr/local/bin/pt-forward
+COPY --from=builder /tools-manifest.json /tools-manifest.json
 # §59.756: 四自编译静态二进制（§59.628 三件套 + MediaInfo v26.12——识别层
 # 全开+I/O/输出层宏排除·深锚 AV1 T.35 ST 2094·确定性重建 build-tools-compile.sh）
 COPY bin/amd64/mpv bin/amd64/ffmpeg bin/amd64/ffprobe bin/amd64/mediainfo /usr/local/bin/

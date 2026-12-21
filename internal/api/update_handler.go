@@ -95,110 +95,39 @@ func (h *SystemHandler) newGitHubAPIRequest(ctx context.Context) (*http.Request,
 }
 
 func (h *SystemHandler) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
-	// §59.354: 检查结果内存缓存 10 分钟——多环境频繁轮询/重复进页面
-	// 不再每次打 API（未认证 60 次/h/IP 配额挤占主因；认证后亦降低无谓消耗）
-	// §59.386: fresh=1 跳过缓存——批量 OTA 脚本场景（缓存值是决策输入：
-	// current==latest 直接短路跳过更新，10 分钟窗内新发布的版本被旧缓存
-	// 掩蔽——v0.0.1234 发布后 6 分钟全环境"发现不了更新"实证）。网页/前端
-	// 不带参数保持缓存（防轮询配额挤占原意不变）；fresh 成功后照常回写缓存。
+	// §59.759 刀C: 壳化——逻辑核在 checkUpdateCore（auto_update handler
+	// 共享）。缓存/降级/§59.282 状态码报错/§59.386 fresh 语义全部核化保持
+	// 〔§59.354/§59.282/§59.367 行为不变——测试锚验证〕。
 	fresh := r.URL.Query().Get("fresh") == "1"
-	h.checkCacheMu.Lock()
-	if !fresh && h.checkCache != nil && time.Since(h.checkCacheAt) < 10*time.Minute {
-		cached := h.checkCache
-		h.checkCacheMu.Unlock()
-		Success(w, cached)
-		return
-	}
-	h.checkCacheMu.Unlock()
 
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 
-	req, err := h.newGitHubAPIRequest(ctx)
-	if err != nil {
-		Error(w, http.StatusInternalServerError, 50002, "构造请求失败")
-		return
-	}
-
-	// §59.280: otaUseProxy 开关——ON=强制代理（直连挂起不报错的网络下
-	// "直连优先失败回退"永不回退——fnos 案）；OFF=纯直连（隐性代理回退
-	// 由显式开关取代）
-	resp, err := h.newHTTPClientWithProxy(15 * time.Second).Do(req)
-	if err != nil {
-		h.logger.Warn("check update: github api failed", zap.Error(err))
-		Success(w, map[string]interface{}{
+	result := h.checkUpdateCore(ctx, fresh)
+	if result.Err != nil {
+		// 降级响应（网络抖动非失败态——原语义保持；错误不进缓存即时重试）
+		h.logger.Warn("check update: core error", zap.Error(result.Err))
+		resp := map[string]interface{}{
 			"has_update":      false,
 			"current_version": h.version,
-			"error":           "无法连接 GitHub API",
-		})
-		return
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != 200 {
-		// §59.282: 报错携带状态码+响应体摘要（403 限流/5xx 等自明——
-		// fnos 代理出口 IP 被限流案 30 秒定位，不再"非 200"盲猜）
-		bodySnip := ""
-		if b, rErr := io.ReadAll(io.LimitReader(resp.Body, 256)); rErr == nil {
-			bodySnip = strings.TrimSpace(string(b))
+			"error":           result.Err.Error(),
 		}
-		detail := fmt.Sprintf("GitHub API HTTP %d", resp.StatusCode)
-		if bodySnip != "" {
-			detail += ": " + bodySnip
+		if result.LatestVersion != "" {
+			resp["latest_version"] = result.LatestVersion
 		}
-		h.logger.Warn("check update: github api status",
-			zap.Int("status", resp.StatusCode), zap.String("body", bodySnip))
-		Success(w, map[string]interface{}{
-			"has_update":      false,
-			"current_version": h.version,
-			"error":           detail,
-		})
+		Success(w, resp)
 		return
 	}
-
-	var release githubRelease
-	if err := json.NewDecoder(resp.Body).Decode(&release); err != nil {
-		h.logger.Warn("check update: decode failed", zap.Error(err))
-		Success(w, map[string]interface{}{
-			"has_update":      false,
-			"current_version": h.version,
-			"error":           "解析 Release 信息失败",
-		})
-		return
-	}
-
-	assetName := fmt.Sprintf("pt-forward-linux-%s", runtime.GOARCH)
-	var downloadURL string
-	for _, a := range release.Assets {
-		if a.Name == assetName || a.Name == "pt-forward" {
-			downloadURL = a.BrowserDownloadURL
-			break
-		}
-	}
-
-	if downloadURL == "" {
-		Success(w, map[string]interface{}{
-			"has_update":      false,
-			"current_version": h.version,
-			"latest_version":  release.TagName,
-			"error":           "Release 中未找到适配的二进制文件",
-		})
-		return
-	}
-
-	hasUpdate := release.TagName != h.version
-	// §59.354: 终态成功响应写缓存（10 分钟内重复检查直接复用）
-	respMap := map[string]interface{}{
-		"has_update":      hasUpdate,
-		"current_version": h.version,
-		"latest_version":  release.TagName,
-		"release_notes":   release.Body,
-		"download_url":    downloadURL,
-	}
+	// 成功态：缓存 respMap 即响应内容（§59.354 单点）
 	h.checkCacheMu.Lock()
-	h.checkCache, h.checkCacheAt = respMap, time.Now()
+	cached := h.checkCache
 	h.checkCacheMu.Unlock()
-	Success(w, respMap)
+	if cached != nil {
+		Success(w, cached.respMap)
+		return
+	}
+	// 理论不可达（core 成功必写缓存）——防御兜底
+	Success(w, resultToCache(result).respMap)
 }
 
 func (h *SystemHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
