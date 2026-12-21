@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/ranfish/pt-forward/internal/audit"
+	"github.com/ranfish/pt-forward/internal/ota"
 	"github.com/ranfish/pt-forward/internal/setting"
 	"go.uber.org/zap"
 )
@@ -263,7 +264,7 @@ var ErrOTABusyTimeout = errors.New("OTA busy wait timeout, deferred to next cycl
 // ErrOTABusyTimeout〔auto 超时〕/ ctx.Err〔停机中断〕。
 func (h *SystemHandler) performOTAUpdate(ctx context.Context, mode otaExecMode,
 	downloadURL, targetVersion, otaActor string) error {
-	if err := h.downloadAndReplace(downloadURL); err != nil {
+	if err := h.downloadAndReplace(downloadURL, targetVersion); err != nil {
 		// §59.688: 失败终态入审计（actor 快照——触发可追溯）
 		audit.Log(otaActor, "system", "ota_result", "binary", targetVersion,
 			fmt.Sprintf("%s→%s 下载/校验/替换失败", h.version, targetVersion), "fail")
@@ -341,7 +342,7 @@ var otaInProgress atomic.Bool
 // errors.Is 判定转 nil——已有更新流程在跑=本轮目标已有人做〕。
 var ErrOTAInProgress = errors.New("OTA update already in progress")
 
-func (h *SystemHandler) downloadAndReplace(downloadURL string) error {
+func (h *SystemHandler) downloadAndReplace(downloadURL, targetVersion string) error {
 	// §59.358: 单飞门——已有更新进行中直接拒绝（前端超时重试/双击常态）
 	// §59.759 刀D1: 哨兵错误——auto_update handler errors.Is 转「本轮无事」
 	// 〔防密集 cron 下任务列表 fail 统计暴涨——S3〕
@@ -423,6 +424,15 @@ func (h *SystemHandler) downloadAndReplace(downloadURL string) error {
 		return fmt.Errorf("verify binary: %w (output: %s)", err, string(versionOutput))
 	}
 	h.logger.Info("OTA: binary verified", zap.String("version_output", strings.TrimSpace(string(versionOutput))))
+
+	// §59.759 刀D2: 验证标记写入——**rename 之前**（N1：消除无验证裸奔
+	// 窗口；写失败=更新中止安全退出〔磁盘满等——旧版继续跑〕）。
+	// 新二进制启动头部消费（StartupGuard 计数/回滚）；rename 前崩的残留
+	// 死标记被版本校验失效（target≠旧版运行版本→无操作）。
+	if err := ota.WritePending(exeDir, targetVersion); err != nil {
+		_ = os.Remove(tmpPath)
+		return fmt.Errorf("write ota pending: %w", err)
+	}
 
 	// Backup current binary
 	backupPath := exePath + ".bak"

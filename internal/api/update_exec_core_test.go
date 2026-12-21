@@ -81,7 +81,7 @@ func TestDownloadAndReplace_CASSentinel(t *testing.T) {
 	defer otaInProgress.Store(false)
 
 	h := &SystemHandler{logger: zap.NewNop()}
-	err := h.downloadAndReplace("http://invalid.invalid/never-reached")
+	err := h.downloadAndReplace("http://invalid.invalid/never-reached", "v0.0.9999")
 	if !errors.Is(err, ErrOTAInProgress) {
 		t.Errorf("单飞占位应返回 ErrOTAInProgress, got %v", err)
 	}

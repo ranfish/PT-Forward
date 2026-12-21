@@ -16,6 +16,8 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+
+	"github.com/ranfish/pt-forward/internal/ota"
 	"strconv"
 	"strings"
 	"syscall"
@@ -105,6 +107,20 @@ func main() {
 	}
 
 	defer func() { _ = log.Sync() }()
+
+	// §59.759 刀D2: OTA 启动验证自检——**必须在 migration 之前**（§59.167
+	// v0.0.844 崩点在 AutoMigrate：自检晚于它则失败计数永远走不到）。
+	// 三态：无 pending/死标记→放行；验证中→计数+1 放行；attempts≥3→
+	// 自动回滚 bbak+黑名单→退出（拉起旧版本服务）。
+	if exePath, err := os.Executable(); err == nil {
+		if exePath, err = filepath.EvalSymlinks(exePath); err == nil {
+			if g := ota.StartupGuard(exePath, version); g.RolledBack {
+				log.Error("OTA startup guard: rolled back", zap.String("detail", g.Message))
+				_ = log.Sync()
+				os.Exit(1) //nolint:gocritic // 启动早期裸退安全：无在途任务/无半写状态（migration 崩点事务已回滚）
+			}
+		}
+	}
 
 	logBroadcaster := api.NewLogBroadcaster()
 	log = reconfigureLogger(cfg.Log, logBroadcaster)
@@ -973,6 +989,17 @@ func main() {
 		notifyService.Close(flushCtx)
 		flushCancel()
 	}()
+
+	// §59.759 刀D2: OTA 健康点确认——启动链末端（全部组件 Start+server
+	// 即将监听=§59.167 崩点全链覆盖）。删 pending+清黑名单 target 条目
+	// （O2 防死条目）。startup guard 读到 pending 时才有动作——常态无文件
+	// 幂等零成本。
+	if exePath, err := os.Executable(); err == nil {
+		if exePath, err = filepath.EvalSymlinks(exePath); err == nil {
+			ota.RemovePending(filepath.Dir(exePath))
+			ota.ClearBlacklistEntry(filepath.Dir(exePath), version)
+		}
+	}
 
 	log.Info("server listening", zap.String("addr", addr))
 	if cfg.Server.TLSEnabled {
