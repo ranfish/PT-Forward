@@ -8,35 +8,39 @@ import "testing"
 // §59.757 附二: isMusicAudio〔文件树纯音频〕OR 门——四象限全覆盖。
 func TestInferCategory_MusicFilmGenreGate(t *testing.T) {
 	tests := []struct {
-		name         string
-		genre        string
-		isMusicAudio bool
-		want         string
-		wantReason   string
+		name          string
+		genre         string
+		isMusicAudio  bool
+		seasonEpisode string
+		want          string
+		wantReason    string
 	}{
 		// 案主：豆瓣保镖 genre=剧情/动作/爱情/惊悚/音乐 → movie（视频+混合 genre）
-		{"保镖案_惊悚音乐并存", "剧情 / 动作 / 爱情 / 惊悚 / 音乐", false, "category.movie", "题材标签不触发 music"},
-		{"摇滚夏令营_歌舞音乐", "喜剧 / 家庭 / 音乐 / 歌舞", false, "category.movie", "迪士尼音乐电影"},
-		{"纪录片音乐并存", "纪录 / 音乐", false, "category.documentary", "音乐纪录片按纪录片走"},
-		{"动画音乐并存", "动画 / 音乐", false, "category.animation", "动画音乐题材"},
+		{"保镖案_惊悚音乐并存", "剧情 / 动作 / 爱情 / 惊悚 / 音乐", false, "", "category.movie", "题材标签不触发 music"},
+		{"摇滚夏令营_歌舞音乐", "喜剧 / 家庭 / 音乐 / 歌舞", false, "", "category.movie", "迪士尼音乐电影"},
+		{"纪录片音乐并存", "纪录 / 音乐", false, "", "category.documentary", "音乐纪录片按纪录片走"},
+		{"动画音乐并存", "动画 / 音乐", false, "", "category.animation", "动画音乐题材"},
 		// 视频形态 + 纯音乐 genre → music（演唱会 BD/MV——PT 音乐区收）
-		{"纯音乐_视频形态", "音乐", false, "category.music", "演唱会视频归音乐区"},
-		{"演唱会", "演唱会", false, "category.music", ""},
-		{"纯音乐英文", "Music", false, "category.music", ""},
-		{"concert", "concert", false, "category.music", ""},
+		{"纯音乐_视频形态", "音乐", false, "", "category.music", "演唱会视频归音乐区"},
+		{"演唱会", "演唱会", false, "", "category.music", ""},
+		{"纯音乐英文", "Music", false, "", "category.music", ""},
+		{"concert", "concert", false, "", "category.music", ""},
 		// §59.757 附二: 纯音频〔isMusicAudio〕——即使拉错条目 genre 混合仍 music
-		{"OST拉错条目_音频救场", "剧情 / 惊悚 / 音乐", true, "category.music", "文件树音频=物理事实"},
-		{"纯音频_无genre", "", true, "category.music", "音频无 genre 也 music"},
+		{"OST拉错条目_音频救场", "剧情 / 惊悚 / 音乐", true, "", "category.music", "文件树音频=物理事实"},
+		{"纯音频_无genre", "", true, "", "category.music", "音频无 genre 也 music"},
 		// 回归审核补充：同性/运动并存=影视题材〔词表补全〕
-		{"同性_音乐并存", "同性 / 音乐", false, "category.movie", "音乐题材边缘 case 门拦"},
-		{"运动_音乐并存", "运动 / 音乐", false, "category.movie", ""},
+		{"同性_音乐并存", "同性 / 音乐", false, "", "category.movie", "音乐题材边缘 case 门拦"},
+		{"运动_音乐并存", "运动 / 音乐", false, "", "category.movie", ""},
 		// §59.757 附二回归审核补：音频×季集词 edge——物理事实优先于标题解析
-		{"音频合集_带季集词", "", true, "category.music", "音频 SXX 标记也归 music〔层级 ② 前短路〕"},
+		// V-1974-01 修正：注入 SeasonEpisode 验证 ② 前短路〔原空转——
+		// TitleComponents{} 恒空则旧顺序②后也返回 music 无法区分〕
+		{"音频合集_带季集词", "", true, "S01", "category.music", "SXX 标记也被②前短路拦截"},
 	}
 	for _, tt := range tests {
-		got := InferCategory(TitleComponents{}, "", tt.genre, "", tt.isMusicAudio)
+		c := TitleComponents{SeasonEpisode: tt.seasonEpisode}
+		got := InferCategory(c, "", tt.genre, "", tt.isMusicAudio)
 		if got != tt.want {
-			t.Errorf("[%s] genre=%q audio=%v → %q, want %q（%s）", tt.name, tt.genre, tt.isMusicAudio, got, tt.want, tt.wantReason)
+			t.Errorf("[%s] genre=%q audio=%v se=%q → %q, want %q（%s）", tt.name, tt.genre, tt.isMusicAudio, tt.seasonEpisode, got, tt.want, tt.wantReason)
 		}
 	}
 }

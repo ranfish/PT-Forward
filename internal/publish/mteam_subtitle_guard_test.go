@@ -63,6 +63,7 @@ func TestMteamEmbeddedSubtitleGuard(t *testing.T) {
 		wantIn    string
 	}{
 		{"馒头_含srt字幕", "馒头", subSrt, true, "movie.zh.srt"},
+		{"馒头_大写扩展名SRT", "馒头", guardTorrent(guardFile(10737418240, "movie.mkv"), guardFile(536870912, "Sub", "Movie.ZH.SRT")), true, "Movie.ZH.SRT"},
 		{"馒头_含sup图形字幕", "馒头", subSup, true, "movie.zh.sup"},
 		{"馒头_含ass字幕", "馒头", guardTorrent(guardFile(10737418240, "movie.mkv"), guardFile(536870912, "Sub", "movie.ass")), true, "movie.ass"},
 		{"馒头_含idx+vobsub对", "馒头", guardTorrent(guardFile(10737418240, "movie.mkv"), guardFile(1, "Sub", "movie.idx"), guardFile(9000, "Sub", "movie.sub")), true, "movie.sub"},

@@ -1430,5 +1430,10 @@ func (e *PublishExecutor) mteamEmbeddedSubtitleGuard(targetSite string, torrentD
 		return false, ""
 	}
 	sort.Strings(found)
-	return true, fmt.Sprintf("馒头站规：种子包含字幕文件 %v（內嵌字幕檔案應改用站方字幕庫上傳）", found)
+	// reason 限量：SkipReason 列 size:200——大种可能数百字幕文件全列必截断
+	shown := found
+	if len(shown) > 3 {
+		shown = append([]string{}, shown[:3]...)
+	}
+	return true, fmt.Sprintf("馒头站规：种子包含 %d 个字幕文件 %v（內嵌字幕檔案應改用站方字幕庫上傳）", len(found), shown)
 }

@@ -33,9 +33,10 @@ type DetailSourceJSON struct {
 	// §59.466 L4: 音乐结构化元数据（detail_source_json 落库资产——
 	// 详情页重构/目标站发布消费；影视种恒 nil 零开销）。
 	Music *model.MusicMeta `json:"music,omitempty"`
-	// §59.757 附二: 文件树（SeedData.FileTree 原字段——原 SeedToDetailSource
-	// 序列化丢失致填充率 0；补存后新采集增量可用·recompute 链 isMusicAudio
-	// 信号源；存量无树降级 genre 门）。
+	// §59.757 附二: 文件树预留字段——**当前全仓无生产者**（提取链不产出·
+	// V-1973-03 复审核指正：原注释「recompute 链信号源」与事实矛盾——
+	// recompute 走 torrentData 现解析不读本字段）。保留作提取链未来接线
+	// 契约；接线前 detail_source_json 无此键（omitempty）。
 	FileTree []model.FileInfo `json:"file_tree,omitempty"`
 }
 
