@@ -159,12 +159,13 @@ func TestResultCacheRoundTrip(t *testing.T) {
 		ToolsKnown:      true,
 		ImageLayerStale: []string{"mediainfo: 需 26.12, 实际 25.04"},
 	}
+	r.RolledBack = true
 	got := resultFromCache(resultToCache(r), "v0.0.1980")
 	if got == nil {
 		t.Fatal("往返结果 nil")
 	}
 	if got.HasUpdate != r.HasUpdate || got.LatestVersion != r.LatestVersion ||
-		got.ToolsOK != r.ToolsOK || got.ToolsKnown != r.ToolsKnown ||
+		got.ToolsOK != r.ToolsOK || got.ToolsKnown != r.ToolsKnown || got.RolledBack != r.RolledBack ||
 		len(got.ImageLayerStale) != 1 || got.ImageLayerStale[0] != r.ImageLayerStale[0] {
 		t.Errorf("往返字段失真: %+v", got)
 	}

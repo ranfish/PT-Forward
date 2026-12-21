@@ -9,6 +9,16 @@
           <a-switch v-model:checked="form.otaUseProxy" />
           <span style="margin-left: 8px; color: #999; font-size: 12px">{{ t('settings.otaUseProxyHint') }}</span>
         </a-form-item>
+        <!-- §59.759 刀F: 自动更新总开关——开启后 auto_update 定时任务生效
+             （默认每 6h 检查；执行中任务自动等待；工具层升级版本自动暂缓
+             并提示重拉镜像；更新后启动失败自动回滚） -->
+        <a-form-item :label="t('settings.autoUpdateEnabled')">
+          <a-switch
+            :checked="form.autoUpdateEnabled"
+            @change="(v: boolean) => saveBoolSetting('auto_update_enabled', v)"
+          />
+          <span style="margin-left: 8px; color: #999; font-size: 12px">{{ t('settings.autoUpdateEnabledHint') }}</span>
+        </a-form-item>
         <a-form-item :label="t('settings.githubToken')">
           <a-input-password
             v-model:value="form.githubToken"
@@ -257,6 +267,8 @@ const cookieCloudRef = ref<InstanceType<typeof CookieCloudModule> | null>(null)
 const form = reactive({
   httpProxy: '',
   otaUseProxy: false,
+  // §59.759 刀F: 自动更新开关（读取回显在 load；保存走 saveBoolSetting）
+  autoUpdateEnabled: false,
   githubToken: '',
   socksProxy: '',
   websocketEnabled: true,
@@ -314,6 +326,7 @@ async function fetchSettings() {
     Object.assign(form, {
       httpProxy: data.httpProxy || '',
       otaUseProxy: data.otaUseProxy === 'true',
+      autoUpdateEnabled: data.auto_update_enabled === 'true',
       socksProxy: data.socksProxy || '',
       websocketEnabled: data.websocketEnabled !== 'false',
       loginLockoutEnabled: data.login_lockout_enabled === 'true',

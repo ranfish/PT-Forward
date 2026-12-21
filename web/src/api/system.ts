@@ -20,6 +20,15 @@ export interface UpdateInfo {
   release_notes: string
   download_url: string
   error?: string
+  // §59.759 刀F: 工具层判定——false=镜像依赖落后（stale：仅 OTA 会致功能
+  // 异常，按钮禁用+重拉镜像指引）
+  tools_ok?: boolean
+  tools_known?: boolean
+  // §59.759 刀F: stale 明细〔tool: 需 X 实际 Y〕
+  image_layer_stale?: string[]
+  // §59.759 刀F: latest ∈ 本地回滚黑名单（曾在本环境启动失败已自动回滚
+  // ——按钮保留+警示确认）
+  rolled_back?: boolean
 }
 
 export const systemApi = {

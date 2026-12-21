@@ -1229,6 +1229,8 @@
     "httpProxyPlaceholder": "例如: http://127.0.0.1:7890",
     "otaUseProxy": "OTA 更新启用代理",
     "otaUseProxyHint": "开启后 OTA 检查更新与下载强制走上方 HTTP 代理（默认关闭=直连）",
+    "autoUpdateEnabled": "自动更新",
+    "autoUpdateEnabledHint": "定时检查新版本并自动 OTA（默认每 6 小时；执行中任务自动等待完成后更新；含工具层升级的版本自动暂缓并提示重拉镜像；更新后启动失败自动回滚旧版）——排期可在「定时任务」页调整",
     "socksProxyPlaceholder": "例如: socks5://127.0.0.1:7891",
     "notifications": {
       "addChannel": "添加通知渠道",

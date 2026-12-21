@@ -34,6 +34,8 @@ type UpdateCheckResult struct {
 	// ToolsKnown §59.759: 工具版本是否已知〔exec/解析失败=未知——fail-open
 	// 语义：未知≠stale，ToolsOK 按 true 处理；弹窗显示「未知」〕。
 	ToolsKnown bool
+	// RolledBack §59.759 刀F: latest ∈ 本地回滚黑名单——弹窗警示态。
+	RolledBack bool
 	Err        error
 }
 
@@ -122,6 +124,9 @@ func (h *SystemHandler) checkUpdateCore(ctx context.Context, fresh bool) *Update
 		DownloadURL:    downloadURL,
 		ToolsOK:        true,
 		ToolsKnown:     true,
+		// RolledBack §59.759 刀F: latest ∈ 本地黑名单（曾在本环境启动失败
+		// 已自动回滚）——弹窗警示态数据源（手动重试允许+警示——D1 第五轮）。
+		RolledBack: hasUpdate && containsVersion(loadOTABlacklist(), release.TagName),
 	}
 	if manifestURL != "" {
 		if manifest, merr := h.fetchToolsManifest(ctx, manifestURL); merr == nil && manifest != nil {
@@ -157,6 +162,7 @@ func resultToCache(r *UpdateCheckResult) *checkUpdateCacheEntry {
 		"download_url":    r.DownloadURL,
 		"tools_ok":        r.ToolsOK,
 		"tools_known":     r.ToolsKnown,
+		"rolled_back":     r.RolledBack,
 	}
 	if len(r.ImageLayerStale) > 0 {
 		m["image_layer_stale"] = r.ImageLayerStale
@@ -186,6 +192,9 @@ func resultFromCache(c *checkUpdateCacheEntry, currentVersion string) *UpdateChe
 	}
 	if v, ok := c.respMap["tools_known"].(bool); ok {
 		r.ToolsKnown = v
+	}
+	if v, ok := c.respMap["rolled_back"].(bool); ok {
+		r.RolledBack = v
 	}
 	if v, ok := c.respMap["image_layer_stale"].([]string); ok {
 		r.ImageLayerStale = v

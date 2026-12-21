@@ -1254,6 +1254,8 @@
     "httpProxyPlaceholder": "e.g. http://127.0.0.1:7890",
     "otaUseProxy": "OTA Update via Proxy",
     "otaUseProxyHint": "When enabled, OTA check & download force through the HTTP proxy above (default off = direct)",
+    "autoUpdateEnabled": "Auto Update",
+    "autoUpdateEnabledHint": "Periodically check and auto-OTA new versions (default every 6h; running tasks auto-deferred; tool-layer releases paused with image-pull notice; startup failure auto-rolls back) — schedule adjustable in Scheduled Tasks",
     "socksProxyPlaceholder": "e.g. socks5://127.0.0.1:7891",
     "notifications": {
       "addChannel": "Add Channel",

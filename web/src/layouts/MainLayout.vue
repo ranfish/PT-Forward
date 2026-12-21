@@ -143,6 +143,26 @@
           </a-descriptions-item>
         </a-descriptions>
         <div v-if="updateInfo.error" style="color: #ff4d4f; margin-top: 12px;">{{ updateInfo.error }}</div>
+        <!-- §59.759 刀F: stale 态警示——本版含工具层升级，仅 OTA 无法完整生效。
+             tools_ok 缺省（旧后端/未知）按无障碍处理（fail-open 与后端同哲学） -->
+        <a-alert v-if="updateInfo.has_update && updateInfo.tools_ok === false" type="warning" show-icon style="margin-top: 12px;">
+          <template #message>本版本包含工具层升级</template>
+          <template #description>
+            <div>重拉镜像以获取新功能（Docker 部署）：</div>
+            <pre style="white-space: pre-wrap; font-size: 12px; margin: 4px 0;">docker compose pull && docker compose up -d</pre>
+            <div v-if="updateInfo.image_layer_stale?.length" style="color: #999; font-size: 12px;">
+              {{ updateInfo.image_layer_stale.join('；') }}
+            </div>
+          </template>
+        </a-alert>
+        <!-- §59.759 刀F: 回滚黑名单警示——该版本曾在本环境启动失败已自动回滚。
+             按钮保留（手动重试允许——用户可能已排障）+警示文案 -->
+        <a-alert v-if="updateInfo.has_update && updateInfo.rolled_back" type="error" show-icon style="margin-top: 12px;">
+          <template #message>该版本曾在本环境启动失败</template>
+          <template #description>
+            <div>此前更新此版本后连续启动失败，已自动回滚。若问题已修复可重试，否则请等待新版本。</div>
+          </template>
+        </a-alert>
         <div v-if="updateInfo.has_update" style="margin-top: 16px;">
           <!-- §59.499: antd-vue Alert 默认插槽不渲染（全库同型第三处）——正文移入 #description -->
           <!-- §59.503 附二: v-if 判净化后结果（releaseNotesClean）——判原始值时
@@ -154,11 +174,24 @@
               <pre style="white-space: pre-wrap; font-size: 12px; max-height: 200px; overflow: auto; margin: 0;">{{ releaseNotesClean }}</pre>
             </template>
           </a-alert>
-          <a-popconfirm title="确认更新？系统将自动重启。" ok-text="确认" cancel-text="取消" @confirm="performUpdate">
+          <!-- §59.759 刀F: stale 时禁用更新按钮（新代码+旧工具=未测试组合——
+               §59.756 组合不兼容实证）；黑名单态保留按钮（警示已显） -->
+          <a-popconfirm
+            v-if="updateInfo.tools_ok !== false"
+            :title="updateInfo.rolled_back
+              ? '该版本曾在本环境启动失败已自动回滚，确认重试？系统将自动重启。'
+              : '确认更新？系统将自动重启。'"
+            ok-text="确认"
+            cancel-text="取消"
+            @confirm="performUpdate"
+          >
             <a-button type="primary" :loading="updating" style="width: 100%">
               {{ updating ? '正在下载并更新...' : '立即更新' }}
             </a-button>
           </a-popconfirm>
+          <a-button v-else type="primary" disabled style="width: 100%">
+            需先重拉镜像（OTA 已暂停）
+          </a-button>
           <div style="text-align: center; margin-top: 8px; color: #999; font-size: 12px;">
             更新过程约 1-2 分钟，完成后系统自动重启
           </div>
