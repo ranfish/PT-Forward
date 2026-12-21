@@ -30,6 +30,8 @@ func TestInferCategory_MusicFilmGenreGate(t *testing.T) {
 		// 回归审核补充：同性/运动并存=影视题材〔词表补全〕
 		{"同性_音乐并存", "同性 / 音乐", false, "category.movie", "音乐题材边缘 case 门拦"},
 		{"运动_音乐并存", "运动 / 音乐", false, "category.movie", ""},
+		// §59.757 附二回归审核补：音频×季集词 edge——物理事实优先于标题解析
+		{"音频合集_带季集词", "", true, "category.music", "音频 SXX 标记也归 music〔层级 ② 前短路〕"},
 	}
 	for _, tt := range tests {
 		got := InferCategory(TitleComponents{}, "", tt.genre, "", tt.isMusicAudio)
@@ -55,6 +57,8 @@ func TestInferCategory_MusicAudioPromotionGate(t *testing.T) {
 		{"无损_源站分类保护", "lossless", "音乐", true, "category.lossless_music"},
 		{"源站泛化movie_视频_纯音乐genre", "movie", "音乐", false, "category.music"},
 		{"源站泛化movie_视频_混合genre", "movie", "剧情 / 音乐", false, "category.movie"},
+		// §59.757 附二回归审核补：source 细分类的音频——① 分类语义保护
+		{"源站剧集_音频保护", "tv series", "音乐", true, "category.tv_series"},
 	}
 	for _, tt := range tests {
 		got := InferCategory(TitleComponents{}, tt.source, tt.genre, "", tt.isMusicAudio)
