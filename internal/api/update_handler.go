@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -221,42 +222,114 @@ func (h *SystemHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	})
 
 	// Step 3: Download and replace in background
+	// §59.759 刀D1: 抽核委托——performOTAUpdate(manual)〔HTTP 壳薄化；
+	// 两阶段/abort 策略/ctx select 语义统一见核函数注释〕
 	go func() {
-		if err := h.downloadAndReplace(downloadURL); err != nil {
-			h.logger.Error("OTA update failed", zap.Error(err))
-			// §59.688: 失败终态入审计（actor 快照——触发可追溯）
-			audit.Log(otaActor, "system", "ota_result", "binary", release.TagName,
-				fmt.Sprintf("%s→%s 下载/校验/替换失败", h.version, release.TagName), "fail")
-			return
+		if err := h.performOTAUpdate(context.Background(), otaModeManual,
+			downloadURL, release.TagName, otaActor); err != nil {
+			h.logger.Error("OTA update failed", zap.String("version", release.TagName), zap.Error(err))
 		}
-		h.logger.Info("OTA update complete, exiting for restart",
-			zap.String("old_version", h.version),
-			zap.String("new_version", release.TagName))
-		// §59.688: 成功终态入审计（触发者+版本迁移——OTA 动作全链闭环）
-		audit.Log(otaActor, "system", "ota_result", "binary", release.TagName,
-			fmt.Sprintf("%s→%s 校验+替换完成·等待重启", h.version, release.TagName), "success")
-		// §59.281: 重启三加固——
-		// ①任务门控：批量获取/发布在跑时等待（30s 轮询，最长 10 分钟），
-		//   防腰斩（os.Exit 无视一切在途工作）
-		// ②优雅停机：向自身发 SIGTERM 复用主程序停机路径（13 组件 Stop +
-		//   http Shutdown + DB 收尾）——裸 os.Exit 绕过全部清理
-		// ③.bbak 保留见 downloadAndReplace（下次 OTA 覆盖前不删——新二进制
-		//   环境性起不来时可人工回滚，fnos 孤儿端口案教训）
-		for i := 0; i < 20; i++ {
-			if h.busyChecker == nil || h.busyChecker() == "" {
-				break
-			}
-			busy := h.busyChecker()
-			h.logger.Info("OTA restart deferred: task active", zap.String("task", busy),
-				zap.Int("wait_round", i+1))
-			time.Sleep(30 * time.Second)
-		}
-		p, _ := os.FindProcess(os.Getpid())
-		_ = p.Signal(syscall.SIGTERM)
-		// 兜底：SIGTERM 处理器异常未退出时 90s 后强退（Restart=always 语义保障）
+	}()
+}
+
+// otaExecMode §59.759 刀D1: 执行策略——手动/自动两链同核异策。
+type otaExecMode int
+
+const (
+	// otaModeManual: force-on-timeout——busy 等待 10min 耗尽后仍强制 SIGTERM
+	// 〔现状语义：用户明确点了更新〕。ctx=Background（脱离 HTTP 生命周期）。
+	otaModeManual otaExecMode = iota
+	// otaModeAuto: abort-on-timeout——busy 等待超时放弃本轮（返回，不重启）
+	// 〔无人值守永不强杀——§59.759 H1〕。ctx=调用方传入（runTask 根 ctx——
+	// 停机可中断）。
+	otaModeAuto
+)
+
+// ErrOTABusyTimeout §59.759 刀D1: auto 模式 busy 等待超时〔弃权本轮——
+// 非 error 语义失败：auto_update handler 转「本轮弃权」记录〕。
+var ErrOTABusyTimeout = errors.New("OTA busy wait timeout, deferred to next cycle")
+
+// performOTAUpdate §59.759 刀D1: OTA 执行核（两阶段）。
+//
+// 阶段①: downloadAndReplace（下载/SHA256/--version 验证/备份/原子替换）
+// 阶段②: busy 等待 + SIGTERM 重启
+//   - busy 循环 ctx select 化〔30s×20 轮；ctx.Done 即返——停机可中断〕
+//   - manual: 超时耗尽仍 SIGTERM〔force-on-timeout 现状〕
+//   - auto: 超时返回 ErrOTABusyTimeout〔abort-on-timeout——弃权不重启〕
+//   - 兜底 90s 强退拆独立 goroutine〔SIGTERM 后主流程即返——auto 同步
+//     调用方（runTask）不被兜底 sleep 阻塞〕
+//
+// 返回: 阶段①失败=下载链错误〔含 ErrOTAInProgress 单飞拒〕；阶段②失败=
+// ErrOTABusyTimeout〔auto 超时〕/ ctx.Err〔停机中断〕。
+func (h *SystemHandler) performOTAUpdate(ctx context.Context, mode otaExecMode,
+	downloadURL, targetVersion, otaActor string) error {
+	if err := h.downloadAndReplace(downloadURL); err != nil {
+		// §59.688: 失败终态入审计（actor 快照——触发可追溯）
+		audit.Log(otaActor, "system", "ota_result", "binary", targetVersion,
+			fmt.Sprintf("%s→%s 下载/校验/替换失败", h.version, targetVersion), "fail")
+		return err
+	}
+	h.logger.Info("OTA update complete, exiting for restart",
+		zap.String("old_version", h.version),
+		zap.String("new_version", targetVersion))
+	// §59.688: 成功终态入审计（触发者+版本迁移——OTA 动作全链闭环）
+	audit.Log(otaActor, "system", "ota_result", "binary", targetVersion,
+		fmt.Sprintf("%s→%s 校验+替换完成·等待重启", h.version, targetVersion), "success")
+
+	// §59.759 刀D1: busy 等待抽 waitIdleOrTimeout〔可测单元——ctx 中断/
+	// 超时 abort/空闲三态单测锚；原内嵌循环不可测=「现在写不出的测试」〕
+	if err := h.waitIdleOrTimeout(ctx, mode); err != nil {
+		return err
+	}
+	// manual 超时 force〔现状〕/空闲即重启/auto 空闲即重启
+	p, _ := os.FindProcess(os.Getpid())
+	_ = p.Signal(syscall.SIGTERM)
+	// 兜底：SIGTERM 处理器异常未退出时 90s 后强退（Restart=always 语义保障）
+	// §59.759 刀D1: 拆独立 goroutine〔主流程即返——auto 同步调用方
+	// （runTask）不被兜底 sleep 阻塞〕
+	go func() {
 		time.Sleep(90 * time.Second)
 		os.Exit(0)
 	}()
+	return nil
+}
+
+// waitIdleOrTimeout §59.759 刀D1: busy 等待门控（30s 轮询×20 轮=10min 上限）。
+//
+// 三态：
+//   - 空闲 → nil（放行重启）
+//   - ctx.Done → ctx.Err（停机中断——原裸 Sleep「busy 等待不理停机」缺陷
+//     的根治点；auto 模式依赖此通道响应停机）
+//   - 超时耗尽：manual 继续 force〔调用方后续 SIGTERM——现状语义〕nil 返回；
+//     auto 返回 ErrOTABusyTimeout〔弃权本轮——H1〕
+//
+// 测试注入友好：busyChecker/轮次上限可构造（单测用短轮次——真实 20 轮
+// 30s 不可测，测试直接驱动本函数的三态语义）。
+func (h *SystemHandler) waitIdleOrTimeout(ctx context.Context, mode otaExecMode) error {
+	timedOut := true
+	for i := 0; i < 20; i++ {
+		if h.busyChecker == nil || h.busyChecker() == "" {
+			timedOut = false
+			break
+		}
+		h.logger.Info("OTA restart deferred: task active",
+			zap.String("task", h.busyChecker()),
+			zap.Int("wait_round", i+1))
+		timer := time.NewTimer(30 * time.Second)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			// 停机中断〔二进制已替换——重启后新版本直接跑（E1 边角：
+			// 验证由启动链执行——刀D2〕
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
+	if timedOut && mode == otaModeAuto {
+		// §59.759 H1: auto 弃权——不重启不 SIGTERM，下轮 cron 重试
+		return ErrOTABusyTimeout
+	}
+	return nil
 }
 
 // downloadAndReplace §59.358: OTA 单飞互斥——并发竞态修复（99 案：
@@ -264,10 +337,16 @@ func (h *SystemHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 // atomic CAS 门防重复触发；临时文件 pid 后缀进程内唯一。
 var otaInProgress atomic.Bool
 
+// ErrOTAInProgress §59.759 刀D1: 单飞互斥拒〔手动链日志可读；auto 链
+// errors.Is 判定转 nil——已有更新流程在跑=本轮目标已有人做〕。
+var ErrOTAInProgress = errors.New("OTA update already in progress")
+
 func (h *SystemHandler) downloadAndReplace(downloadURL string) error {
 	// §59.358: 单飞门——已有更新进行中直接拒绝（前端超时重试/双击常态）
+	// §59.759 刀D1: 哨兵错误——auto_update handler errors.Is 转「本轮无事」
+	// 〔防密集 cron 下任务列表 fail 统计暴涨——S3〕
 	if !otaInProgress.CompareAndSwap(false, true) {
-		return fmt.Errorf("OTA update already in progress")
+		return ErrOTAInProgress
 	}
 	defer otaInProgress.Store(false)
 
