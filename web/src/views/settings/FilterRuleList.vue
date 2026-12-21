@@ -107,7 +107,9 @@
         <div v-for="(cond, idx) in form.conditionList" :key="idx" style="margin-bottom: 12px">
           <a-row :gutter="8" align="middle">
             <a-col :span="6">
-              <a-select v-model:value="cond.key" :placeholder="t('subscription.selectField')" style="width:100%">
+              <a-select v-model:value="cond.key" :placeholder="t('subscription.selectField')" style="width:100%" @change="onKeyChange(cond)">
+                <!-- V-1979-03: 切键到 free 时 compareType 归一 equals（原值
+                     contain 等非选项原样提交——布尔语义仅 equals） -->
                 <a-select-option value="title">{{ t('subscription.title') }}</a-select-option>
                 <a-select-option value="size">{{ t('subscription.volumeSize') }}</a-select-option>
                 <a-select-option value="uploader">{{ t('subscription.uploader') }}</a-select-option>
@@ -321,6 +323,16 @@ function addCondition() {
   form.conditionList.push({ key: 'title', compareType: 'contain', value: '', numValue: 0, sizeUnit: 'GB' })
 }
 
+// V-1979-03: 键切到 free 时 compareType 强制归一 equals（原值 contain 等
+// 非选项原样提交——布尔语义仅 equals）；离开 free 恢复默认 contain
+function onKeyChange(cond: { key: string; compareType: string }) {
+  if (cond.key === 'free') {
+    cond.compareType = 'equals'
+  } else if (cond.compareType === 'equals' && ['title', 'uploader', 'site', 'category', 'tags', 'discount_level'].includes(cond.key)) {
+    cond.compareType = 'contain'
+  }
+}
+
 function removeCondition(idx: number) {
   form.conditionList.splice(idx, 1)
 }
@@ -330,9 +342,12 @@ function conditionsToForm(conditions: RuleCondition[]) {
   // 原魔数二档 1048576/1073741824〕。
   return (conditions || []).map((c) => {
     const sizeIn = c.key === 'size' ? bytesToSizeInput(Number(c.value || 0)) : { value: 0, unit: 'GB' }
+    const compareType = c.compare_type || 'contain'
     return {
       key: c.key || 'title',
-      compareType: c.compare_type || 'contain',
+      // V-1979-03: free 键回显归一 equals（历史非 equals 形态修正——
+      // 布尔语义仅 equals；后端 shouldSkipFreeCondition 同口径）
+      compareType: c.key === 'free' ? 'equals' : compareType,
       value: c.value || '',
       numValue: c.key === 'size' ? sizeIn.value : 0,
       sizeUnit: sizeIn.unit,

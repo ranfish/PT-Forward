@@ -1392,12 +1392,12 @@ type hdareaPreChecker interface {
 	CheckBeforeUpload(ctx context.Context, config *model.SiteConfig, torrentData []byte) (*adapter.PreCheckResult, error)
 }
 
-// subtitleFileExts §59.758: 字幕文件扩展名常用集 29 种〔文本 21 + 图形 8〕
+// subtitleFileExts §59.758: 字幕文件扩展名常用集 29 种〔文本 22 + 图形 7〕
 // （V-1975-01 计数统一——代码注释曾漏 .sami、文档曾写 22）。
 // 收录原则「确定是字幕才收」：歧义后缀不收〔.cap=网络抓包〕；.psb/.stl/
 // .rt/.mpl 与非字幕用途低概率交叉——误拦代价>漏拦代价故仍收。
-// 文本 21：srt/ass/ssa/vtt/smi/sami/sbv/ttml/dfxp/lrc/rt/pjs/jss/aqt/mpl/mpl2/stl/mks/scc/itt/sst/sbt
-// 图形 8：sub/idx/sup/xsub/psb/usf/pgs。〔V-1978 观察项补全——mks/scc/itt/sst/sbt 归文本容器/CC 形态〕
+// 文本 22：srt/ass/ssa/vtt/smi/sami/sbv/ttml/dfxp/lrc/rt/pjs/jss/aqt/mpl/mpl2/stl/mks/scc/itt/sst/sbt
+// 图形 7：sub/idx/sup/xsub/psb/usf/pgs。〔V-1978 观察项补全——mks/scc/itt 归容器/CC 形态；sbt/sst 与 Scala 构建/Windows 证书交叉——PT 媒体种低概率可接受〕
 var subtitleFileExts = map[string]bool{
 	".srt": true, ".ass": true, ".ssa": true, ".vtt": true,
 	".smi": true, ".sami": true, ".sbv": true, ".ttml": true,

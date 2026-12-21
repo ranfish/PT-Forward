@@ -20,6 +20,7 @@ func TestIsFreeTrueValue(t *testing.T) {
 	}{
 		{"true", true}, {"True", true}, {" TRUE ", true},
 		{"是", true}, {"yes", true},
+		{"1", true}, {" 1 ", true}, // V-1979-02: 数字形态锚
 		{"false", false}, {"", false}, {"not", false},
 	}
 	for _, tt := range cases {
@@ -52,11 +53,14 @@ func TestShouldSkipFreeCondition(t *testing.T) {
 		cond model.RuleCondition
 		want bool
 	}{
-		{model.RuleCondition{Key: "free", Value: "true"}, true},
-		{model.RuleCondition{Key: "free", Value: "是"}, true},
-		{model.RuleCondition{Key: "free", Value: "false"}, false}, // 仅收费→评估
-		{model.RuleCondition{Key: "free", Value: ""}, false},
-		{model.RuleCondition{Key: "title", Value: "true"}, false}, // 非 free 键
+		{model.RuleCondition{Key: "free", CompareType: model.CompareEquals, Value: "true"}, true},
+		{model.RuleCondition{Key: "free", CompareType: model.CompareEquals, Value: "是"}, true},
+		{model.RuleCondition{Key: "free", CompareType: model.CompareEquals, Value: "1"}, true},
+		{model.RuleCondition{Key: "free", CompareType: model.CompareEquals, Value: "false"}, false}, // 仅收费→评估
+		{model.RuleCondition{Key: "free", CompareType: model.CompareEquals, Value: ""}, false},
+		// V-1979-03: 非 equals 的 free not_equals true（语义仅收费）→ 走评估不跳过
+		{model.RuleCondition{Key: "free", CompareType: model.CompareNotContain, Value: "true"}, false},
+		{model.RuleCondition{Key: "title", CompareType: model.CompareEquals, Value: "true"}, false}, // 非 free 键
 	}
 	for _, tt := range cases {
 		if got := shouldSkipFreeCondition(tt.cond); got != tt.want {

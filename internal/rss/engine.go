@@ -1787,7 +1787,9 @@ func (e *Engine) ExpireDetectCache() int {
 // 抽出供引擎与测试共用〔原测试复刻循环体属锚空转——回退修复不报警〕。
 // true=正向免费语义归一 scrapeFree 跳过；false=仅收费走正常评估。
 func shouldSkipFreeCondition(cond model.RuleCondition) bool {
-	return cond.Key == "free" && isFreeTrueValue(cond.Value)
+	// V-1979-03: compareType 约束 equals——非 equals 的 free 条件
+	// （如 not_equals true 语义仅收费）走正常评估不跳过〔防漏筛〕
+	return cond.Key == "free" && cond.CompareType == model.CompareEquals && isFreeTrueValue(cond.Value)
 }
 
 // isFreeTrueValue V-1966-01: free 条件的 value 是否正向〔true/是——统一
