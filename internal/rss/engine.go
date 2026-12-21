@@ -584,7 +584,7 @@ func (e *Engine) DryRun(ctx context.Context, sub *model.RSSSubscription) (*DryRu
 					// free=false（仅收费）**不再跳过**——走 MatchConditionExport
 					// 正常评估（filter free 字段 + EvalCtx.Free 已在位；
 					// migration208 保留的 legacy 条件自此真正生效）
-					if cond.Key == "free" && isFreeTrueValue(cond.Value) {
+					if shouldSkipFreeCondition(cond) {
 						e.logger.Warn("free condition skipped: free semantics unified in scrapeFree gate",
 							zap.Uint("subscription_id", sub.ID))
 						continue
@@ -1237,7 +1237,7 @@ func (e *Engine) fetchOnce(ctx context.Context, sub *model.RSSSubscription) {
 				for _, cond := range sub.Conditions {
 					// §59.718: free 正向跳过〔DryRun 对齐真跑〕·V-1966-01:
 					// free=false 不跳过走正常评估（仅收费 legacy 条件生效）
-					if cond.Key == "free" && isFreeTrueValue(cond.Value) {
+					if shouldSkipFreeCondition(cond) {
 						e.logger.Warn("free condition skipped: free semantics unified in scrapeFree gate",
 							zap.Uint("subscription_id", sub.ID))
 						continue
@@ -1777,6 +1777,13 @@ func (e *Engine) ExpireDetectCache() int {
 		return true
 	})
 	return removed
+}
+
+// shouldSkipFreeCondition V-1976-02: 引擎条件循环的 free 跳过判定单点——
+// 抽出供引擎与测试共用〔原测试复刻循环体属锚空转——回退修复不报警〕。
+// true=正向免费语义归一 scrapeFree 跳过；false=仅收费走正常评估。
+func shouldSkipFreeCondition(cond model.RuleCondition) bool {
+	return cond.Key == "free" && isFreeTrueValue(cond.Value)
 }
 
 // isFreeTrueValue V-1966-01: free 条件的 value 是否正向〔true/是——统一

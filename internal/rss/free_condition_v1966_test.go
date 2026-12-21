@@ -5,6 +5,8 @@ package rss
 // 复审核建议的验收锚：ScrapeFree=false + free=false 条件 + 免费种 →
 // condition_not_matched；收费种放行。free=true 正向仍跳过〔归一 scrapeFree〕。
 import (
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/ranfish/pt-forward/internal/filter"
@@ -41,36 +43,42 @@ func TestFreeFalseCondition_MatchesPaidOnly(t *testing.T) {
 	}
 }
 
-// 引擎条件循环语义锚：free=true 跳过归一 scrapeFree；free=false 参与判定。
-// 直测循环逻辑等价面——两处〔实跑:584/DryRun:1236〕共享 helper 语义。
-func TestEngine_FreeConditionBranch(t *testing.T) {
-	conds := []model.RuleCondition{
-		{Key: "free", CompareType: model.CompareEquals, Value: "true"},
+// V-1976-02 修正：原锚复刻引擎循环体（回退修复不报警——锚空转）。
+// 重写为：①直测引擎实际调用的 shouldSkipFreeCondition helper
+// ②静态调用点锚——engine.go 两处必须经 helper 调用（回退为无条件
+// cond.Key=="free" 时静态锚红）。
+func TestShouldSkipFreeCondition(t *testing.T) {
+	cases := []struct {
+		cond model.RuleCondition
+		want bool
+	}{
+		{model.RuleCondition{Key: "free", Value: "true"}, true},
+		{model.RuleCondition{Key: "free", Value: "是"}, true},
+		{model.RuleCondition{Key: "free", Value: "false"}, false}, // 仅收费→评估
+		{model.RuleCondition{Key: "free", Value: ""}, false},
+		{model.RuleCondition{Key: "title", Value: "true"}, false}, // 非 free 键
 	}
-	// free=true 正向——循环应跳过（不参与判定，allMatch 不受影响）
-	skipped := true
-	for _, cond := range conds {
-		if cond.Key == "free" && isFreeTrueValue(cond.Value) {
-			continue // 跳过路径
+	for _, tt := range cases {
+		if got := shouldSkipFreeCondition(tt.cond); got != tt.want {
+			t.Errorf("shouldSkipFreeCondition(%+v)=%v, want %v", tt.cond, got, tt.want)
 		}
-		skipped = false
 	}
-	if !skipped {
-		t.Error("free=true 应走跳过路径（归一 scrapeFree）")
-	}
+}
 
-	// free=false——不跳过（参与 MatchConditionExport）
-	conds2 := []model.RuleCondition{
-		{Key: "free", CompareType: model.CompareEquals, Value: "false"},
+// TestEngine_FreeGateCallsHelper 静态调用点锚——引擎源码两处条件循环
+// 必须调用 shouldSkipFreeCondition〔回退为无条件 if cond.Key=="free"
+// 时本锚红——V-1976-02 消除回退不可见〕。
+func TestEngine_FreeGateCallsHelper(t *testing.T) {
+	src, err := os.ReadFile("engine.go")
+	if err != nil {
+		t.Skipf("源码不可读（非包目录运行）: %v", err)
 	}
-	evaluated := false
-	for _, cond := range conds2 {
-		if cond.Key == "free" && isFreeTrueValue(cond.Value) {
-			continue
-		}
-		evaluated = true // 走评估路径
+	s := string(src)
+	if got := strings.Count(s, "if shouldSkipFreeCondition(cond) {"); got != 2 {
+		t.Errorf("engine.go 应恰有 2 处 shouldSkipFreeCondition 调用, got %d（回退为无条件跳过？）", got)
 	}
-	if !evaluated {
-		t.Error("free=false 应走评估路径（V-1966-01 生效）")
+	// 回退形态检测：引擎内不允许再出现裸的 cond.Key == "free" 跳过条件
+	if strings.Contains(s, `if cond.Key == "free" {`) {
+		t.Error("engine.go 存在无条件 free 跳过（V-1966-01 回退形态）")
 	}
 }

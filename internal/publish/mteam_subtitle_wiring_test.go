@@ -8,6 +8,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/ranfish/pt-forward/internal/mocks"
 	"github.com/ranfish/pt-forward/internal/model"
@@ -148,5 +149,9 @@ func TestMteamSubtitleGuard_LongPathTruncated(t *testing.T) {
 	}
 	if len(reason) > 200 {
 		t.Errorf("reason 应按 200 截断, got %d bytes", len(reason))
+	}
+	// V-1976-01: 截断不产生非法 UTF-8〔字节截断切裂多字节字符〕
+	if !utf8.ValidString(reason) {
+		t.Errorf("reason 应为合法 UTF-8（V-1976-01 rune 边界截断）: %q", reason)
 	}
 }

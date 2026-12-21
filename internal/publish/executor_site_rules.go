@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ranfish/pt-forward/internal/adapter"
 	"github.com/ranfish/pt-forward/internal/fingerprint"
@@ -1437,9 +1438,20 @@ func (e *PublishExecutor) mteamEmbeddedSubtitleGuard(targetSite string, torrentD
 	}
 	msg := fmt.Sprintf("馒头站规：种子包含 %d 个字幕文件 %v（內嵌字幕檔案應改用站方字幕庫上傳）", len(found), shown)
 	// v0.0.1976 复审核观察项：3 条长路径实测 851 字节——SQLite 不强制
-	// varchar(200) 但换库/前端限宽仍截断——按字节截断 200 防依赖 DB 行为
+	// varchar(200) 但换库/前端限宽仍截断。V-1976-01: 按 rune 边界回退——
+	// 原字节截断切裂多字节字符〔1560 组探针 680 组非法 UTF-8〕
 	if len(msg) > 200 {
-		msg = msg[:197] + "..."
+		msg = msg[:197]
+		// DecodeLastRuneInString 对残缺尾序列返回 (RuneError, 1)——退字节
+		// 直到尾 rune 完整〔RuneStart 判悬挂首字节仍 true 不够〕
+		for len(msg) > 0 {
+			if r, size := utf8.DecodeLastRuneInString(msg); r == utf8.RuneError && size == 1 {
+				msg = msg[:len(msg)-1]
+				continue
+			}
+			break
+		}
+		msg += "..."
 	}
 	return true, msg
 }
