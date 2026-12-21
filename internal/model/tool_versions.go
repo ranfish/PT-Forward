@@ -2,7 +2,8 @@ package model
 
 import "encoding/json"
 
-// §59.759 刀C: 自动更新「镜像依赖检测」单源。
+// RequiredToolVersions §59.759 刀C: 自动更新「镜像依赖检测」单源——
+// 本版二进制要求的最低外部工具版本（编译时锚定）。
 //
 // RequiredToolVersions = 编译时锚定的本版二进制最低工具版本。
 // 消费方两处〔物理单源〕：

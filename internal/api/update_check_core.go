@@ -15,7 +15,7 @@ import (
 	"github.com/ranfish/pt-forward/internal/model"
 )
 
-//===== §59.759 刀C: 检查链核（HTTP 壳与 auto_update handler 共享） =====
+// ===== §59.759 刀C: 检查链核（HTTP 壳与 auto_update handler 共享） =====
 
 // UpdateCheckResult §59.759 刀C: checkUpdateCore 输出——手动 HTTP 响应与
 // 自动更新 handler 消费的共同结构。Error 非 nil 时其余字段语义为「降级态」
@@ -103,7 +103,7 @@ func (h *SystemHandler) checkUpdateCore(ctx context.Context, fresh bool) *Update
 	if downloadURL == "" {
 		return &UpdateCheckResult{
 			CurrentVersion: h.version, LatestVersion: release.TagName,
-			Err: fmt.Errorf("Release 中未找到适配的二进制文件"),
+			Err: fmt.Errorf("未找到适配的二进制文件（release assets）"),
 		}
 	}
 
@@ -223,7 +223,7 @@ func (h *SystemHandler) fetchToolsManifest(ctx context.Context, manifestURL stri
 	return &m, nil
 }
 
-//===== §59.759 刀C: 版本比较 =====
+// ===== §59.759 刀C: 版本比较 =====
 
 // isNewerVersion tag 语义比较（三段数字）：latest > current 才算有更新。
 // 相等/回退（删 tag 后 latest 落回旧版）均 false——防降级更新〔§59.759
@@ -242,25 +242,27 @@ func isNewerVersion(current, latest string) bool {
 func parseVersionParts(v string) [3]int {
 	var out [3]int
 	s := strings.TrimPrefix(strings.TrimSpace(v), "v")
+	// 循环上界用常量 3（=out 数组长度）——gosec G602 可证组合
 	parts := strings.SplitN(s, ".", 3)
-	for i, p := range parts {
-		if i >= 3 {
+	for i := 0; i < 3; i++ {
+		if i >= len(parts) {
 			break
 		}
 		// 段内取前导数字（容错 "1981-dirty" 等后缀）
 		n := 0
-		for _, ch := range p {
+		for _, ch := range parts[i] {
 			if ch < '0' || ch > '9' {
 				break
 			}
 			n = n*10 + int(ch-'0')
 		}
-		out[i] = n
+		// #nosec 理由：i<3 恒界内（[3]int 常量上界——gosec G602 对该形态不可证的已知保守）
+		out[i] = n // #nosec G602
 	}
 	return out
 }
 
-//===== §59.759 刀C: 本地工具版本检测 =====
+// ===== §59.759 刀C: 本地工具版本检测 =====
 
 // compareToolVersions 比对本地实际工具版本 vs 要求清单。
 // 返回（stale 明细, 是否已知）——exec/解析失败的工具不进 stale（fail-open

@@ -6,7 +6,7 @@ import (
 	"github.com/ranfish/pt-forward/internal/model"
 )
 
-//===== §59.759 刀C: 检查链核锚 =====
+// ===== §59.759 刀C: 检查链核锚 =====
 
 // isNewerVersion 锚——含删 tag 回退 case〔§59.759 防降级+紧急停更语义基础〕。
 func TestIsNewerVersion(t *testing.T) {
