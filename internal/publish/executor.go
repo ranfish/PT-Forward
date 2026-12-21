@@ -301,6 +301,13 @@ func (e *PublishExecutor) Execute(ctx context.Context, in ExecuteInput) *Execute
 		return failRec("failed", fmt.Sprintf("导出数据非 bencode 种子（首字节 %q）——路径/内容异常", torrentData[0]))
 	}
 
+	// §59.758: 馒头站规门——种子文件树含字幕文件即拦（內嵌字幕檔案應改用
+	// 站方字幕庫上傳）。种子内容×目标站维度（区别于 preflight 站间关系门）；
+	// DryRun 同拦（预览可见）。解析失败降级放行（零证据不拦）。
+	if blocked, reason := e.mteamEmbeddedSubtitleGuard(in.TargetSite, torrentData); blocked {
+		return failRec("ineligible", reason)
+	}
+
 	// §59.485 刀2: 音乐种独立发布分支——表单语义/标题组装与影视链完全
 	// 不同（type=408 恒定/name 四段式/无 MI 无截图·影视标题重组对音乐
 	// 必挂"MI 缺失"）。提前分流·影视链零触碰。目标站收口：音乐种当前

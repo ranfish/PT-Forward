@@ -14,11 +14,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/ranfish/pt-forward/internal/adapter"
+	"github.com/ranfish/pt-forward/internal/fingerprint"
 	"github.com/ranfish/pt-forward/internal/metadata"
 
 	"github.com/ranfish/pt-forward/internal/metadata/extract"
@@ -1387,4 +1389,46 @@ func haidanSeasonEpisodeInject(form map[string]string, cfg *model.PublishFormCon
 // publish 包内私有——executor 局部变量 adapter 遮蔽 adapter 包名）。
 type hdareaPreChecker interface {
 	CheckBeforeUpload(ctx context.Context, config *model.SiteConfig, torrentData []byte) (*adapter.PreCheckResult, error)
+}
+
+// subtitleFileExts §59.758: 字幕文件扩展名全集（文本+图形——馒头站规
+// 「內嵌字幕檔案」覆盖全部已知字幕形态）。
+// 收录原则：确定是字幕格式的才收（误拦阻断发布代价 > 漏拦站方提示重做
+// 代价——歧义后缀如 .cap〔packet capture 冲突〕不收）。
+// 文本：srt/ass/ssa/vtt/smi/sbv/ttml/dfxp/lrc/rt/pjs/jss/aqt/mpl/mpl2/stl
+// 图形：sub/idx/sup/xsub/psb/usf
+var subtitleFileExts = map[string]bool{
+	".srt": true, ".ass": true, ".ssa": true, ".vtt": true,
+	".smi": true, ".sami": true, ".sbv": true, ".ttml": true,
+	".dfxp": true, ".lrc": true, ".rt": true, ".pjs": true,
+	".jss": true, ".aqt": true, ".mpl": true, ".mpl2": true, ".stl": true,
+	".sub": true, ".idx": true, ".sup": true, ".xsub": true,
+	".psb": true, ".usf": true,
+}
+
+// mteamEmbeddedSubtitleGuard §59.758: 馒头站规门——种子文件树含字幕
+// 文件即拦（站规：字幕應改用站方字幕庫上傳，不應包含在種子內）。
+// 维度=种子内容×目标站（区别于 preflightNoTransfer 站间关系门）。
+// 解析失败降级放行：文件树不可得时零证据不拦（空态三问——无证据≠
+// 违规证据）。DryRun 同拦（预览可见拦截）。
+func (e *PublishExecutor) mteamEmbeddedSubtitleGuard(targetSite string, torrentData []byte) (bool, string) {
+	if targetSite != "馒头" || len(torrentData) == 0 {
+		return false, ""
+	}
+	tm, err := fingerprint.ComputeFromTorrent(torrentData)
+	if err != nil || tm == nil {
+		return false, ""
+	}
+	var found []string
+	for path := range tm.FileTree {
+		lower := strings.ToLower(path)
+		if dot := strings.LastIndex(lower, "."); dot >= 0 && subtitleFileExts[lower[dot:]] {
+			found = append(found, path)
+		}
+	}
+	if len(found) == 0 {
+		return false, ""
+	}
+	sort.Strings(found)
+	return true, fmt.Sprintf("馒头站规：种子包含字幕文件 %v（內嵌字幕檔案應改用站方字幕庫上傳）", found)
 }
