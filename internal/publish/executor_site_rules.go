@@ -1391,12 +1391,12 @@ type hdareaPreChecker interface {
 	CheckBeforeUpload(ctx context.Context, config *model.SiteConfig, torrentData []byte) (*adapter.PreCheckResult, error)
 }
 
-// subtitleFileExts §59.758: 字幕文件扩展名全集（文本+图形——馒头站规
-// 「內嵌字幕檔案」覆盖全部已知字幕形态）。
-// 收录原则：确定是字幕格式的才收（误拦阻断发布代价 > 漏拦站方提示重做
-// 代价——歧义后缀如 .cap〔packet capture 冲突〕不收）。
-// 文本：srt/ass/ssa/vtt/smi/sbv/ttml/dfxp/lrc/rt/pjs/jss/aqt/mpl/mpl2/stl
-// 图形：sub/idx/sup/xsub/psb/usf
+// subtitleFileExts §59.758: 字幕文件扩展名常用集 23 种〔文本 17 + 图形 6〕
+// （V-1975-01 计数统一——代码注释曾漏 .sami、文档曾写 22）。
+// 收录原则「确定是字幕才收」：歧义后缀不收〔.cap=网络抓包〕；.psb/.stl/
+// .rt/.mpl 与非字幕用途低概率交叉——误拦代价>漏拦代价故仍收。
+// 文本 17：srt/ass/ssa/vtt/smi/sami/sbv/ttml/dfxp/lrc/rt/pjs/jss/aqt/mpl/mpl2/stl
+// 图形 6：sub/idx/sup/xsub/psb/usf。缺 .mks/.scc/.itt 等罕见格式——同口径。
 var subtitleFileExts = map[string]bool{
 	".srt": true, ".ass": true, ".ssa": true, ".vtt": true,
 	".smi": true, ".sami": true, ".sbv": true, ".ttml": true,
