@@ -109,6 +109,8 @@ func NewRouter(ctx context.Context, authManager *auth.AuthManager, db *gorm.DB, 
 	}
 	dashHandler := NewDashboardHandler(db, logger, appVersion, dashChecker, settingsRepo)
 	sysHandler := NewSystemHandler(appVersion, db, clientMgr, logger)
+	// §59.759 刀E: 通知服务注入（auto_update handler 的 stale/回滚/黑名单通知）。
+	sysHandler.SetNotifyService(notifyService)
 
 	// §59.710: 种子导出——TrackerResolver〔独立实例·BuildIndex 启动时〕
 	// + TorrentExporter〔siteProvider 后注入——SetSiteProvider 注入链〕
@@ -196,6 +198,10 @@ func (rt *Router) Stop() {}
 
 // Lifecycle §59.666 审计71 V-01: 生命周期 handler 暴露（main 背压控制器接线）。
 func (rt *Router) Lifecycle() *LifecycleHandler { return rt.lifecycleHandler }
+
+// SystemHandler §59.759 刀E: 暴露给 main——auto_update scheduler 任务注册
+// 消费（AutoUpdateTask 方法；Lifecycle 暴露同模式）。
+func (rt *Router) SystemHandler() *SystemHandler { return rt.systemHandler }
 
 func (rt *Router) SetCloudFPBreakerFn(fn func() bool) {
 	if rt.cloudFPHandler != nil {

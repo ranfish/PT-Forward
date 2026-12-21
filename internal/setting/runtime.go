@@ -28,6 +28,9 @@ const (
 	KeyScreenshotCount       = "screenshot_count"
 	KeyScreenshotMinInterval = "screenshot_min_interval"
 	KeyScreenshotJPEGQuality = "screenshot_jpeg_quality"
+	// KeyAutoUpdateEnabled §59.759 刀E: 自动更新总开关（默认 false——用户
+	// 显式开启才启用；scheduler auto_update 任务 handler 消费）。
+	KeyAutoUpdateEnabled = "auto_update_enabled"
 	// KeyScreenshotFormat §59.462: 截图格式（jpeg|png——默认 jpeg 存量
 	// 零变化；海豹站规要 PNG 截图，用户按需切换）
 	KeyScreenshotFormat    = "screenshot_format"

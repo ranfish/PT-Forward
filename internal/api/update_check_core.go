@@ -271,6 +271,10 @@ func compareToolVersions(required map[string]string) (stale []string, known bool
 	return compareToolVersionsWith(required, detectToolVersion)
 }
 
+// detectToolVersion §59.759 刀E 测试注入点：包级函数变量——单测替换为
+// 环境无关 fake（真实 exec 在 29 开发机 PATH 无三工具——结果环境依赖）。
+var detectToolVersion = detectToolVersionExec
+
 // compareToolVersionsWith §59.759 刀C: 检测函数可注入——单测锚定语义
 // 不依赖宿主环境工具（29 开发机 PATH 无三工具——真实 exec 结果环境
 // 依赖，测试用 fake detect 稳定锚定 stale/known/fail-open 三态）。
@@ -310,7 +314,7 @@ var mediainfoVersionRe = regexp.MustCompile(`MediaInfoLib - v([0-9.]+)`)
 // 均为 PATH 查找（screenshot 引擎 mpv 缺省 "mpv"/mediainfo 缺省 "mediainfo"/
 // artifact_generator 裸 "ffmpeg"），settings 自定义路径属用户显式配置
 // 场景（mpv），此处取 PATH 缺省口径〔检测与主流消费面一致〕。
-func detectToolVersion(tool string) (string, bool) {
+func detectToolVersionExec(tool string) (string, bool) {
 	var cmd *exec.Cmd
 	switch tool {
 	case "ffmpeg":

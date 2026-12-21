@@ -1,0 +1,153 @@
+package api
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/ranfish/pt-forward/internal/setting"
+	"gorm.io/gorm"
+)
+
+// fakeReleaseSrv §59.759 刀E: 假 GitHub release 服务（现有测试同模式——
+// githubAPI 变量劫持）。
+func fakeReleaseSrv(t *testing.T, tagName, manifestBody string) *httptest.Server {
+	t.Helper()
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/releases/latest" {
+			assets := `"assets":[{"name":"pt-forward-linux-amd64","browser_download_url":"http://example.com/b"}]`
+			if manifestBody != "" {
+				assets = `"assets":[{"name":"pt-forward-linux-amd64","browser_download_url":"http://example.com/b"},` +
+					`{"name":"tools-manifest.json","browser_download_url":"http://` + r.Host + `/manifest.json"}]`
+			}
+			_, _ = w.Write([]byte(`{"tag_name":"` + tagName + `","prerelease":false,` + assets + `}`))
+			return
+		}
+		// manifest asset
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(manifestBody))
+	}))
+}
+
+func withFakeGitHub(t *testing.T, tagName, manifestBody string) *httptest.Server {
+	t.Helper()
+	srv := fakeReleaseSrv(t, tagName, manifestBody)
+	orig := githubAPI
+	githubAPI = srv.URL
+	t.Cleanup(func() { githubAPI = orig; srv.Close() })
+	return srv
+}
+
+// enabled 门锚：键未设（默认关）→ 空转 nil 且不打 GitHub。
+func TestAutoUpdateTask_Disabled(t *testing.T) {
+	h, db := newUpdateTestHandler(t)
+	// 不写 auto_update_enabled 键（缺省=关）
+	_ = db
+
+	called := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	orig := githubAPI
+	githubAPI = srv.URL
+	defer func() { githubAPI = orig }()
+
+	if err := h.AutoUpdateTask(context.Background()); err != nil {
+		t.Errorf("未启用应 nil, got %v", err)
+	}
+	if called {
+		t.Error("未启用不应打 GitHub API")
+	}
+}
+
+// enabled=true + 已是最新（tag==当前版本）→ nil〔isNewer=false 短路〕。
+func TestAutoUpdateTask_NoUpdate(t *testing.T) {
+	h, db := newUpdateTestHandler(t)
+	setKV(t, db, setting.KeyAutoUpdateEnabled, "true")
+	withFakeGitHub(t, h.version, "")
+	resetInjections(t)
+
+	if err := h.AutoUpdateTask(context.Background()); err != nil {
+		t.Errorf("无更新应 nil, got %v", err)
+	}
+}
+
+// stale 暂缓锚：新版+manifest 要求高于本地工具（注入 fake 检测）→
+// 暂缓 nil（不执行 OTA——DownloadURL 无真实下载）+ 状态节流更新。
+func TestAutoUpdateTask_StaleDeferred(t *testing.T) {
+	h, db := newUpdateTestHandler(t)
+	setKV(t, db, setting.KeyAutoUpdateEnabled, "true")
+	withFakeGitHub(t, "v0.0.9999", `{"schema_version":1,"tools":{"mediainfo":"99.99"}}`)
+
+	// 注入 fake 工具检测：本地 mediainfo 26.12 < 要求 99.99 → stale
+	origDetect := detectToolVersion
+	detectToolVersion = func(tool string) (string, bool) { return "26.12", true }
+	t.Cleanup(func() { detectToolVersion = origDetect })
+	resetInjections(t)
+
+	if err := h.AutoUpdateTask(context.Background()); err != nil {
+		t.Errorf("stale 暂缓应 nil, got %v", err)
+	}
+	// notifyService 未接线（Router 构造才接）：stale 分支静默暂缓——
+	// 核心断言=返回 nil（不执行 OTA：不会碰 DownloadURL 下载）。
+	// 若接线了 SetNotifyService，则节流状态应更新为 stale。
+	if h.autoNotify != nil && h.autoNotify.lastState != autoNotifyStale {
+		t.Errorf("stale 节流状态应更新, got %q", h.autoNotify.lastState)
+	}
+}
+
+// 黑名单跳过锚：latest ∈ 黑名单 → nil（不执行 OTA）。
+func TestAutoUpdateTask_BlacklistSkip(t *testing.T) {
+	h, db := newUpdateTestHandler(t)
+	setKV(t, db, setting.KeyAutoUpdateEnabled, "true")
+	withFakeGitHub(t, "v0.0.9999", "")
+
+	origBL := loadOTABlacklist
+	loadOTABlacklist = func() []string { return []string{"v0.0.9999"} }
+	t.Cleanup(func() { loadOTABlacklist = origBL })
+	resetInjections(t)
+
+	if err := h.AutoUpdateTask(context.Background()); err != nil {
+		t.Errorf("黑名单跳过应 nil, got %v", err)
+	}
+}
+
+// 网络错误降级锚：GitHub 挂 → check Err → Info 降级 nil（非失败态）。
+func TestAutoUpdateTask_NetworkDowngrade(t *testing.T) {
+	h, db := newUpdateTestHandler(t)
+	setKV(t, db, setting.KeyAutoUpdateEnabled, "true")
+
+	// 指向不可达地址
+	orig := githubAPI
+	githubAPI = "http://127.0.0.1:1/never"
+	defer func() { githubAPI = orig }()
+	resetInjections(t)
+
+	if err := h.AutoUpdateTask(context.Background()); err != nil {
+		t.Errorf("网络降级应 nil, got %v", err)
+	}
+}
+
+// resetInjections 恢复默认注入（跨测试污染防护——前序测试可能替换过）。
+func resetInjections(t *testing.T) {
+	t.Helper()
+	origDetect := detectToolVersion
+	origBL := loadOTABlacklist
+	detectToolVersion = detectToolVersionExec
+	loadOTABlacklist = loadOTABlacklistExec
+	t.Cleanup(func() {
+		detectToolVersion = origDetect
+		loadOTABlacklist = origBL
+	})
+}
+
+func setKV(t *testing.T, db *gorm.DB, key, val string) {
+	t.Helper()
+	if err := db.Exec("INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)", key, val).Error; err != nil {
+		t.Fatalf("set %s: %v", key, err)
+	}
+}

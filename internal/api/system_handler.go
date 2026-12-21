@@ -18,6 +18,7 @@ import (
 
 	"github.com/ranfish/pt-forward/internal/client"
 	"github.com/ranfish/pt-forward/internal/model"
+	"github.com/ranfish/pt-forward/internal/notification"
 	"github.com/ranfish/pt-forward/internal/setting"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
@@ -34,6 +35,12 @@ type SystemHandler struct {
 	// main 接线（批量获取/发布活跃态），防 os.Exit 腰斩在跑批次（pt29 部署
 	// 重启杀批量获取同型事故的 OTA 版）。
 	busyChecker func() string
+
+	// notifyService §59.759 刀E: 通知服务（auto_update handler 消费——
+	// Router 构造接线 SetNotifyService，SetBusyChecker §59.281 同模式）。
+	notifyService *notification.Service
+	// autoNotify §59.759 刀E: 自动更新通知节流状态（nil=未接线不通知）。
+	autoNotify *autoUpdateNotifyState
 
 	// checkUpdateCache §59.354: 检查更新结果内存缓存（10 分钟——多环境
 	// 频繁轮询不再每次打 GitHub API；仅缓存终态成功响应，错误即时重试）

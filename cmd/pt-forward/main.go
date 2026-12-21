@@ -878,7 +878,7 @@ func main() {
 
 	syncManager := scheduler.NewSyncManager(setting.NewRuntimeConfig(settingsRepo, log), log)
 	statsSyncSvc := site.NewStatsSyncService(ctx, db, adapterFactory, log)
-	registerSchedulerTasks(taskRegistry, syncManager, siteProvider, clientManager, rssEngine, seedingEngine, publishPipeline, lifecycleManager, seedingConfirmation, freeWaitMonitor, statsSyncSvc, notifyService, settingsRepo, db, log)
+	registerSchedulerTasks(taskRegistry, syncManager, router.SystemHandler(), siteProvider, clientManager, rssEngine, seedingEngine, publishPipeline, lifecycleManager, seedingConfirmation, freeWaitMonitor, statsSyncSvc, notifyService, settingsRepo, db, log)
 	reseedEngine.RegisterAllTaskSchedules(ctx)
 	reseedEngine.StartInjectionConsumer(ctx)
 	api.ApplySchedulerOverrides(ctx, db, taskRegistry, log)
@@ -1498,6 +1498,7 @@ func isAPIOrWS(path string) bool {
 func registerSchedulerTasks(
 	registry *scheduler.Registry,
 	syncMgr *scheduler.SyncManager,
+	sysHandler *api.SystemHandler,
 	siteProvider *site.Provider,
 	clientMgr *client.Manager,
 	rssEngine *rss.Engine,
@@ -1550,6 +1551,14 @@ func registerSchedulerTasks(
 			log.Info("seeding cleanup removed stale records", zap.Int64("count", cleaned))
 		}
 		return nil
+	})
+
+	// §59.759 刀E: 自动更新任务〔scheduler 全套白拿：调度/Reschedule 热重载
+	// /Trigger 手动触发/任务列表 UI/停机链〕。默认 cron 每 6h；用户可在
+	// 任务列表改排期〔normalizeSchedule 5 位宽容〕；enabled=settings 键
+	// auto_update_enabled〔默认 false——handler 开头门，Trigger 同尊重 S4〕。
+	register("auto_update", "update", "0 */6 * * *", func(ctx context.Context) error {
+		return sysHandler.AutoUpdateTask(ctx)
 	})
 
 	// §59.670 刀3：刷流域评估节奏 per-任务化——两入口分工：
