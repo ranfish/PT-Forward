@@ -30,14 +30,23 @@ func genreIsMusicResource(genreLower string) bool {
 
 // InferCategory 从多源信号推断类型分类
 // 优先级: 源站分类 > 标题季集 > PTGen genre > 默认电影
-func InferCategory(c TitleComponents, sourceCategory string, ptgenGenre string, ptgenEpisodes string) string {
+// §59.757 附二: isMusicAudio〔文件树纯音频〕——①让位链 specific 音频短路
+// （source 泛化 movie 的音频让位 music；source=audiobook 等细分类不受影响）
+// + ③ genre 层 OR（纯音频即使豆瓣拉错条目含影视词仍 music）。
+func InferCategory(c TitleComponents, sourceCategory string, ptgenGenre string, ptgenEpisodes string, isMusicAudio bool) string {
 	// ① 源站分类优先（最可信）——但泛化 movie 让位 PTGen 精确类型
 	// §59.319 附二十六: 光之子案——源站(CSWEB)将纪录片归 movie，PTGen
 	// genre=纪录片更具体；泛化分类不应覆盖精确分类
 	if cat := NormalizeSourceCategory(sourceCategory); cat != "" {
 		if cat == "category.movie" {
 			// 泛化 movie：PTGen 有更具体类型时让位
-			if specific := ptgenGenreToSpecificCategory(ptgenGenre); specific != "" && specific != "category.movie" {
+			// §59.757 附二: 纯音频短路 specific=music（OST 泛化 movie+
+			// 豆瓣拉错条目 genre 混合——文件树救场）
+			specific := ptgenGenreToSpecificCategory(ptgenGenre)
+			if isMusicAudio {
+				specific = "category.music"
+			}
+			if specific != "" && specific != "category.movie" {
 				return specific
 			}
 		}
@@ -47,6 +56,12 @@ func InferCategory(c TitleComponents, sourceCategory string, ptgenGenre string, 
 	// ② 标题季集 → 剧集
 	if c.SeasonEpisode != "" {
 		return "category.tv_series"
+	}
+
+	// §59.757 附二: 纯音频文件树短路——物理事实优先（genre 为空/拉错
+	// 条目均不影响；此层在 ② 季集之后——音频资源恒无季集概念，顺序安全）
+	if isMusicAudio {
+		return "category.music"
 	}
 
 	// ③ PTGen genre 辅助
@@ -62,6 +77,7 @@ func InferCategory(c TitleComponents, sourceCategory string, ptgenGenre string, 
 			return "category.tv_shows"
 		}
 		// §59.757: 影视类型词门——「惊悚/音乐」并存=题材标签不触发
+		// 〔isMusicAudio 已在外层短路——此处纯 genre 语义〕
 		if genreIsMusicResource(genreLower) {
 			return "category.music"
 		}

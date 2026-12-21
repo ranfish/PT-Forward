@@ -32,6 +32,8 @@ func SeedToDetailSource(seed extract.SeedData, fetchedAt time.Time, meta extract
 		ExtractorInfo: meta,
 		// §59.466 L4: Music 通道
 		Music: seed.Music,
+		// §59.757 附二: 文件树持久化（原丢失——补存）
+		FileTree: seed.FileTree,
 	}
 }
 
@@ -57,6 +59,8 @@ func DetailSourceToSeed(src DetailSourceJSON) extract.SeedData {
 		TMDbLink:     src.TMDbLink,
 		// §59.466 L4: Music 通道（还原）
 		Music: src.Music,
+		// §59.757 附二: 文件树（还原）
+		FileTree: src.FileTree,
 	}
 }
 

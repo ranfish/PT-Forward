@@ -81,6 +81,11 @@ type SeedData struct {
 	// 影视种恒 nil）。
 	Music *model.MusicMeta `json:"music,omitempty"`
 
+	// §59.757 附二: 文件树预留（提取链当前不产出——detail_source_json
+	// 序列化通道已备；未来 Engine 补文件列表提取后增量生效）。发布链
+	// 判定走 torrentData 现解析（RefreshDerivedColumns 主通道）。
+	FileTree []model.FileInfo `json:"file_tree,omitempty"`
+
 	// yaml 配置回显（保留 PTNexus 风格，便于调试与扩展）
 	SourceParams map[string]any `json:"source_params,omitempty"`
 }

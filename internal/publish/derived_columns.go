@@ -4,10 +4,12 @@ import (
 	"context"
 	"strings"
 
+	"github.com/ranfish/pt-forward/internal/fingerprint"
 	"github.com/ranfish/pt-forward/internal/metadata"
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/ranfish/pt-forward/internal/ptgen"
 	"github.com/ranfish/pt-forward/internal/titleparser"
+	"github.com/ranfish/pt-forward/internal/util"
 )
 
 // §59.653 刀2：标题重组「单点填表人」——生产侧全列刷新的共享单点。
@@ -107,7 +109,16 @@ func (e *PublishExecutor) RefreshDerivedColumns(ctx context.Context, meta *model
 		ptgGenre = strings.Join(src.Genre, " ")
 		ptgEpi = src.Episodes
 	}
-	category := titleparser.InferCategory(components, meta.SourceCategory, ptgGenre, ptgEpi)
+	// §59.757 附二: isMusicAudio 主通道——发布链 torrentData 现解析
+	// （fingerprint.ComputeFromTorrent 基建复用·文件树物理事实）。
+	// 无树〔空/解析失败〕→ false 降级 genre 门〔v0.0.1972 现状〕。
+	isMusicAudio := false
+	if len(torrentData) > 0 {
+		if tm, err := fingerprint.ComputeFromTorrent(torrentData); err == nil && tm != nil {
+			isMusicAudio = util.DetectContentType(tm.FileTree) == "music"
+		}
+	}
+	category := titleparser.InferCategory(components, meta.SourceCategory, ptgGenre, ptgEpi, isMusicAudio)
 
 	// ⑦ 全产出（计算型派生列全集——一次事件全列一致）
 	updates := DerivedColumnUpdates{
