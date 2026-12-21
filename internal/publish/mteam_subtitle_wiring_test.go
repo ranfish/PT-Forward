@@ -133,3 +133,20 @@ func TestMteamSubtitleGuardReasonLimit(t *testing.T) {
 		t.Errorf("reason 应限量前 3 条: %q", reason)
 	}
 }
+
+// v0.0.1976 复审核观察项锚：3 条长路径 reason 按 200 字节截断。
+func TestMteamSubtitleGuard_LongPathTruncated(t *testing.T) {
+	e := &PublishExecutor{}
+	longName := strings.Repeat("很长的目录名", 30) + "movie.zh.srt"
+	data := guardTorrent(
+		guardFile(10737418240, "movie.mkv"),
+		guardFile(536870912, "Sub", longName),
+	)
+	blocked, reason := e.mteamEmbeddedSubtitleGuard("馒头", data)
+	if !blocked {
+		t.Fatal("长路径字幕应被拦")
+	}
+	if len(reason) > 200 {
+		t.Errorf("reason 应按 200 截断, got %d bytes", len(reason))
+	}
+}

@@ -1435,5 +1435,11 @@ func (e *PublishExecutor) mteamEmbeddedSubtitleGuard(targetSite string, torrentD
 	if len(shown) > 3 {
 		shown = append([]string{}, shown[:3]...)
 	}
-	return true, fmt.Sprintf("馒头站规：种子包含 %d 个字幕文件 %v（內嵌字幕檔案應改用站方字幕庫上傳）", len(found), shown)
+	msg := fmt.Sprintf("馒头站规：种子包含 %d 个字幕文件 %v（內嵌字幕檔案應改用站方字幕庫上傳）", len(found), shown)
+	// v0.0.1976 复审核观察项：3 条长路径实测 851 字节——SQLite 不强制
+	// varchar(200) 但换库/前端限宽仍截断——按字节截断 200 防依赖 DB 行为
+	if len(msg) > 200 {
+		msg = msg[:197] + "..."
+	}
+	return true, msg
 }
