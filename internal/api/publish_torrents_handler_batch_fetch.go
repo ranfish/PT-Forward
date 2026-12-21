@@ -494,6 +494,14 @@ func (h *PublishTorrentsHandler) BusyTaskDesc() string {
 		return "站点批量发布 " + strings.Join(sites, ",")
 	}
 	h.siteBatch.mu.Unlock()
+
+	// §59.759 刀A: 单颗发布活跃态纳入 OTA 门控〔Execute 全程=上传/加种
+	// 不可中断窗口——手动/自动发布均经此计数；批量三态之外的第四态〕。
+	if h.executor != nil {
+		if n := h.executor.ActiveCount(); n > 0 {
+			return fmt.Sprintf("单颗发布 %d", n)
+		}
+	}
 	return ""
 }
 

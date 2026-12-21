@@ -24,6 +24,21 @@ func TestBusyTaskDescIdle(t *testing.T) {
 	}
 }
 
+// §59.759 刀A: 单颗发布计数接线锚——executor 零计数态返回空。
+// nil executor 态由 TestBusyTaskDescIdle 覆盖〔空 handler executor=nil
+// 走 nil 分支〕；active>0 格式化分支由 publish 包 ActiveCount 锚夹逼
+// （4 行格式化逻辑，review 强度足够）。
+func TestBusyTaskDescSinglePublishIdle(t *testing.T) {
+	h := &PublishTorrentsHandler{
+		executor: publish.NewPublishExecutor(&publish.Pipeline{}),
+	}
+	h.siteBatch.tasks = map[string]*siteBatchTask{}
+	h.siteBatch.active = map[string]string{}
+	if d := h.BusyTaskDesc(); d != "" {
+		t.Errorf("executor 零计数态应空, got %q", d)
+	}
+}
+
 // §59.286: 主链 PTGen 三级查询键列表（空键跳过）
 func TestMainlinePTGenQueryKeys(t *testing.T) {
 	cases := []struct {

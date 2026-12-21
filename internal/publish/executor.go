@@ -17,6 +17,7 @@ import (
 	"github.com/ranfish/pt-forward/internal/compliance"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/ranfish/pt-forward/internal/metadata"
@@ -110,6 +111,10 @@ type PublishExecutor struct {
 	pipe     *Pipeline
 	resolver *ResourceResolver
 	inferer  *MediaTagInferer
+
+	// executing §59.759 刀A: 单颗发布在跑计数——OTA busy 门控消费
+	// 〔atomic：Execute 跨多 goroutine 并发；defer 递减保 panic 安全〕。
+	executing atomic.Int64
 }
 
 // NewPublishExecutor 创建执行器（pipe 提供复用组件：siteProvider/clientProvider/pusher/dedup/render）。
@@ -123,6 +128,9 @@ func NewPublishExecutor(pipe *Pipeline) *PublishExecutor {
 	}
 	return ex
 }
+
+// ActiveCount §59.759 刀A: 当前 Execute 在跑数——BusyTaskDesc 汇报单颗发布活跃态。
+func (e *PublishExecutor) ActiveCount() int64 { return e.executing.Load() }
 
 // Execute 单站发布主流程。
 // PreflightBlocked §59.630 刀2：preflightNoTransfer 的公共出口（五重门纯
@@ -216,6 +224,11 @@ func (e *PublishExecutor) exportClusterFallback(ctx context.Context, client mode
 }
 
 func (e *PublishExecutor) Execute(ctx context.Context, in ExecuteInput) *ExecuteResult {
+	// §59.759 刀A: 单颗发布 active 计数〔defer 递减——panic 安全〕。
+	// Execute 全程=上传/加种不可中断窗口，OTA 停机门控依赖此计数防腰斩。
+	e.executing.Add(1)
+	defer e.executing.Add(-1)
+
 	fail := func(status, msg string) *ExecuteResult {
 		return &ExecuteResult{Status: status, Message: msg}
 	}
