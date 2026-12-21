@@ -74,8 +74,8 @@ func TestPtgenGenreToSpecificCategory_MusicFilmGate(t *testing.T) {
 		genre string
 		want  string
 	}{
-		{"剧情 / 惊悚 / 音乐", ""},          // 题材标签 → 不产出（无更具体类型）
-		{"音乐", "category.music"},           // 纯音乐 → music
+		{"剧情 / 惊悚 / 音乐", ""},              // 题材标签 → 不产出（无更具体类型）
+		{"音乐", "category.music"},          // 纯音乐 → music
 		{"动画 / 音乐", "category.animation"}, // 动画优先（音乐被门拦不影响其它判定）
 	}
 	for _, tt := range tests {

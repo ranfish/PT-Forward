@@ -12,10 +12,10 @@ import (
 var filmGenreMarkers = []string{
 	"剧情", "动作", "爱情", "喜剧", "科幻", "恐怖", "惊悚", "犯罪", "悬疑", "战争",
 	"历史", "西部", "奇幻", "冒险", "传记", "家庭", "灾难", "古装", "武侠", "短片", "情色",
-	"同性", "运动", "黑色",
+	"同性", "运动", "黑色", "体育",
 	"drama", "action", "romance", "comedy", "sci-fi", "science", "horror",
 	"thriller", "crime", "mystery", "war", "history", "western", "fantasy",
-	"adventure", "biography", "family", "disaster", "short", "adult", "sport",
+	"adventure", "biography", "family", "disaster", "short", "adult", "sport", "sports",
 }
 
 // genreIsMusicResource §59.757: genre 的「音乐」是否指资源类型——
@@ -30,10 +30,11 @@ func genreIsMusicResource(genreLower string) bool {
 
 // InferCategory 从多源信号推断类型分类
 // 层级: ① 源站分类 > 音频物理事实〔isMusicAudio〕> ② 标题季集 > ③ PTGen genre > 默认电影
-// §59.757 附二: isMusicAudio〔文件树纯音频〕——①让位链 specific 音频短路
-// （source 泛化 movie 的音频让位 music；source=audiobook 等细分类不受影响）
-// + ② 前独立短路（回归审核修正：原 ② 后短路依赖「音频恒无季集」未实证
-// 断言——物理事实优先于标题解析更纯；音频合集带 SXX 标记 edge 也正确）。
+// §59.757 附二: isMusicAudio〔文件树纯音频〕——层级语义〔复审核 V-1973-01
+// 口径修正〕：① 非空 source 时分类语义优先（tv_series/animation 等不被音频
+// 覆盖——「source 最可信」与光之子案同哲学）；仅 ① 内泛化 movie 让位链
+// specific 音频短路（OST 救场）+ source 空/泛化时独立短路恒 music。
+// 故「纯音频恒 music」成立域=source 空或泛化 movie，非全域。
 func InferCategory(c TitleComponents, sourceCategory string, ptgenGenre string, ptgenEpisodes string, isMusicAudio bool) string {
 	// ① 源站分类优先（最可信）——但泛化 movie 让位 PTGen 精确类型
 	// §59.319 附二十六: 光之子案——源站(CSWEB)将纪录片归 movie，PTGen

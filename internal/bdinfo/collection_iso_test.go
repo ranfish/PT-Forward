@@ -11,8 +11,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/ranfish/pt-forward/internal/bdinfo/fs/udf"
 	"github.com/ranfish/pt-forward/internal/bdinfo"
+	"github.com/ranfish/pt-forward/internal/bdinfo/fs/udf"
 	"github.com/ranfish/pt-forward/internal/bdinfo/video"
 )
 
