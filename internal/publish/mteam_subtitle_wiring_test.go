@@ -130,8 +130,10 @@ func TestMteamSubtitleGuardReasonLimit(t *testing.T) {
 	if !strings.Contains(reason, "5 个字幕文件") {
 		t.Errorf("reason 应含总数 5: %q", reason)
 	}
-	if !strings.Contains(reason, "[") || strings.Count(reason, ".srt") > 3+1 {
-		t.Errorf("reason 应限量前 3 条: %q", reason)
+	// V-1978 观察项: 文案改 Join 空格拼接〔原 %v 双括号观感〕——
+	// 限量=路径条目数 ≤3（5 文件但只展示前 3）
+	if got := strings.Count(reason, ".srt"); got > 3 {
+		t.Errorf("reason 应限量前 3 条, got %d: %q", got, reason)
 	}
 }
 

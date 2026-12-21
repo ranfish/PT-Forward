@@ -1392,12 +1392,12 @@ type hdareaPreChecker interface {
 	CheckBeforeUpload(ctx context.Context, config *model.SiteConfig, torrentData []byte) (*adapter.PreCheckResult, error)
 }
 
-// subtitleFileExts §59.758: 字幕文件扩展名常用集 23 种〔文本 17 + 图形 6〕
+// subtitleFileExts §59.758: 字幕文件扩展名常用集 29 种〔文本 21 + 图形 8〕
 // （V-1975-01 计数统一——代码注释曾漏 .sami、文档曾写 22）。
 // 收录原则「确定是字幕才收」：歧义后缀不收〔.cap=网络抓包〕；.psb/.stl/
 // .rt/.mpl 与非字幕用途低概率交叉——误拦代价>漏拦代价故仍收。
-// 文本 17：srt/ass/ssa/vtt/smi/sami/sbv/ttml/dfxp/lrc/rt/pjs/jss/aqt/mpl/mpl2/stl
-// 图形 6：sub/idx/sup/xsub/psb/usf。缺 .mks/.scc/.itt 等罕见格式——同口径。
+// 文本 21：srt/ass/ssa/vtt/smi/sami/sbv/ttml/dfxp/lrc/rt/pjs/jss/aqt/mpl/mpl2/stl/mks/scc/itt/sst/sbt
+// 图形 8：sub/idx/sup/xsub/psb/usf/pgs。〔V-1978 观察项补全——mks/scc/itt/sst/sbt 归文本容器/CC 形态〕
 var subtitleFileExts = map[string]bool{
 	".srt": true, ".ass": true, ".ssa": true, ".vtt": true,
 	".smi": true, ".sami": true, ".sbv": true, ".ttml": true,
@@ -1405,6 +1405,10 @@ var subtitleFileExts = map[string]bool{
 	".jss": true, ".aqt": true, ".mpl": true, ".mpl2": true, ".stl": true,
 	".sub": true, ".idx": true, ".sup": true, ".xsub": true,
 	".psb": true, ".usf": true,
+	// V-1978 观察项: 确定字幕格式补全〔.mks=Matroska 字幕轨容器/
+	// .scc=Scenarist CC/.itt=iTunes TT/.sst/.sbt=SSA 旧格式/.pgs=PGS 裸流〕
+	".mks": true, ".scc": true, ".itt": true,
+	".sst": true, ".sbt": true, ".pgs": true,
 }
 
 // mteamEmbeddedSubtitleGuard §59.758: 馒头站规门——种子文件树含字幕
@@ -1436,7 +1440,7 @@ func (e *PublishExecutor) mteamEmbeddedSubtitleGuard(targetSite string, torrentD
 	if len(shown) > 3 {
 		shown = append([]string{}, shown[:3]...)
 	}
-	msg := fmt.Sprintf("馒头站规：种子包含 %d 个字幕文件 %v（內嵌字幕檔案應改用站方字幕庫上傳）", len(found), shown)
+	msg := fmt.Sprintf("馒头站规：种子包含 %d 个字幕文件 %s（內嵌字幕檔案應改用站方字幕庫上傳）", len(found), strings.Join(shown, " "))
 	// v0.0.1976 复审核观察项：3 条长路径实测 851 字节——SQLite 不强制
 	// varchar(200) 但换库/前端限宽仍截断。V-1976-01: 按 rune 边界回退——
 	// 原字节截断切裂多字节字符〔1560 组探针 680 组非法 UTF-8〕

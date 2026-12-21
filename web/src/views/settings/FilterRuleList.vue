@@ -119,8 +119,18 @@
               </a-select>
             </a-col>
             <a-col :span="6">
-              <a-select v-model:value="cond.compareType" :placeholder="t('subscription.compareMethod')" style="width:100%">
-                <a-select-option v-for="opt in compareOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</a-select-option>
+              <a-select
+                v-model:value="cond.compareType"
+                :placeholder="t('subscription.compareMethod')"
+                style="width:100%"
+              >
+                <!-- V-1978 观察项: free 键比较方式限 equals（布尔语义——
+                     not_equals/bigger 等对 free 无意义且引擎 free=false
+                     归一仅识别 equals 形态） -->
+                <a-select-option v-if="cond.key === 'free'" value="equals">{{ t('subscription.equals') }}</a-select-option>
+                <template v-else>
+                  <a-select-option v-for="opt in compareOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</a-select-option>
+                </template>
               </a-select>
             </a-col>
             <a-col :span="10">

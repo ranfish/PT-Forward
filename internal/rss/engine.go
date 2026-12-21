@@ -585,7 +585,9 @@ func (e *Engine) DryRun(ctx context.Context, sub *model.RSSSubscription) (*DryRu
 					// 正常评估（filter free 字段 + EvalCtx.Free 已在位；
 					// migration208 保留的 legacy 条件自此真正生效）
 					if shouldSkipFreeCondition(cond) {
-						e.logger.Warn("free condition skipped: free semantics unified in scrapeFree gate",
+						// V-1978 观察项: Warn→Debug（每颗种每条 free=true 各打一条——
+						// 免费种多时刷屏）
+						e.logger.Debug("free condition skipped: free semantics unified in scrapeFree gate",
 							zap.Uint("subscription_id", sub.ID))
 						continue
 					}
@@ -1238,7 +1240,9 @@ func (e *Engine) fetchOnce(ctx context.Context, sub *model.RSSSubscription) {
 					// §59.718: free 正向跳过〔DryRun 对齐真跑〕·V-1966-01:
 					// free=false 不跳过走正常评估（仅收费 legacy 条件生效）
 					if shouldSkipFreeCondition(cond) {
-						e.logger.Warn("free condition skipped: free semantics unified in scrapeFree gate",
+						// V-1978 观察项: Warn→Debug（每颗种每条 free=true 各打一条——
+						// 免费种多时刷屏）
+						e.logger.Debug("free condition skipped: free semantics unified in scrapeFree gate",
 							zap.Uint("subscription_id", sub.ID))
 						continue
 					}
@@ -1790,5 +1794,7 @@ func shouldSkipFreeCondition(cond model.RuleCondition) bool {
 // 由 ScrapeFree 承载〕。false/其余〔仅收费〕走正常评估。大小写不敏感。
 func isFreeTrueValue(value string) bool {
 	v := strings.ToLower(strings.TrimSpace(value))
-	return v == "true" || v == "是" || v == "yes"
+	// V-1978 观察项: 纳入 "1"（历史数据可能存的数字形态——防误判
+	// free=false 误拒免费种）
+	return v == "true" || v == "是" || v == "yes" || v == "1"
 }
