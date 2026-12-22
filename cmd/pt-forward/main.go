@@ -1554,10 +1554,11 @@ func registerSchedulerTasks(
 	})
 
 	// §59.759 刀E: 自动更新任务〔scheduler 全套白拿：调度/Reschedule 热重载
-	// /Trigger 手动触发/任务列表 UI/停机链〕。默认 cron 每 6h；用户可在
-	// 任务列表改排期〔normalizeSchedule 5 位宽容〕；enabled=settings 键
+	// /Trigger 手动触发/任务列表 UI/停机链〕。默认 cron 每 5min〔用户定案
+	// 2026-12-22——强制更新语义下快速发现新版；GitHub fresh=1 12 次/h 远低
+	// 60/h 匿名限额〕；用户可在任务列表改排期；enabled=settings 键
 	// auto_update_enabled〔默认 false——handler 开头门，Trigger 同尊重 S4〕。
-	register("auto_update", "update", "0 */6 * * *", func(ctx context.Context) error {
+	register("auto_update", "update", "*/5 * * * *", func(ctx context.Context) error {
 		return sysHandler.AutoUpdateTask(ctx)
 	})
 
