@@ -102,12 +102,25 @@ const taskNameMap: Record<string, string> = {
   reseed_tasks: '辅种任务处理',
   seeding_cleanup: '刷流清理',
   seeding_auto_delete: '刷流自动删除',
+  seeding_rule_tasks: '刷流规则任务',
   seeding_traffic_stats: '刷流流量统计',
   rss_disk_budget_expire: 'RSS 磁盘预算过期',
+  rss_detect_cache_expire: 'RSS 识别缓存过期',
   rss_cleanup_old_seen: 'RSS 清理旧记录',
   notification_cleanup_history: '通知历史清理',
   site_stats_sync: '站点统计同步',
   seeding_free_wait_check: '刷流免费等待检查',
+  // §59.759 用户报告补全：12 项任务缺失中文映射（注册于 main.go
+  // registerSchedulerTasks 但未同步本 map——接入遗漏批量根治）
+  auto_update: '自动更新',
+  search_cache_cleanup: '搜索缓存清理',
+  traffic_data_cleanup: '流量数据清理',
+  db_vacuum: '数据库清理优化',
+  wal_checkpoint: '数据库 WAL 检查点',
+  coverage_cache_cleanup: '覆盖率缓存清理',
+  rule_executions_cleanup: '规则执行记录清理',
+  ptgen_cache_cleanup: 'PTGen 缓存清理',
+  traffic_hourly_aggregate: '流量小时聚合',
 }
 
 function taskLabel(name: string): string {
@@ -120,6 +133,10 @@ const taskTypeMap: Record<string, string> = {
   reseed: '辅种',
   seeding: '刷流',
   rss: 'RSS',
+  // §59.759 用户报告补全：update/stats 类型缺映射（auto_update/流量聚合
+  // 的任务类型列显示裸英文）
+  update: '更新',
+  stats: '统计',
 }
 
 function typeLabel(tp: string): string {

@@ -13,8 +13,12 @@
              （默认每 6h 检查；执行中任务自动等待；工具层升级版本自动暂缓
              并提示重拉镜像；更新后启动失败自动回滚） -->
         <a-form-item :label="t('settings.autoUpdateEnabled')">
+          <!-- §59.759 用户报告修复：:checked 单向受控 → 点击后 prop 未更新
+               → antd 受控组件视觉回弹（「保存成功但按钮不变」根因——后端
+               实际已写入，纯前端显示问题）。v-model 双向绑定与
+               websocketEnabled 等三先例同模式 -->
           <a-switch
-            :checked="form.autoUpdateEnabled"
+            v-model:checked="form.autoUpdateEnabled"
             @change="(v: boolean) => saveBoolSetting('auto_update_enabled', v)"
           />
           <span style="margin-left: 8px; color: #999; font-size: 12px">{{ t('settings.autoUpdateEnabledHint') }}</span>
