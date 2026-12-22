@@ -1542,7 +1542,7 @@ func registerSchedulerTasks(
 		return seedingConfirm.CheckOnce(ctx, clientMgr)
 	})
 
-	register("seeding_cleanup", "seeding", "*/6 * * *", func(ctx context.Context) error {
+	register("seeding_cleanup", "seeding", "0 */6 * * *", func(ctx context.Context) error {
 		cleaned, err := seedingEngine.CleanupStale(ctx)
 		if err != nil {
 			return err
@@ -1557,7 +1557,7 @@ func registerSchedulerTasks(
 	// /Trigger 手动触发/任务列表 UI/停机链〕。默认 cron 每 6h；用户可在
 	// 任务列表改排期〔normalizeSchedule 5 位宽容〕；enabled=settings 键
 	// auto_update_enabled〔默认 false——handler 开头门，Trigger 同尊重 S4〕。
-	register("auto_update", "update", "*/6 * * *", func(ctx context.Context) error {
+	register("auto_update", "update", "0 */6 * * *", func(ctx context.Context) error {
 		return sysHandler.AutoUpdateTask(ctx)
 	})
 
@@ -1606,7 +1606,7 @@ func registerSchedulerTasks(
 
 	// §59.733: detectCache 全局淘汰（失败条目孤儿回收——feed 消失种的
 	// 负缓存条目周期清扫·1h 周期对齐搜索缓存清理 §59.679 先例）
-	register("rss_detect_cache_expire", "rss", "* * * *", func(_ context.Context) error {
+	register("rss_detect_cache_expire", "rss", "0 * * * *", func(_ context.Context) error {
 		removed := rssEngine.ExpireDetectCache()
 		if removed > 0 {
 			log.Info("detect cache expired", zap.Int("removed", removed))
@@ -1616,7 +1616,7 @@ func registerSchedulerTasks(
 
 	// §59.679 审计81 V-05：过期搜索缓存自动清理（原仅读取 TTL 过滤·
 	// 过期行永不删——6h 周期删除已过期行〔expires_at < now〕）。
-	register("search_cache_cleanup", "maintenance", "*/6 * * *", func(ctx context.Context) error {
+	register("search_cache_cleanup", "maintenance", "0 */6 * * *", func(ctx context.Context) error {
 		deleted, err := fingerprint.NewRepository(db, log).CleanExpiredSearchCache(ctx)
 		if err != nil {
 			return err
@@ -1627,7 +1627,7 @@ func registerSchedulerTasks(
 		return nil
 	})
 
-	register("rss_cleanup_old_seen", "maintenance", "3 * * *", func(ctx context.Context) error {
+	register("rss_cleanup_old_seen", "maintenance", "0 3 * * *", func(ctx context.Context) error {
 		cleaned, err := rssEngine.CleanupOldData(ctx)
 		if err != nil {
 			return err
@@ -1638,7 +1638,7 @@ func registerSchedulerTasks(
 		return nil
 	})
 
-	register("traffic_data_cleanup", "maintenance", "3 * * *", func(ctx context.Context) error {
+	register("traffic_data_cleanup", "maintenance", "0 3 * * *", func(ctx context.Context) error {
 		// §59.229: 守卫 d>=7 曾把 §59.152 定案的默认 "1" 静默拒绝——实际永远
 		// 30 天保留，fnos 环境 1.018 亿行/23G 实证（fnos DB 治理案）。放宽 d>=1。
 		retentionDays := 30
@@ -1671,7 +1671,7 @@ func registerSchedulerTasks(
 
 	// §59.153: VACUUM 30 天一次（删除后 SQLite 空闲页不归还 OS——243 实测 3400 万行
 	// 删除后文件仍 8.9GB 需手动 VACUUM 收缩至 1.5GB；定时化后不再需要手动干预）
-	register("db_vacuum", "maintenance", "5 1 * *", func(ctx context.Context) error {
+	register("db_vacuum", "maintenance", "0 5 1 * *", func(ctx context.Context) error {
 		if sqlDB, err := db.DB(); err == nil {
 			if _, err := sqlDB.ExecContext(ctx, "VACUUM"); err != nil {
 				log.Warn("db vacuum failed", zap.Error(err))
@@ -1684,7 +1684,7 @@ func registerSchedulerTasks(
 
 	// §59.152: WAL 周期 checkpoint（观察项 4——243 实测 3 天涨 2.4GB 拖垮批量写，
 	// autocheckpoint 被长事务饿死 §59.33；每日 4 次 PASSIVE 主动落盘）
-	register("wal_checkpoint", "maintenance", "*/6 * * *", func(ctx context.Context) error {
+	register("wal_checkpoint", "maintenance", "0 */6 * * *", func(ctx context.Context) error {
 		if sqlDB, err := db.DB(); err == nil {
 			if _, err := sqlDB.ExecContext(ctx, "PRAGMA wal_checkpoint(PASSIVE)"); err != nil {
 				log.Warn("wal checkpoint failed", zap.Error(err))
@@ -1695,7 +1695,7 @@ func registerSchedulerTasks(
 		return nil
 	})
 
-	register("notification_cleanup_history", "maintenance", "4 * * *", func(ctx context.Context) error {
+	register("notification_cleanup_history", "maintenance", "0 4 * * *", func(ctx context.Context) error {
 		// §59.656 刀1：键驱动化（原硬编码 30 天——改读键+0=永不清）
 		days := 30
 		if v, err := settingsRepo.Get(ctx, setting.KeyDataCleanupNotificationDays); err == nil && v != "" {
@@ -1817,7 +1817,7 @@ func registerSchedulerTasks(
 	})
 
 	if statsSync != nil {
-		register("site_stats_sync", "maintenance", "*/6 * * *", func(ctx context.Context) error {
+		register("site_stats_sync", "maintenance", "0 */6 * * *", func(ctx context.Context) error {
 			synced, failedSites := statsSync.SyncAllSites(ctx)
 			if synced > 0 || len(failedSites) > 0 {
 				log.Info("site stats sync completed", zap.Int("synced", synced), zap.Int("failed", len(failedSites)), zap.Strings("failedSites", failedSites))
@@ -1837,7 +1837,7 @@ func registerSchedulerTasks(
 	}
 
 	trafficAggregator := stats.NewTrafficAggregator(db, log)
-	register("traffic_hourly_aggregate", "stats", "* * * *", func(ctx context.Context) error {
+	register("traffic_hourly_aggregate", "stats", "0 * * * *", func(ctx context.Context) error {
 		return trafficAggregator.AggregateHourly(ctx)
 	})
 

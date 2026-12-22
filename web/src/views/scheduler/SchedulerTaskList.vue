@@ -124,6 +124,10 @@ const taskNameMap: Record<string, string> = {
 }
 
 function taskLabel(name: string): string {
+  // §59.761: reseed 动态任务〔reseed_task_%d——辅种任务表驱动注册〕
+  // 静态 map 不可枚举——模式匹配显示中文
+  const m = /^reseed_task_(\d+)$/.exec(name)
+  if (m) return `辅种任务 ${m[1]}`
   return taskNameMap[name] || name
 }
 

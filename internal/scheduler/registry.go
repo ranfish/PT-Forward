@@ -416,6 +416,20 @@ func normalizeSchedule(s string) string {
 	return "0 " + s
 }
 
+// ValidateSchedule §59.761: 注册串/用户输入的完整校验（全角容错+trim+
+// 非零秒拒+normalize+6 域 parse）——main 注册串防回涨锚与预检消费。
+func ValidateSchedule(schedule string) error {
+	if verr := validateUserSchedule(schedule); verr != nil {
+		return verr
+	}
+	scheduleStr := normalizeSchedule(schedule)
+	parser := cron.NewParser(cron.Second | cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
+	if _, err := parser.Parse(scheduleStr); err != nil {
+		return schedulerError(ErrSchedulerSchedule, fmt.Sprintf("invalid cron schedule %q", schedule), err)
+	}
+	return nil
+}
+
 // scheduleForDisplay §59.759 附三: 内部 6 位〔秒位恒 "0"〕→ 用户可见 5 位。
 // 秒位非 "0" 时保真原样（理论上不会出现——validateUserSchedule 已拒；
 // 防御路径兜底不丢信息）。
