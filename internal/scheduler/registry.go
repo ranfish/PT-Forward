@@ -3,6 +3,7 @@ package scheduler
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -361,12 +362,13 @@ func (r *Registry) runTask(ctx context.Context, entry *TaskEntry) error {
 }
 
 func normalizeSchedule(s string) string {
-	switch len(s) {
-	case 9:
-		if s[0] == '*' && s[1] == '/' {
-			return fmt.Sprintf("0 %s * * * *", s)
-		}
-	case 0:
+	// §59.759 附二: 输入预净化——全角空格（\u3000，中文输入法残留高频
+	// 真实场景）转半角+trim。原缺失时：countFields 把全角串算 1 字段 →
+	// default 拼接 → robfig parse 炸「invalid cron schedule」且错误回显里
+	// 全角/半角肉眼无差——用户误诊为「系统要求 6 位」（v0.0.1989 用户报告案）。
+	s = strings.ReplaceAll(s, "\u3000", " ")
+	s = strings.TrimSpace(s)
+	if s == "" {
 		return "0 */5 * * * *"
 	}
 
@@ -380,6 +382,9 @@ func normalizeSchedule(s string) string {
 		return "0 * * * * *"
 	}
 
+	// §59.759 附二: 原 len==9 步进特例删除——`*/5 * * *`〔4 字段〕被拼成
+	// 9 字段垃圾串（"0 %s * * * *"——历史死代码，无测试覆盖）。4 字段
+	// 输入的正确语义=default 拼接成 5 字段 → robfig 拒（用户少写一段应报错）。
 	return "0 " + s
 }
 

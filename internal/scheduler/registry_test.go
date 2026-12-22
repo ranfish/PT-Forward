@@ -293,6 +293,10 @@ func TestNormalizeSchedule_EdgeCases(t *testing.T) {
 	}{
 		{"* * * * *", "0 * * * * *"},
 		{"0 0 * * 1", "0 0 0 * * 1"},
+		// §59.759 附二: 全角空格容错——中文输入法残留场景（原 countFields
+		// 只认半角 → 1 字段 → parse 炸且错误回显肉眼无差——用户报告案）
+		{"*/5　*　*　*　*", "0 */5 * * * *"},
+		{"　*/5 * * * *　", "0 */5 * * * *"}, // 前后全角空格 trim（5 字段）
 	}
 	for _, tt := range tests {
 		got := normalizeSchedule(tt.input)
