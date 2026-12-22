@@ -31,11 +31,16 @@ import (
 //     ErrOTAInProgress → nil〔S3：已有流程在跑=本轮无事〕
 //     ErrOTABusyTimeout → nil〔H1 弃权：Info 日志，下轮 cron 重试〕
 
-// autoUpdateNotifyState §59.759 刀E: 通知节流——状态变化才发（内存态；
-// 重启重发一次=「重启后提醒仍有效」语义正确——D3）。
+// autoUpdateNotifyState §59.759 刀E+§59.764〔V-1986-01 整改〕: 通知节流——
+// 状态变化才发（内存态；重启重发一次=「重启后提醒仍有效」——D3）。
+// 原单一 lastState 承载 rolledback/blacklist/stale 三态相互覆盖——黑名单
+// 场景每轮与回滚通知交替重复投递（审计 1986 探针实证）。拆维度：
+// rolledback 补通知独立 bool〔进程周期一次〕+ stale/blacklist 各自独立节流。
 type autoUpdateNotifyState struct {
-	mu        sync.Mutex // Trigger 与 cron 并发触发 AutoUpdateTask 时 lastState 竞争防护
-	lastState string     // ""（无通知）/ "stale" / "blacklist" / "rolledback"
+	mu                sync.Mutex      // Trigger 与 cron 并发触发 AutoUpdateTask 时竞争防护
+	rolledbackSent    bool            // 回滚补通知已发（进程周期一次）
+	stateSent         map[string]bool // stale/blacklist 各自独立节流
+	lastStateForReset string          // 诊断字段（最近一次通知态——非判定用）
 }
 
 const (
@@ -134,7 +139,7 @@ func (h *SystemHandler) notifyRolledBackOnce(ctx context.Context) {
 	}
 	h.autoNotify.mu.Lock()
 	defer h.autoNotify.mu.Unlock()
-	if h.autoNotify.lastState == autoNotifyRolled {
+	if h.autoNotify.rolledbackSent {
 		return // 已发过
 	}
 	_ = h.notifyService.Dispatch(ctx, "system.ota_rollback",
@@ -143,7 +148,7 @@ func (h *SystemHandler) notifyRolledBackOnce(ctx context.Context) {
 			Message: fmt.Sprintf("此前版本在本环境启动失败已自动回滚（%v），系统运行旧版本中，将自动跳过该版本等待修复版", bl),
 			Level:   "warn",
 		})
-	h.autoNotify.lastState = autoNotifyRolled
+	h.autoNotify.rolledbackSent = true
 }
 
 // notifyStateThrottled 状态变化才发（节流核心——同一状态不重复轰炸）。
@@ -153,14 +158,20 @@ func (h *SystemHandler) notifyStateThrottled(ctx context.Context, state, title, 
 	}
 	h.autoNotify.mu.Lock()
 	defer h.autoNotify.mu.Unlock()
-	if h.autoNotify.lastState == state {
+	// §59.764〔V-1986-01 整改〕: stale/blacklist 独立节流（原单 lastState
+	// 相互覆盖→交替重发）
+	if h.autoNotify.stateSent == nil {
+		h.autoNotify.stateSent = map[string]bool{}
+	}
+	if h.autoNotify.stateSent[state] {
 		return
 	}
 	if h.notifyService != nil {
 		_ = h.notifyService.Dispatch(ctx, "system.auto_update",
 			model.FormattedMessage{Title: title, Message: message, Level: level})
 	}
-	h.autoNotify.lastState = state
+	h.autoNotify.stateSent[state] = true
+	h.autoNotify.lastStateForReset = state
 }
 
 // loadOTABlacklist 黑名单读取（exeDir 定位+fail-open）。

@@ -36,6 +36,10 @@ type pendingState struct {
 	Target   string `json:"target"`
 	Attempts int    `json:"attempts"`
 	TS       string `json:"ts"`
+	// Failed §59.764〔V-1985-01 整改〕: 回滚失败终态——true 时后续启动
+	// 放行（不再回滚退出），保留 pending 供诊断（下轮 OTA 覆盖）。
+	Failed     bool   `json:"failed,omitempty"`
+	FailReason string `json:"fail_reason,omitempty"`
 }
 
 // blacklistState ota-rollback.json schema〔回滚过的版本——auto_update
@@ -103,6 +107,12 @@ func StartupGuard(exePath, currentVersion string) StartupGuardResult {
 		return StartupGuardResult{}
 	}
 
+	// §59.764〔V-1985-01 整改〕: Failed 终态——回滚已失败且放弃，放行启动
+	// （原 attempts=3 恒触发回滚+exit 的 crash loop 终结点）。
+	if p.Failed {
+		return StartupGuardResult{Message: fmt.Sprintf("此前回滚失败已放弃（%s）——放行启动", p.FailReason)}
+	}
+
 	// 计数累积（attempts≥max 意味着此前 max 次启动都崩在健康点前）
 	if p.Attempts < maxAttempts {
 		p.Attempts++
@@ -114,11 +124,21 @@ func StartupGuard(exePath, currentVersion string) StartupGuardResult {
 		return StartupGuardResult{}
 	}
 
-	// 回滚执行（O1 序：先黑名单→后删 pending）
+	// §59.764〔V-1985-01 整改〕: 回滚失败终态化——原样返回 RolledBack=true
+	// + pending 保留 attempts=3 → main 每次启动 os.Exit(1) → Restart=always
+	// 无限 crash loop（正是 §59.167 类故障）。改为：pending 改写 Failed 终态
+	// +放行启动（跑当前二进制——migration 崩=不比现状差；能跑=降级服务）
+	// +黑名单已写（rollbackBinary 首行）防再 OTA 坏版。
 	if err := rollbackBinary(exeDir, exePath, backupPath, p.Target); err != nil {
+		p2 := p
+		p2.Failed, p2.FailReason = true, err.Error()
+		if werr := writePendingState(exeDir, p2); werr != nil {
+			// 终态写失败（磁盘异常）：删 pending 兜底（下轮全新计数——
+			// 比恒 exit 循环轻）
+			_ = os.Remove(filepath.Join(exeDir, PendingFile))
+		}
 		return StartupGuardResult{
-			RolledBack: true,
-			Message:    fmt.Sprintf("回滚失败（%v）——bbak 人工介入", err),
+			Message: fmt.Sprintf("OTA 回滚失败已放弃（%v）——人工介入恢复 bbak；黑名单已写防再 OTA", err),
 		}
 	}
 	return StartupGuardResult{
@@ -129,20 +149,24 @@ func StartupGuard(exePath, currentVersion string) StartupGuardResult {
 
 // rollbackBinary 回滚动作（幂等：bbak copy 回原位——中途崩重放安全）。
 func rollbackBinary(exeDir, exePath, backupPath, target string) error {
+	// §59.764〔V-1985-01 整改〕: 黑名单最先〔原在 ReadFile bak 后——bak
+	// 缺失时黑名单未写，下轮 auto_update 再 OTA 坏版〕。写失败不阻断回滚
+	// （回滚本身优先——黑名单 miss 仅影响下轮再撞一次）。
+	if err := appendBlacklist(exeDir, target); err != nil {
+		_ = err // 尽力写——失败不阻断（回滚优先）
+	}
 	bak, err := os.ReadFile(backupPath) // #nosec G304 -- bbak 路径=exePath 常量后缀（OTA 机制本体，非用户输入）
 	if err != nil {
 		return fmt.Errorf("读 bbak: %w", err)
-	}
-	// 先写黑名单（O1：丢黑名单=下轮自动再撞坏版本乒乓）
-	if err := appendBlacklist(exeDir, target); err != nil {
-		return fmt.Errorf("写黑名单: %w", err)
 	}
 	// 拷回原位（写临时→rename 原子性——避免半写二进制）
 	tmp := backupPath + ".restore"
 	// #nosec G306 -- 恢复的二进制需 owner 执行位（下载链同口径 0o700）
 	werr := os.WriteFile(tmp, bak, 0o700)
 	if werr != nil {
-		return fmt.Errorf("写恢复临时文件: %w", err)
+		// §59.764〔V-1985-02 整改〕: 原误用外层 err（nil）——%w 产
+		// %!w(<nil>)（审计探针实证）。
+		return fmt.Errorf("写恢复临时文件: %w", werr)
 	}
 	if err := os.Rename(tmp, exePath); err != nil {
 		_ = os.Remove(tmp)

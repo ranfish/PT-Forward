@@ -1,6 +1,10 @@
 package api
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/ranfish/pt-forward/internal/model"
@@ -105,18 +109,24 @@ func TestParseToolVersionOutput(t *testing.T) {
 func TestCompareToolVersionsWith(t *testing.T) {
 	required := map[string]string{"mediainfo": "26.12", "mpv": "0.41"}
 
-	// ⓪ §59.762: FFmpeg master 构建形态——N 前缀恒满足不进 stale
-	// 〔243 实锤：镜像 ffmpeg N-129419-gf45a79f629 解析 "N" → 0<9.1 误判
-	// stale——tools 全实满足却被暂缓〕
-	fakeMaster := func(tool string) (string, bool) {
-		if tool == "ffmpeg" {
-			return "N-129419-gf45a79f629", true // 243 实测镜像形态
-		}
-		return "27.0", true // 其余工具满足
-	}
-	staleM, knownM := compareToolVersionsWith(required, fakeMaster)
+	// ⓪ §59.762+§59.764〔锚空转根修〕: FFmpeg master 构建形态——N 前缀
+	// 恒满足不进 stale。原用例 required 未含 ffmpeg〔fakeMaster 的 ffmpeg
+	// 分支永不进——审计 1996 探针实证删修复分支测试仍 PASS〕——独立
+	// required 含 ffmpeg 修复空转 + 旧版本正例防误跳。
+	reqFF := map[string]string{"ffmpeg": "9.1"}
+
+	// master 形态（243 实测镜像 N-129419-...）→ 不进 stale
+	fakeMaster := func(tool string) (string, bool) { return "N-129419-gf45a79f629", true }
+	staleM, knownM := compareToolVersionsWith(reqFF, fakeMaster)
 	if !knownM || len(staleM) != 0 {
 		t.Fatalf("master 构建应不进 stale+known, got stale=%v known=%v", staleM, knownM)
+	}
+
+	// 真实旧版本 ffmpeg → 仍判 stale（防 master 特判误跳旧版——锚区分力）
+	fakeOldFF := func(tool string) (string, bool) { return "4.4", true }
+	staleO, knownO := compareToolVersionsWith(reqFF, fakeOldFF)
+	if !knownO || len(staleO) != 1 || staleO[0] != "ffmpeg: 需 9.1, 实际 4.4" {
+		t.Fatalf("旧版 ffmpeg 应 stale, got stale=%v known=%v", staleO, knownO)
 	}
 
 	// ① stale：旧版本 → 进明细〔按工具分别给旧值——mpv 要求 0.41，给 0.40 才旧〕
@@ -215,4 +225,52 @@ func containsStr(list []string, want string) bool {
 		}
 	}
 	return false
+}
+
+// §59.764〔V-1982-02 整改锚〕: manifest 拉取失败〔HTTP 500/坏 JSON〕→
+// ToolsKnown=false 诚实未知〔原静默保持 true 伪装已知——审计 1982 探针
+// 实证 500 非 JSON 时 toolsKnown=true〕。
+func TestManifestFailureUnknown(t *testing.T) {
+	cases := []struct {
+		name    string
+		handler http.HandlerFunc
+	}{
+		{"HTTP500", func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "server error", http.StatusInternalServerError)
+		}},
+		{"坏JSON", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte("not-json{"))
+		}},
+	}
+	for _, c := range cases {
+		func() {
+			h, _ := newUpdateTestHandler(t)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if strings.Contains(r.URL.Path, "manifest") {
+					c.handler(w, r)
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"tag_name":"v0.0.9999","prerelease":false,"assets":[` +
+					`{"name":"pt-forward-linux-amd64","browser_download_url":"http://example.com/b"},` +
+					`{"name":"tools-manifest.json","browser_download_url":"http://` + r.Host + `/manifest.json"}]}`))
+			}))
+			defer srv.Close()
+			orig := githubAPI
+			githubAPI = srv.URL
+			defer func() { githubAPI = orig }()
+
+			res := h.checkUpdateCore(context.Background(), true)
+			if res.Err != nil {
+				t.Fatalf("%s: check err %v", c.name, res.Err)
+			}
+			if res.ToolsKnown {
+				t.Errorf("%s: manifest 失败应 ToolsKnown=false（诚实未知）", c.name)
+			}
+			if !res.ToolsOK {
+				t.Errorf("%s: fail-open 应保持 ToolsOK=true（未知≠stale）", c.name)
+			}
+		}()
+	}
 }

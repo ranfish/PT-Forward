@@ -1,6 +1,7 @@
 package ota
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -95,7 +96,9 @@ func TestStartupGuard_CorruptPendingFailOpen(t *testing.T) {
 	}
 }
 
-// bbak 缺失态：回滚失败路径（RolledBack=true 仍退出——人工介入语义）。
+// bbak 缺失态【§59.764/V-1985-01 翻转】: 回滚失败→放行（原 RolledBack=true
+// →main exit →Restart=always 无限 crash loop——审计 1985 探针实证）+Failed
+// 终态+连续启动不再触发回滚（crash loop 终结锚）。
 func TestStartupGuard_RollbackFailureMissingBak(t *testing.T) {
 	dir, exePath, _ := fixture(t)
 	_ = os.Remove(exePath + ".bak")
@@ -105,11 +108,32 @@ func TestStartupGuard_RollbackFailureMissingBak(t *testing.T) {
 		t.Fatal(err)
 	}
 	g := StartupGuard(exePath, "v0.0.9999")
-	if !g.RolledBack {
-		t.Fatal("bbak 缺失应仍 RolledBack=true（退出+人工介入）")
+	if g.RolledBack {
+		t.Fatal("【V-1985-01 整改翻转】bbak 缺失应放行（RolledBack=false——原 true 致 crash loop）")
 	}
 	if g.Message == "" {
 		t.Error("回滚失败应有详情信息")
+	}
+
+	// Failed 终态已写盘
+	var p2 pendingState
+	raw, _ := os.ReadFile(filepath.Join(dir, PendingFile))
+	_ = json.Unmarshal(raw, &p2)
+	if !p2.Failed || p2.FailReason == "" {
+		t.Errorf("Failed 终态应落盘, got %+v", p2)
+	}
+	// 黑名单已写（V-1985-01 整改：黑名单提前——原在 ReadFile bak 后 miss）
+	if bl := LoadBlacklist(dir); len(bl) != 1 || bl[0] != "v0.0.9999" {
+		t.Errorf("回滚失败也应写黑名单, got %v", bl)
+	}
+
+	// §59.764 crash loop 终结锚：连续启动〔第 2/3 次〕均放行（审计 1985
+	// 探针「连续 3 次同一失败」的反向断言）
+	for i := 2; i <= 3; i++ {
+		g2 := StartupGuard(exePath, "v0.0.9999")
+		if g2.RolledBack {
+			t.Fatalf("第 %d 次启动仍触发回滚退出（crash loop 未终结）", i)
+		}
 	}
 }
 

@@ -95,8 +95,9 @@ func TestAutoUpdateTask_StaleDeferred(t *testing.T) {
 	// notifyService 未接线（Router 构造才接）：stale 分支静默暂缓——
 	// 核心断言=返回 nil（不执行 OTA：不会碰 DownloadURL 下载）。
 	// 若接线了 SetNotifyService，则节流状态应更新为 stale。
-	if h.autoNotify != nil && h.autoNotify.lastState != autoNotifyStale {
-		t.Errorf("stale 节流状态应更新, got %q", h.autoNotify.lastState)
+	// §59.764〔V-1986-01〕: lastState 拆 stateSent map 后字段更名。
+	if h.autoNotify != nil && !h.autoNotify.stateSent[autoNotifyStale] {
+		t.Errorf("stale 节流状态应更新, got %v", h.autoNotify.stateSent)
 	}
 }
 
@@ -149,5 +150,35 @@ func setKV(t *testing.T, db *gorm.DB, key, val string) {
 	t.Helper()
 	if err := db.Exec("INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)", key, val).Error; err != nil {
 		t.Fatalf("set %s: %v", key, err)
+	}
+}
+
+// §59.764〔V-1986-01 整改锚〕: 回滚补通知与 blacklist/stale 通知维度独立
+// 〔原单 lastState 相互覆盖→每轮交替重发——审计 1986 探针实证〕。
+// 双态场景连续三轮：rolledback 恒 1 次、blacklist 恒 1 次（不交替重发）。
+func TestNotifyStateThrottled_IndependentDimensions(t *testing.T) {
+	h, _ := newUpdateTestHandler(t)
+	h.SetNotifyService(nil) // 接线 autoNotify 状态（notifyService nil=不真发）
+
+	// 模拟黑名单存在（rolledback 补通知条件）——直接驱动两节流函数
+	ctx := context.Background()
+	// rolledback 维度：notifyRolledBackOnce 需 notifyService 接线才置位——
+	// 直接驱动字段（Dispatch 行为由 BlacklistSkip/AutoUpdateTask 锚覆盖）
+	h.autoNotify.mu.Lock()
+	h.autoNotify.rolledbackSent = true
+	h.autoNotify.mu.Unlock()
+
+	for round := 1; round <= 3; round++ {
+		h.notifyStateThrottled(ctx, autoNotifyBlack, "t", "m", "warn")
+		h.notifyStateThrottled(ctx, autoNotifyStale, "t", "m", "warn")
+	}
+	if !h.autoNotify.stateSent[autoNotifyBlack] || !h.autoNotify.stateSent[autoNotifyStale] {
+		t.Fatalf("blacklist/stale 应各自置位, got %v", h.autoNotify.stateSent)
+	}
+	// 复位维度互不影响：blacklist 重置不影响 stale 维度〔原 lastState 单字段
+	// 覆盖语义的回归对照——维度独立后不可能再交叉〕
+	h.autoNotify.stateSent[autoNotifyBlack] = false
+	if !h.autoNotify.stateSent[autoNotifyStale] {
+		t.Fatal("维度独立：重置 blacklist 不应影响 stale")
 	}
 }

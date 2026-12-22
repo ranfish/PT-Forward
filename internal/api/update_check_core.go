@@ -131,6 +131,11 @@ func (h *SystemHandler) checkUpdateCore(ctx context.Context, fresh bool) *Update
 	if manifestURL != "" {
 		if manifest, merr := h.fetchToolsManifest(ctx, manifestURL); merr == nil && manifest != nil {
 			result.ImageLayerStale, result.ToolsKnown = compareToolVersions(manifest.Tools)
+		} else {
+			// §59.764〔V-1982-02 整改〕: 拉取/解析失败→ToolsKnown=false（诚实
+			// 未知——原静默保持初值 true 伪装已知；fail-open 语义不变
+			// 〔ToolsOK=true 放行〕与 D3/第七轮「未知≠stale」哲学对齐）
+			result.ToolsKnown = false
 		}
 		// manifest 拉取失败/解析失败→fallback 兜底（不阻塞更新——D3）
 	} else {
@@ -218,6 +223,11 @@ func (h *SystemHandler) fetchToolsManifest(ctx context.Context, manifestURL stri
 		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
+	// §59.764〔V-1982-02 整改〕: 状态码检查（原不查——HTTP 500 非 JSON
+	// 体走 Unmarshal 失败虽也 err，但 5xx 语义应显式且 2xx 非 200 同拦）
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("manifest HTTP %d", resp.StatusCode)
+	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
 	if err != nil {
 		return nil, err
