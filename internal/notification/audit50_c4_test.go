@@ -19,8 +19,10 @@ import (
 // 计数出入·以表格行为准〔system 段 10 种非 9：6+5+2+10=23·零杜撰铁律〕
 // +NF-2 2 种）+结构完整性。
 func TestAudit50_C4_EventTable(t *testing.T) {
-	if got := EventDefCount(); got != 25 {
-		t.Errorf("D1: 事件表应 25 种（表格 23+NF-2 2）·got %d", got)
+	// §59.762 翻转标注: 25→27（+system.auto_update/system.ota_rollback
+	// ——§59.759 刀E 通知事件登记〔原裸名 Dispatch 触发未知事件 warn〕）
+	if got := EventDefCount(); got != 27 {
+		t.Errorf("D1: 事件表应 27 种（表格 23+NF-2 2+§59.762 2）·got %d", got)
 	}
 	// 四大类抽样+字段完整性
 	samples := map[string]EventDef{

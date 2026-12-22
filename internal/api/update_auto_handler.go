@@ -137,7 +137,7 @@ func (h *SystemHandler) notifyRolledBackOnce(ctx context.Context) {
 	if h.autoNotify.lastState == autoNotifyRolled {
 		return // 已发过
 	}
-	_ = h.notifyService.Dispatch(ctx, "ota_rollback",
+	_ = h.notifyService.Dispatch(ctx, "system.ota_rollback",
 		model.FormattedMessage{
 			Title:   "OTA 已自动回滚",
 			Message: fmt.Sprintf("此前版本在本环境启动失败已自动回滚（%v），系统运行旧版本中，将自动跳过该版本等待修复版", bl),
@@ -157,7 +157,7 @@ func (h *SystemHandler) notifyStateThrottled(ctx context.Context, state, title, 
 		return
 	}
 	if h.notifyService != nil {
-		_ = h.notifyService.Dispatch(ctx, "auto_update",
+		_ = h.notifyService.Dispatch(ctx, "system.auto_update",
 			model.FormattedMessage{Title: title, Message: message, Level: level})
 	}
 	h.autoNotify.lastState = state

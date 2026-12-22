@@ -105,6 +105,20 @@ func TestParseToolVersionOutput(t *testing.T) {
 func TestCompareToolVersionsWith(t *testing.T) {
 	required := map[string]string{"mediainfo": "26.12", "mpv": "0.41"}
 
+	// ⓪ §59.762: FFmpeg master 构建形态——N 前缀恒满足不进 stale
+	// 〔243 实锤：镜像 ffmpeg N-129419-gf45a79f629 解析 "N" → 0<9.1 误判
+	// stale——tools 全实满足却被暂缓〕
+	fakeMaster := func(tool string) (string, bool) {
+		if tool == "ffmpeg" {
+			return "N-129419-gf45a79f629", true // 243 实测镜像形态
+		}
+		return "27.0", true // 其余工具满足
+	}
+	staleM, knownM := compareToolVersionsWith(required, fakeMaster)
+	if !knownM || len(staleM) != 0 {
+		t.Fatalf("master 构建应不进 stale+known, got stale=%v known=%v", staleM, knownM)
+	}
+
 	// ① stale：旧版本 → 进明细〔按工具分别给旧值——mpv 要求 0.41，给 0.40 才旧〕
 	fakeOld := func(tool string) (string, bool) {
 		if tool == "mpv" {

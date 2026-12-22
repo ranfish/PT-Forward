@@ -295,6 +295,13 @@ func compareToolVersionsWith(required map[string]string, detect func(string) (st
 			known = false
 			continue
 		}
+		// §59.762: FFmpeg git master 构建形态 "N-129419-..."（§59.628 自编
+		// 镜像实际形态——N=master 语义恒新于任何 release）。原解析截 "-" 产
+		// "N" → 数字比较 0<9.1 → 243 stale 误判〔tools 全实满足却被暂缓〕。
+		// master 形态=已知且恒满足——不进 stale。
+		if tool == "ffmpeg" && strings.HasPrefix(actual, "N") {
+			continue
+		}
 		if compareNumericParts(actual, req) < 0 {
 			stale = append(stale, fmt.Sprintf("%s: 需 %s, 实际 %s", tool, req, actual))
 		}
