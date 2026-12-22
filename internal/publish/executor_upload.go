@@ -252,12 +252,16 @@ func (e *PublishExecutor) executeUploadAndDedup(ctx context.Context, uc *execute
 				}
 			}
 			if upErr != nil {
+				// §59.768: 站方类失败计数〔站方类唯一汇聚点——243 实测
+				// 55/55 形态：http2 close/Post 失败/超时/404〕
+				e.recordCircuitFailure(in.TargetSite)
 				if anonRetried {
 					return nil, "", "failed", fmt.Sprintf("上传失败: %v（已尝试去除匿名重发仍失败=非匿名原因·未关开关）", upErr)
 				}
 				return nil, "", "failed", fmt.Sprintf("上传失败: %v", upErr)
 			}
 			if resp == nil {
+				e.recordCircuitFailure(in.TargetSite)
 				return nil, "", "failed", "上传失败: 空响应"
 			}
 		}
@@ -289,6 +293,10 @@ func (e *PublishExecutor) finalizeExecuteResult(ctx context.Context, uc *execute
 	resp *model.PublishResponse, uploadedStatus, timeoutRecheckMsg string, preAudit *PreAuditResult,
 	localFindings []LocalAuditFinding) *ExecuteResult {
 	in, meta, rv := uc.in, uc.meta, uc.rv
+
+	// §59.768: 上传成功即熔断清零〔半开恢复确认——只有熔断→健康转换
+	// 时发 site_resumed 通知〕
+	e.recordCircuitSuccess(in.TargetSite)
 
 	result := &ExecuteResult{
 		Status:           uploadedStatus,

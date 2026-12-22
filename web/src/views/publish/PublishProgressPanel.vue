@@ -88,7 +88,7 @@ const okStatuses = ['pushed', 'pushed_existing']
 const existStatuses = ['duplicate', 'existing']
 // §59.535 刀6 联合回归 P1: skipped=站上已有·主动跳过（覆盖判据）——正常终态
 // 非失败（首版误入 attentionRows 失败明细区+alertType 警告色双错）。
-const skipStatuses = ['skipped']
+const skipStatuses = ['skipped', 'site_paused'] // §59.768: 熔断拦截=跳过语义（灰显非红显）
 const okCount = computed(() => props.results.filter(r => okStatuses.includes(r.status)).length)
 // §59.546: skipped 计数可见性（Hatfields 案——幽灵终态修复）
 const skipCount = computed(() => props.results.filter(r => skipStatuses.includes(r.status)).length)

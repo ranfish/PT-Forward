@@ -36,6 +36,9 @@ var eventDefs = map[string]EventDef{
 	"publish.filtered":           {Name: "publish.filtered", Level: "Info", DefaultMode: "digest"},
 	"publish.duplicate_detected": {Name: "publish.duplicate_detected", Level: "Info", DefaultMode: "digest"},
 	"publish.site_paused":        {Name: "publish.site_paused", Level: "Error", DefaultMode: "realtime"},
+	// §59.768: 发布域熔断恢复〔SiteCircuit RecordSuccess 的状态转换点——
+	// publish.* 族首个真实发射方族〕
+	"publish.site_resumed": {Name: "publish.site_resumed", Level: "Info", DefaultMode: "realtime"},
 
 	// ===== 辅种引擎（reseed.*·2 种）=====
 	"reseed.injected":      {Name: "reseed.injected", Level: "Success", DefaultMode: "batch"},

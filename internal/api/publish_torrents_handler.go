@@ -585,6 +585,12 @@ func (h *PublishTorrentsHandler) ServeHTTP(w http.ResponseWriter, r *http.Reques
 		h.handlePurgeObserving(w, r)
 	case strings.HasSuffix(path, "/publish/seeds/covered-sites") && r.Method == http.MethodGet:
 		h.handleCoveredSites(w, r)
+	// §59.768: 站点熔断状态/重置〔发布域——SiteCircuit 面板〕
+	case strings.HasSuffix(path, "/publish/circuit/status") && r.Method == http.MethodGet:
+		h.handleCircuitStatus(w, r)
+	case strings.HasSuffix(path, "/publish/circuit/reset") && r.Method == http.MethodPost:
+		h.handleCircuitReset(w, r)
+
 	case strings.Contains(path, "/publish/seeds/") && strings.HasSuffix(path, "/fetch") && r.Method == http.MethodPost:
 		h.handleFetchSingleSeed(w, r)
 	case strings.Contains(path, "/publish/seeds/") && r.Method == http.MethodGet:
@@ -596,4 +602,34 @@ func (h *PublishTorrentsHandler) ServeHTTP(w http.ResponseWriter, r *http.Reques
 	default:
 		Error(w, http.StatusNotFound, 40400, "接口不存在")
 	}
+}
+
+// handleCircuitStatus §59.768: 站点熔断面板数据。
+func (h *PublishTorrentsHandler) handleCircuitStatus(w http.ResponseWriter, r *http.Request) {
+	if h.executor == nil || h.executor.Circuit() == nil {
+		Success(w, map[string]interface{}{"items": []interface{}{}})
+		return
+	}
+	Success(w, map[string]interface{}{"items": h.executor.Circuit().Statuses()})
+}
+
+// handleCircuitReset §59.768: 手动重置〔HTTP breaker reset 先例〕。
+func (h *PublishTorrentsHandler) handleCircuitReset(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Site string `json:"site"`
+	}
+	if !decodeJSONBody(w, r, &req) {
+		return
+	}
+	if req.Site == "" {
+		Error(w, http.StatusBadRequest, 40001, "site 不能为空")
+		return
+	}
+	if h.executor == nil || h.executor.Circuit() == nil {
+		Error(w, http.StatusServiceUnavailable, 50001, "熔断器未初始化")
+		return
+	}
+	h.executor.Circuit().Reset(req.Site)
+	auditLog(r, "publish", "circuit_reset", "site", req.Site, "", "success")
+	Success(w, map[string]string{"status": "reset", "site": req.Site})
 }

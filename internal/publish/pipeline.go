@@ -38,6 +38,11 @@ type Pipeline struct {
 	ptgen             *ptgen.Provider
 	completionWatcher model.CompletionWatcher
 	notifyService     *notification.Service
+	// siteCircuit §59.768: 发布域站点熔断器〔executor 经 e.pipe.siteCircuit
+	// 消费——三链+repush+auto 一处全覆盖〕
+	siteCircuit *SiteCircuit
+	// runtimeCfg §59.768: 熔断配置动态读〔settings 版本化缓存〕
+	runtimeCfg        *setting.RuntimeConfig
 	screenshotConfig  *screenshot.Config
 	artifactGenerator *PublishArtifactGenerator
 	limitGuard        *PublishLimitGuard
@@ -153,10 +158,16 @@ func (p *Pipeline) SetCompletionWatcher(w model.CompletionWatcher) {
 
 func (p *Pipeline) SetNotifyService(ns *notification.Service) {
 	p.notifyService = ns
+	// §59.768: 熔断器随通知注入创建〔通知消费 notification.Service——
+	// DispatchBackground 适配〕
+	if p.siteCircuit == nil {
+		p.siteCircuit = NewSiteCircuit(p.circuitNotifier(), nil)
+	}
 }
 
 // SetArtifactRuntimeConfig §59.255: 透传给 artifactGenerator（截图五参数运行时化）
 func (p *Pipeline) SetArtifactRuntimeConfig(rc *setting.RuntimeConfig) {
+	p.runtimeCfg = rc
 	if p.artifactGenerator != nil {
 		p.artifactGenerator.SetRuntimeConfig(rc)
 	}
@@ -1052,3 +1063,15 @@ func (p *Pipeline) ApplyScreenshotStrategy(ctx context.Context, name, savePath s
 	}
 	return artifact.ScreenshotURLs
 }
+
+// circuitNotifier §59.768: SiteCircuit 的通知适配器构造
+// 〔notifyService 已注入时真派发；未注入零动作〕。
+func (p *Pipeline) circuitNotifier() notifiable {
+	if p.notifyService == nil {
+		return circuitNopNotifier{}
+	}
+	return &pipelineCircuitNotifier{svc: p.notifyService}
+}
+
+// SiteCircuit §59.768: 熔断器暴露〔API handler 消费〕。
+func (p *Pipeline) SiteCircuit() *SiteCircuit { return p.siteCircuit }

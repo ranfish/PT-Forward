@@ -20,6 +20,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/ranfish/pt-forward/internal/setting"
+
 	"github.com/ranfish/pt-forward/internal/metadata"
 
 	"go.uber.org/zap"
@@ -231,6 +233,14 @@ func (e *PublishExecutor) Execute(ctx context.Context, in ExecuteInput) *Execute
 
 	fail := func(status, msg string) *ExecuteResult {
 		return &ExecuteResult{Status: status, Message: msg}
+	}
+
+	// §59.768: 站点熔断判定〔三链+repush+auto 一处全覆盖——拒发不
+	// 计数防死循环计数器；DryRun 同拦=试跑如实展示冷却态〕
+	if e.pipe != nil && e.pipe.siteCircuit != nil {
+		if ok, cooldownMin := e.pipe.siteCircuit.AllowPublish(in.TargetSite); !ok {
+			return fail("site_paused", fmt.Sprintf("站点发布熔断冷却中（约 %d 分钟后恢复——可在站点熔断面板手动重置）", cooldownMin))
+		}
 	}
 
 	// ① 簇数据（ResourceResolver——数据权威层出口）
@@ -908,4 +918,32 @@ func (e *PublishExecutor) AssembleTagArrayForSite(meta *model.TorrentMetadata,
 		}
 	}
 	return tags, tagArrayFields, applied
+}
+
+// recordCircuitFailure §59.768: 熔断计数+配置读取〔settings 版本化缓存
+// 读——threshold=0 禁用门在 RecordFailure 内〕。
+func (e *PublishExecutor) recordCircuitFailure(site string) {
+	if e.pipe == nil || e.pipe.siteCircuit == nil || e.pipe.runtimeCfg == nil {
+		return
+	}
+	ctx := context.Background()
+	threshold := e.pipe.runtimeCfg.GetIntDefault(ctx, setting.KeyPublishCircuitThreshold, 3, 0, 100)
+	cooldownMin := e.pipe.runtimeCfg.GetIntDefault(ctx, setting.KeyPublishCircuitCooldown, 30, 1, 1440)
+	e.pipe.siteCircuit.RecordFailure(site, threshold, time.Duration(cooldownMin)*time.Minute)
+}
+
+// recordCircuitSuccess §59.768: 成功清零+恢复确认〔finalize 成功分支消费〕。
+func (e *PublishExecutor) recordCircuitSuccess(site string) {
+	if e.pipe == nil || e.pipe.siteCircuit == nil {
+		return
+	}
+	e.pipe.siteCircuit.RecordSuccess(site)
+}
+
+// Circuit §59.768: 熔断器暴露〔API handler 消费——经 pipe〕。
+func (e *PublishExecutor) Circuit() *SiteCircuit {
+	if e.pipe == nil {
+		return nil
+	}
+	return e.pipe.siteCircuit
 }

@@ -55,6 +55,25 @@
       </a-form>
     </a-modal>
   </a-card>
+
+  <!-- §59.768: 站点熔断配置〔发布连败冷却——防挂站轰炸〕 -->
+  <a-card title="站点发布熔断" style="margin-top: 24px">
+    <a-form layout="inline" style="gap: 16px">
+      <a-form-item label="连败阈值（次）">
+        <a-input-number v-model:value="circuitThreshold" :min="0" :max="100" style="width: 100px" />
+        <span style="margin-left: 8px; color: #999; font-size: 12px">0=禁用</span>
+      </a-form-item>
+      <a-form-item label="冷却时长（分钟）">
+        <a-input-number v-model:value="circuitCooldown" :min="1" :max="1440" style="width: 100px" />
+      </a-form-item>
+      <a-form-item>
+        <a-button type="primary" :loading="circuitSaving" @click="saveCircuitConfig">保存</a-button>
+      </a-form-item>
+    </a-form>
+    <a-alert type="info" show-icon style="margin-top: 12px">
+      <template #message>站点发布连续失败达阈值后自动冷却（冷却期内所有发布形态跳过该站）——冷却到期自动恢复或手动重置</template>
+    </a-alert>
+  </a-card>
 </template>
 
 <script setup lang="ts">
@@ -62,6 +81,7 @@ import { ref, reactive, onMounted } from 'vue'
 import { message } from 'ant-design-vue'
 import { publishLimitApi, type PublishLimit } from '@/api/image-host'
 import { sitesApi } from '@/api/sites'
+import { settingsApi } from '@/api/settings'
 import DurationInput from '@/components/DurationInput.vue'
 import { durationStoreValue, durationDisplayValue, smartDurationUnit } from '@/utils/duration'
 import type { DurationUnit } from '@/utils/duration'
@@ -149,8 +169,38 @@ async function handleDelete(row: PublishLimit) {
   }
 }
 
+// §59.768: 站点熔断配置状态
+const circuitThreshold = ref(3)
+const circuitCooldown = ref(30)
+const circuitSaving = ref(false)
+
+async function loadCircuitConfig() {
+  try {
+    const resp = await settingsApi.get('publish_circuit')
+    const map = resp.data?.data || {}
+    if (map.publish_circuit_threshold) circuitThreshold.value = Number(map.publish_circuit_threshold)
+    if (map.publish_circuit_cooldown) circuitCooldown.value = Number(map.publish_circuit_cooldown)
+  } catch {
+    // 读失败用默认
+  }
+}
+
+async function saveCircuitConfig() {
+  circuitSaving.value = true
+  try {
+    await settingsApi.update('publish_circuit_threshold', { value: String(circuitThreshold.value) })
+    await settingsApi.update('publish_circuit_cooldown', { value: String(circuitCooldown.value) })
+    message.success('熔断配置已保存')
+  } catch {
+    message.error('保存失败')
+  } finally {
+    circuitSaving.value = false
+  }
+}
+
 onMounted(() => {
   loadLimits()
   loadSites()
+  loadCircuitConfig()
 })
 </script>
