@@ -963,10 +963,38 @@ func (e *Engine) officialRejection(ctx context.Context, event *model.RSSTorrentE
 	}
 	group := util.ExtractGroupName(event.Title)
 	if group == "" {
+		// §59.760: 块级兜底——RSS title 的 [..] 块逐块公共提取。朋友站
+		// 形态〔副标题组件输出英文资源名+组名，[..] 包裹〕主体提取被
+		// §59.64 尾部剥离吞块 miss；块内容干净〔无标记尾〕公共提取完整
+		// 工作。兜底只供候选组名——判定仍走 LookupGroup 映射链〔非本站
+		// 官组照样 mismatch 拦，零误放〕。
+		group = groupFromBracketedTitle(event.Title)
+	}
+	if group == "" {
 		return "official_only_no_group"
 	}
 	if e.sourceDetector.LookupGroup(ctx, group) != siteName {
 		return "official_only_mismatch"
+	}
+	return ""
+}
+
+// groupFromBracketedTitle §59.760: RSS title 的 [..] 块逐块组名提取（官种门
+// 主体提取 miss 后的兜底）。
+//
+// 形态背景：朋友站 RSS 副标题组件输出英文资源名+组名且 [..] 包裹——主体
+// 提取的 §59.64 尾部剥离循环把包裹块当促销标记整块吞掉（组名随块消失）。
+// 块内容本身干净（无标记尾/无包裹），公共提取对块内容完整工作。
+//
+// 顺序：Split 左到右——类型块〔中文/非组词→空跳过〕先、英文块命中即返、
+// 体积块〔提取空〕尾。零误放保障：返回值仍是候选组名，判定链在调用方。
+func groupFromBracketedTitle(title string) string {
+	for _, seg := range strings.Split(title, "[") {
+		if i := strings.Index(seg, "]"); i > 0 {
+			if g := util.ExtractGroupName(seg[:i]); g != "" {
+				return g
+			}
+		}
 	}
 	return ""
 }

@@ -209,3 +209,51 @@ func TestCleanupOldDataDual(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, int64(0), cleaned)
 }
+
+// ===== §59.760: 官种门块级兜底锚 =====
+
+// groupFromBracketedTitle 表驱动——含用户 DryRun 实贴三条真实 title
+// 〔243 朋友站勾选「类型+标题+副标题+大小」形态〕。
+func TestGroupFromBracketedTitle(t *testing.T) {
+	tests := []struct {
+		name  string
+		title string
+		want  string
+	}{
+		// 用户 DryRun 实贴（英文块 [..] 包裹——主体提取被 §59.64 吞块）
+		{"DryRun实贴1", "[电影] 【狂野之河/惊涛骇浪】DIY官译简繁字幕 [The River Wild 1994 UHD BluRay 2160p x265 10bit DV HDR mUHD-FRDS] [12.18 GiB]", "FRDS"},
+		{"DryRun实贴2", "[电影] 【法律之上 / 热血高手 / 赤手威龙】10bit HEVC版本 英语 简繁英双语字幕 [Above the Law 1988 BluRay 1080p x265 10bit DDP5.1 MNHD-FRDS] [9.16 GiB]", "FRDS"},
+		{"DryRun实贴3", "[电影] 【暗杀1932】10bit HEVC版本 国语 简繁英字幕 [Assassination1932 2025 BluRay 1080p x265 10bit DDP5.1 MNHD-FRDS] [6.51 GiB]", "FRDS"},
+		// 类型块跳过〔中文提取空〕+体积块跳过〔非组词〕
+		{"仅类型体积块", "[电影] 【无组名内容】[9.16 GiB]", ""},
+		// 无块形态〔未勾副标题的朋友站/一般站〕→空
+		{"无块", "[电影] 【中文】10bit HEVC版本 [9.16 GiB]", ""},
+		// 主体直提形态〔一般站——不进兜底路径的形态验证〕
+		{"块内£形态", "[电影] 【中文】 [X 2026 1080p ￡cXcY@FRDS] [1.5 GiB]", "FRDS"},
+	}
+	for _, tt := range tests {
+		if got := groupFromBracketedTitle(tt.title); got != tt.want {
+			t.Errorf("%s: groupFromBracketedTitle(%q) = %q, want %q", tt.name, tt.title, got, tt.want)
+		}
+	}
+}
+
+// officialRejection 兜底集成锚：块内组名→映射判定（match 放行/mismatch 拦）。
+func TestOfficialRejection_BracketFallback(t *testing.T) {
+	eng := &Engine{sourceDetector: &fakeDetector{mapping: map[string]string{
+		"FRDS":  "朋友",
+		"CMCTV": "瓷器",
+	}}}
+	ctx := context.Background()
+
+	// 朋友站订阅 + 两块 title〔块内 FRDS〕→ 官组映射==朋友 → 放行
+	ev := &model.RSSTorrentEvent{Title: "[电影] 【狂野之河/惊涛骇浪】DIY官译简繁字幕 [The River Wild 1994 UHD BluRay 2160p x265 10bit DV HDR mUHD-FRDS] [12.18 GiB]"}
+	require.Equal(t, "", eng.officialRejection(ctx, ev, "朋友"))
+
+	// 非本站官组：块内 FRDS 但订阅站=瓷器 → mismatch 拦〔零误放验证〕
+	require.Equal(t, "official_only_mismatch", eng.officialRejection(ctx, ev, "瓷器"))
+
+	// 块内无组名〔未勾副标题形态〕→ no_group〔兜底无从提取——配置级责任〕
+	ev2 := &model.RSSTorrentEvent{Title: "[电影] 【法律之上】10bit HEVC版本 [9.16 GiB]"}
+	require.Equal(t, "official_only_no_group", eng.officialRejection(ctx, ev2, "朋友"))
+}
