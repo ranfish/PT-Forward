@@ -569,20 +569,7 @@ func main() {
 	_ = os.MkdirAll(filepath.Join(cacheDir, "artifacts"), 0o750)
 	_ = os.MkdirAll(filepath.Join(cacheDir, "torrents"), 0o750)
 
-	bpCtrl := publish.NewBackpressureController(db, publish.DefaultBackpressureConfig(), log)
-	// §59.666 审计71 V-01: 启动配置加载——lifecycle_backpressure setting
-	// 合并到默认（原控制器创建后永不读设置——PUT 写的配置从未进运行态）
-	if raw := readPublishSettingSync(db, "lifecycle_backpressure"); raw != "" {
-		bpCtrl.UpdateConfig(publish.LoadBackpressureConfigFromSetting(raw))
-	}
-	publishPipeline.SetBackpressureController(bpCtrl)
 	publishPipeline.SetWSBroadcaster(wsHub)
-	go bpCtrl.StartCleanup(ctx)
-
-	lifecycleManager := publish.NewLifecycleManager(db, log)
-	lifecycleManager.SetClientProvider(clientManager)
-
-	seedingConfirmation := publish.NewSeedingConfirmation(db, log)
 
 	seedingEngine.SetClientProvider(clientManager)
 	seedingEngine.SetSiteProvider(siteProvider)
@@ -829,8 +816,6 @@ func main() {
 		return enabled, limit
 	})
 	// §59.666 审计71 V-01: 背压控制器接线——发布批次槽位+生命周期面板真状态/热更新
-	router.PublishTorrents().SetBackpressureController(bpCtrl)
-	router.Lifecycle().SetBackpressureController(bpCtrl)
 
 	router.RegisterWithEndpointLimits(mux, cfg.Server.CORSOrigins, rateLimitEnabled, rateLimitGlobal, rateLimitWrite, rateLimitDownload)
 
@@ -878,7 +863,7 @@ func main() {
 
 	syncManager := scheduler.NewSyncManager(setting.NewRuntimeConfig(settingsRepo, log), log)
 	statsSyncSvc := site.NewStatsSyncService(ctx, db, adapterFactory, log)
-	registerSchedulerTasks(taskRegistry, syncManager, router.SystemHandler(), siteProvider, clientManager, rssEngine, seedingEngine, publishPipeline, lifecycleManager, seedingConfirmation, freeWaitMonitor, statsSyncSvc, notifyService, settingsRepo, db, log)
+	registerSchedulerTasks(taskRegistry, syncManager, router.SystemHandler(), siteProvider, clientManager, rssEngine, seedingEngine, publishPipeline, freeWaitMonitor, statsSyncSvc, notifyService, settingsRepo, db, log)
 	reseedEngine.RegisterAllTaskSchedules(ctx)
 	reseedEngine.StartInjectionConsumer(ctx)
 	api.ApplySchedulerOverrides(ctx, db, taskRegistry, log)
@@ -1504,8 +1489,6 @@ func registerSchedulerTasks(
 	rssEngine *rss.Engine,
 	seedingEngine *seeding.Engine,
 	publishPipeline *publish.Pipeline,
-	lifecycleMgr *publish.LifecycleManager,
-	seedingConfirm *publish.SeedingConfirmation,
 	freeWaitMonitor *seeding.FreeWaitMonitor,
 	statsSync *site.StatsSyncService,
 	notifyService *notification.Service,
@@ -1531,15 +1514,6 @@ func registerSchedulerTasks(
 	register("client_ping", "maintenance", "*/5 * * * *", func(ctx context.Context) error {
 		clientMgr.HealthCheck(ctx)
 		return nil
-	})
-
-	register("publish_lifecycle", "publish", "*/30 * * * *", func(ctx context.Context) error {
-		_, err := lifecycleMgr.CheckOnce(ctx)
-		return err
-	})
-
-	register("publish_seeding_confirm", "publish", "*/15 * * * *", func(ctx context.Context) error {
-		return seedingConfirm.CheckOnce(ctx, clientMgr)
 	})
 
 	register("seeding_cleanup", "seeding", "0 */6 * * *", func(ctx context.Context) error {

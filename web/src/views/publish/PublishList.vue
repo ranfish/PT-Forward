@@ -713,15 +713,6 @@ async function deleteCandidate(id: number) {
   }
 }
 
-async function deleteGroup(id: number) {
-  try {
-    await publishApi.deleteGroup(id)
-    message.success(t('common.deleted'))
-  } catch (e: unknown) {
-    message.error((e as Error).message)
-  }
-}
-
 async function fetchTasks() {
   tasksLoading.value = true
   try {

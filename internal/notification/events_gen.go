@@ -52,12 +52,10 @@ var eventDefs = map[string]EventDef{
 	"system.backpressure_queue_full": {Name: "system.backpressure_queue_full", Level: "Error", DefaultMode: "realtime"},
 	// §59.762: 自动更新双事件（§59.759 刀E 通知——stale 暂缓/黑名单等待等
 	// 状态通报 realtime；回滚补通知 warn 级）
-	"system.auto_update":             {Name: "system.auto_update", Level: "Warn", DefaultMode: "realtime"},
-	"system.ota_rollback":            {Name: "system.ota_rollback", Level: "Warn", DefaultMode: "realtime"},
-	"system.lifecycle_member_paused": {Name: "system.lifecycle_member_paused", Level: "Info", DefaultMode: "realtime"},
-	"system.lifecycle_group_deleted": {Name: "system.lifecycle_group_deleted", Level: "Info", DefaultMode: "realtime"},
-	"system.transfer.success":        {Name: "system.transfer.success", Level: "Info", DefaultMode: "batch"},    // NF-2 建议
-	"system.transfer.failed":         {Name: "system.transfer.failed", Level: "Error", DefaultMode: "realtime"}, // NF-2 建议
+	"system.auto_update":      {Name: "system.auto_update", Level: "Warn", DefaultMode: "realtime"},
+	"system.ota_rollback":     {Name: "system.ota_rollback", Level: "Warn", DefaultMode: "realtime"},
+	"system.transfer.success": {Name: "system.transfer.success", Level: "Info", DefaultMode: "batch"},    // NF-2 建议
+	"system.transfer.failed":  {Name: "system.transfer.failed", Level: "Error", DefaultMode: "realtime"}, // NF-2 建议
 }
 
 // LookupEventDef 事件定义查询（未知事件 ok=false——调用方 warn）。

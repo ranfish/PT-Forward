@@ -51,7 +51,6 @@ type Router struct {
 	iyuuHandler            *IYUUHandler
 	cloudFPHandler         *CloudFPHandler
 	fingerprintHandler     *FingerprintHandler
-	lifecycleHandler       *LifecycleHandler
 	cookiecloudHandler     *CookieCloudHandler
 	ptgenHandler           *PTGenHandler
 	schedulerHandler       *SchedulerHandler
@@ -164,7 +163,6 @@ func NewRouter(ctx context.Context, authManager *auth.AuthManager, db *gorm.DB, 
 		iyuuHandler:           NewIYUUHandler(db, logger, iyuuSvc),
 		cloudFPHandler:        NewCloudFPHandler(db, logger),
 		fingerprintHandler:    NewFingerprintHandler(db, logger),
-		lifecycleHandler:      NewLifecycleHandler(db, logger),
 		cookiecloudHandler:    NewCookieCloudHandler(db, logger),
 		ptgenHandler:          NewPTGenHandler(db, logger, settingsRepo),
 		schedulerHandler:      NewSchedulerHandler(taskRegistry, db, logger),
@@ -197,8 +195,6 @@ func (rt *Router) Start(_ context.Context) {}
 func (rt *Router) Stop() {}
 
 // Lifecycle §59.666 审计71 V-01: 生命周期 handler 暴露（main 背压控制器接线）。
-func (rt *Router) Lifecycle() *LifecycleHandler { return rt.lifecycleHandler }
-
 // SystemHandler §59.759 刀E: 暴露给 main——auto_update scheduler 任务注册
 // 消费（AutoUpdateTask 方法；Lifecycle 暴露同模式）。
 func (rt *Router) SystemHandler() *SystemHandler { return rt.systemHandler }
@@ -707,12 +703,6 @@ func (rt *Router) RegisterWithEndpointLimits(mux *http.ServeMux, corsOrigins []s
 	fingerprintHandler := rt.chain(writeLimitMW, rt.fingerprintHandler.ServeHTTP)
 	mux.Handle("/api/v1/fingerprints", fingerprintHandler)
 	mux.Handle("/api/v1/fingerprints/", fingerprintHandler)
-
-	lifecycleHandler := rt.chain(rt.rateLimitMW, rt.lifecycleHandler.ServeHTTP)
-	mux.Handle("/api/v1/lifecycle/config", lifecycleHandler)
-	mux.Handle("/api/v1/lifecycle/config/", lifecycleHandler)
-	mux.Handle("/api/v1/lifecycle/backpressure", lifecycleHandler)
-	mux.Handle("/api/v1/lifecycle/backpressure/", lifecycleHandler)
 
 	// §59.674 审计76 V-02：CookieCloud 管理=高敏感凭据写链（密码/UUID/同步
 	// 配置变更）——从 rateLimitMW 对齐 writeLimitMW（第七族收官）。

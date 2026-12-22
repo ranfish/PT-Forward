@@ -72,10 +72,6 @@
             <template #icon><CloudOutlined /></template>
             <span>{{ t('nav.cloudFp') }}</span>
           </a-menu-item>
-          <a-menu-item key="/lifecycle" @click="$router.push('/lifecycle')">
-            <template #icon><HeartOutlined /></template>
-            <span>{{ t('nav.lifecycle') }}</span>
-          </a-menu-item>
           <a-menu-item key="/scheduler" @click="$router.push('/scheduler')">
             <template #icon><FieldTimeOutlined /></template>
             <span>{{ t('nav.scheduler') }}</span>

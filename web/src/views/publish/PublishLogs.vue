@@ -124,14 +124,6 @@
         </template>
         <template v-else-if="column.key === 'action'">
           <a-space>
-            <a-button
-              v-if="record.candidate_id"
-              size="small"
-              type="link"
-              @click="$router.push(`/publish/groups/${record.candidate_id}`)"
-            >
-              详情
-            </a-button>
             <!-- §59.159: 补推（发布成功未推送的修复通道——push_only 直推站上种子） -->
             <a-button
               v-if="canRepush(record)"

@@ -8,18 +8,6 @@ export const publishApi = {
   deleteCandidate(id: number) {
     return client.delete<ApiResponse<void>>(`/publish/candidates/${id}`)
   },
-  deleteGroup(id: number) {
-    return client.delete<ApiResponse<void>>(`/publish/groups/${id}`)
-  },
-  pauseGroup(id: number) {
-    return client.post<ApiResponse<void>>(`/publish/groups/${id}/lifecycle/pause`)
-  },
-  resumeGroup(id: number) {
-    return client.post<ApiResponse<void>>(`/publish/groups/${id}/lifecycle/resume`)
-  },
-  lifecycleDeleteGroup(id: number) {
-    return client.post<ApiResponse<void>>(`/publish/groups/${id}/lifecycle/delete`)
-  },
   createTask(data: { source_site_id?: number; sourceSiteId?: number; target_sites?: string[]; manual_check?: boolean; [key: string]: unknown }) {
     return client.post<ApiResponse<PublishTask>>('/publish/tasks', data)
   },

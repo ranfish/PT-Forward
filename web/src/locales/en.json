@@ -137,7 +137,6 @@
     "ptgen": "PTGen Movie Info",
     "seedingDashboard": "Overview",
     "tracker": "Tracker",
-    "lifecycle": "Lifecycle",
     "scheduler": "Scheduled Tasks",
     "systemHealth": "System Monitor",
     "publishExclusions": "Exclusion Rules",
@@ -1103,21 +1102,6 @@
     "breaker": "Circuit Breaker",
     "breakerOpen": "Tripped",
     "breakerClosed": "Healthy"
-  },
-  "lifecycle": {
-    "title": "Lifecycle Config",
-    "queueDepth": "Queue Depth",
-    "activePublishes": "Active Publishes",
-    "maxConcurrent": "Max Concurrent",
-    "throttled": "Throttled",
-    "pauseSeeders": "Pause Seeders",
-    "deleteSeeders": "Delete Seeders",
-    "seedRetentionHours": "Seed Retention (hours)",
-    "checkInterval": "Check Interval",
-    "maxConcurrentChecks": "Max Concurrent Checks",
-    "checkIntervalPlaceholder": "e.g. 5m",
-    "pauseOnPressure": "Pause on Pressure",
-    "pauseOnPressureHint": "Auto-pause new tasks when concurrency exceeds threshold"
   },
   "log": {},
   "ptgen": {

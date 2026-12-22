@@ -39,7 +39,6 @@ type Pipeline struct {
 	completionWatcher model.CompletionWatcher
 	notifyService     *notification.Service
 	screenshotConfig  *screenshot.Config
-	backpressureCtrl  *BackpressureController
 	artifactGenerator *PublishArtifactGenerator
 	limitGuard        *PublishLimitGuard
 	declarationFilter *DeclarationFilter
@@ -170,10 +169,6 @@ func (p *Pipeline) SetScreenshotConfig(cfg screenshot.Config) {
 	if p.imageHostMgr != nil {
 		p.artifactGenerator.SetImageHostManager(p.imageHostMgr)
 	}
-}
-
-func (p *Pipeline) SetBackpressureController(ctrl *BackpressureController) {
-	p.backpressureCtrl = ctrl
 }
 
 func (p *Pipeline) CreateTask(ctx context.Context, task *model.PublishTask) error {

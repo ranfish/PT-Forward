@@ -26,7 +26,9 @@ func TestSchedulerRegistrationsValid(t *testing.T) {
 	// register("name", "type", "schedule", func( — 提取三元组
 	re := regexp.MustCompile(`register\("([a-z_]+)",\s*"([a-z]+)",\s*"([^"]+)"`)
 	matches := re.FindAllStringSubmatch(string(src), -1)
-	if len(matches) < 20 {
+	// §59.767: 下限 20→18（lifecycle 两 cron 随域退役——22→20 注册，
+	// 留缓冲防其它注册误删静默通过）
+	if len(matches) < 18 {
 		t.Fatalf("register 调用数异常少: %d（源码扫描失败或大量注册被删）", len(matches))
 	}
 	for _, m := range matches {
