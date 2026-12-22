@@ -65,10 +65,12 @@ func appendSecond(s string) string {
 	return "0 " + s
 }
 
-// cleanCron5 输入净化：全角空格→半角+trim〔§59.760 用户报告案——
-// 中文输入法残留 \u3000 肉眼与半角无差〕。
+// cleanCron5 输入净化：全角空格→半角+trim+内部多空格折叠〔§59.760 用户
+// 报告案——中文输入法残留 \u3000 肉眼与半角无差；§59.765〔1997 观察项〕
+// 折叠内部连续空白——净化值落库/回显形态统一〕。
 func cleanCron5(expr string) string {
-	return strings.TrimSpace(strings.ReplaceAll(expr, "\u3000", " "))
+	half := strings.ReplaceAll(expr, "\u3000", " ")
+	return strings.Join(strings.Fields(half), " ")
 }
 
 // countFields 空白分隔字段计数（半角空格/tab）。
@@ -88,7 +90,20 @@ func countFields(s string) int {
 
 // ParseSched §59.763: 仅取 Schedule 对象便捷形态（净化+校验已过的串
 // 或原始输入均可——registry Register/Reschedule 消费）。
+// §59.765〔1997 观察项·双重解析消除〕: registry 已先 ValidateCron5 拿
+// cleaned——本形态对其是重复校验。注册侧改用 ParseCleanedSched 消费
+// 已净化串（单次 parse），本函数保留给 rss 等直解析消费方。
 func ParseSched(expr string) (cron.Schedule, error) {
 	sched, _, err := ParseCron5(expr)
 	return sched, err
+}
+
+// ParseCleanedSched §59.765: 已净化 5 位串的单次 parse（registry
+// ValidateCron5 之后消费——消除 ValidateCron5→ParseSched 的双重解析）。
+func ParseCleanedSched(cleaned string) (cron.Schedule, error) {
+	sched, err := parser.Parse(appendSecond(cleaned))
+	if err != nil {
+		return nil, fmt.Errorf("invalid cron schedule %q: %w", cleaned, err)
+	}
+	return sched, nil
 }

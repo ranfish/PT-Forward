@@ -50,7 +50,9 @@ func TestValidateCron5_FullWidth(t *testing.T) {
 	cases := []struct{ in, want string }{
 		{"*/5　*　*　*　*", "*/5 * * * *"},   // 全角分隔
 		{"　*/5 * * * *　", "*/5 * * * *"}, // 前后全角 trim
-		{"0　8 * * *", "0 8 * * *"},       // 首字段后全角
+		// §59.765〔1997 观察项〕: 内部多空格折叠（净化值形态统一）
+		{"*/5  *   * * *", "*/5 * * * *"},
+		{"0　8 * * *", "0 8 * * *"}, // 首字段后全角
 	}
 	for _, c := range cases {
 		cleaned, err := ValidateCron5(c.in)

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ranfish/pt-forward/internal/coverage"
+	"github.com/ranfish/pt-forward/internal/cron5"
 
 	"github.com/ranfish/pt-forward/internal/httpclient"
 	"github.com/ranfish/pt-forward/internal/middleware"
@@ -257,7 +258,15 @@ func (h *IYUUHandler) handleUpdateConfig(w http.ResponseWriter, r *http.Request)
 			cfg.CoverageEnabled = *req.CoverageEnabled
 		}
 		if req.CoverageSchedule != "" {
-			cfg.CoverageSchedule = req.CoverageSchedule
+			// §59.765〔1997 观察项·升级边界〕: 写入口校验+净化值落库
+			// （原自由文本——6 位存量 Register 拒致覆盖任务静默停摆；
+			// 全角/原始串回显瑕疵一并收敛）
+			cleaned, verr := cron5.ValidateCron5(req.CoverageSchedule)
+			if verr != nil {
+				Error(w, http.StatusBadRequest, 40003, "coverage cron 无效: "+verr.Error())
+				return
+			}
+			cfg.CoverageSchedule = cleaned
 		}
 		if err := h.db.WithContext(r.Context()).Create(&cfg).Error; err != nil {
 			Error(w, http.StatusInternalServerError, 50000, "创建配置失败")
@@ -305,7 +314,13 @@ func (h *IYUUHandler) handleUpdateConfig(w http.ResponseWriter, r *http.Request)
 			cfg.CoverageEnabled = *req.CoverageEnabled
 		}
 		if req.CoverageSchedule != "" {
-			cfg.CoverageSchedule = req.CoverageSchedule
+			// §59.765〔1997 观察项〕: 同 Create 路径——校验+净化落库
+			cleaned, verr := cron5.ValidateCron5(req.CoverageSchedule)
+			if verr != nil {
+				Error(w, http.StatusBadRequest, 40003, "coverage cron 无效: "+verr.Error())
+				return
+			}
+			cfg.CoverageSchedule = cleaned
 		}
 		if err := h.db.WithContext(r.Context()).Save(&cfg).Error; err != nil {
 			Error(w, http.StatusInternalServerError, 50000, "保存配置失败")

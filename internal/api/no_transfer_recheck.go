@@ -519,12 +519,16 @@ func (h *PublishTorrentsHandler) handleNoTransferRecheckConfigSave(w http.Respon
 		Error(w, http.StatusBadRequest, 40002, "启用时调度周期必填")
 		return
 	}
+	var ntSchedule string
 	if req.Schedule != "" {
-		// §59.763: 单点校验（全角容错+5 位唯一）
-		if _, err := cron5.ValidateCron5(req.Schedule); err != nil {
+		// §59.763+§59.765: 单点校验+净化值落库（原存原始串——回显可能
+		// 保留全角/多空格）
+		cleaned, err := cron5.ValidateCron5(req.Schedule)
+		if err != nil {
 			Error(w, http.StatusBadRequest, 40003, "cron 表达式无效: "+err.Error())
 			return
 		}
+		ntSchedule = cleaned
 	}
 	ctx := r.Context()
 	// §59.662 审计70 V-03: 两键保存收事务（原逐键「先删后建」非事务——
@@ -533,7 +537,7 @@ func (h *PublishTorrentsHandler) handleNoTransferRecheckConfigSave(w http.Respon
 	if err := h.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		for _, kv := range [][2]string{
 			{"no_transfer_recheck_enabled", boolStr(req.Enabled)},
-			{"no_transfer_recheck_schedule", req.Schedule},
+			{"no_transfer_recheck_schedule", ntSchedule},
 		} {
 			if err := tx.Where("key = ?", kv[0]).Delete(&model.PublishSetting{}).Error; err != nil {
 				return err

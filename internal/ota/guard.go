@@ -68,8 +68,10 @@ func RemovePending(exeDir string) {
 
 // StartupGuardResult §59.759 刀D2: 自检结果。
 type StartupGuardResult struct {
-	// RolledBack: 本次启动执行了自动回滚（调用方应退出进程——拉起后跑
-	// 旧版本）。含回滚失败（bbak 缺失等）——同样退出（守卫已尽力，人工介入）。
+	// RolledBack: 本次启动执行了自动回滚成功（调用方应退出进程——拉起后
+	// 跑旧版本）。§59.764〔V-1985-01 整改〕: 回滚**失败**时 RolledBack=false
+	// 放行启动（pending 已改写 Failed 终态+黑名单已写——原「同样退出」
+	// 在 Restart=always 下是无限 crash loop）。
 	RolledBack bool
 	// RolledBackTo: 回滚动作详情（日志/通知用）。
 	Message string
@@ -78,13 +80,14 @@ type StartupGuardResult struct {
 // StartupGuard §59.759 刀D2: 启动链头部自检〔**必须在 migration 之前**——
 // §59.167 崩点在 AutoMigrate，自检晚于它则计数永远走不到〕。
 //
-// 三态：
+// 四态〔§59.764 V-1985-01 后〕：
 //   - 无 pending / target≠当前版本（死标记）→ 无操作（残留死标记无害——
 //     下次 OTA 覆盖；版本校验天然防误判）
+//   - Failed 终态〔回滚已失败放弃〕→ 放行启动（crash loop 终结点）
 //   - target==当前 && attempts<max → attempts+1 写回，放行本次启动
-//   - target==当前 && attempts≥max → 回滚：bbak 复制回二进制位
-//     〔序：**先写黑名单→再删 pending**——O1 崩窗幂等：中途崩最多重复
-//     回滚，不丢黑名单〕→ RolledBack=true
+//   - target==当前 && attempts≥max → 回滚：黑名单最先〔§59.764 前置〕
+//     +bbak 复制回二进制位〔**先写黑名单→再删 pending**——O1 崩窗幂等〕
+//     → RolledBack=true；回滚失败→Failed 终态+放行〔不再退出〕
 func StartupGuard(exePath, currentVersion string) StartupGuardResult {
 	exeDir := filepath.Dir(exePath)
 

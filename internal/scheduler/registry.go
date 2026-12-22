@@ -102,7 +102,7 @@ func (r *Registry) Register(name, taskType, schedule string, handler TaskFunc) e
 
 	r.tasks[name] = entry
 
-	sched, perr := cron5.ParseSched(cleaned)
+	sched, perr := cron5.ParseCleanedSched(cleaned)
 	if perr != nil {
 		delete(r.tasks, name)
 		return schedulerError(ErrSchedulerSchedule, fmt.Sprintf("invalid cron schedule %q", schedule), perr)
@@ -198,7 +198,7 @@ func (r *Registry) Reschedule(name, schedule string) error {
 	if verr != nil {
 		return schedulerError(ErrSchedulerSchedule, verr.Error(), nil)
 	}
-	sched, perr := cron5.ParseSched(cleaned)
+	sched, perr := cron5.ParseCleanedSched(cleaned)
 	if perr != nil {
 		return schedulerError(ErrSchedulerSchedule, fmt.Sprintf("invalid cron schedule %q", schedule), perr)
 	}

@@ -16,6 +16,8 @@ import (
 // 案源：v0.0.1991 regex 事故把 11 个「0 开头 5 位」注册串〔0=分钟域非秒位〕
 // 误删分钟域成 4 字段——启动注册静默失败 23→12〔仅运行时日志、零测试拦〕。
 // 本锚源码即数据：改注册串测试自动跟〔无需数据清单双源〕。
+// §59.765〔1997 观察项〕: 注释同步——校验走 cron5.ValidateCron5（原
+// scheduler.ValidateSchedule 已删）。
 func TestSchedulerRegistrationsValid(t *testing.T) {
 	src, err := os.ReadFile("main.go")
 	if err != nil {

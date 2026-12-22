@@ -37,17 +37,14 @@ import (
 // 场景每轮与回滚通知交替重复投递（审计 1986 探针实证）。拆维度：
 // rolledback 补通知独立 bool〔进程周期一次〕+ stale/blacklist 各自独立节流。
 type autoUpdateNotifyState struct {
-	mu                sync.Mutex      // Trigger 与 cron 并发触发 AutoUpdateTask 时竞争防护
-	rolledbackSent    bool            // 回滚补通知已发（进程周期一次）
-	stateSent         map[string]bool // stale/blacklist 各自独立节流
-	lastStateForReset string          // 诊断字段（最近一次通知态——非判定用）
+	mu             sync.Mutex      // Trigger 与 cron 并发触发 AutoUpdateTask 时竞争防护
+	rolledbackSent bool            // 回滚补通知已发（进程周期一次）
+	stateSent      map[string]bool // stale/blacklist 各自独立节流
 }
 
 const (
-	autoNotifyNone   = ""
-	autoNotifyStale  = "stale"
-	autoNotifyBlack  = "blacklist"
-	autoNotifyRolled = "rolledback"
+	autoNotifyStale = "stale"
+	autoNotifyBlack = "blacklist"
 )
 
 // AutoUpdateTask §59.759 刀E: scheduler TaskFunc 形态的自动更新 handler。
@@ -171,7 +168,6 @@ func (h *SystemHandler) notifyStateThrottled(ctx context.Context, state, title, 
 			model.FormattedMessage{Title: title, Message: message, Level: level})
 	}
 	h.autoNotify.stateSent[state] = true
-	h.autoNotify.lastStateForReset = state
 }
 
 // loadOTABlacklist 黑名单读取（exeDir 定位+fail-open）。
