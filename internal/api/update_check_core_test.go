@@ -116,8 +116,11 @@ func TestCompareToolVersionsWith(t *testing.T) {
 	if !known || len(stale) != 2 {
 		t.Fatalf("全旧应 stale×2+known, got stale=%v known=%v", stale, known)
 	}
-	if stale[0] != "mediainfo: 需 26.12, 实际 25.04" {
-		t.Errorf("stale 明细格式, got %q", stale[0])
+	// §59.761 修：map 迭代顺序随机（range required）——stale 元素顺序不定，
+	// 断言改 contains 顺序无关〔原 stale[0] 断言 50% 概率 flake——曾误记
+	// 「F6 偶发」两轮 CI 挂的真因〕
+	if !containsStr(stale, "mediainfo: 需 26.12, 实际 25.04") || !containsStr(stale, "mpv: 需 0.41, 实际 0.40") {
+		t.Errorf("stale 明细应含两工具条目, got %v", stale)
 	}
 
 	// ② 达标：新版本 → 空 stale
@@ -142,7 +145,7 @@ func TestCompareToolVersionsWith(t *testing.T) {
 		return "", false
 	}
 	stale, known = compareToolVersionsWith(required, fakeMixed)
-	if known || len(stale) != 1 || stale[0] != "mediainfo: 需 26.12, 实际 25.04" {
+	if known || len(stale) != 1 || !containsStr(stale, "mediainfo: 需 26.12, 实际 25.04") {
 		t.Fatalf("混合应仅确定 stale 进明细+known=false, got stale=%v known=%v", stale, known)
 	}
 }
@@ -188,4 +191,14 @@ func TestRequiredToolVersionsManifest(t *testing.T) {
 	if len(b) == 0 {
 		t.Fatal("manifest 序列化为空")
 	}
+}
+
+// containsStr §59.761: 顺序无关断言辅助（map 迭代顺序随机的测试消费）。
+func containsStr(list []string, want string) bool {
+	for _, s := range list {
+		if s == want {
+			return true
+		}
+	}
+	return false
 }
