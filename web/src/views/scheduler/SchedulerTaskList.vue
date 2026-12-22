@@ -113,6 +113,9 @@ const taskNameMap: Record<string, string> = {
   // §59.759 用户报告补全：12 项任务缺失中文映射（注册于 main.go
   // registerSchedulerTasks 但未同步本 map——接入遗漏批量根治）
   auto_update: '自动更新',
+  // §59.761 附三：main.go 动态注册任务（const 形态——源码扫描锚盲区）
+  'iyuu-coverage-sync': 'IYUU 覆盖同步',
+  'no-transfer-recheck': '禁转标记复检',
   search_cache_cleanup: '搜索缓存清理',
   traffic_data_cleanup: '流量数据清理',
   db_vacuum: '数据库清理优化',
@@ -141,6 +144,7 @@ const taskTypeMap: Record<string, string> = {
   // 的任务类型列显示裸英文）
   update: '更新',
   stats: '统计',
+  coverage: '覆盖同步',
 }
 
 function typeLabel(tp: string): string {
