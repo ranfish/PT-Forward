@@ -182,3 +182,20 @@ func TestNotifyStateThrottled_IndependentDimensions(t *testing.T) {
 		t.Fatal("维度独立：重置 blacklist 不应影响 stale")
 	}
 }
+
+// §59.766〔1999 观察项〕: rolledbackSent 单次行为直接锚——首次 true、
+// 第二次恒 false〔仅派发一次的判定门单元——notifyService 具体类型
+// 不可 mock，幂等语义锚在此〕。
+func TestShouldNotifyRolledback_Idempotent(t *testing.T) {
+	h, _ := newUpdateTestHandler(t)
+	h.SetNotifyService(nil)
+	if !h.shouldNotifyRolledback() {
+		t.Fatal("首次调用应 true（派发）")
+	}
+	if h.shouldNotifyRolledback() {
+		t.Fatal("第二次调用应 false（已发——幂等）")
+	}
+	if h.shouldNotifyRolledback() {
+		t.Fatal("第三次调用应恒 false")
+	}
+}

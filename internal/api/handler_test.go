@@ -9369,3 +9369,53 @@ func TestSite_Exclusions_ShadowRowDisplayedAsHardcoded(t *testing.T) {
 		t.Fatalf("同键应只显示一条（防双显）, got %d", cnt)
 	}
 }
+
+// §59.766〔1999 观察项·写路径直接锚〕: IYUU coverageSchedule 非法 400 拒
+// +全角净化落库。
+func TestIYUU_UpdateConfig_CoverageScheduleValidation(t *testing.T) {
+	env := setupTestEnv(t)
+
+	// ① 非法 cron（6 字段）→ 400 拒
+	w := env.doRequest("PUT", "/api/v1/iyuu/config", map[string]interface{}{
+		"token":            "t1",
+		"coverageEnabled":  true,
+		"coverageSchedule": "0 */6 * * * *",
+	})
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("非法 6 字段应 400, got %d: %s", w.Code, w.Body.String())
+	}
+
+	// ② 全角+多空格输入 → 净化值落库
+	w2 := env.doRequest("PUT", "/api/v1/iyuu/config", map[string]interface{}{
+		"token":            "t2",
+		"coverageEnabled":  true,
+		"coverageSchedule": "*/5　*  * * *",
+	})
+	if w2.Code != http.StatusOK {
+		t.Fatalf("全角合法应 200, got %d: %s", w2.Code, w2.Body.String())
+	}
+	var cfg model.IYUUConfig
+	env.db.First(&cfg)
+	if cfg.CoverageSchedule != "*/5 * * * *" {
+		t.Errorf("净化值应落库, got %q", cfg.CoverageSchedule)
+	}
+}
+
+// §59.766〔1999 观察项〕: 禁转复检配置净化值落库（全角输入→cleaned 落库）。
+func TestNoTransferRecheckConfig_PurifiedSave(t *testing.T) {
+	env := setupTestEnv(t)
+
+	w := env.doRequest("PUT", "/api/v1/publish/seeds/no-transfer-recheck/config", map[string]interface{}{
+		"enabled":  true,
+		"schedule": "0 3　* * *",
+	})
+	if w.Code != http.StatusOK {
+		t.Fatalf("全角合法应 200, got %d: %s", w.Code, w.Body.String())
+	}
+
+	var val string
+	env.db.Raw("SELECT value FROM publish_settings WHERE `key` = ?", "no_transfer_recheck_schedule").Scan(&val)
+	if val != "0 3 * * *" {
+		t.Errorf("净化值应落库, got %q", val)
+	}
+}

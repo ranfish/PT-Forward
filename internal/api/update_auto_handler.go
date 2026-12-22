@@ -134,10 +134,11 @@ func (h *SystemHandler) notifyRolledBackOnce(ctx context.Context) {
 	if h.autoNotify == nil || h.notifyService == nil {
 		return
 	}
-	h.autoNotify.mu.Lock()
-	defer h.autoNotify.mu.Unlock()
-	if h.autoNotify.rolledbackSent {
-		return // 已发过
+	// §59.766〔1999 观察项·幂等直接锚的抽出〕: 判定门独立函数——
+	// 「仅派发一次」的可测单元（notifyService 具体类型不可 mock——
+	// 幂等语义锚定在判定门两调第二次 false）。
+	if !h.shouldNotifyRolledback() {
+		return
 	}
 	_ = h.notifyService.Dispatch(ctx, "system.ota_rollback",
 		model.FormattedMessage{
@@ -145,7 +146,21 @@ func (h *SystemHandler) notifyRolledBackOnce(ctx context.Context) {
 			Message: fmt.Sprintf("此前版本在本环境启动失败已自动回滚（%v），系统运行旧版本中，将自动跳过该版本等待修复版", bl),
 			Level:   "warn",
 		})
+	h.autoNotify.mu.Lock()
 	h.autoNotify.rolledbackSent = true
+	h.autoNotify.mu.Unlock()
+}
+
+// shouldNotifyRolledback §59.766: 回滚补通知幂等门——首次调用 true 并
+// 置位，后续恒 false（仅派发一次语义的直接锚单元）。
+func (h *SystemHandler) shouldNotifyRolledback() bool {
+	h.autoNotify.mu.Lock()
+	defer h.autoNotify.mu.Unlock()
+	if h.autoNotify.rolledbackSent {
+		return false
+	}
+	h.autoNotify.rolledbackSent = true
+	return true
 }
 
 // notifyStateThrottled 状态变化才发（节流核心——同一状态不重复轰炸）。

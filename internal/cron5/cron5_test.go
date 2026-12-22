@@ -83,3 +83,19 @@ func TestParseCron5_Next(t *testing.T) {
 		t.Errorf("Next 应次日, got day %d", next.Day())
 	}
 }
+
+// §59.765〔1999 写入口校验锚〕: 写入口校验链消费的语义面——非法串拒
+// 〔iyuu/no_transfer handler 消费 ValidateCron5 的 400 路径基础〕。
+func TestValidateCron5_RejectForms(t *testing.T) {
+	invalid := []string{
+		"0 */6 * * * *", // 6 字段（IYUU/禁转写入口 400 拒的数据基础）
+		"not-a-cron",
+		"*",
+		"",
+	}
+	for _, in := range invalid {
+		if _, err := ValidateCron5(in); err == nil {
+			t.Errorf("ValidateCron5(%q) 应拒", in)
+		}
+	}
+}
