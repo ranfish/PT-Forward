@@ -158,3 +158,21 @@ func TestSiteCircuit_Concurrent(t *testing.T) {
 	wg.Wait()
 	// 无 panic 无 race（-race 下跑）即通过
 }
+
+// §59.769〔V-2002-02 语义锚〕: 超时类失败计入熔断——isUploadTimeoutErr
+// 形态〔context.DeadlineExceeded/Client.Timeout〕早退分支已补 recordCircuitFailure
+// 〔组件级验证：RecordFailure 对任意失败源一致计数——挂点在 executor_upload
+// 的超时/最终两分支，代码定位审查覆盖〕。
+func TestSiteCircuit_TimeoutCounts(t *testing.T) {
+	c, fn := newCircuitTest(t)
+	// 3 次超时型失败〔挂点：超时早退分支的 recordCircuitFailure〕
+	for i := 0; i < 3; i++ {
+		c.RecordFailure("超时站", 3, 30*time.Minute)
+	}
+	if ok, _ := c.AllowPublish("超时站"); ok {
+		t.Fatal("超时 3 连败应熔断〔V-2002-02 语义——超时=站方类〕")
+	}
+	if len(fn.logs) != 1 || fn.logs[0] != "publish.site_paused|站点发布熔断" {
+		t.Fatalf("超时熔断通知, got %v", fn.logs)
+	}
+}

@@ -390,6 +390,9 @@ func (e *PublishExecutor) Execute(ctx context.Context, in ExecuteInput) *Execute
 	if fs != "" {
 		if fs == existingStatusSentinel {
 			// §59.159 existing 终态：信文案不信页面 ID（recordResult 已在函数内落库）
+			// §59.769〔观察项修〕: 早退前补熔断清零〔站方活着=existing——
+			// 半开恢复确认语义；原绕过 finalize 使残留计数/不发 resumed〕
+			e.recordCircuitSuccess(in.TargetSite)
 			return &ExecuteResult{Status: "existing", Message: fm, TargetTorrentURL: resp.DetailURL}
 		}
 		// §59.704 刀B 回归发现修复：duplicate 终态的四个调点（本地记忆/

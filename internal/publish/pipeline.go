@@ -161,7 +161,8 @@ func (p *Pipeline) SetNotifyService(ns *notification.Service) {
 	// §59.768: 熔断器随通知注入创建〔通知消费 notification.Service——
 	// DispatchBackground 适配〕
 	if p.siteCircuit == nil {
-		p.siteCircuit = NewSiteCircuit(p.circuitNotifier(), nil)
+		// §59.769〔观察项修〕: logger 注入——原恒 nil 致熔断 Warn 零留痕
+		p.siteCircuit = NewSiteCircuit(p.circuitNotifier(), p.logger)
 	}
 }
 

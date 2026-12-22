@@ -177,7 +177,9 @@ const circuitSaving = ref(false)
 async function loadCircuitConfig() {
   try {
     const resp = await settingsApi.get('publish_circuit')
-    const map = resp.data?.data || {}
+    // §59.769〔V-2002-03 整改〕: 后端返回 data.items 层（原丢层→
+    // 恒显默认 3/30 且再保存覆盖存储值——审计探针实证 undefined）
+    const map: Record<string, string> = (resp.data?.data as { items?: Record<string, string> })?.items || {}
     if (map.publish_circuit_threshold) circuitThreshold.value = Number(map.publish_circuit_threshold)
     if (map.publish_circuit_cooldown) circuitCooldown.value = Number(map.publish_circuit_cooldown)
   } catch {

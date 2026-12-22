@@ -226,6 +226,11 @@ func (e *PublishExecutor) executeUploadAndDedup(ctx context.Context, uc *execute
 		}
 		if upErr != nil {
 			if isUploadTimeoutErr(upErr) {
+				// §59.769〔V-2002-02 整改〕: 超时也计入熔断——超时是站方挂起
+				// 主形态（243 实测 55/55 含超时——挂站反复超时 30s poll 轰炸
+				// 恰是熔断目标场景）。原早退绕过 recordCircuitFailure 与
+				// site_circuit.go「超时纳入」声明矛盾（审计探针实证）。
+				e.recordCircuitFailure(in.TargetSite)
 				return nil, "", "failed", fmt.Sprintf("上传超时且站方复查不可用（%v）——超时≠失败，请上站核验是否已发布后再决定重试", upErr)
 			}
 			// §59.640 件③ B：匿名被拒降级——错误文案含匿名关键词 +

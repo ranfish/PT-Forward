@@ -31,7 +31,10 @@
           <!-- §59.546: skipped 可见性修复——Hatfields 案：skipped 曾是幽灵终态
                （三个汇总数字+明细+日志全不可见）→ 弹窗误显「全部成功」 -->
           <template v-if="attentionRows.length">失败明细（{{ attentionRows.length }}）——成功项详情见发布日志</template>
-          <template v-else-if="skipCount">全部成功 · 跳过 {{ skipCount }}<span v-if="rowMode === 'site'"> 站</span><span v-else> 种</span>=站上已有（覆盖判据）——无需重发</template>
+          <!-- §59.769〔V-2002-04〕: 跳过二分——站上已有（覆盖判据）vs 站点
+               熔断冷却（需提示恢复时间/重置——非「无需重发」） -->
+          <template v-else-if="circuitSkipCount && !otherSkipCount">全部成功 · {{ circuitSkipCount }}<span v-if="rowMode === 'site'"> 站</span><span v-else> 种</span>=站点熔断冷却中（到期自动恢复或手动重置——非站上已有）</template>
+          <template v-else-if="skipCount">全部成功 · 跳过 {{ skipCount }}<span v-if="rowMode === 'site'"> 站</span><span v-else> 种</span>=站上已有（覆盖判据）<span v-if="circuitSkipCount"> + 熔断 {{ circuitSkipCount }}</span>——站上已有部分无需重发</template>
           <template v-else>全部成功——详情见发布日志</template>
         </template>
       </a-alert>
@@ -92,6 +95,9 @@ const skipStatuses = ['skipped', 'site_paused'] // §59.768: 熔断拦截=跳过
 const okCount = computed(() => props.results.filter(r => okStatuses.includes(r.status)).length)
 // §59.546: skipped 计数可见性（Hatfields 案——幽灵终态修复）
 const skipCount = computed(() => props.results.filter(r => skipStatuses.includes(r.status)).length)
+// §59.769〔V-2002-04〕: 熔断跳过独立计数〔汇总区分两种跳过语义〕
+const circuitSkipCount = computed(() => props.results.filter(r => r.status === 'site_paused').length)
+const otherSkipCount = computed(() => skipCount.value - circuitSkipCount.value)
 const existCount = computed(() => props.results.filter(r => existStatuses.includes(r.status)).length)
 const failCount = computed(() => props.results.filter(r => r.status === 'failed').length)
 // §59.505: 明细只列需关注行=failed+未知状态（ok/exist 之外的防御集合）——
@@ -104,6 +110,7 @@ const alertType = computed(() => (attentionRows.value.length > 0 ? 'warning' : '
 const STATUS_LABEL: Record<string, string> = {
   pushed: '发布成功', pushed_existing: '已推种', duplicate: '站上已有', existing: '站上已有', failed: '失败',
   skipped: '站上已有·跳过', // §59.535 刀6: 覆盖判据跳过终态
+  site_paused: '站点熔断·跳过', // §59.769〔V-2002-04〕: 熔断冷却拦截（灰显）
 }
 function rowLabel(st: string): string {
   return STATUS_LABEL[st] || st
@@ -111,6 +118,9 @@ function rowLabel(st: string): string {
 function rowColor(st: string): string {
   if (okStatuses.includes(st)) return 'success'
   if (existStatuses.includes(st)) return 'warning'
+  // §59.769〔V-2002-04〕: 熔断拦截=灰显跳过语义（原兜底 error 红显误导
+  // ——审计 V-2002-04「绿色成功+站上已有文案」双重误导的一半）
+  if (skipStatuses.includes(st)) return 'default'
   return 'error'
 }
 </script>

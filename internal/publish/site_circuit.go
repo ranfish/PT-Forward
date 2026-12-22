@@ -176,11 +176,13 @@ func (c *SiteCircuit) Statuses() []SiteCircuitStatus {
 		out = append(out, SiteCircuitStatus{Site: site, Failures: f})
 		seen[site] = true
 	}
+	now := time.Now() // §59.769〔观察项修〕: 过期未访问态=已恢复（非 Paused/0 长显）
 	for site, until := range c.pausedUntil {
-		rem := 0
-		if time.Now().Before(until) {
-			rem = int(time.Until(until).Minutes()) + 1
+		if !now.Before(until) {
+			continue // 过期——已恢复，不显示熔断态
 		}
+		rem := 0
+		rem = int(now.Sub(until).Minutes()*-1) + 1
 		st := SiteCircuitStatus{Site: site, Paused: true, CooldownMinutes: rem}
 		if seen[site] {
 			for i := range out {
