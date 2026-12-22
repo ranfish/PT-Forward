@@ -58,6 +58,10 @@ type Registry struct {
 	ids    map[string]cron.EntryID
 	ctx    context.Context
 	cancel context.CancelFunc
+	// wg §59.759 附三: runTask in-flight 统一跟踪〔cron 调度与 Trigger
+	// 手动触发两路全部入组——原 Stop 只等 cron.Wait，Trigger 长任务
+	///〔如 auto_update 手动触发跑 OTA 15min〕停机被腰斩——drain 缺口根治〕
+	wg sync.WaitGroup
 	// drainTimeout §59.658 审计66 V-02: Stop 排空超时（默认 30s·
 	// 同包测试可缩短以覆盖超时分支）
 	drainTimeout time.Duration
@@ -80,9 +84,15 @@ func (r *Registry) Register(name, taskType, schedule string, handler TaskFunc) e
 		return schedulerError(ErrSchedulerDuplicate, fmt.Sprintf("task %q already registered", name), nil)
 	}
 
+	if verr := validateUserSchedule(schedule); verr != nil {
+		return schedulerError(ErrSchedulerSchedule, verr.Error(), nil)
+	}
+
 	entry := &TaskEntry{
-		Name:     name,
-		Type:     taskType,
+		Name: name,
+		Type: taskType,
+		// §59.759 附三: entry.Schedule 存 display 5 位形态（原存 normalize
+		// 6 位——List/Get/回显用户可见面统一 5 位·§59.658 V-03 语义翻转）
 		Schedule: schedule,
 		Handler:  handler,
 	}
@@ -110,6 +120,7 @@ func (r *Registry) Register(name, taskType, schedule string, handler TaskFunc) e
 	}
 
 	r.ids[name] = id
+	entry.Schedule = scheduleForDisplay(scheduleStr)
 
 	return nil
 }
@@ -180,6 +191,9 @@ func (r *Registry) Reschedule(name, schedule string) error {
 		return schedulerError(ErrSchedulerNotFound, fmt.Sprintf("task %q not found", name), nil)
 	}
 
+	if verr := validateUserSchedule(schedule); verr != nil {
+		return schedulerError(ErrSchedulerSchedule, verr.Error(), nil)
+	}
 	scheduleStr := normalizeSchedule(schedule)
 	parser := cron.NewParser(cron.Second | cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
 	if _, err := parser.Parse(scheduleStr); err != nil {
@@ -209,9 +223,10 @@ func (r *Registry) Reschedule(name, schedule string) error {
 	}
 
 	r.ids[name] = newID
-	// §59.658 审计66 V-03: entry 存实际生效值（normalize 后——原存用户
-	// 原始输入·List/Get/API 回显与 cron 实际行为不一致）
-	entry.Schedule = scheduleStr
+	// §59.658 审计66 V-03+§59.759 附三: entry 存实际生效值的 display 形态
+	// 〔5 位——原存 normalize 6 位；List/Get/API 回显与 cron 实际行为
+	// 一致且用户可见面统一 5 位〕
+	entry.Schedule = scheduleForDisplay(scheduleStr)
 	return nil
 }
 
@@ -277,8 +292,17 @@ func (r *Registry) Stop() error {
 	drainTimer := time.NewTimer(drainTimeout)
 	defer drainTimer.Stop()
 
+	// §59.759 附三: 合并等待——cron 调度任务〔stopCtx〕+ Trigger 手动任务
+	// 〔wg——原只等 cron.Wait，Trigger 长任务停机被腰斩〕两源全 drained 才算完成
+	allDone := make(chan struct{})
+	go func() {
+		<-stopCtx.Done()
+		r.wg.Wait()
+		close(allDone)
+	}()
+
 	select {
-	case <-stopCtx.Done():
+	case <-allDone:
 		r.mu.Lock()
 		r.logger.Info("all in-flight tasks drained")
 		r.mu.Unlock()
@@ -314,6 +338,10 @@ func (r *Registry) Stop() error {
 }
 
 func (r *Registry) runTask(ctx context.Context, entry *TaskEntry) error {
+	// §59.759 附三: in-flight 入组〔cron 与 Trigger 两路统一——Stop drain 全覆盖〕
+	r.wg.Add(1)
+	defer r.wg.Done()
+
 	r.mu.Lock()
 	if entry.Running {
 		r.mu.Unlock()
@@ -386,6 +414,29 @@ func normalizeSchedule(s string) string {
 	// 9 字段垃圾串（"0 %s * * * *"——历史死代码，无测试覆盖）。4 字段
 	// 输入的正确语义=default 拼接成 5 字段 → robfig 拒（用户少写一段应报错）。
 	return "0 " + s
+}
+
+// scheduleForDisplay §59.759 附三: 内部 6 位〔秒位恒 "0"〕→ 用户可见 5 位。
+// 秒位非 "0" 时保真原样（理论上不会出现——validateUserSchedule 已拒；
+// 防御路径兜底不丢信息）。
+func scheduleForDisplay(scheduleStr string) string {
+	if i := strings.IndexByte(scheduleStr, ' '); i > 0 && scheduleStr[:i] == "0" {
+		return scheduleStr[i+1:]
+	}
+	return scheduleStr
+}
+
+// validateUserSchedule §59.759 附三〔用户定案：cron 统一 5 位〕: 6 字段
+// 输入的秒位必须为 0（统一 5 位语义——秒级精度非系统所需；robfig 6 位
+// 仅为内部实现形态）。非 0 秒位显式拒绝，错误引导 5 位输入。
+func validateUserSchedule(s string) error {
+	parts := countFields(s)
+	if parts == 6 {
+		if i := strings.IndexByte(s, ' '); i > 0 && s[:i] != "0" {
+			return fmt.Errorf("仅支持 5 位 cron 表达式（秒位须省略或为 0，got %q）", s[:i])
+		}
+	}
+	return nil
 }
 
 func countFields(s string) int {

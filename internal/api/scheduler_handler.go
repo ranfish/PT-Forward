@@ -162,8 +162,10 @@ func (h *SchedulerHandler) handleReschedule(w http.ResponseWriter, r *http.Reque
 	}
 	if h.db != nil {
 		if err := h.db.WithContext(r.Context()).Save(&model.SchedulerTaskOverride{
-			Name:     name,
-			Schedule: req.Schedule,
+			Name: name,
+			// §59.759 附三: override 存 display 5 位形态（原存用户原始输入
+			// 5/6 位混杂；启动 ApplySchedulerOverrides 读回走 normalize 兼容）
+			Schedule: effective,
 		}).Error; err != nil {
 			h.logger.Warn("failed to persist schedule override", zap.String("name", name), zap.Error(err))
 		}

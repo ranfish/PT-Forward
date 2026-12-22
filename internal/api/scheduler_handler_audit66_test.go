@@ -107,13 +107,17 @@ func TestRescheduleEchoesEffective_V03(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("V-03: 合法改期应 200，实 %d: %s", w.Code, w.Body.String())
 	}
-	if !strings.Contains(w.Body.String(), `"schedule":"0 */5 * * * *"`) {
-		t.Errorf("V-03: 响应应回显生效值 \"0 */5 * * * *\"，实: %s", w.Body.String())
+	// §59.759 附三【锚翻转】: 响应回显 display 5 位形态（原期望 normalize
+	// 6 位——用户定案 cron 统一 5 位；输入 5 位→回显同形自证）
+	if !strings.Contains(w.Body.String(), `"schedule":"*/5 * * * *"`) {
+		t.Errorf("V-03: 响应应回显生效值 \"*/5 * * * *\"，实: %s", w.Body.String())
 	}
-	// override 行存原始输入（输入保真·生效值由 registry 状态承载）
+	// §59.759 附三【语义翻转】: override 行存 display 5 位形态（原存原始
+	// 输入——统一 5 位后 override/registry/回显三者同形；启动恢复读回
+	// 走 normalize 兼容）
 	var ov model.SchedulerTaskOverride
 	db.Where("name = ?", "ping_task").First(&ov)
 	if ov.Schedule != "*/5 * * * *" {
-		t.Errorf("V-03: override 应存原始输入，实 %q", ov.Schedule)
+		t.Errorf("V-03: override 应存 display 形态，实 %q", ov.Schedule)
 	}
 }

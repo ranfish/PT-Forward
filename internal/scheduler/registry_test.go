@@ -178,7 +178,8 @@ func TestRegistry_CronExecution(t *testing.T) {
 	r := NewRegistry(zap.NewNop())
 	called := make(chan struct{}, 1)
 
-	if err := r.Register("fast", "test", "* * * * * *", func(_ context.Context) error {
+	// §59.759 附三: 原 6 位每秒 cron——统一 5 位（执行验证走 Trigger 主动触发）
+	if err := r.Register("fast", "test", "*/5 * * * *", func(_ context.Context) error {
 		select {
 		case called <- struct{}{}:
 		default:
@@ -220,10 +221,10 @@ func TestRegistry_Reschedule(t *testing.T) {
 		t.Fatal(err)
 	}
 	entry, _ := r.Get("test")
-	// §59.658 审计66 V-03: entry 存实际生效值（normalize 后——原存用户
-	// 原始输入·List/Get/API 回显与 cron 实际行为不一致）
-	if entry.Schedule != "0 */10 * * * *" {
-		t.Errorf("expected 0 */10 * * * * (normalized), got %s", entry.Schedule)
+	// §59.658 审计66 V-03+§59.759 附三【锚翻转】: entry 存 display 5 位形态
+	// （原期望 normalize 6 位——用户定案 cron 统一 5 位；内部 6 位仅实现细节）
+	if entry.Schedule != "*/10 * * * *" {
+		t.Errorf("expected */10 * * * * (display 5-field), got %s", entry.Schedule)
 	}
 }
 
@@ -303,5 +304,95 @@ func TestNormalizeSchedule_EdgeCases(t *testing.T) {
 		if got != tt.expect {
 			t.Errorf("normalizeSchedule(%q) = %q, want %q", tt.input, got, tt.expect)
 		}
+	}
+}
+
+// ===== §59.759 附三: cron 统一 5 位锚 =====
+
+// display 裁剪：6 位〔秒 "0" 前缀〕→ 5 位；非 0 秒保真。
+func TestScheduleForDisplay(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"0 */10 * * * *", "*/10 * * * *"},
+		{"0 0 4 * * *", "0 4 * * *"},
+		{"0 * * * * *", "* * * * *"},
+		{"*/5 * * * *", "*/5 * * * *"},       // 已 5 位原样
+		{"30 */5 * * * *", "30 */5 * * * *"}, // 非 0 秒保真（防御路径）
+	}
+	for _, c := range cases {
+		if got := scheduleForDisplay(c.in); got != c.want {
+			t.Errorf("scheduleForDisplay(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+// 秒位自定义拒：6 字段输入首段非 "0" → Register/Reschedule 双拒。
+func TestValidateUserSchedule_SecondField(t *testing.T) {
+	if err := validateUserSchedule("30 */5 * * * *"); err == nil {
+		t.Error("非 0 秒位应拒")
+	}
+	if err := validateUserSchedule("0 */5 * * * *"); err != nil {
+		t.Errorf("0 秒位 6 字段应放行: %v", err)
+	}
+	if err := validateUserSchedule("*/5 * * * *"); err != nil {
+		t.Errorf("5 字段应放行: %v", err)
+	}
+}
+
+// Register 5 位终态：注册后 entry.Schedule 为 5 位 display 形态。
+func TestRegister_DisplayFiveField(t *testing.T) {
+	r := NewRegistry(zap.NewNop())
+	// 6 位 0 秒输入（历史 override 兼容形态）→ display 5 位
+	if err := r.Register("t6", "rss", "0 */7 * * * *", func(_ context.Context) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if e, _ := r.Get("t6"); e.Schedule != "*/7 * * * *" {
+		t.Errorf("6 位输入 display 应 5 位, got %s", e.Schedule)
+	}
+	// 非 0 秒拒
+	if err := r.Register("t30", "rss", "30 */7 * * * *", func(_ context.Context) error { return nil }); err == nil {
+		t.Error("非 0 秒 Register 应拒")
+	}
+	// Reschedule 非 0 秒拒
+	if err := r.Reschedule("t6", "15 */7 * * * *"); err == nil {
+		t.Error("非 0 秒 Reschedule 应拒")
+	}
+}
+
+// §59.759 附三: Trigger 任务〔非 cron 调度〕停机 drain 锚——wg 入组后
+// Stop 等 Trigger 长任务完成（drained 路径；超时分支 Warn 列名由
+// TestStopListsRunningTasks_V02 覆盖〔其已改 Trigger goroutine 形态〕）。
+func TestStopDrainsTriggeredTask(t *testing.T) {
+	r := NewRegistry(zap.NewNop())
+	done := make(chan struct{})
+	if err := r.Register("trig", "test", "0 3 * * *", func(_ context.Context) error {
+		time.Sleep(100 * time.Millisecond)
+		close(done)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if err := r.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	go func() { _ = r.Trigger(ctx, "trig") }()
+
+	// 等 Trigger 任务 Running → Stop → 断言 Stop 等到任务完成〔非腰斩〕
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if e, err := r.Get("trig"); err == nil && e.Running {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	r.drainTimeout = 2 * time.Second // 足够任务自然完成
+	if err := r.Stop(); err != nil {
+		t.Fatalf("stop: %v", err)
+	}
+	select {
+	case <-done:
+		// ✓ Stop 等到了 Trigger 任务完成（drained 而非腰斩）
+	default:
+		t.Error("Stop 应 drain Trigger 任务至完成（wg 缺口回涨）")
 	}
 }

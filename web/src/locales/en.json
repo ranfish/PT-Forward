@@ -1159,7 +1159,7 @@
     "triggerFailed": "Trigger failed",
     "pauseFailed": "Pause failed",
     "resumeFailed": "Resume failed",
-    "cronPlaceholder": "e.g. */5 * * * * (5/6 digit cron)",
+    "cronPlaceholder": "e.g. */5 * * * *",
     "fetchTaskListFailed": "Failed to fetch task list",
     "rescheduleFailed": "Failed to reschedule",
     "taskTriggered": "Task {name} triggered",

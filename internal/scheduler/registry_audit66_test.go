@@ -16,7 +16,7 @@ import (
 func TestStopListsRunningTasks_V02(t *testing.T) {
 	core, logs := observer.New(zap.WarnLevel)
 	reg := NewRegistry(zap.New(core))
-	if err := reg.Register("slow_task", "maintenance", "*/1 * * * * *",
+	if err := reg.Register("slow_task", "maintenance", "0 3 * * *",
 		func(ctx context.Context) error {
 			time.Sleep(300 * time.Millisecond)
 			return nil
@@ -29,7 +29,15 @@ func TestStopListsRunningTasks_V02(t *testing.T) {
 		t.Fatalf("start: %v", err)
 	}
 
-	// 等任务被 cron 打进 Running（每秒一发·最多等 3s）
+	// §59.759 附三: Trigger 主动触发（原「每秒一发」6 位秒级 cron 等 3s
+	// ——统一 5 位后秒级 cron 被拒；Trigger 同步执行——goroutine 化后
+	// 轮询窗口可见 Running）
+	go func() {
+		if err := reg.Trigger(ctx, "slow_task"); err != nil {
+			t.Errorf("trigger: %v", err)
+		}
+	}()
+	// 等任务进 Running
 	deadline := time.Now().Add(3 * time.Second)
 	running := false
 	for time.Now().Before(deadline) {

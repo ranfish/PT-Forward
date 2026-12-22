@@ -2036,9 +2036,10 @@ func TestScheduler_Reschedule(t *testing.T) {
 	}
 
 	task, _ := env.taskRegistry.Get("test_task_5")
-	// §59.658 审计66 V-03: 存实际生效值（normalize 后）——原断言原始输入
-	if task.Schedule != "0 */10 * * * *" {
-		t.Errorf("expected schedule 0 */10 * * * * (normalized), got %q", task.Schedule)
+	// §59.658 审计66 V-03+§59.759 附三【锚翻转】: 存 display 5 位形态
+	// （原期望 normalize 6 位——用户定案 cron 统一 5 位）
+	if task.Schedule != "*/10 * * * *" {
+		t.Errorf("expected schedule */10 * * * * (display 5-field), got %q", task.Schedule)
 	}
 }
 

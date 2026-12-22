@@ -69,8 +69,9 @@ func TestApplySchedulerOverrides_Classification_V04(t *testing.T) {
 		t.Error("V-04: 未捕获「表达式非法」分类日志")
 	}
 	// 合法 override（ping_task2）生效——List 快照里 schedule 已切换
+	// §59.759 附三【锚翻转】: display 5 位形态（原期望 normalize 6 位）
 	entry, gerr := reg.Get("ping_task2")
-	if gerr != nil || entry.Schedule != "0 */7 * * * *" {
+	if gerr != nil || entry.Schedule != "*/7 * * * *" {
 		t.Errorf("V-04: 合法 override 应生效，实 schedule=%q err=%v", entry.Schedule, gerr)
 	}
 }
