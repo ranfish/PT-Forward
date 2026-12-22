@@ -30,10 +30,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ranfish/pt-forward/internal/cron5"
 	"github.com/ranfish/pt-forward/internal/metadata"
 	"github.com/ranfish/pt-forward/internal/metadata/extract"
 	"github.com/ranfish/pt-forward/internal/model"
-	"github.com/robfig/cron/v3"
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 )
@@ -520,8 +520,8 @@ func (h *PublishTorrentsHandler) handleNoTransferRecheckConfigSave(w http.Respon
 		return
 	}
 	if req.Schedule != "" {
-		parser := cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
-		if _, err := parser.Parse(req.Schedule); err != nil {
+		// §59.763: 单点校验（全角容错+5 位唯一）
+		if _, err := cron5.ValidateCron5(req.Schedule); err != nil {
 			Error(w, http.StatusBadRequest, 40003, "cron 表达式无效: "+err.Error())
 			return
 		}

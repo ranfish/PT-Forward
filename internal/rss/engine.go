@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ranfish/pt-forward/internal/adapter"
+	"github.com/ranfish/pt-forward/internal/cron5"
 	"github.com/ranfish/pt-forward/internal/event"
 	"github.com/ranfish/pt-forward/internal/filter"
 	"github.com/ranfish/pt-forward/internal/metrics"
@@ -68,14 +69,14 @@ const defaultCronSpec = "*/5 * * * *"
 // 同源既有依赖；RSS 自造 */N 方言（parseCronInterval）废除——完整语义
 // 定点/范围/列表/步进全支持·严格按用户配置执行（用户 2026-12-16 定案：
 // 不硬编码回退·表达式格式错误才拒保存）〕。
-var cronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
-
-// parseCronSchedule 解析 cron 表达式→调度器。空串→默认 spec。
+// parseCronSchedule §59.763: 单点委托（scheduler.ValidateCron5 家族——
+// 全角容错+5 位唯一）。空串→默认 spec〔rss 业务语义保留侧〕。
 func parseCronSchedule(expr string) (cron.Schedule, error) {
 	if strings.TrimSpace(expr) == "" {
-		return cronParser.Parse(defaultCronSpec)
+		// 空默认走单点（defaultCronSpec 恒 5 位合法）
+		return cron5.ParseSched(defaultCronSpec)
 	}
-	return cronParser.Parse(expr)
+	return cron5.ParseSched(expr)
 }
 
 type detectCacheEntry struct {
@@ -1542,7 +1543,7 @@ func ValidFetchCron(cronExpr string) bool {
 	if strings.TrimSpace(cronExpr) == "" {
 		return true
 	}
-	_, err := cronParser.Parse(cronExpr)
+	_, _, err := cron5.ParseCron5(cronExpr)
 	return err == nil
 }
 

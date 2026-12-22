@@ -3,7 +3,7 @@ package model
 import (
 	"time"
 
-	"github.com/robfig/cron/v3"
+	"github.com/ranfish/pt-forward/internal/cron5"
 )
 
 // §33.1.15 — IYUUReseedResult / IYUUTarget: IYUU 辅种查询结果
@@ -68,8 +68,7 @@ func CoverageWindow(schedule string) time.Duration {
 	if schedule == "" {
 		return fallback
 	}
-	parser := cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
-	spec, err := parser.Parse(schedule)
+	spec, _, err := cron5.ParseCron5(schedule)
 	if err != nil {
 		return fallback
 	}

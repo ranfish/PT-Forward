@@ -39,7 +39,8 @@ func TestApplySchedulerOverrides_Classification_V04(t *testing.T) {
 	}
 	db.Create(&model.SchedulerTaskOverride{Name: "ghost_task", Schedule: "0 */5 * * * *"})
 	db.Create(&model.SchedulerTaskOverride{Name: "ping_task", Schedule: "not-a-cron"})
-	db.Create(&model.SchedulerTaskOverride{Name: "ping_task2", Schedule: "0 */7 * * * *"})
+	// §59.763: 合法 override 5 位化（原 6 位容错现在非法）
+	db.Create(&model.SchedulerTaskOverride{Name: "ping_task2", Schedule: "*/7 * * * *"})
 
 	core, logs := observer.New(zap.WarnLevel)
 	ApplySchedulerOverrides(context.Background(), db, reg, zap.New(core))

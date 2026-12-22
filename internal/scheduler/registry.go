@@ -3,10 +3,10 @@ package scheduler
 import (
 	"context"
 	"fmt"
-	"strings"
 	"sync"
 	"time"
 
+	"github.com/ranfish/pt-forward/internal/cron5"
 	"github.com/robfig/cron/v3"
 	"go.uber.org/zap"
 )
@@ -84,23 +84,30 @@ func (r *Registry) Register(name, taskType, schedule string, handler TaskFunc) e
 		return schedulerError(ErrSchedulerDuplicate, fmt.Sprintf("task %q already registered", name), nil)
 	}
 
-	if verr := validateUserSchedule(schedule); verr != nil {
+	// §59.763: 单点校验+净化（5 位唯一——原 validateUserSchedule 6 位容错
+	// 通道关闭；display=净化值——§59.759 裁秒逻辑随 5 位唯一失去意义）
+	cleaned, verr := cron5.ValidateCron5(schedule)
+	if verr != nil {
 		return schedulerError(ErrSchedulerSchedule, verr.Error(), nil)
 	}
 
 	entry := &TaskEntry{
 		Name: name,
 		Type: taskType,
-		// §59.759 附三: entry.Schedule 存 display 5 位形态（原存 normalize
-		// 6 位——List/Get/回显用户可见面统一 5 位·§59.658 V-03 语义翻转）
-		Schedule: schedule,
+		// §59.759 附三+§59.763: entry.Schedule 存净化 5 位形态（全角容错
+		// 归一值——List/Get/回显/存储统一）
+		Schedule: cleaned,
 		Handler:  handler,
 	}
 
 	r.tasks[name] = entry
 
-	scheduleStr := normalizeSchedule(schedule)
-	id, err := r.cron.AddFunc(scheduleStr, func() {
+	sched, perr := cron5.ParseSched(cleaned)
+	if perr != nil {
+		delete(r.tasks, name)
+		return schedulerError(ErrSchedulerSchedule, fmt.Sprintf("invalid cron schedule %q", schedule), perr)
+	}
+	id := r.cron.Schedule(sched, cron.FuncJob(func() {
 		r.mu.RLock()
 		paused := entry.Paused
 		r.mu.RUnlock()
@@ -112,15 +119,9 @@ func (r *Registry) Register(name, taskType, schedule string, handler TaskFunc) e
 			ctx = context.Background()
 		}
 		r.runTask(ctx, entry) //nolint:gosec,errcheck // runTask handles errors internally
-	})
-
-	if err != nil {
-		delete(r.tasks, name)
-		return schedulerError(ErrSchedulerSchedule, fmt.Sprintf("invalid cron schedule %q", scheduleStr), err)
-	}
+	}))
 
 	r.ids[name] = id
-	entry.Schedule = scheduleForDisplay(scheduleStr)
 
 	return nil
 }
@@ -191,20 +192,22 @@ func (r *Registry) Reschedule(name, schedule string) error {
 		return schedulerError(ErrSchedulerNotFound, fmt.Sprintf("task %q not found", name), nil)
 	}
 
-	if verr := validateUserSchedule(schedule); verr != nil {
+	// §59.763: 单点校验+净化（5 位唯一——AddFunc 字符串路径废除，
+	// AddSchedule 挂对象）
+	cleaned, verr := cron5.ValidateCron5(schedule)
+	if verr != nil {
 		return schedulerError(ErrSchedulerSchedule, verr.Error(), nil)
 	}
-	scheduleStr := normalizeSchedule(schedule)
-	parser := cron.NewParser(cron.Second | cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
-	if _, err := parser.Parse(scheduleStr); err != nil {
-		return schedulerError(ErrSchedulerSchedule, fmt.Sprintf("invalid cron schedule %q", schedule), err)
+	sched, perr := cron5.ParseSched(cleaned)
+	if perr != nil {
+		return schedulerError(ErrSchedulerSchedule, fmt.Sprintf("invalid cron schedule %q", schedule), perr)
 	}
 
 	if oldID, ok := r.ids[name]; ok {
 		r.cron.Remove(oldID)
 	}
 
-	newID, err := r.cron.AddFunc(scheduleStr, func() {
+	newID := r.cron.Schedule(sched, cron.FuncJob(func() {
 		r.mu.RLock()
 		paused := entry.Paused
 		r.mu.RUnlock()
@@ -216,17 +219,12 @@ func (r *Registry) Reschedule(name, schedule string) error {
 			ctx = context.Background()
 		}
 		r.runTask(ctx, entry) //nolint:gosec,errcheck // runTask handles errors internally
-	})
-
-	if err != nil {
-		return schedulerError(ErrSchedulerSchedule, fmt.Sprintf("failed to reschedule %q", name), err)
-	}
+	}))
 
 	r.ids[name] = newID
-	// §59.658 审计66 V-03+§59.759 附三: entry 存实际生效值的 display 形态
-	// 〔5 位——原存 normalize 6 位；List/Get/API 回显与 cron 实际行为
-	// 一致且用户可见面统一 5 位〕
-	entry.Schedule = scheduleForDisplay(scheduleStr)
+	// §59.658 审计66 V-03+§59.759 附三+§59.763: entry 存净化 5 位形态
+	// 〔全角归一值——List/Get/API 回显/存储统一〕
+	entry.Schedule = cleaned
 	return nil
 }
 
@@ -387,70 +385,6 @@ func (r *Registry) runTask(ctx context.Context, entry *TaskEntry) error {
 	r.mu.Unlock()
 
 	return err
-}
-
-func normalizeSchedule(s string) string {
-	// §59.759 附二: 输入预净化——全角空格（\u3000，中文输入法残留高频
-	// 真实场景）转半角+trim。原缺失时：countFields 把全角串算 1 字段 →
-	// default 拼接 → robfig parse 炸「invalid cron schedule」且错误回显里
-	// 全角/半角肉眼无差——用户误诊为「系统要求 6 位」（v0.0.1989 用户报告案）。
-	s = strings.ReplaceAll(s, "\u3000", " ")
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return "0 */5 * * * *"
-	}
-
-	parts := countFields(s)
-	switch {
-	case parts == 5:
-		return "0 " + s
-	case parts == 6:
-		return s
-	case parts == 1 && s == "*":
-		return "0 * * * * *"
-	}
-
-	// §59.759 附二: 原 len==9 步进特例删除——`*/5 * * *`〔4 字段〕被拼成
-	// 9 字段垃圾串（"0 %s * * * *"——历史死代码，无测试覆盖）。4 字段
-	// 输入的正确语义=default 拼接成 5 字段 → robfig 拒（用户少写一段应报错）。
-	return "0 " + s
-}
-
-// ValidateSchedule §59.761: 注册串/用户输入的完整校验（全角容错+trim+
-// 非零秒拒+normalize+6 域 parse）——main 注册串防回涨锚与预检消费。
-func ValidateSchedule(schedule string) error {
-	if verr := validateUserSchedule(schedule); verr != nil {
-		return verr
-	}
-	scheduleStr := normalizeSchedule(schedule)
-	parser := cron.NewParser(cron.Second | cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
-	if _, err := parser.Parse(scheduleStr); err != nil {
-		return schedulerError(ErrSchedulerSchedule, fmt.Sprintf("invalid cron schedule %q", schedule), err)
-	}
-	return nil
-}
-
-// scheduleForDisplay §59.759 附三: 内部 6 位〔秒位恒 "0"〕→ 用户可见 5 位。
-// 秒位非 "0" 时保真原样（理论上不会出现——validateUserSchedule 已拒；
-// 防御路径兜底不丢信息）。
-func scheduleForDisplay(scheduleStr string) string {
-	if i := strings.IndexByte(scheduleStr, ' '); i > 0 && scheduleStr[:i] == "0" {
-		return scheduleStr[i+1:]
-	}
-	return scheduleStr
-}
-
-// validateUserSchedule §59.759 附三〔用户定案：cron 统一 5 位〕: 6 字段
-// 输入的秒位必须为 0（统一 5 位语义——秒级精度非系统所需；robfig 6 位
-// 仅为内部实现形态）。非 0 秒位显式拒绝，错误引导 5 位输入。
-func validateUserSchedule(s string) error {
-	parts := countFields(s)
-	if parts == 6 {
-		if i := strings.IndexByte(s, ' '); i > 0 && s[:i] != "0" {
-			return fmt.Errorf("仅支持 5 位 cron 表达式（秒位须省略或为 0，got %q）", s[:i])
-		}
-	}
-	return nil
 }
 
 func countFields(s string) int {

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ranfish/pt-forward/internal/scheduler"
+	"github.com/ranfish/pt-forward/internal/cron5"
 )
 
 // TestSchedulerRegistrationsValid §59.761 防回涨锚：源码扫描 main.go 全部
@@ -29,7 +29,7 @@ func TestSchedulerRegistrationsValid(t *testing.T) {
 	}
 	for _, m := range matches {
 		name, sched := m[1], m[3]
-		if verr := scheduler.ValidateSchedule(sched); verr != nil {
+		if _, verr := cron5.ValidateCron5(sched); verr != nil {
 			t.Errorf("任务 %s 的 cron %q 无效: %v", name, sched, verr)
 		}
 		// 5 位形态断言（§59.759 统一约束——注册串必须 5 字段）

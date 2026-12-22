@@ -152,27 +152,10 @@ func TestRegistry_PauseAll(t *testing.T) {
 	}
 }
 
-func TestNormalizeSchedule(t *testing.T) {
-	tests := []struct {
-		input  string
-		expect string
-	}{
-		{"*/5 * * * *", "0 */5 * * * *"},
-		{"0 */2 * * *", "0 0 */2 * * *"},
-		{"0 0 * * *", "0 0 0 * * *"},
-		{"0 */6 * * *", "0 0 */6 * * *"},
-		{"0 3 * * *", "0 0 3 * * *"},
-		{"0 * * * * *", "0 * * * * *"},
-		{"", "0 */5 * * * *"},
-	}
-
-	for _, tt := range tests {
-		got := normalizeSchedule(tt.input)
-		if got != tt.expect {
-			t.Errorf("normalizeSchedule(%q) = %q, want %q", tt.input, got, tt.expect)
-		}
-	}
-}
+// §59.763【锚翻转】: 原 TestNormalizeSchedule（normalize 6 位输出主表）删除
+// ——normalize 收敛进 cron5 单点私有（appendSecond 拼秒），三分支删除
+// （空默认/6 位直通/`*` 特例）。5 位唯一语义锚在 cron5 包
+// （TestValidateCron5/TestParseCron5）。
 
 func TestRegistry_CronExecution(t *testing.T) {
 	r := NewRegistry(zap.NewNop())
@@ -287,74 +270,45 @@ func TestRegistry_Register_InvalidSchedule(t *testing.T) {
 	}
 }
 
-func TestNormalizeSchedule_EdgeCases(t *testing.T) {
-	tests := []struct {
-		input  string
-		expect string
-	}{
-		{"* * * * *", "0 * * * * *"},
-		{"0 0 * * 1", "0 0 0 * * 1"},
-		// §59.759 附二: 全角空格容错——中文输入法残留场景（原 countFields
-		// 只认半角 → 1 字段 → parse 炸且错误回显肉眼无差——用户报告案）
-		{"*/5　*　*　*　*", "0 */5 * * * *"},
-		{"　*/5 * * * *　", "0 */5 * * * *"}, // 前后全角空格 trim（5 字段）
-	}
-	for _, tt := range tests {
-		got := normalizeSchedule(tt.input)
-		if got != tt.expect {
-			t.Errorf("normalizeSchedule(%q) = %q, want %q", tt.input, got, tt.expect)
-		}
-	}
-}
-
 // ===== §59.759 附三: cron 统一 5 位锚 =====
 
-// display 裁剪：6 位〔秒 "0" 前缀〕→ 5 位；非 0 秒保真。
-func TestScheduleForDisplay(t *testing.T) {
-	cases := []struct{ in, want string }{
-		{"0 */10 * * * *", "*/10 * * * *"},
-		{"0 0 4 * * *", "0 4 * * *"},
-		{"0 * * * * *", "* * * * *"},
-		{"*/5 * * * *", "*/5 * * * *"},       // 已 5 位原样
-		{"30 */5 * * * *", "30 */5 * * * *"}, // 非 0 秒保真（防御路径）
-	}
-	for _, c := range cases {
-		if got := scheduleForDisplay(c.in); got != c.want {
-			t.Errorf("scheduleForDisplay(%q) = %q, want %q", c.in, got, c.want)
-		}
-	}
-}
+// §59.763【锚删除】: 原 TestScheduleForDisplay（6 位裁秒 display）——
+// display 逻辑随 5 位唯一失去意义（display=净化值——语义锚在
+// TestRegister_DisplayFiveField/cron5 包）。
 
-// 秒位自定义拒：6 字段输入首段非 "0" → Register/Reschedule 双拒。
-func TestValidateUserSchedule_SecondField(t *testing.T) {
-	if err := validateUserSchedule("30 */5 * * * *"); err == nil {
-		t.Error("非 0 秒位应拒")
-	}
-	if err := validateUserSchedule("0 */5 * * * *"); err != nil {
-		t.Errorf("0 秒位 6 字段应放行: %v", err)
-	}
-	if err := validateUserSchedule("*/5 * * * *"); err != nil {
-		t.Errorf("5 字段应放行: %v", err)
-	}
-}
+// §59.763【锚翻转】: 原 TestValidateUserSchedule_SecondField（6 字段
+// 0 秒放行）——5 位唯一后 6 字段全系统拒（原 validateUserSchedule
+// 函数删除）。新口径锚见 cron5 包 TestValidateCron5。
 
-// Register 5 位终态：注册后 entry.Schedule 为 5 位 display 形态。
+// Register 5 位唯一终态【§59.763 翻转】: 6 位输入（原容错直通形态）
+// → Register 拒；5 位输入 → entry.Schedule=净化值。
 func TestRegister_DisplayFiveField(t *testing.T) {
 	r := NewRegistry(zap.NewNop())
-	// 6 位 0 秒输入（历史 override 兼容形态）→ display 5 位
-	if err := r.Register("t6", "rss", "0 */7 * * * *", func(_ context.Context) error { return nil }); err != nil {
+	// 5 位输入 → display=净化值
+	if err := r.Register("t5", "rss", "*/7 * * * *", func(_ context.Context) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if e, _ := r.Get("t6"); e.Schedule != "*/7 * * * *" {
-		t.Errorf("6 位输入 display 应 5 位, got %s", e.Schedule)
+	if e, _ := r.Get("t5"); e.Schedule != "*/7 * * * *" {
+		t.Errorf("5 位输入 display 应净化值, got %s", e.Schedule)
 	}
-	// 非 0 秒拒
-	if err := r.Register("t30", "rss", "30 */7 * * * *", func(_ context.Context) error { return nil }); err == nil {
-		t.Error("非 0 秒 Register 应拒")
+	// §59.763 翻转: 6 位 0 秒输入（原 display 5 位容错）→ 拒
+	if err := r.Register("t6", "rss", "0 */7 * * * *", func(_ context.Context) error { return nil }); err == nil {
+		t.Error("6 位输入 Register 应拒（5 位唯一）")
 	}
-	// Reschedule 非 0 秒拒
-	if err := r.Reschedule("t6", "15 */7 * * * *"); err == nil {
-		t.Error("非 0 秒 Reschedule 应拒")
+	// 单 `*` 输入（原 normalize 特例补全每分钟）→ 拒
+	if err := r.Register("t1", "rss", "*", func(_ context.Context) error { return nil }); err == nil {
+		t.Error("单字段 `*` Register 应拒（裁自动补全宽容）")
+	}
+	// 空串（原 normalize 默认 5m）→ 拒
+	if err := r.Register("t0", "rss", "", func(_ context.Context) error { return nil }); err == nil {
+		t.Error("空串 Register 应拒（业务默认归调用方）")
+	}
+	// 全角输入 → 净化收
+	if err := r.Register("tf", "rss", "*/5　*　*　*　*", func(_ context.Context) error { return nil }); err != nil {
+		t.Errorf("全角输入应容错收: %v", err)
+	}
+	if e, _ := r.Get("tf"); e.Schedule != "*/5 * * * *" {
+		t.Errorf("全角 display 应净化值, got %s", e.Schedule)
 	}
 }
 

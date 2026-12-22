@@ -19,6 +19,8 @@ func TestValidFetchCron_FullSemantics(t *testing.T) {
 		"0 8-20/2 * * *", // 范围+步进
 		"0 8 1 * *",      // 每月 1 日
 		"0 8 * * 1",      // 每周一
+		// §59.763: 全角容错（单点统一后 RSS 链同步覆盖——§59.760 同款防御）
+		"*/5　*　*　*　*", // 全角分隔（原 cronParser 直 parse 会拒）
 	}
 	for _, c := range valid {
 		if !ValidFetchCron(c) {

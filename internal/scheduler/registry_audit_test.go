@@ -18,7 +18,7 @@ func TestAudit37_B1_RaceFree(t *testing.T) {
 		return nil
 	}
 
-	if err := r.Register("test-task", "test", "0 0 * * * *", handler); err != nil {
+	if err := r.Register("test-task", "test", "0 * * * *", handler); err != nil {
 		t.Fatal(err)
 	}
 	r.Start(context.Background())
@@ -62,7 +62,7 @@ func TestAudit37_B2_StatsSemantics(t *testing.T) {
 	r := NewRegistry(zap.NewNop())
 
 	// 成功
-	r.Register("ok", "test", "0 0 * * * *", func(_ context.Context) error { return nil })
+	r.Register("ok", "test", "0 * * * *", func(_ context.Context) error { return nil })
 	r.Trigger(context.Background(), "ok")
 	e, _ := r.Get("ok")
 	if e.SuccessCount != 1 || e.ErrorCount != 0 || e.LastError != "" || e.Running {
@@ -73,7 +73,7 @@ func TestAudit37_B2_StatsSemantics(t *testing.T) {
 	}
 
 	// 失败
-	r.Register("fail", "test", "0 0 * * * *", func(_ context.Context) error { return context.DeadlineExceeded })
+	r.Register("fail", "test", "0 * * * *", func(_ context.Context) error { return context.DeadlineExceeded })
 	_ = r.Trigger(context.Background(), "fail")
 	e2, _ := r.Get("fail")
 	if e2.ErrorCount != 1 || e2.ConsecutiveErrors != 1 || e2.LastError == "" {
@@ -84,7 +84,7 @@ func TestAudit37_B2_StatsSemantics(t *testing.T) {
 // TestAudit37_B3_PauseSemantics §37 刀2 B3: Paused/Resume 语义不变
 func TestAudit37_B3_PauseSemantics(t *testing.T) {
 	r := NewRegistry(zap.NewNop())
-	r.Register("p", "test", "0 0 * * * *", func(_ context.Context) error { return nil })
+	r.Register("p", "test", "0 * * * *", func(_ context.Context) error { return nil })
 
 	r.Pause("p")
 	err := r.Trigger(context.Background(), "p")
@@ -110,7 +110,7 @@ func TestAudit37_B3_PauseSemantics(t *testing.T) {
 // TestAudit37_B4_SnapshotIsolation §37 刀2 B4: 快照修改不影响内部状态
 func TestAudit37_B4_SnapshotIsolation(t *testing.T) {
 	r := NewRegistry(zap.NewNop())
-	r.Register("iso", "test", "0 0 * * * *", func(_ context.Context) error { return nil })
+	r.Register("iso", "test", "0 * * * *", func(_ context.Context) error { return nil })
 	r.Trigger(context.Background(), "iso")
 
 	// 获取快照并修改

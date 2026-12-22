@@ -78,7 +78,8 @@ func TestSchedulerOpsAudit_V01(t *testing.T) {
 	do(http.MethodPost, "/api/v1/scheduler/tasks/ping_task/pause", "")
 	do(http.MethodPost, "/api/v1/scheduler/tasks/ping_task/resume", "")
 	do(http.MethodPost, "/api/v1/scheduler/tasks/ping_task/trigger", "")
-	do(http.MethodPut, "/api/v1/scheduler/tasks/ping_task/schedule", `{"schedule":"0 */5 * * * *"}`)
+	// §59.763: 6 位→5 位（5 位唯一——原 6 位容错输入现在 400 拒不落审计）
+	do(http.MethodPut, "/api/v1/scheduler/tasks/ping_task/schedule", `{"schedule":"*/5 * * * *"}`)
 	flushNow()
 	// 断言四行（trigger 的 detail 含 cost_ms·reschedule 含
 	// old/new/effective——审计可追溯操作者与前后状态）
