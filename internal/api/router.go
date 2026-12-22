@@ -603,6 +603,10 @@ func (rt *Router) RegisterWithEndpointLimits(mux *http.ServeMux, corsOrigins []s
 	mux.Handle("/api/v1/publish/fetch-priority", ptHandler)
 	mux.Handle("/api/v1/publish/seeds", ptHandler)
 	mux.Handle("/api/v1/publish/seeds/", ptHandler)
+	// §59.768: 熔断状态/重置端点〔handler 的 ServeHTTP case——需独立 mux 挂载
+	// （原只挂 seeds 前缀——/publish/circuit 404 实证）〕
+	mux.Handle("/api/v1/publish/circuit/status", ptHandler)
+	mux.Handle("/api/v1/publish/circuit/reset", ptHandler)
 	// §59.156 切片 3: 站点发布配置中心（HTML 上传半自动）
 	mux.Handle("/api/v1/publish/form-config/", rt.chain(rt.rateLimitMW, rt.formConfigHandler.ServeHTTP))
 
