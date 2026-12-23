@@ -171,7 +171,9 @@ func (e *PublishExecutor) executeMusicPublish(ctx context.Context, in ExecuteInp
 	resp, upErr := adapter.UploadTorrent(ctx, siteConfig, pubReq)
 	timeoutRecheckMsg := ""
 	if upErr != nil {
-		// §59.470 同款：超时≠失败——站方复查（pieces-hash）
+		// §59.776〔V-2005-01 整改〕: 超时先复查（pieces-hash）——命中转
+		// 成功〔IsExisting·上传成功语义即清零〕；复查不可用才计数失败
+		// 〔对齐主链 §59.769——超时是站方挂起主形态，计入熔断连败〕。
 		if isUploadTimeoutErr(upErr) {
 			recheckCtx, recheckCancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
 			dup, dupMsg, mTID := e.pipe.dedupByPiecesHashFull(recheckCtx, adapter, siteConfig, torrentData)
@@ -194,8 +196,12 @@ func (e *PublishExecutor) executeMusicPublish(ctx context.Context, in ExecuteInp
 		}
 		if upErr != nil {
 			if isUploadTimeoutErr(upErr) {
-				return failRec("failed", fmt.Sprintf("上传超时且站方复查不可用（%v）——超时≠失败，请上站核验是否已发布后再决定重试", upErr))
+				// §59.776: 超时计入熔断连败〔对齐 executor_upload:233〕
+				e.recordCircuitFailure(in.TargetSite)
+				return failRec("failed", fmt.Sprintf("上传超时且站方复查不可用（%v）——超时已计入站点熔断连败，请先上站核验是否已发布再决定重试", upErr))
 			}
+			// §59.776: 站方类失败唯一汇聚点〔对齐 executor_upload:261〕
+			e.recordCircuitFailure(in.TargetSite)
 			return failRec("failed", fmt.Sprintf("上传失败: %v", upErr))
 		}
 	}
@@ -205,6 +211,9 @@ func (e *PublishExecutor) executeMusicPublish(ctx context.Context, in ExecuteInp
 		}
 		return failRec("failed", "上传未成功: "+resp.DetailURL)
 	}
+	// §59.776: 上传成功即熔断清零〔对齐 finalize:304——含超时复查确认
+	// IsExisting 形态；站方业务失败不计〔非连通性·对齐主链〕〕
+	e.recordCircuitSuccess(in.TargetSite)
 
 	// §59.159 同款：已存在分流
 	uploadedStatus := "uploaded"
