@@ -657,14 +657,6 @@ func (rt *Router) RegisterWithEndpointLimits(mux *http.ServeMux, corsOrigins []s
 		mux.Handle("/cookiecloud/get", rt.cookiecloudServer)
 	}
 
-	torrentEventHandler := rt.chain(rt.rateLimitMW, rt.dashboardHandler.ServeHTTP)
-	mux.Handle("/api/v1/torrent-events", torrentEventHandler)
-	mux.Handle("/api/v1/torrent-events/", torrentEventHandler)
-	// §59.683 审计83 V-01/V-03：事件清理=数据删除（精确子路径·mux 最长
-	// 匹配优先于 /torrent-events/ 前缀）——对齐 writeLimitMW（第十三族·
-	// 与 tasks/action 同族）。GET 列表/详情保持 rateLimitMW（读操作）。
-	mux.Handle("/api/v1/torrent-events/cleanup", rt.chain(writeLimitMW, rt.dashboardHandler.ServeHTTP))
-
 	// §59.675 审计77 V-01：IYUU=高副作用写链（凭据/启停/覆盖调度变更+触发
 	// 外部查询/同步/覆盖）——从 rateLimitMW 对齐 writeLimitMW（第八族收官）。
 	iyuuHandler := rt.chain(writeLimitMW, rt.iyuuHandler.ServeHTTP)

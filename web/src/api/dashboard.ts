@@ -3,7 +3,6 @@ import type { ApiResponse, ApiResponsePaginated } from './types'
 
 export interface TrendPoint {
   date: string
-  events: number
   rss: number
   publish: number
   reseed: number

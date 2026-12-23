@@ -45,7 +45,6 @@ const (
 	// §59.146: TagApplier 灰度站点（逗号分隔，空=全关）。命中站发布链从
 	// sites_source_keys form_value_mappings.tag 静态构造 TagConfig 填 tag 表单
 
-	KeyDataCleanupTorrentEventDays   = "data_cleanup_torrent_event_days"
 	KeyDataCleanupPublishResultDays  = "data_cleanup_publish_result_days"
 	KeyDataCleanupSeenRecordDays     = "data_cleanup_seen_record_days"
 	KeyDataCleanupNotificationDays   = "data_cleanup_notification_days"
@@ -95,7 +94,6 @@ var DefaultSeeds = map[string]string{
 	KeyScreenshotCacheDays:           "30",
 	KeyScreenshotSourceExcludedSites: "朋友",
 
-	KeyDataCleanupTorrentEventDays:   "30",
 	KeyDataCleanupPublishResultDays:  "30",
 	KeyDataCleanupSeenRecordDays:     "30",
 	KeyDataCleanupNotificationDays:   "30",

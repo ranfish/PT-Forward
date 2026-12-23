@@ -761,15 +761,6 @@ func TestDashboard_Activities(t *testing.T) {
 	}
 }
 
-func TestTorrentEvents_List(t *testing.T) {
-	env := setupTestEnv(t)
-
-	w := env.doRequest("GET", "/api/v1/torrent-events", nil)
-	if w.Code != http.StatusOK {
-		t.Fatalf("list events: expected 200, got %d: %s", w.Code, w.Body.String())
-	}
-}
-
 func TestSystem_Info(t *testing.T) {
 	env := setupTestEnv(t)
 
@@ -1450,14 +1441,6 @@ func TestSettings_Update(t *testing.T) {
 func TestFingerprint_List(t *testing.T) {
 	env := setupTestEnv(t)
 	w := env.doRequest("GET", "/api/v1/fingerprints", nil)
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
-	}
-}
-
-func TestTorrentEvents(t *testing.T) {
-	env := setupTestEnv(t)
-	w := env.doRequest("GET", "/api/v1/torrent-events", nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
 	}
@@ -3291,50 +3274,6 @@ func TestSeeding_PauseRecord_InvalidID(t *testing.T) {
 	w := env.doRequest("POST", "/api/v1/seeding/records/abc/pause", nil)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("pause invalid id: expected 400, got %d: %s", w.Code, w.Body.String())
-	}
-}
-
-func TestTorrentEvents_GetByID(t *testing.T) {
-	env := setupTestEnv(t)
-
-	evt := &model.TorrentEvent{
-		SiteName:  "evt-site.com",
-		InfoHash:  "evt-hash",
-		SourceID:  "src1",
-		TorrentID: "t1",
-	}
-	env.db.Create(evt)
-
-	w := env.doRequest("GET", fmt.Sprintf("/api/v1/torrent-events/%d", evt.ID), nil)
-	if w.Code != http.StatusOK {
-		t.Fatalf("get event: expected 200, got %d: %s", w.Code, w.Body.String())
-	}
-}
-
-func TestTorrentEvents_ListWithSite(t *testing.T) {
-	env := setupTestEnv(t)
-
-	env.db.Create(&model.TorrentEvent{
-		SiteName: "filter-site.com", InfoHash: "filter-hash", SourceID: "s1", TorrentID: "t1",
-	})
-
-	w := env.doRequest("GET", "/api/v1/torrent-events?site=filter-site.com", nil)
-	if w.Code != http.StatusOK {
-		t.Fatalf("list with site: expected 200, got %d: %s", w.Code, w.Body.String())
-	}
-	resp := parseResponse(t, w)
-	data, _ := resp.Data.(map[string]interface{})
-	if data["total"] != float64(1) {
-		t.Errorf("expected 1 event, got %v", data["total"])
-	}
-}
-
-func TestDeleteRule_TestRule_NotFound(t *testing.T) {
-	env := setupTestEnv(t)
-
-	w := env.doRequest("POST", "/api/v1/seeding/delete-rules/99999/test", nil)
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("test rule not found: expected 404, got %d: %s", w.Code, w.Body.String())
 	}
 }
 

@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"runtime"
 	"strconv"
@@ -69,8 +68,6 @@ func (h *DashboardHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.handleTrafficHourly(w, r)
 	case strings.HasSuffix(trimmed, "/system/tasks/action") && r.Method == http.MethodPost:
 		h.handleTaskAction(w, r)
-	case strings.HasPrefix(trimmed, "/api/v1/torrent-events"):
-		h.handleTorrentEvents(w, r, trimmed)
 	default:
 		Error(w, http.StatusNotFound, 40400, "接口不存在")
 	}
@@ -312,14 +309,6 @@ func (h *DashboardHandler) handleTrends(w http.ResponseWriter, r *http.Request) 
 		Count int64  `json:"count"`
 	}
 
-	var eventCounts []dayCount
-	if err := h.db.WithContext(r.Context()).Model(&model.TorrentEvent{}).
-		Select("DATE(created_at) as date, COUNT(*) as count").
-		Where("created_at >= ? AND created_at < ?", dayStart, dayEnd).
-		Group("DATE(created_at)").Find(&eventCounts).Error; err != nil {
-		h.logger.Warn("query event trend counts failed", zap.Error(err))
-	}
-
 	var seenCounts []dayCount
 	if err := h.db.WithContext(r.Context()).Model(&model.RSSTorrentSeen{}).
 		Select("DATE(created_at) as date, COUNT(*) as count").
@@ -344,10 +333,6 @@ func (h *DashboardHandler) handleTrends(w http.ResponseWriter, r *http.Request) 
 		h.logger.Warn("query reseed trend counts failed", zap.Error(err))
 	}
 
-	eventMap := make(map[string]int64, len(eventCounts))
-	for _, e := range eventCounts {
-		eventMap[e.Date] = e.Count
-	}
 	seenMap := make(map[string]int64, len(seenCounts))
 	for _, s := range seenCounts {
 		seenMap[s.Date] = s.Count
@@ -367,7 +352,6 @@ func (h *DashboardHandler) handleTrends(w http.ResponseWriter, r *http.Request) 
 		ds := time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, d.Location()).Format("2006-01-02")
 		points = append(points, map[string]interface{}{
 			"date":    ds,
-			"events":  eventMap[ds],
 			"rss":     seenMap[ds],
 			"publish": publishMap[ds],
 			"reseed":  reseedMap[ds],
@@ -378,102 +362,6 @@ func (h *DashboardHandler) handleTrends(w http.ResponseWriter, r *http.Request) 
 		"trends": points,
 		"days":   days,
 	})
-}
-
-func (h *DashboardHandler) handleTorrentEvents(w http.ResponseWriter, r *http.Request, trimmed string) {
-	if trimmed == "/api/v1/torrent-events" || trimmed == "/api/v1/torrent-events/" {
-		if r.Method != http.MethodGet {
-			methodNotAllowed(w)
-			return
-		}
-
-		var events []model.TorrentEvent
-		var total int64
-
-		q := h.db.WithContext(r.Context()).Model(&model.TorrentEvent{})
-		if site := r.URL.Query().Get("site"); site != "" {
-			q = q.Where("site_name = ?", site)
-		}
-		if err := q.Count(&total).Error; err != nil {
-			h.logger.Warn("query failed", zap.Error(err))
-		}
-
-		if err := q.Error; err != nil {
-			Error(w, http.StatusInternalServerError, 50000, "查询种子事件总数失败")
-			return
-		}
-		if err := q.Session(&gorm.Session{}).Order("created_at DESC").Limit(100).Find(&events).Error; err != nil {
-			Error(w, http.StatusInternalServerError, 50000, "查询种子事件失败")
-			return
-		}
-
-		Success(w, map[string]interface{}{
-			"items": events,
-			"total": total,
-		})
-		return
-	}
-
-	remaining := strings.TrimPrefix(trimmed, "/api/v1/torrent-events/")
-	remaining = strings.TrimRight(remaining, "/")
-
-	if remaining == "cleanup" {
-		if r.Method != http.MethodPost {
-			methodNotAllowed(w)
-			return
-		}
-		// §59.656 刀2：coverage_cache 手动清理（同域端点·search/ptgen 先例形态）
-		if r.URL.Query().Get("target") == "coverage" {
-			result := h.db.WithContext(r.Context()).Where("expires_at < ?", time.Now()).Delete(&model.SiteCoverageCache{})
-			if result.Error != nil {
-				auditLog(r, "dashboard", "cleanup", "coverage_cache", "coverage", "", "fail")
-				Error(w, http.StatusInternalServerError, 50000, "清理覆盖缓存失败")
-				return
-			}
-			// §59.683 审计83 V-03：清理动作入审计（原零审计——删了多少无记录）
-			auditLog(r, "dashboard", "cleanup", "coverage_cache", "coverage",
-				fmt.Sprintf("过期删除 %d 条", result.RowsAffected), "success")
-			Success(w, map[string]interface{}{"deleted": result.RowsAffected})
-			return
-		}
-		// §59.656 刀1：手动 API 键化（原硬编码 30 天——改读键+0=拒清）
-		days := 30
-		if h.settingsRepo != nil {
-			if v, err := h.settingsRepo.Get(r.Context(), "data_cleanup_torrent_event_days"); err == nil && v != "" {
-				if d, pErr := strconv.Atoi(v); pErr == nil && d >= 1 {
-					days = d
-				}
-			}
-		}
-		before := time.Now().AddDate(0, 0, -days)
-		result := h.db.WithContext(r.Context()).Where("created_at < ?", before).Delete(&model.TorrentEvent{})
-		if result.Error != nil {
-			auditLog(r, "dashboard", "cleanup", "torrent_event", "events",
-				fmt.Sprintf("days=%d", days), "fail")
-			Error(w, http.StatusInternalServerError, 50000, "清理事件失败")
-			return
-		}
-		// §59.683 审计83 V-03：清理动作入审计（窗口+删除数——原零审计）。
-		// 范围参数定性不做：单用户面板·时间窗口清理够用·按站点/类型细分=过度设计。
-		auditLog(r, "dashboard", "cleanup", "torrent_event", "events",
-			fmt.Sprintf("days=%d 删除 %d 条", days, result.RowsAffected), "success")
-		Success(w, map[string]interface{}{
-			"deleted": result.RowsAffected,
-		})
-		return
-	}
-
-	if r.Method != http.MethodGet {
-		methodNotAllowed(w)
-		return
-	}
-
-	var event model.TorrentEvent
-	if err := h.db.WithContext(r.Context()).First(&event, remaining).Error; err != nil {
-		Error(w, http.StatusNotFound, 40400, "事件不存在")
-		return
-	}
-	Success(w, event)
 }
 
 func parseInt64(s string) (int64, error) {

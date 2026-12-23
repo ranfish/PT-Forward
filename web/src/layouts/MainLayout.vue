@@ -83,10 +83,6 @@
             <template #icon><DashboardOutlined /></template>
             <span>{{ t('nav.systemHealth') }}</span>
           </a-menu-item>
-          <a-menu-item key="/events" @click="$router.push('/events')">
-            <template #icon><UnorderedListOutlined /></template>
-            <span>{{ t('nav.torrentEvents') }}</span>
-          </a-menu-item>
           <a-menu-item key="/httpclient" @click="$router.push('/httpclient')">
             <template #icon><StopOutlined /></template>
             <span>{{ t('nav.freezeStatus') }}</span>
@@ -274,7 +270,6 @@ import {
   VideoCameraOutlined,
   ClusterOutlined,
   FieldTimeOutlined,
-  UnorderedListOutlined,
   StopOutlined,
 } from '@ant-design/icons-vue'
 import { useAuthStore } from '@/stores/auth'

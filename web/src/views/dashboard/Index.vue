@@ -314,13 +314,6 @@ function initChart(points: TrendPoint[]) {
     yAxis: { type: 'value', minInterval: 1 },
     series: [
       {
-        name: t('dashboard.chartEvents'), type: 'line', smooth: true,
-        data: points.map(p => p.events),
-        itemStyle: { color: '#1890ff' },
-        lineStyle: { width: 2 },
-        areaStyle: { opacity: 0.1 },
-      },
-      {
         name: t('dashboard.chartRSS'), type: 'line', smooth: true,
         data: points.map(p => p.rss),
         itemStyle: { color: '#52c41a' },

@@ -17,7 +17,6 @@ func AllModels() []any {
 		&RSSTorrentSeen{},
 		&FilterRule{},
 		&DeleteRule{},
-		&TorrentEvent{},
 		&PublishCandidate{},
 		&PublishResultRecord{},
 		&PublishTask{},

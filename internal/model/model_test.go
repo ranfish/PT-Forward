@@ -244,7 +244,7 @@ func TestAutoMigrate(t *testing.T) {
 	}
 
 	tables := []string{
-		"users", "sites", "clients", "rss_subscriptions", "torrent_events",
+		"users", "sites", "clients", "rss_subscriptions",
 		"seeding_torrent_records", "content_fingerprints",
 		"filter_rules", "delete_rules", "publish_tasks",
 		"publish_result_records", "publish_candidates",

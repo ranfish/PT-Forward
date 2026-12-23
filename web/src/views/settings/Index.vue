@@ -130,11 +130,6 @@
         <a-divider>{{ t('settings.dataCleanup') }}</a-divider>
         <a-row :gutter="16">
           <a-col :span="8">
-            <a-form-item :label="t('settings.cleanupTorrentEventDays')">
-              <a-input-number v-model:value="form.cleanupTorrentEventDays" :min="1" style="width: 100%" />
-            </a-form-item>
-          </a-col>
-          <a-col :span="8">
             <a-form-item :label="t('settings.cleanupPublishResultDays')">
               <a-input-number v-model:value="form.cleanupPublishResultDays" :min="1" style="width: 100%" />
             </a-form-item>
@@ -289,7 +284,6 @@ const form = reactive({
   screenshotMinInterval: 60,
   screenshotJpegQuality: 85,
   screenshotFormat: 'jpeg',
-  cleanupTorrentEventDays: 30,
   cleanupPublishResultDays: 30,
   cleanupSeenRecordDays: 30,
   cleanupNotificationDays: 30,
@@ -347,7 +341,6 @@ async function fetchSettings() {
       screenshotMinInterval: parseInt(data.screenshot_min_interval) || 60,
       screenshotJpegQuality: parseInt(data.screenshot_jpeg_quality) || 85,
       screenshotFormat: data.screenshot_format === 'png' ? 'png' : 'jpeg',
-      cleanupTorrentEventDays: parseInt(data.data_cleanup_torrent_event_days) || 30,
       cleanupPublishResultDays: parseInt(data.data_cleanup_publish_result_days) || 30,
       cleanupSeenRecordDays: parseInt(data.data_cleanup_seen_record_days) || 30,
       cleanupNotificationDays: parseInt(data.data_cleanup_notification_days) || 30,
@@ -416,7 +409,6 @@ async function saveSettings() {
       ['screenshot_min_interval', String(form.screenshotMinInterval)],
       ['screenshot_jpeg_quality', String(form.screenshotJpegQuality)],
       ['screenshot_format', form.screenshotFormat],
-      ['data_cleanup_torrent_event_days', String(form.cleanupTorrentEventDays)],
       ['data_cleanup_publish_result_days', String(form.cleanupPublishResultDays)],
       ['data_cleanup_seen_record_days', String(form.cleanupSeenRecordDays)],
       ['data_cleanup_notification_days', String(form.cleanupNotificationDays)],

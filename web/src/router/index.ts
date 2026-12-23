@@ -41,7 +41,6 @@ const routes: RouteRecordRaw[] = [
       { path: 'publish/exclusions', redirect: '/publish/rules' },
       { path: 'publish/rules', name: 'PublishRules', component: () => import('@/views/publish/ExclusionList.vue') },
       { path: 'fingerprints', name: 'Fingerprints', component: () => import('@/views/fingerprints/FingerprintList.vue') },
-      { path: 'events', name: 'TorrentEvents', component: () => import('@/views/events/TorrentEventList.vue') },
       { path: 'iyuu', name: 'IYUU', component: () => import('@/views/iyuu/IYUUConfig.vue') },
       { path: 'scheduler', name: 'Scheduler', component: () => import('@/views/scheduler/SchedulerTaskList.vue') },
       { path: 'system', name: 'SystemHealth', component: () => import('@/views/system/SystemHealth.vue') },
