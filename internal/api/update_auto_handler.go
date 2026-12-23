@@ -146,9 +146,6 @@ func (h *SystemHandler) notifyRolledBackOnce(ctx context.Context) {
 			Message: fmt.Sprintf("此前版本在本环境启动失败已自动回滚（%v），系统运行旧版本中，将自动跳过该版本等待修复版", bl),
 			Level:   "warn",
 		})
-	h.autoNotify.mu.Lock()
-	h.autoNotify.rolledbackSent = true
-	h.autoNotify.mu.Unlock()
 }
 
 // shouldNotifyRolledback §59.766: 回滚补通知幂等门——首次调用 true 并

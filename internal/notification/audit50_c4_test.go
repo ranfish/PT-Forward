@@ -22,9 +22,10 @@ func TestAudit50_C4_EventTable(t *testing.T) {
 	// §59.767 翻转标注: 27→25（-system.lifecycle_member_paused/
 	// system.lifecycle_group_deleted——lifecycle 整域退役〔§59.767〕；
 	// 两事件发射方从未存在〔Dispatch 零命中——死定义非活事件随拆〕）
-	// §59.768 翻转: 25→26（+publish.site_resumed——SiteCircuit 恢复通知）
-	if got := EventDefCount(); got != 26 {
-		t.Errorf("D1: 事件表应 26 种（表格 23+NF-2 2+§59.768 1）·got %d", got)
+	// §59.771 翻转: 26→25（-system.backpressure_queue_full——发射方从未
+	// 存在〔背压 §59.767 退役后的死定义〕；+publish.site_resumed 已含）
+	if got := EventDefCount(); got != 25 {
+		t.Errorf("D1: 事件表应 25 种（表格 23+NF-2 2-死事件 1+§59.768 1）·got %d", got)
 	}
 	// 四大类抽样+字段完整性
 	samples := map[string]EventDef{

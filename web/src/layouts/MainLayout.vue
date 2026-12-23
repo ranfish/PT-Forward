@@ -277,7 +277,6 @@ import {
   CloudOutlined,
   VideoCameraOutlined,
   ClusterOutlined,
-  HeartOutlined,
   FieldTimeOutlined,
   UnorderedListOutlined,
   StopOutlined,

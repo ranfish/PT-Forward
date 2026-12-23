@@ -615,28 +615,6 @@ export interface CloudFPConfig {
   request_timeout_sec: number
 }
 
-export interface LifecycleConfig {
-  /** §59.666 审计71 V-02: 阈值模型（引擎 INT 阈值——原 bool 从未生效） */
-  pauseSeeders: number
-  deleteSeeders: number
-  deleteSeedHours: number
-}
-
-export interface BackpressureResponse {
-  queueDepth: number
-  maxQueueDepth: number
-  activePublishes: number
-  maxConcurrentPublishes: number
-  bandwidthLimitKB: number
-  isThrottled: boolean
-  pauseOnPressure: boolean
-}
-
-export interface BackpressureUpdateRequest {
-  max_concurrent?: number
-  pause_on_pressure?: boolean
-}
-
 export interface SeedingStatsOverview {
   totalTorrents: number
   activeTorrents: number

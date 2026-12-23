@@ -1899,12 +1899,3 @@ func reloadImageHostProxy(ctx context.Context, repo *setting.Repository, mgr *im
 		log.Info("image host proxy disabled (hot reload)")
 	}
 }
-
-// readPublishSettingSync §59.666: main 启动期同步读一条 setting（空串=不存在/空值）。
-func readPublishSettingSync(db *gorm.DB, key string) string {
-	var s setting.Setting
-	if err := db.Where("`key` = ?", key).First(&s).Error; err != nil {
-		return ""
-	}
-	return s.Value
-}

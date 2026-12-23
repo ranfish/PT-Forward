@@ -45,14 +45,13 @@ var eventDefs = map[string]EventDef{
 	"reseed.inject_failed": {Name: "reseed.inject_failed", Level: "Error", DefaultMode: "realtime"},
 
 	// ===== 系统/站点（system.*·9+2 种——含 NF-2 建议 transfer 两事件）=====
-	"system.site.frozen":             {Name: "system.site.frozen", Level: "Error", DefaultMode: "realtime"},
-	"system.site.unfrozen":           {Name: "system.site.unfrozen", Level: "Info", DefaultMode: "realtime"},
-	"system.disk.full":               {Name: "system.disk.full", Level: "Error", DefaultMode: "realtime"},
-	"system.disk.recovered":          {Name: "system.disk.recovered", Level: "Info", DefaultMode: "realtime"},
-	"system.rss_fetch_error":         {Name: "system.rss_fetch_error", Level: "Error", DefaultMode: "realtime"},
-	"system.scrape_error":            {Name: "system.scrape_error", Level: "Error", DefaultMode: "realtime"},
-	"system.client_offline":          {Name: "system.client_offline", Level: "Error", DefaultMode: "realtime"},
-	"system.backpressure_queue_full": {Name: "system.backpressure_queue_full", Level: "Error", DefaultMode: "realtime"},
+	"system.site.frozen":     {Name: "system.site.frozen", Level: "Error", DefaultMode: "realtime"},
+	"system.site.unfrozen":   {Name: "system.site.unfrozen", Level: "Info", DefaultMode: "realtime"},
+	"system.disk.full":       {Name: "system.disk.full", Level: "Error", DefaultMode: "realtime"},
+	"system.disk.recovered":  {Name: "system.disk.recovered", Level: "Info", DefaultMode: "realtime"},
+	"system.rss_fetch_error": {Name: "system.rss_fetch_error", Level: "Error", DefaultMode: "realtime"},
+	"system.scrape_error":    {Name: "system.scrape_error", Level: "Error", DefaultMode: "realtime"},
+	"system.client_offline":  {Name: "system.client_offline", Level: "Error", DefaultMode: "realtime"},
 	// §59.762: 自动更新双事件（§59.759 刀E 通知——stale 暂缓/黑名单等待等
 	// 状态通报 realtime；回滚补通知 warn 级）
 	"system.auto_update":      {Name: "system.auto_update", Level: "Warn", DefaultMode: "realtime"},

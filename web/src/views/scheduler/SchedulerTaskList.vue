@@ -97,8 +97,6 @@ const taskNameMap: Record<string, string> = {
   client_ping: '客户端心跳检测',
   publish_pending: '待发布处理',
   publish_groups: '发布组处理',
-  publish_lifecycle: '发布生命周期管理',
-  publish_seeding_confirm: '发布做种确认',
   reseed_tasks: '辅种任务处理',
   seeding_cleanup: '刷流清理',
   seeding_auto_delete: '刷流自动删除',

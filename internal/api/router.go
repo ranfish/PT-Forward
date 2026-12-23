@@ -194,7 +194,6 @@ func (rt *Router) Start(_ context.Context) {}
 
 func (rt *Router) Stop() {}
 
-// Lifecycle §59.666 审计71 V-01: 生命周期 handler 暴露（main 背压控制器接线）。
 // SystemHandler §59.759 刀E: 暴露给 main——auto_update scheduler 任务注册
 // 消费（AutoUpdateTask 方法；Lifecycle 暴露同模式）。
 func (rt *Router) SystemHandler() *SystemHandler { return rt.systemHandler }
