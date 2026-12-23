@@ -4,8 +4,15 @@
     <template v-if="progress">
       <a-progress :percent="percent" :format="() => `${progress?.done ?? 0}/${progress?.total ?? 0}`" status="active" />
       <p class="pp-current">
-        正在发布 {{ progress.done + 1 }}/{{ progress.total }}
-        <span v-if="progress.currentTitle">：{{ progress.currentTitle }}</span>
+        <!-- §59.778: site 行模式（一种多站并行）直显 currentTitle——
+             「正在发布 N+1/M」是串行颗语境，并行态渲染为视觉矛盾 -->
+        <template v-if="rowMode === 'site'">
+          {{ progress.currentTitle || `并行发布 ${progress.total} 站·等待结果` }}
+        </template>
+        <template v-else>
+          正在发布 {{ progress.done + 1 }}/{{ progress.total }}
+          <span v-if="progress.currentTitle">：{{ progress.currentTitle }}</span>
+        </template>
         <a-spin size="small" style="margin-left: 8px" />
       </p>
       <!-- §59.513: graceful 停止（§59.495 批量获取同款——站点故障/网络
@@ -73,14 +80,17 @@ export interface PPResultRow {
   url?: string
 }
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   progress?: { done: number; total: number; currentTitle?: string } | null
   results: PPResultRow[]
   rowMode: 'site' | 'seed'
   /** §59.513: 传入即启用停止按钮（undefined 不显示——一种多站并行态
-   * 不适用 graceful 单串行语义）；loading 态由父层轮询 stop_requested 驱动 */
+   * 不适用 graceful 单串行语义）；loading 态由父层轮询 stop_requested 驱动。
+   * §59.778 修复：Vue Boolean prop 缺席默认 false 而非 undefined——
+   * 「不传=不显示」设计从未生效（两弹窗按钮恒显的运行时根因）；
+   * withDefaults 显式 default: undefined 才能缺席为 undefined。 */
   stopRequested?: boolean
-}>()
+}>(), { stopRequested: undefined })
 
 const emit = defineEmits<{ (e: 'done'): void; (e: 'stop'): void }>()
 

@@ -45,14 +45,12 @@
     </div>
 
     <div v-if="batchRunning" class="step-result">
-      <!-- §59.513 附: 一种多站并行批进度态+停止等待（AbortController——
-           已发出的请求不可撤回·后台照常完成落库·结果见发布日志） -->
+      <!-- §59.778: 一种多站全量并行=全部在途=等跑完最安全（用户定案——
+           无停止需求·停止收益恒 0）。等待中断/超时后端照常完成落库·结果见发布日志。 -->
       <PublishProgressPanel
-        :progress="{ done: 0, total: selectedSites.length, currentTitle: `并行发布 ${selectedSites.length} 站·等待结果` }"
+        :progress="{ done: 0, total: batchTotal, currentTitle: `并行发布 ${batchTotal} 站·等待结果` }"
         :results="[]"
         row-mode="site"
-        :stop-requested="false"
-        @stop="stopBatchWait"
       />
     </div>
 
@@ -148,7 +146,8 @@ function toggleSelectAllSites() {
   if (selectedSites.value.length > 0) {
     selectedSites.value = []
   } else {
-    selectedSites.value = tileSites.value.map(t => t.name)
+    // §59.778: 全选=可发布站点——排除 §59.535 covered 置灰站（不可点选不应被全选带入）
+    selectedSites.value = tileSites.value.filter(t => !t.covered).map(t => t.name)
   }
 }
 
@@ -234,14 +233,12 @@ async function runDryRun() {
 // §59.513 附: 一种多站停止等待——abort 只砍前端等待·后端 Background
 // ctx 照常跑完全部站并落库（已发出的请求不可撤回·发布日志可查结果）
 const batchRunning = ref(false)
-let batchAbort: AbortController | null = null
-function stopBatchWait() {
-  batchAbort?.abort()
-}
+// §59.778: total 快照——防发布中重开弹窗 selectedSites 复位竞态（1/0 显示）
+const batchTotal = ref(0)
 async function runBatch() {
   loading.value = true
   batchRunning.value = true
-  batchAbort = new AbortController()
+  batchTotal.value = selectedSites.value.length
   try {
     const res = await client.post('/publish/seeds/execute-batch', {
       info_hash: props.infoHash,
@@ -249,19 +246,21 @@ async function runBatch() {
       tag_overrides: tagOverrides.value,
       push_category: props.pushConfig?.pushCategory || '',
       push_tags: props.pushConfig?.pushTags || [],
-    }, { signal: batchAbort.signal, timeout: 600000 })
+    }, { timeout: 600000 })
     batchResults.value = res.data?.data?.results ?? []
     emit('done')
   } catch (e) {
-    if (batchAbort?.signal.aborted) {
-      message.warning('已停止等待——已发出的发布会继续完成，结果见发布日志')
+    const err = e as { response?: { data?: { message?: string } } }
+    if (err?.response) {
+      // 服务端拒绝（早期校验/空集 40004 等）——零站启动，如实报错
+      message.error(err.response.data?.message || String(e))
     } else {
-      message.error(String(e))
+      // 超时/网络中断——后端 Background 预算照常跑完全部站并落库
+      message.warning('等待中断——已发出的发布会继续完成，结果见发布日志')
     }
   } finally {
     loading.value = false
     batchRunning.value = false
-    batchAbort = null
   }
 }
 
