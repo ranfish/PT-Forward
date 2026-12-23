@@ -234,6 +234,12 @@ func (a *NexusPHPAdapter) UploadTorrent(ctx context.Context, config *model.SiteC
 	if len(req.TorrentData) == 0 {
 		return nil, &model.AppError{Code: 40001, Message: "种子文件数据为空"}
 	}
+	// §59.781: 城市两步上传分派——§59.454 Phase 1 实现零调用（Phase 2
+	// 失约）·通用通道 fallback takeupload.php 对两步站恒 404。域名判定
+	// （supported_sites 权威键+sites.domain 实值同名 hdcity.city）。
+	if isHdcityUploadDomain(config.Domain) {
+		return a.hdcityUploadTwoStep(ctx, config, req)
+	}
 
 	baseURL := config.Domain
 	if !strings.HasPrefix(baseURL, "http") {
@@ -901,4 +907,10 @@ func (a *NexusPHPAdapter) fetchUploadCSRFToken(ctx context.Context, config *mode
 		return m[1]
 	}
 	return ""
+}
+
+// isHdcityUploadDomain §59.781: 城市两步上传域判定（Contains 形态——
+// 含子域 www.hdcity.city；supported_sites 权威键同名兜底）。
+func isHdcityUploadDomain(domain string) bool {
+	return strings.Contains(domain, "hdcity.city")
 }
