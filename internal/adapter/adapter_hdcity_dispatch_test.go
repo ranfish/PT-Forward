@@ -101,6 +101,14 @@ func TestHdcityExtractDetailID(t *testing.T) {
 	if id := extractHdcityDetailID("https://hdcity.city/t-68925?x=1", true); id != "68925" {
 		t.Errorf("绝对 Location 提取=%q", id)
 	}
+	// §59.782 附: 站方无斜杠相对形态（243 二次实测 Location="t-68927"）
+	if id := extractHdcityDetailID("t-68927", true); id != "68927" {
+		t.Errorf("无斜杠 Location 提取=%q（v0.0.2018 正则不匹配根因）", id)
+	}
+	// form action 无斜杠形态〔成功页样本实证〕
+	if id := extractHdcityDetailID(`<form id="praise" method="post" action="t-68927">`, true); id != "68927" {
+		t.Errorf("form action 形态提取=%q", id)
+	}
 	// 宁缺勿错：无成功标记的页面（纯侧栏）不提取
 	if id := extractHdcityDetailID(`<a href="/t-10105515">侧栏</a>`, false); id != "" {
 		t.Errorf("无成功标记应返回空（宁缺勿错），实际=%q", id)

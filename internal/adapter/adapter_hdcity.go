@@ -253,10 +253,12 @@ func formEncode(s string) string {
 }
 
 var (
-	reHdcityVF       = regexp.MustCompile(`name="(vf\d+)" value="([^"]+)"`)
-	reHdcityUID      = regexp.MustCompile(`name="uid" value="([^"]+)"`)
-	reHdcityAction   = regexp.MustCompile(`action="(https://hctres[^"]+)"`)
-	reHdcityDetailID = regexp.MustCompile(`/t-(\d+)`)
+	reHdcityVF     = regexp.MustCompile(`name="(vf\d+)" value="([^"]+)"`)
+	reHdcityUID    = regexp.MustCompile(`name="uid" value="([^"]+)"`)
+	reHdcityAction = regexp.MustCompile(`action="(https://hctres[^"]+)"`)
+	// §59.782 附: 站方 t- 链接为无斜杠相对形态（Location="t-68927"/form
+	// action="t-68927"——243 二次实测）——斜杠可选。
+	reHdcityDetailID = regexp.MustCompile(`/?t-(\d+)`)
 	reHdcityErr      = regexp.MustCompile(`class="error"[^>]*>([^<]+)`)
 )
 
