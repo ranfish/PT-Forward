@@ -53,7 +53,6 @@ func AllModels() []any {
 		&ScoringLog{},
 		&IYUUConfig{},
 		&IYUUSiteMapping{},
-		&CloudFPConfig{},
 		&OperationAuditLog{},
 		&SchedulerTaskOverride{},
 		&FreeWaitEntry{},

@@ -68,10 +68,6 @@
             <template #icon><ApiOutlined /></template>
             <span>{{ t('nav.iyuu') }}</span>
           </a-menu-item>
-          <a-menu-item key="/cloud-fp" @click="$router.push('/cloud-fp')">
-            <template #icon><CloudOutlined /></template>
-            <span>{{ t('nav.cloudFp') }}</span>
-          </a-menu-item>
           <a-menu-item key="/scheduler" @click="$router.push('/scheduler')">
             <template #icon><FieldTimeOutlined /></template>
             <span>{{ t('nav.scheduler') }}</span>

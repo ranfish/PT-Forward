@@ -393,7 +393,7 @@ func (e *Engine) OnTorrentSeeding(parentCtx context.Context, record model.Seedin
 		SiteName:  record.SiteName,
 		ClientUID: record.ClientUID,
 	}
-	candidates := e.findCandidates(ctx, src, ps, fpc, task.SizeTolerancePercent, task, negCache, nil, nil, nil, nil, nil)
+	candidates := e.findCandidates(ctx, src, ps, fpc, task.SizeTolerancePercent, task, negCache, nil, nil, nil, nil)
 	if len(candidates) == 0 {
 		e.logger.Debug("auto reseed: no candidates found", zap.String("info_hash", record.InfoHash))
 		return

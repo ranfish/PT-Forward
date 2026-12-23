@@ -141,16 +141,7 @@ func (e *Engine) injectMatch(ctx context.Context, match *model.ReseedMatch, task
 	if err != nil {
 		var appErr *model.AppError
 		if errors.As(err, &appErr) && appErr.Code == errAdapterNotFoundCode {
-			if e.currentCloudFPCache != nil {
-				e.currentCloudFPCache.markDeleted(match.TargetSite, match.TargetTorrentID)
-			}
-			if e.deleteReporter != nil {
-				reportSite := match.TargetSite
-				if e.currentDomainResolver != nil {
-					reportSite = e.currentDomainResolver.toDomain(match.TargetSite)
-				}
-				e.deleteReporter.Report(reportSite, match.TargetTorrentID)
-			}
+			// §59.772: 云指纹 markDeleted/Report 随域全删
 		}
 		return e.failMatch(ctx, match, fmt.Sprintf("下载目标种子失败: %v", err))
 	}

@@ -18,22 +18,17 @@ import (
 const errAdapterNotFoundCode = 31006
 
 type Engine struct {
-	db                    *gorm.DB
-	logger                *zap.Logger
-	siteProvider          model.SiteInfoProvider
-	clientProvider        model.DownloaderProvider
-	iyuuService           model.IYUUService
-	fpRepo                *fingerprint.Repository
-	trackerResolver       *TrackerSiteResolver
-	scheduler             *scheduler.Registry
-	limiter               *siteLimiter
-	mu                    sync.RWMutex
-	tasks                 map[uint]*taskControl
-	cloudFPService        model.CloudFPService
-	deleteReporter        *deleteReporter
-	contributeReporter    *contributeReporter
-	currentCloudFPCache   *cloudFPCache
-	currentDomainResolver *domainResolver
+	db              *gorm.DB
+	logger          *zap.Logger
+	siteProvider    model.SiteInfoProvider
+	clientProvider  model.DownloaderProvider
+	iyuuService     model.IYUUService
+	fpRepo          *fingerprint.Repository
+	trackerResolver *TrackerSiteResolver
+	scheduler       *scheduler.Registry
+	limiter         *siteLimiter
+	mu              sync.RWMutex
+	tasks           map[uint]*taskControl
 	// §59.692 刀2：辅种门 109 全局黑名单检查器〔nil=不检查——测试兼容〕
 	complianceChecker *compliance.Checker
 }
@@ -166,14 +161,6 @@ func (e *Engine) SetScheduler(registry *scheduler.Registry) {
 	e.scheduler = registry
 }
 
-func (e *Engine) SetCloudFPService(svc model.CloudFPService) {
-	e.cloudFPService = svc
-	if svc != nil {
-		e.deleteReporter = newDeleteReporter(svc, e.logger)
-		e.contributeReporter = newContributeReporter(svc, e.logger)
-	}
-}
-
 func reseedSchedulerName(taskID uint) string {
 	return fmt.Sprintf("reseed_task_%d", taskID)
 }
@@ -279,13 +266,6 @@ func (e *Engine) Stop() {
 		delete(e.tasks, id)
 	}
 	e.mu.Unlock()
-
-	if e.deleteReporter != nil {
-		e.deleteReporter.Close()
-	}
-	if e.contributeReporter != nil {
-		e.contributeReporter.Close()
-	}
 
 	e.logger.Info("reseed engine stopped", zap.Int("stopped_tasks", stopped))
 }

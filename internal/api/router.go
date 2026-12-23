@@ -49,7 +49,6 @@ type Router struct {
 	dashboardHandler       *DashboardHandler
 	systemHandler          *SystemHandler
 	iyuuHandler            *IYUUHandler
-	cloudFPHandler         *CloudFPHandler
 	fingerprintHandler     *FingerprintHandler
 	cookiecloudHandler     *CookieCloudHandler
 	ptgenHandler           *PTGenHandler
@@ -161,7 +160,6 @@ func NewRouter(ctx context.Context, authManager *auth.AuthManager, db *gorm.DB, 
 		dashboardHandler:      dashHandler,
 		systemHandler:         sysHandler,
 		iyuuHandler:           NewIYUUHandler(db, logger, iyuuSvc),
-		cloudFPHandler:        NewCloudFPHandler(db, logger),
 		fingerprintHandler:    NewFingerprintHandler(db, logger),
 		cookiecloudHandler:    NewCookieCloudHandler(db, logger),
 		ptgenHandler:          NewPTGenHandler(db, logger, settingsRepo),
@@ -197,12 +195,6 @@ func (rt *Router) Stop() {}
 // SystemHandler §59.759 刀E: 暴露给 main——auto_update scheduler 任务注册
 // 消费（AutoUpdateTask 方法；Lifecycle 暴露同模式）。
 func (rt *Router) SystemHandler() *SystemHandler { return rt.systemHandler }
-
-func (rt *Router) SetCloudFPBreakerFn(fn func() bool) {
-	if rt.cloudFPHandler != nil {
-		rt.cloudFPHandler.SetBreakerFn(fn)
-	}
-}
 
 // SetRateLimitConfig 注入动态限流配置回调（§56.36 热更新）。
 // 必须在 Register 之前调用。
@@ -693,13 +685,6 @@ func (rt *Router) RegisterWithEndpointLimits(mux *http.ServeMux, corsOrigins []s
 
 	// §59.676 审计78 V-01：CloudFP=高副作用写链（凭据/启停/BaseURL 变更+
 	// 测试携带 token 外发）——从 rateLimitMW 对齐 writeLimitMW（第九族）。
-	cloudFPHandler := rt.chain(writeLimitMW, rt.cloudFPHandler.ServeHTTP)
-	mux.Handle("/api/v1/cloud-fp/config", cloudFPHandler)
-	mux.Handle("/api/v1/cloud-fp/config/", cloudFPHandler)
-	mux.Handle("/api/v1/cloud-fp/test", cloudFPHandler)
-	mux.Handle("/api/v1/cloud-fp/test/", cloudFPHandler)
-	mux.Handle("/api/v1/cloud-fp/status", cloudFPHandler)
-	mux.Handle("/api/v1/cloud-fp/status/", cloudFPHandler)
 
 	// §59.676 审计78 V-04：指纹删除/缓存清理=数据资产销毁型操作——
 	// 从 rateLimitMW 对齐 writeLimitMW。

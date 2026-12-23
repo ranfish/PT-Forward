@@ -7,7 +7,6 @@ package reseed
 import (
 	"context"
 	"fmt"
-	"strconv"
 
 	"github.com/ranfish/pt-forward/internal/model"
 	"go.uber.org/zap"
@@ -131,8 +130,6 @@ type runTaskPreload struct {
 	deletedCount     int
 	negCache         map[string]map[string]bool
 	phCache          *piecesHashCache
-	dr               *domainResolver
-	cfCache          *cloudFPCache
 	confirmedTargets map[string]bool
 	iyuuResults      map[string][]*model.IYUUReseedResult
 	iyuuSidMap       map[int]string
@@ -155,26 +152,6 @@ func (e *Engine) preloadRunTaskData(ctx context.Context, task *model.ReseedTask,
 		}
 		e.preflightCheck(ctx, pl.ps, scanConc)
 		pl.phCache = e.preloadPiecesHashCache(ctx, s.sourceTorrents, pl.ps, pl.fpCache, pl.negCache, scanConc, task.ID)
-	}
-
-	pl.dr = buildDomainResolver(pl.ps)
-	pl.cfCache = e.preloadCloudFingerprints(ctx, pl.fpCache, pl.dr)
-
-	if pl.phCache != nil && e.contributeReporter != nil && e.cloudFPService != nil && e.cloudFPService.IsEnabled() {
-		var contributeRecords []model.CloudFPContribute
-		for siteName, hashMap := range pl.phCache.bySite {
-			domain := pl.dr.toDomain(siteName)
-			for ph, tid := range hashMap {
-				contributeRecords = append(contributeRecords, model.CloudFPContribute{
-					PiecesHash: ph,
-					SiteName:   domain,
-					TorrentID:  strconv.Itoa(tid),
-				})
-			}
-		}
-		if len(contributeRecords) > 0 {
-			e.contributeReporter.Upload(contributeRecords)
-		}
 	}
 
 	phSites := 0

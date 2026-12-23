@@ -67,8 +67,6 @@ const reseedStatusMap: Record<string, string> = {
 const matchMethodMap: Record<string, string> = {
   pieces_hash: 'Pieces Hash',
   iyuu: 'IYUU',
-  fingerprint: '本地指纹',
-  cloud_fingerprint: '云指纹',
   size_title: '大小+标题',
   search_verify: '搜索验证',
 }

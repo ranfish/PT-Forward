@@ -156,18 +156,12 @@ func (e *Engine) RunTask(ctx context.Context, task *model.ReseedTask) (result *m
 
 	pl := e.preloadRunTaskData(ctx, task, src, params, infoHashes)
 
-	// 上下文指针（defer 清理必须留主函数——闭包引用）
-	e.currentDomainResolver = pl.dr
-	defer func() { e.currentDomainResolver = nil }()
-	e.currentCloudFPCache = pl.cfCache
-	defer func() { e.currentCloudFPCache = nil }()
-
 	l2s := newL2Stats()
 
 	if task.EngineMode == model.ReseedModeSeedFeature {
-		e.runSeedFeatureScan(ctx, task, pl.ps, src.sourceTorrents, params.sourceSites, pl.fpCache, pl.negCache, pl.phCache, pl.cfCache, l2s, pl.confirmedTargets, src.nameSites, pl.iyuuResults, pl.iyuuSidMap, params.targetSites, params.excludedSites, result)
+		e.runSeedFeatureScan(ctx, task, pl.ps, src.sourceTorrents, params.sourceSites, pl.fpCache, pl.negCache, pl.phCache, l2s, pl.confirmedTargets, src.nameSites, pl.iyuuResults, pl.iyuuSidMap, params.targetSites, params.excludedSites, result)
 	} else {
-		e.runLegacyScan(ctx, task, pl.ps, src.sourceTorrents, params.sourceSites, pl.fpCache, params.sizeTolerance, pl.negCache, pl.phCache, pl.cfCache, l2s, pl.confirmedTargets, src.nameSites, pl.iyuuResults, pl.iyuuSidMap, params.targetSites, params.excludedSites, result)
+		e.runLegacyScan(ctx, task, pl.ps, src.sourceTorrents, params.sourceSites, pl.fpCache, params.sizeTolerance, pl.negCache, pl.phCache, l2s, pl.confirmedTargets, src.nameSites, pl.iyuuResults, pl.iyuuSidMap, params.targetSites, params.excludedSites, result)
 	}
 
 	if task.EngineMode == model.ReseedModeSeedFeature {
@@ -183,7 +177,6 @@ type matchConfig struct {
 	task             *model.ReseedTask
 	negCache         map[string]map[string]bool
 	phCache          *piecesHashCache
-	cfCache          *cloudFPCache
 	l2s              *l2Stats
 	confirmedTargets map[string]bool
 	nameSites        map[string]map[string]bool
@@ -322,16 +315,6 @@ func (e *Engine) matchAtSite(mc *matchConfig, src sourceTorrent, siteInfo *model
 		}
 	}
 
-	if hasMatchMethod(mc.task.MatchMethods, "fingerprint") {
-		if mc.phCache != nil && mc.phCache.wasQueried(siteInfo.Name) {
-		} else {
-			c := e.matchLayer1FromCloudCache(src.InfoHash, src.SiteName, siteInfo.Name, mc.fc, mc.cfCache)
-			if c != nil {
-				return c
-			}
-		}
-	}
-
 	if hasMatchMethod(mc.task.MatchMethods, "size_title") {
 		if mc.phCache != nil && mc.phCache.wasQueried(siteInfo.Name) {
 		} else {
@@ -345,7 +328,7 @@ func (e *Engine) matchAtSite(mc *matchConfig, src sourceTorrent, siteInfo *model
 	return nil
 }
 
-func (e *Engine) findCandidates(ctx context.Context, src sourceTorrent, ps *preloadedSites, fc *fpCache, sizeTolerance float64, task *model.ReseedTask, negCache map[string]map[string]bool, phCache *piecesHashCache, cfCache *cloudFPCache, l2s *l2Stats, confirmedTargets map[string]bool, nameSites map[string]map[string]bool) []model.Candidate {
+func (e *Engine) findCandidates(ctx context.Context, src sourceTorrent, ps *preloadedSites, fc *fpCache, sizeTolerance float64, task *model.ReseedTask, negCache map[string]map[string]bool, phCache *piecesHashCache, l2s *l2Stats, confirmedTargets map[string]bool, nameSites map[string]map[string]bool) []model.Candidate {
 	if ps == nil {
 		return nil
 	}
@@ -385,17 +368,6 @@ func (e *Engine) findCandidates(ctx context.Context, src sourceTorrent, ps *prel
 					return nil
 				}
 				return c
-			}
-		}
-
-		if hasMatchMethod(task.MatchMethods, "fingerprint") {
-			if phCache != nil && phCache.wasQueried(siteInfo.Name) {
-				// L0 pieces_hash API 已成功查询该站，权威否定，跳过 L1
-			} else {
-				c := e.matchLayer1FromCloudCache(src.InfoHash, src.SiteName, siteInfo.Name, fc, cfCache)
-				if c != nil {
-					return c
-				}
 			}
 		}
 

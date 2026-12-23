@@ -18,7 +18,6 @@ func (e *Engine) runLegacyScan(
 	sizeTolerance float64,
 	negCache map[string]map[string]bool,
 	phCache *piecesHashCache,
-	cfCache *cloudFPCache,
 	l2s *l2Stats,
 	confirmedTargets map[string]bool,
 	nameSites map[string]map[string]bool,
@@ -78,7 +77,7 @@ func (e *Engine) runLegacyScan(
 			seenPiecesHashes[fp.PiecesHash] = true
 		}
 
-		candidates := e.findCandidates(ctx, src, ps, fpc, sizeTolerance, task, negCache, phCache, cfCache, l2s, confirmedTargets, nameSites)
+		candidates := e.findCandidates(ctx, src, ps, fpc, sizeTolerance, task, negCache, phCache, l2s, confirmedTargets, nameSites)
 
 		if iyuuResults != nil {
 			iyuuCandidates := e.filterIYUUResults(src, iyuuResults, iyuuSidMap, targetSites, excludedSites)

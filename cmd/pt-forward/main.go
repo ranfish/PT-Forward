@@ -32,7 +32,6 @@ import (
 	"github.com/ranfish/pt-forward/internal/auth"
 	"github.com/ranfish/pt-forward/internal/browser"
 	"github.com/ranfish/pt-forward/internal/client"
-	"github.com/ranfish/pt-forward/internal/cloudfp"
 	"github.com/ranfish/pt-forward/internal/compliance"
 	"github.com/ranfish/pt-forward/internal/config"
 	"github.com/ranfish/pt-forward/internal/cookiecloud"
@@ -454,8 +453,6 @@ func main() {
 	// 调度任务·"每 interval 分钟一次"语义·根治 off-by-epsilon）
 	go cookiecloud.NewSyncService(db, log).StartSyncLoop(ctx)
 
-	cloudFPService := cloudfp.NewService(db, log)
-
 	fpRepo := fingerprint.NewRepository(db, log)
 
 	completionWatcher := watcher.NewCompletionWatcher(db, clientManager, publishPipeline, log)
@@ -549,7 +546,6 @@ func main() {
 	reseedEngine.SetFingerprintRepo(fpRepo)
 	reseedEngine.SetClientProvider(clientManager)
 	reseedEngine.SetIYUUService(iyuuService)
-	reseedEngine.SetCloudFPService(cloudFPService)
 
 	trackerResolver := reseed.NewTrackerSiteResolver()
 	var siteRecords []*model.Site
@@ -667,7 +663,6 @@ func main() {
 	// §59.746: 副标题过滤注入（rules UI+backfill）。
 	router.SetSubtitleFilter(subtitleFilter)
 	router.SetConfigEventBus(configEventBus)
-	router.SetCloudFPBreakerFn(cloudFPService.IsBreakerOpen)
 
 	ccSyncSvc := cookiecloud.NewSyncService(db, log)
 	ccServer := cookiecloud.NewServer(ccSyncSvc, db, log)

@@ -110,7 +110,6 @@
           <a-form-item>
             <a-checkbox-group v-model:value="matchLayers">
               <a-checkbox value="pieces_hash" disabled>{{ t('reseed.matchLayerL0') }}</a-checkbox>
-              <a-checkbox value="fingerprint">{{ t('reseed.matchLayerL1') }}</a-checkbox>
               <a-checkbox value="size_title">{{ t('reseed.matchLayerL2') }}</a-checkbox>
             </a-checkbox-group>
           </a-form-item>
@@ -256,7 +255,7 @@ const submitting = ref(false)
 const editingTask = ref<ReseedTask | null>(null)
 
 const reseedModeMatchMethods: Record<string, string> = {
-  seed_feature: 'pieces_hash,fingerprint',
+  seed_feature: 'pieces_hash',
   iyuu_cloud: 'iyuu',
 }
 
@@ -284,7 +283,7 @@ async function fetchIYUUSupportedTargets() {
 const matchLayers = computed({
   get: () => {
     if (!form.matchMethods) {
-      return ['pieces_hash', 'fingerprint', 'size_title']
+      return ['pieces_hash', 'size_title']
     }
     return form.matchMethods.split(',').map((s: string) => s.trim()).filter(Boolean)
   },
