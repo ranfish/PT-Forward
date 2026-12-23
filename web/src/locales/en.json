@@ -22,7 +22,7 @@
     "disabled": "Disabled",
     "online": "Online",
     "offline": "Offline",
-    "disconnected": "Disconnected",
+    "disconnected": "Unreachable",
     "detail": "Detail",
     "pause": "Pause",
     "resume": "Resume",

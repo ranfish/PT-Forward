@@ -52,8 +52,11 @@ func NewTRClient(cfg *model.ClientConfig, sharedPaths []model.SharedPathMapping,
 		baseURL += "/rpc"
 	}
 	return &TRClient{
-		cfg:         cfg,
-		client:      &http.Client{Timeout: 30 * time.Second},
+		cfg: cfg,
+		// §59.784 刀2: 下载器熔断 transport（每实例独立·409 协议
+		// 豁免在 DownloaderFailureChecker〕。
+		client: &http.Client{Timeout: 30 * time.Second,
+			Transport: httpclient.NewDownloaderCircuitTransport(http.DefaultTransport, logger)},
 		baseURL:     baseURL,
 		logger:      logger,
 		sharedPaths: sharedPaths,

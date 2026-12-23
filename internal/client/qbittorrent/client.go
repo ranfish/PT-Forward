@@ -55,9 +55,16 @@ func NewQBClient(cfg *model.ClientConfig, sharedPaths []model.SharedPathMapping,
 	}
 
 	baseURL := strings.TrimRight(cfg.URL, "/")
+	// §59.784 刀2: 下载器熔断 transport（每实例独立·key=origin·
+	// 失联三分类 FailureChecker·半开限流=恢复期缓冲——踢池前 5min
+	// 窗口的请求级根治〕。Timeout 保持 30s〔大文件导出容忍〕——
+	// 熔断由 transport 层承担〔触发快于池踢〕。
+	circuitTransport := httpclient.NewDownloaderCircuitTransport(
+		http.DefaultTransport, logger)
 	return &QBClient{
-		cfg:         cfg,
-		client:      &http.Client{Jar: jar, Timeout: 30 * time.Second},
+		cfg: cfg,
+		client: &http.Client{Jar: jar, Timeout: 30 * time.Second,
+			Transport: circuitTransport},
 		baseURL:     baseURL,
 		logger:      logger,
 		sharedPaths: sharedPaths,

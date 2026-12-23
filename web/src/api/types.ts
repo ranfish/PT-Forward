@@ -193,6 +193,8 @@ export interface ClientConfig {
   freeSpace: number
   totalDiskSpace: number
   connected: boolean
+  /** §59.784 刀3: 失联态〔enabled∧!connected〕——区别于禁用 */
+  unreachable: boolean
   createdAt: string
   updatedAt: string
 }

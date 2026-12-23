@@ -61,6 +61,50 @@ type clientSchedule struct {
 	lastSync     time.Time
 	lastTransfer time.Time
 	// §59.655 刀2：lastEval 退役（评估节奏 per-任务——taskScheds 承载）
+	// §59.784 刀3: AIMD 自适应倍率（1/2/4——上限 4×=80s〔快照竞态窗口
+	// 可控——木乃伊案机制权衡〕）。慢/失败→翻倍；连续 2 次快→折半。
+	adaptiveMult  int
+	fastStreak    int
+	lastAdaptiveT time.Time
+}
+
+// adjustAdaptive §59.784 刀3: AIMD 反馈——syncClient 单轮耗时驱动。
+// 慢（>5s）或失败（syncClient 内部 err 早退=耗时短但无进展——由
+// syncClient 返回 ok 判定改造成本高·此处用时延代理：快且成功无法区分
+// 失败早退〔失败早退 elapsed 极小——被当"快"误降频〕——故失败判定由
+// transport 熔断层承担〔刀2〕，本层只对"慢"降频：elapsed>5s 翻倍；
+// 连续 2 次 <2s 折半。防抖：折半需 fastStreak≥2。
+const (
+	aimdSlowThreshold = 5 * time.Second
+	aimdFastThreshold = 2 * time.Second
+	aimdMaxMult       = 4
+)
+
+func (s *Syncer) adjustAdaptive(sched *clientSchedule, elapsed time.Duration) {
+	if sched.adaptiveMult < 1 {
+		sched.adaptiveMult = 1
+	}
+	if elapsed > aimdSlowThreshold {
+		if sched.adaptiveMult < aimdMaxMult {
+			sched.adaptiveMult *= 2
+			s.logger.Warn("sync AIMD: backoff",
+				zap.Int("mult", sched.adaptiveMult),
+				zap.Duration("elapsed", elapsed))
+		}
+		sched.fastStreak = 0
+		return
+	}
+	if elapsed < aimdFastThreshold {
+		sched.fastStreak++
+		if sched.fastStreak >= 2 && sched.adaptiveMult > 1 {
+			sched.adaptiveMult /= 2
+			sched.fastStreak = 0
+			s.logger.Info("sync AIMD: recovering",
+				zap.Int("mult", sched.adaptiveMult))
+		}
+	} else {
+		sched.fastStreak = 0
+	}
 }
 
 func NewSyncer(db *gorm.DB, clientMgr *client.Manager, runtimeCfg *setting.RuntimeConfig, logger *zap.Logger) *Syncer {
@@ -133,9 +177,17 @@ func (s *Syncer) runOnce(ctx context.Context) {
 			// per-任务（rule_tasks.eval_cron 承载·双轨期旧列仅刷流域读）
 		}
 
-		if sched.lastSync.IsZero() || now.Sub(sched.lastSync) >= syncInterval {
+		// §59.784 刀3: syncInterval×adaptiveMult（AIMD——IO 重时降频
+		// 防加重；恢复渐进回落）
+		mult := sched.adaptiveMult
+		if mult < 1 {
+			mult = 1
+		}
+		if sched.lastSync.IsZero() || now.Sub(sched.lastSync) >= syncInterval*time.Duration(mult) {
+			started := time.Now()
 			s.syncClient(ctx, c)
 			sched.lastSync = now
+			s.adjustAdaptive(sched, time.Since(started))
 		}
 
 		// §59.655 刀2：评估 per-任务（全局行 Enabled=域级总开关——紧急

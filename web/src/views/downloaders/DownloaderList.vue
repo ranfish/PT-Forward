@@ -31,6 +31,8 @@
         <template v-if="column.key === 'enabled'">
           <a-space :size="8" align="center">
             <a-switch :checked="record.enabled" size="small" @change="(val: boolean) => toggleEnabled(record, val)" />
+            <!-- §59.784 刀3: enabled∧!connected=失联态（区别于禁用）——
+                 API 的 unreachable 字段同语义〔文案「失联」〕；熔断/自愈链工作 -->
             <a-badge
               v-if="record.enabled"
               :status="record.connected ? 'success' : 'error'"

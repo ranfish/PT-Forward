@@ -26,6 +26,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -34,6 +35,7 @@ import (
 	"go.uber.org/zap"
 	"gorm.io/gorm"
 
+	clientapi "github.com/ranfish/pt-forward/internal/client"
 	"github.com/ranfish/pt-forward/internal/metadata"
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/ranfish/pt-forward/internal/publish"
@@ -145,9 +147,17 @@ func (w *AutoPublishWorker) evalTaskRules(ctx context.Context, task *model.AutoP
 		return
 	}
 	// 下载器与种子实时数据
+	// §59.784 刀4: Get 三分离语义——失联态 Info 级（暂停等待·可观测）；
+	// 禁用/不存在 Debug 级（配置事实·跳过）。
 	client, err := w.h.clientMgr.Get(task.ClientUID)
 	if err != nil {
-		w.logger.Debug("rule eval: client unavailable", zap.Uint("client_uid", task.ClientUID))
+		var appErr *model.AppError
+		if errors.As(err, &appErr) && appErr.Code == clientapi.ErrClientUnreachable {
+			w.logger.Info("task deferred: downloader unreachable (will resume on recovery)",
+				zap.Uint("client_uid", task.ClientUID), zap.Uint("task_id", task.ID))
+		} else {
+			w.logger.Debug("rule eval: client unavailable", zap.Uint("client_uid", task.ClientUID))
+		}
 		return
 	}
 	torrents, err := client.GetAllTorrents(ctx)

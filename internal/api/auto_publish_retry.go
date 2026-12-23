@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ranfish/pt-forward/internal/client"
 	"github.com/ranfish/pt-forward/internal/model"
 	"go.uber.org/zap"
 )
@@ -80,6 +81,14 @@ func (w *AutoPublishWorker) dispatchAutoRetries(ctx context.Context) {
 			return
 		}
 		rec := &recs[i]
+		// §59.784 刀4: 失联豁免——任务的下载器失联（enabled∧池空）时
+		// 跳过本轮回置：不烧 retry_count、不重跑（失联期零请求——恢复
+		// 后下一轮 R 段自动续）。与 C2 修正〔无限回置循环〕闭环。
+		if w.isTaskClientUnreachable(ctx, rec.TaskID) {
+			w.logger.Info("auto retry deferred: task client unreachable",
+				zap.Uint("task_id", rec.TaskID), zap.Uint("record_id", rec.ID))
+			continue
+		}
 		// 回置+计数+1（waiting_rounds 不动——统一口径：失败尝试烧
 		// retry·条件变化复活不烧〔R 段回置烧 retry〕）。
 		if err := w.db.Model(&model.AutoPublishRecord{}).Where("id = ?", rec.ID).
@@ -203,3 +212,26 @@ var errUnparseableTime = errors.New("unparseable sqlite time")
 
 // maxWaitingRounds 瞬态自愈上限（次数语义非时间——每轮时长不固定）。
 const maxWaitingRounds = 20
+
+// isTaskClientUnreachable §59.784 刀4: 任务绑定下载器的失联态判定
+// 〔Manager.Get 三分离语义——ErrClientUnreachable=enabled∧池空〕。
+// 接口约束（MFClientProvider 只有 Get）——用 Get 错误码判定，
+// 禁用/不存在/Get 成功均非失联（返回 false——走常规路径）。
+func (w *AutoPublishWorker) isTaskClientUnreachable(ctx context.Context, taskID uint) bool {
+	var task model.AutoPublishTask
+	if err := w.db.WithContext(ctx).Select("client_uid").First(&task, taskID).Error; err != nil {
+		return false
+	}
+	if task.ClientUID == 0 || w.h == nil || w.h.clientMgr == nil {
+		return false
+	}
+	_, err := w.h.clientMgr.Get(task.ClientUID)
+	if err == nil {
+		return false
+	}
+	var appErr *model.AppError
+	if errors.As(err, &appErr) {
+		return appErr.Code == client.ErrClientUnreachable
+	}
+	return false
+}

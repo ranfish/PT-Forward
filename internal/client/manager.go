@@ -13,6 +13,12 @@ import (
 	"gorm.io/gorm"
 )
 
+// reconnectProbeTimeout §59.784 刀1: 失联重连探测超时。qB 恢复期（IO
+// 压力释放中）响应可达 10-30s——10s 探测永不命中〔242 实证 19h 不自愈
+// 机理：5min/轮 × 每轮 login 10s 超时 × 恢复窗口慢响应〕。30s 容忍
+// 恢复期慢响应；探测频率低（client_ping 5min/轮）不构成负担。
+const reconnectProbeTimeout = 30 * time.Second
+
 type Manager struct {
 	db      *gorm.DB
 	logger  *zap.Logger
@@ -89,15 +95,27 @@ func (m *Manager) LoadClients(ctx context.Context) error {
 }
 
 // Get §59.251: 按恒定 DB ID 获取（名字键废弃）
+// §59.784 刀4: 错误三分离——禁用（enabled=false·配置事实）/ 失联
+// （enabled∧池空·异常态·熔断自愈链工作）/ 不存在（uid 无行·数据问题）。
+// 消费方按错误语义分流：禁用/不存在=跳过；失联=跳过+不烧 retry 额度。
 func (m *Manager) Get(clientUID uint) (model.DownloaderClient, error) {
 	m.mu.RLock()
-	defer m.mu.RUnlock()
-
 	c, ok := m.clients[clientUID]
-	if !ok {
-		return nil, clientError(ErrClientConnection, fmt.Sprintf("client %d not found or not connected", clientUID), nil)
+	m.mu.RUnlock()
+	if ok {
+		return c, nil
 	}
-	return c, nil
+	// 三分离归因：查 enabled 与存在性
+	var cfg model.ClientConfig
+	err := m.db.Where("id = ?", clientUID).First(&cfg).Error
+	switch {
+	case err != nil:
+		return nil, clientError(ErrClientNotFound, fmt.Sprintf("下载器 %d 不存在（数据问题——请检查引用）", clientUID), nil)
+	case !cfg.Enabled:
+		return nil, clientError(ErrClientDisabled, fmt.Sprintf("下载器 %s[%d] 已禁用", cfg.Name, clientUID), nil)
+	default:
+		return nil, clientError(ErrClientUnreachable, fmt.Sprintf("下载器 %s[%d] 失联（熔断/自愈链工作中——恢复后自动续跑）", cfg.Name, clientUID), nil)
+	}
 }
 
 func (m *Manager) IsConnected(id uint) bool {
@@ -268,7 +286,7 @@ func (m *Manager) healthCheckConnected(ctx context.Context, id uint, c model.Dow
 	if checker, ok := c.(ipBannedChecker); ok && checker.IsIPBanned() {
 		m.logger.Warn("client IP banned, attempting reconnect", zap.Uint("client_uid", id))
 		if connector, ok := c.(connecter); ok {
-			connectCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			connectCtx, cancel := context.WithTimeout(ctx, reconnectProbeTimeout)
 			if err := connector.Connect(connectCtx); err != nil {
 				m.logger.Warn("client reconnect failed, IP still banned",
 					zap.Uint("client_uid", id), zap.Error(err))
@@ -285,7 +303,7 @@ func (m *Manager) healthCheckConnected(ctx context.Context, id uint, c model.Dow
 		m.logger.Warn("client ping failed, attempting reconnect",
 			zap.Uint("client_uid", id), zap.Error(err))
 		if connector, ok := c.(connecter); ok {
-			connectCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			connectCtx, cancel := context.WithTimeout(ctx, reconnectProbeTimeout)
 			if err := connector.Connect(connectCtx); err != nil {
 				m.logger.Warn("client reconnect failed, removing from pool",
 					zap.Uint("client_uid", id), zap.Error(err))
@@ -309,7 +327,7 @@ func (m *Manager) tryReconnect(ctx context.Context, cfg *model.ClientConfig) {
 		return
 	}
 
-	connectCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	connectCtx, cancel := context.WithTimeout(ctx, reconnectProbeTimeout)
 	if connected, err := m.connectClient(connectCtx, client); !connected {
 		m.logger.Warn("health check: client still unreachable",
 			zap.String("name", cfg.Name), zap.Error(err))

@@ -84,7 +84,10 @@ type downloaderResponse struct {
 	FreeSpace         int64                `json:"freeSpace"`
 	TotalDiskSpace    int64                `json:"totalDiskSpace"`
 	Connected         bool                 `json:"connected"`
-	SkipChecking      bool                 `json:"skipChecking"` // §59.650: qb 跳过校验开关（tr 忽略）
+	// Unreachable §59.784 刀3: 失联态〔enabled∧!connected〕——区别于
+	// 禁用〔enabled=false〕。前端展示「失联」tag；熔断/自愈链工作。
+	Unreachable  bool `json:"unreachable"`
+	SkipChecking bool `json:"skipChecking"` // §59.650: qb 跳过校验开关（tr 忽略）
 	// RuntimeSynced §59.649 V-2: reload 失败信号（nil=reload 成功或无
 	// manager〔省略形态〕·false=DB 已变更而运行态未同步——调用方可观测）
 	RuntimeSynced *bool     `json:"runtimeSynced,omitempty"`
@@ -169,6 +172,8 @@ func (h *ClientHandler) HandleList(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			items[i].Connected = h.clientMgr.IsConnected(clients[i].ID)
+			items[i].Unreachable = !items[i].Connected
+			items[i].Unreachable = !items[i].Connected
 			if !items[i].Connected {
 				continue
 			}
