@@ -63,3 +63,22 @@ func TestHdcityDispatch_NotCityDomain(t *testing.T) {
 		t.Errorf("非城市域误入两步通道: %v", err)
 	}
 }
+
+// 锚D §59.781 附:第一步 no-follow 源码形态锚——接收器 302 必须不跟随
+// （v0.0.1309 探针 ErrUseLastResponse 形态——Phase 1 搬 adapter 丢失致
+// doer 自动跟随→StatusFound 永不成立+login_redirect 误报——243 实测案）。
+// 全链 mock 不可行〔reHdcityAction 钉死 hctres 外域〕——按 §59.776 锚B
+// 形态锁源码契约。
+func TestHdcityTwoStep_NoFollowAnchor(t *testing.T) {
+	src, err := os.ReadFile("adapter_hdcity.go")
+	if err != nil {
+		t.Fatalf("read source: %v", err)
+	}
+	code := string(src)
+	if !strings.Contains(code, "http.ErrUseLastResponse") {
+		t.Error("第一步缺 no-follow 构造（CheckRedirect ErrUseLastResponse）——接收器 302 将被 doer 自动跟随〔243 login_redirect 误报回归〕")
+	}
+	if !strings.Contains(code, "resp, err := noFollow.Do(httpReq)") {
+		t.Error("第一步 POST 未走 noFollow client——回退 doer.Client.Do 必现 243 auth failed 误报")
+	}
+}

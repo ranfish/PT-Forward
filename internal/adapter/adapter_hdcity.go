@@ -77,7 +77,17 @@ func (a *NexusPHPAdapter) hdcityUploadTwoStep(ctx context.Context, config *model
 	setCommonHeaders(httpReq, config.Cookie)
 	httpReq.Header.Set("Origin", baseURL)
 	httpReq.Header.Set("Referer", baseURL+"/upload")
-	resp, err := a.doer.Client.Do(httpReq)
+	// §59.781 附: 接收器 302 必须不跟随（v0.0.1309 探针 ErrUseLastResponse
+	// 实测形态——Phase 1 搬 adapter 时丢失致 doer 自动跟随→StatusFound 永不
+	// 成立+login_redirect 误报）。Transport 复用 doer 保持代理/TLS 站点策略。
+	noFollow := &http.Client{
+		Timeout:   a.doer.Client.Timeout,
+		Transport: a.doer.Client.Transport,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	resp, err := noFollow.Do(httpReq)
 	if err != nil {
 		return nil, uploadError("城市第一步上传请求失败", err)
 	}
