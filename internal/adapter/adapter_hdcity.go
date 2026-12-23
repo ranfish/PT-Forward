@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/ranfish/pt-forward/internal/model"
+	"go.uber.org/zap"
 )
 
 // hdcityUploadTwoStep §59.454: 城市（hdcity.city）两步上传——全库唯一
@@ -140,7 +141,17 @@ func (a *NexusPHPAdapter) hdcityUploadTwoStep(ctx context.Context, config *model
 	setCommonHeaders(step2Req, config.Cookie)
 	step2Req.Header.Set("Origin", baseURL)
 	step2Req.Header.Set("Referer", loc)
-	resp2, err := a.doer.Client.Do(step2Req)
+	// §59.782: 第二步 no-follow——成功页形态从未实证（探针只测到表单
+	// GET，POST 成功响应 302/200 未知）。302→Location 是站方权威跳转；
+	// 200→成功标记锚定提取。
+	noFollow2 := &http.Client{
+		Timeout:   a.doer.Client.Timeout,
+		Transport: a.doer.Client.Transport,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	resp2, err := noFollow2.Do(step2Req)
 	if err != nil {
 		return nil, uploadError("城市第二步提交失败", err)
 	}
@@ -149,22 +160,49 @@ func (a *NexusPHPAdapter) hdcityUploadTwoStep(ctx context.Context, config *model
 	if err != nil {
 		return nil, err
 	}
+	// §59.782 三层成功判定：
+	// ① 302/301 → Location=/t-{id} 站方权威跳转（零误抓）
+	if resp2.StatusCode == http.StatusFound || resp2.StatusCode == http.StatusMovedPermanently {
+		loc2 := resp2.Header.Get("Location")
+		if id := extractHdcityDetailID(loc2, true); id != "" {
+			return &model.PublishResponse{
+				Success:    true,
+				TorrentID:  id,
+				DetailURL:  baseURL + "/t-" + id,
+				TargetSite: config.Domain,
+			}, nil
+		}
+		if a.logger != nil {
+			a.logger.Warn("hdcity step2 302 but Location has no /t-{id}",
+				zap.String("location", loc2), zap.Int("status", resp2.StatusCode))
+		}
+		return nil, uploadError(fmt.Sprintf("城市第二步 302 无种子 id（Location=%s）", loc2), nil)
+	}
 	if resp2.StatusCode != http.StatusOK {
 		return nil, classifySiteError(resp2, "hdcity step2 (upload)")
 	}
-
-	// 成功判定：302 跳详情页（成功页 URL 形态 /t-{id}）或响应含成功标记
+	// ② 200 页面——extractHdcityDetailID「成功」标记锚定其后最近的
+	// /t-{id}〔侧栏/导航的无关 t- 在前不误抓——10105515 案根修〕
 	html := string(body2)
-	if m := reHdcityDetail.FindStringSubmatch(html); len(m) > 1 {
+	if id := extractHdcityDetailID(html, false); id != "" {
 		return &model.PublishResponse{
 			Success:    true,
-			TorrentID:  m[1],
-			DetailURL:  baseURL + "/t-" + m[1],
+			TorrentID:  id,
+			DetailURL:  baseURL + "/t-" + id,
 			TargetSite: config.Domain,
 		}, nil
 	}
+	// ③ 纯成功标记无 id（诚实降级——加种链将失败但可观测）
 	if strings.Contains(html, "成功") || strings.Contains(html, "succeeded") {
+		if a.logger != nil {
+			a.logger.Info("hdcity step2 success marker but no /t-{id} anchor",
+				zap.Int("body_len", len(html)), zap.String("body_head", clampStr(html, 200)))
+		}
 		return &model.PublishResponse{Success: true, TargetSite: config.Domain}, nil
+	}
+	if a.logger != nil {
+		a.logger.Warn("hdcity step2 unknown response",
+			zap.Int("status", resp2.StatusCode), zap.String("body_head", clampStr(html, 200)))
 	}
 	// 错误信息提取
 	if m := reHdcityErr.FindStringSubmatch(html); len(m) > 1 {
@@ -215,9 +253,44 @@ func formEncode(s string) string {
 }
 
 var (
-	reHdcityVF     = regexp.MustCompile(`name="(vf\d+)" value="([^"]+)"`)
-	reHdcityUID    = regexp.MustCompile(`name="uid" value="([^"]+)"`)
-	reHdcityAction = regexp.MustCompile(`action="(https://hctres[^"]+)"`)
-	reHdcityDetail = regexp.MustCompile(`(?:/t-|details(?:\.php)?\?id=)(\d+)`)
-	reHdcityErr    = regexp.MustCompile(`class="error"[^>]*>([^<]+)`)
+	reHdcityVF       = regexp.MustCompile(`name="(vf\d+)" value="([^"]+)"`)
+	reHdcityUID      = regexp.MustCompile(`name="uid" value="([^"]+)"`)
+	reHdcityAction   = regexp.MustCompile(`action="(https://hctres[^"]+)"`)
+	reHdcityDetailID = regexp.MustCompile(`/t-(\d+)`)
+	reHdcityErr      = regexp.MustCompile(`class="error"[^>]*>([^<]+)`)
 )
+
+// extractHdcityDetailID §59.782: 成功种子 ID 提取（宁缺勿错）。
+// fromLocation=true: 单一 URL/Location——直接匹配。
+// fromLocation=false: 页面 HTML——「成功」标记之后最近的 /t-{id}
+// 〔侧栏/导航的无关 t- 链接在前不误抓——243 案 10105515 根修〕。
+func extractHdcityDetailID(s string, fromLocation bool) string {
+	if s == "" {
+		return ""
+	}
+	if fromLocation {
+		if m := reHdcityDetailID.FindStringSubmatch(s); len(m) > 1 {
+			return m[1]
+		}
+		return ""
+	}
+	idx := strings.Index(s, "成功")
+	if idx < 0 {
+		idx = strings.Index(s, "succeeded")
+	}
+	if idx < 0 {
+		return ""
+	}
+	if m := reHdcityDetailID.FindStringSubmatch(s[idx:]); len(m) > 1 {
+		return m[1]
+	}
+	return ""
+}
+
+// clampStr §59.782: 日志用片段截断。
+func clampStr(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return s[:n]
+}

@@ -82,3 +82,50 @@ func TestHdcityTwoStep_NoFollowAnchor(t *testing.T) {
 		t.Error("第一步 POST 未走 noFollow client——回退 doer.Client.Do 必现 243 auth failed 误报")
 	}
 }
+
+// 锚E §59.782: TorrentID 提取契约——243 Above the Law 案根修锚。
+// 形态①（旧缺陷回放）：成功页侧栏/导航的无关 /t- 在「成功」标记之前
+// ——旧实现裸取全局第一个匹配误抓 10105515；新实现成功锚定取本种。
+func TestHdcityExtractDetailID(t *testing.T) {
+	// 页面形态：侧栏在前（旧实现误抓位）+ 成功提示 + 本种链接在后
+	page := `<div class="sidebar"><a href="/t-10105515">最新种子A</a>
+		<a href="/t-99999">推荐位B</a></div>
+		<div class="main">发布成功！<a href="/t-68925">查看种子</a></div>`
+	if id := extractHdcityDetailID(page, false); id != "68925" {
+		t.Errorf("页面提取=%q，期望 68925（侧栏干扰不误抓）", id)
+	}
+	// Location 形态：权威跳转直接提取
+	if id := extractHdcityDetailID("/t-68925", true); id != "68925" {
+		t.Errorf("Location 提取=%q", id)
+	}
+	if id := extractHdcityDetailID("https://hdcity.city/t-68925?x=1", true); id != "68925" {
+		t.Errorf("绝对 Location 提取=%q", id)
+	}
+	// 宁缺勿错：无成功标记的页面（纯侧栏）不提取
+	if id := extractHdcityDetailID(`<a href="/t-10105515">侧栏</a>`, false); id != "" {
+		t.Errorf("无成功标记应返回空（宁缺勿错），实际=%q", id)
+	}
+	// 空入参
+	if id := extractHdcityDetailID("", true); id != "" {
+		t.Errorf("空串应返回空，实际=%q", id)
+	}
+	// details.php 残留形态不再匹配〔§59.782 清理〕
+	if id := extractHdcityDetailID("发布成功 <a href='details.php?id=123'>x</a>", false); id != "" {
+		t.Errorf("details.php 残留匹配应清理，实际=%q", id)
+	}
+}
+
+// 锚F：源码形态——第二步 no-follow + 三层判定存在性。
+func TestHdcityStep2_NoFollowAnchor(t *testing.T) {
+	src, err := os.ReadFile("adapter_hdcity.go")
+	if err != nil {
+		t.Fatalf("read source: %v", err)
+	}
+	code := string(src)
+	if strings.Count(code, "noFollow2 := &http.Client{") != 1 {
+		t.Error("第二步缺 no-follow 构造——302 Location 权威链丢失")
+	}
+	if !strings.Contains(code, "extractHdcityDetailID(loc2, true)") {
+		t.Error("302 Location 权威提取调用缺失")
+	}
+}
