@@ -54,11 +54,6 @@ func DownloaderFailureChecker(resp *http.Response, err error) bool {
 	return resp.StatusCode >= 502 && resp.StatusCode <= 504
 }
 
-func containsCanceledPrefix(s string) bool {
-	return len(s) >= 16 && s[:16] == "context canceled" || s == "context canceled" ||
-		(len(s) > 15 && s[0:15] == "request canceled")
-}
-
 // NewDownloaderCircuitTransport §59.784 刀2: 下载器 client 专用熔断
 // transport 构造。每实例独立〔qB/TR 各自电路——多下载器隔离〕；
 // key 自动=请求 origin〔下载器地址单 key〕；半开限流=恢复期缓冲内建。

@@ -63,9 +63,8 @@ type clientSchedule struct {
 	// §59.655 刀2：lastEval 退役（评估节奏 per-任务——taskScheds 承载）
 	// §59.784 刀3: AIMD 自适应倍率（1/2/4——上限 4×=80s〔快照竞态窗口
 	// 可控——木乃伊案机制权衡〕）。慢/失败→翻倍；连续 2 次快→折半。
-	adaptiveMult  int
-	fastStreak    int
-	lastAdaptiveT time.Time
+	adaptiveMult int
+	fastStreak   int
 }
 
 // adjustAdaptive §59.784 刀3: AIMD 反馈——syncClient 单轮耗时驱动。
