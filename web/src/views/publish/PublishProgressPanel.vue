@@ -33,8 +33,10 @@
           <template v-if="attentionRows.length">失败明细（{{ attentionRows.length }}）——成功项详情见发布日志</template>
           <!-- §59.769〔V-2002-04〕: 跳过二分——站上已有（覆盖判据）vs 站点
                熔断冷却（需提示恢复时间/重置——非「无需重发」） -->
-          <template v-else-if="circuitSkipCount && !otherSkipCount">全部成功 · {{ circuitSkipCount }}<span v-if="rowMode === 'site'"> 站</span><span v-else> 种</span>=站点熔断冷却中（到期自动恢复或手动重置——非站上已有）</template>
-          <template v-else-if="skipCount">全部成功 · 跳过 {{ skipCount }}<span v-if="rowMode === 'site'"> 站</span><span v-else> 种</span>=站上已有（覆盖判据）<span v-if="circuitSkipCount"> + 熔断 {{ circuitSkipCount }}</span>——站上已有部分无需重发</template>
+          <template v-else-if="circuitSkipCount && !otherSkipCount">发布完成 · {{ circuitSkipCount }}<span v-if="rowMode === 'site'"> 站</span><span v-else> 种</span>=站点熔断冷却中（到期自动恢复或手动重置——非站上已有）</template>
+          <!-- §59.770〔V-2004-01②〕: 计数显式拆分——原「跳过 N + 熔断 M」
+               的 N 含 M 被读成 N+M（审计实证 1+1 显示「跳过 2 + 熔断 1」） -->
+          <template v-else-if="skipCount">全部成功 · 站上已有跳过 {{ otherSkipCount }}<span v-if="rowMode === 'site'"> 站</span><span v-else> 种</span><span v-if="circuitSkipCount"> + 熔断 {{ circuitSkipCount }}</span>——站上已有部分无需重发<span v-if="circuitSkipCount">、熔断部分到期自动恢复</span></template>
           <template v-else>全部成功——详情见发布日志</template>
         </template>
       </a-alert>
@@ -105,7 +107,13 @@ const failCount = computed(() => props.results.filter(r => r.status === 'failed'
 const attentionRows = computed(() =>
   props.results.filter(r => !okStatuses.includes(r.status) && !existStatuses.includes(r.status) && !skipStatuses.includes(r.status)),
 )
-const alertType = computed(() => (attentionRows.value.length > 0 ? 'warning' : 'success'))
+// §59.770〔V-2004-01①〕: 纯熔断批次〔零成功零失败仅拦截〕用 warning——
+// 原恒 success 致「发布成功 0 站+全部成功」绿色误导（审计实证）
+const alertType = computed(() => {
+  if (attentionRows.value.length > 0) return 'warning'
+  if (circuitSkipCount.value > 0 && okCount.value === 0) return 'warning'
+  return 'success'
+})
 
 const STATUS_LABEL: Record<string, string> = {
   pushed: '发布成功', pushed_existing: '已推种', duplicate: '站上已有', existing: '站上已有', failed: '失败',

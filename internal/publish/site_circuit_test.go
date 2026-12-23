@@ -159,11 +159,12 @@ func TestSiteCircuit_Concurrent(t *testing.T) {
 	// 无 panic 无 race（-race 下跑）即通过
 }
 
-// §59.769〔V-2002-02 语义锚〕: 超时类失败计入熔断——isUploadTimeoutErr
-// 形态〔context.DeadlineExceeded/Client.Timeout〕早退分支已补 recordCircuitFailure
-// 〔组件级验证：RecordFailure 对任意失败源一致计数——挂点在 executor_upload
-// 的超时/最终两分支，代码定位审查覆盖〕。
-func TestSiteCircuit_TimeoutCounts(t *testing.T) {
+// §59.770〔锚正名〕: 原名 TimeoutCounts 名不副实（变异实证：删
+// executor_upload.go:233 计数行本测试仍 PASS——组件直调不经执行器路径）。
+// 组件级语义=连败计数对任意失败源一致；执行器超时路径的真实锚需 fake
+// adapter〔返回 DeadlineExceeded+复查无命中的执行器级测试〕——当前为
+// 已知测试缺口〔观察项〕，防 V-2002-02 回归靠代码审查+变异探针。
+func TestSiteCircuit_FailureCountSemantics(t *testing.T) {
 	c, fn := newCircuitTest(t)
 	// 3 次超时型失败〔挂点：超时早退分支的 recordCircuitFailure〕
 	for i := 0; i < 3; i++ {
