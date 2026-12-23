@@ -79,9 +79,19 @@ const (
 	aimdMaxMult       = 4
 )
 
-func (s *Syncer) adjustAdaptive(sched *clientSchedule, elapsed time.Duration) {
+func (s *Syncer) adjustAdaptive(sched *clientSchedule, elapsed time.Duration, syncErr error) {
 	if sched.adaptiveMult < 1 {
 		sched.adaptiveMult = 1
+	}
+	// §59.784 联合回归缝隙#1 修复：失败〔含刀2 熔断拦截的快失败〕
+	// = 最保守——升 mult 防恢复期全频轰炸。原「快失败被当健康快」
+	// 导致失联期越长恢复越激进的语义反转。
+	if syncErr != nil {
+		if sched.adaptiveMult < aimdMaxMult {
+			sched.adaptiveMult *= 2
+		}
+		sched.fastStreak = 0
+		return
 	}
 	if elapsed > aimdSlowThreshold {
 		if sched.adaptiveMult < aimdMaxMult {
@@ -184,9 +194,9 @@ func (s *Syncer) runOnce(ctx context.Context) {
 		}
 		if sched.lastSync.IsZero() || now.Sub(sched.lastSync) >= syncInterval*time.Duration(mult) {
 			started := time.Now()
-			s.syncClient(ctx, c)
+			err := s.syncClient(ctx, c)
 			sched.lastSync = now
-			s.adjustAdaptive(sched, time.Since(started))
+			s.adjustAdaptive(sched, time.Since(started), err)
 		}
 
 		// §59.655 刀2：评估 per-任务（全局行 Enabled=域级总开关——紧急
@@ -288,7 +298,7 @@ func (s *Syncer) restoreFitTimer(ctx context.Context) {
 	}
 }
 
-func (s *Syncer) syncClient(ctx context.Context, c model.DownloaderClient) {
+func (s *Syncer) syncClient(ctx context.Context, c model.DownloaderClient) error {
 	clientUID := c.GetID()
 
 	torrents, err := c.GetAllTorrents(ctx)
@@ -296,7 +306,7 @@ func (s *Syncer) syncClient(ctx context.Context, c model.DownloaderClient) {
 		s.logger.Warn("failed to get torrents from client",
 			zap.Uint("client_uid", clientUID),
 			zap.Error(err))
-		return
+		return err
 	}
 
 	// 同步种子快照（含 save_path，用于种子配置页路径选择）
@@ -312,7 +322,7 @@ func (s *Syncer) syncClient(ctx context.Context, c model.DownloaderClient) {
 		s.logger.Debug("failed to get existing hashes",
 			zap.Uint("client_uid", clientUID),
 			zap.Error(err))
-		return
+		return nil
 	}
 
 	for hash, ti := range torrentMap {
@@ -337,6 +347,7 @@ func (s *Syncer) syncClient(ctx context.Context, c model.DownloaderClient) {
 			}
 		}
 	}
+	return nil
 }
 
 // syncSnapshots 将下载器全量种子同步到 torrent_snapshots 表（含 save_path）。
