@@ -1187,7 +1187,7 @@
     "goroutines": "Goroutines"
   },
   "orphan": {
-    "title": "Orphan Files",
+    "title": "Orphan Recovery",
     "scan": "Scan",
     "lastScan": "Last scan",
     "itemsFound": "orphan(s) found",

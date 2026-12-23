@@ -64,6 +64,13 @@
             <template #icon><ProfileOutlined /></template>
             <span>{{ t('nav.deleteRules') }}</span>
           </a-menu-item>
+          <a-menu-item key="/orphans" @click="$router.push('/orphans')">
+            <template #icon><FolderOpenOutlined /></template>
+            <span>{{ t('orphan.title') }}</span>
+          </a-menu-item>
+        </a-menu-item-group>
+
+        <a-menu-item-group :title="t('nav.system')">
           <a-menu-item key="/iyuu" @click="$router.push('/iyuu')">
             <template #icon><ApiOutlined /></template>
             <span>{{ t('nav.iyuu') }}</span>
@@ -72,9 +79,6 @@
             <template #icon><FieldTimeOutlined /></template>
             <span>{{ t('nav.scheduler') }}</span>
           </a-menu-item>
-        </a-menu-item-group>
-
-        <a-menu-item-group :title="t('nav.system')">
           <a-menu-item key="/system" @click="$router.push('/system')">
             <template #icon><DashboardOutlined /></template>
             <span>{{ t('nav.systemHealth') }}</span>
@@ -94,10 +98,6 @@
           <a-menu-item key="/logs" @click="$router.push('/logs')">
             <template #icon><FileTextOutlined /></template>
             <span>{{ t('nav.logs') }}</span>
-          </a-menu-item>
-          <a-menu-item key="/orphans" @click="$router.push('/orphans')">
-            <template #icon><FolderOpenOutlined /></template>
-            <span>{{ t('orphan.title') }}</span>
           </a-menu-item>
           <a-menu-item key="/audit" @click="$router.push('/audit')">
             <template #icon><AuditOutlined /></template>

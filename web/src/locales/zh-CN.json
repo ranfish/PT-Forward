@@ -1162,7 +1162,7 @@
     "goroutines": "协程数"
   },
   "orphan": {
-    "title": "孤儿文件",
+    "title": "孤儿恢复",
     "scan": "扫描",
     "lastScan": "上次扫描",
     "itemsFound": "个孤儿资源",
