@@ -380,8 +380,9 @@ func (c *QBClient) ExportTorrent(ctx context.Context, hash string) ([]byte, erro
 
 	if resp.StatusCode == http.StatusNotFound {
 		// §59.750 ⑨: export 端点 qb 4.x 不存在（WebAPI 2.9+/qb 5.0 引入）
-		// ——错误信息明示版本下限。
-		return nil, c.newErr(11005, "export torrent 404: 端点不存在（qb<5.0/WebAPI<2.9）或种子不存在")
+		// ——错误信息明示版本下限。§59.779: 种子不在下载器中前置（242 实证
+		// 主因——删除规则刚删种+快照同步滞后窗口，版本正常时 404=种子不在）。
+		return nil, c.newErr(11005, "export torrent 404: 种子不在下载器中（常见于删除规则刚删种——快照同步约 3 分钟滞后，请稍后刷新列表确认）或端点不存在（qb<5.0/WebAPI<2.9）")
 	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, c.newErr(11005, fmt.Sprintf("export torrent returned %d", resp.StatusCode))

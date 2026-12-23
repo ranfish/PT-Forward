@@ -1171,6 +1171,37 @@ func TestQBClient_ExportTorrent_NotFound(t *testing.T) {
 	}
 }
 
+// §59.779 锚：export 404 文案契约——「种子不在下载器中」前置（242 实证
+// 主因：删除规则刚删种+快照同步滞后窗口——qB 5.1.4 正常版本下 404 即此）
+// + 删除规则指引 + 版本下限后置。删此文案必红（回到版本误导形态）。
+func TestQBClient_ExportTorrent_404Message(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v2/auth/login", func(w http.ResponseWriter, _ *http.Request) {
+		http.SetCookie(w, &http.Cookie{Name: "SID", Value: "sid"})
+		fmt.Fprint(w, "Ok.")
+	})
+	mux.HandleFunc("/api/v2/app/version", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, "v5.1.4")
+	})
+	mux.HandleFunc("/api/v2/torrents/export", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	})
+	c := newTestQBClient(t, mux)
+
+	if err := c.Connect(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := c.ExportTorrent(context.Background(), "abc123")
+	if err == nil {
+		t.Fatal("expected 404 error")
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "种子不在下载器中") || !strings.Contains(msg, "删除规则") || !strings.Contains(msg, "qb<5.0") {
+		t.Errorf("404 文案缺关键要素: %s", msg)
+	}
+}
+
 func TestQBClient_queryHashAfterAdd_WithRecentTorrent(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/v2/auth/login" {

@@ -312,7 +312,7 @@ func (e *PublishExecutor) Execute(ctx context.Context, in ExecuteInput) *Execute
 			}
 		} else {
 			return failRec("failed", fmt.Sprintf(
-				"本地导出种子失败: %v（簇内共 %d 个副本均不可导出——TR metainfo 异常见 TR 日志）", err, len(rv.Hashes)))
+				"本地导出种子失败: %v（簇内共 %d 个副本均不可导出——若为 404 请刷新列表确认种子是否已被删除规则移除；TR metainfo 异常见 TR 日志）", err, len(rv.Hashes)))
 		}
 	}
 	// §59.159 源头嗅探：导出数据必须是 bencode（实战排查——.torrent 无效时
