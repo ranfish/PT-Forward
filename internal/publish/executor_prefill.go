@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"strings"
 	"time"
 
@@ -165,7 +166,34 @@ func hdcityPrefill(form map[string]string, cfg *model.PublishFormConfig, meta *m
 	if m := hdcityProcessingOption(cfg, tp); m != nil {
 		form["processing_sel"] = m.Value
 	}
+	// ④ §59.783: posterimg 封面投递（站方 "Poster image" 输入框——种子
+	// 列表页封面源）。瓷器 cover 域先例语义：meta.Poster〔PT-Gen 豆瓣
+	// 封面〕优先；descr 首个 [img] 海报兜底。两步透传清单已含此键。
+	if poster := hdcityPosterValue(meta); poster != "" {
+		form["posterimg"] = poster
+	}
 }
+
+// hdcityPosterValue §59.783: 城市封面值——meta.Poster 优先·descr 首图兜底。
+func hdcityPosterValue(meta *model.TorrentMetadata) string {
+	if meta == nil {
+		return ""
+	}
+	if p := strings.TrimSpace(meta.Poster); p != "" {
+		return p
+	}
+	d := meta.Description
+	if d == "" {
+		return ""
+	}
+	if m := rePosterFromDesc.FindStringSubmatch(d); len(m) > 1 {
+		return m[1]
+	}
+	return ""
+}
+
+// rePosterFromDesc §59.783: descr 首个 [img]（BBCode 海报形态）。
+var rePosterFromDesc = regexp.MustCompile(`\[img\](https?://[^\]\s]+)\[/img\]`)
 
 // isUploadTimeoutErr §59.470: 上传超时类错误判定——超时≠失败（站方可能
 // 已完成入库·南洋案实证），触发站方复查通道。
