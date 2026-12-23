@@ -196,13 +196,13 @@ func (a *NexusPHPAdapter) hdcityUploadTwoStep(ctx context.Context, config *model
 	if strings.Contains(html, "成功") || strings.Contains(html, "succeeded") {
 		if a.logger != nil {
 			a.logger.Info("hdcity step2 success marker but no /t-{id} anchor",
-				zap.Int("body_len", len(html)), zap.String("body_head", clampStr(html, 200)))
+				zap.Int("body_len", len(html)), zap.String("body_head", clampStr(html, 2000)))
 		}
 		return &model.PublishResponse{Success: true, TargetSite: config.Domain}, nil
 	}
 	if a.logger != nil {
 		a.logger.Warn("hdcity step2 unknown response",
-			zap.Int("status", resp2.StatusCode), zap.String("body_head", clampStr(html, 200)))
+			zap.Int("status", resp2.StatusCode), zap.String("body_head", clampStr(html, 2000)))
 	}
 	// 错误信息提取
 	if m := reHdcityErr.FindStringSubmatch(html); len(m) > 1 {
@@ -259,7 +259,9 @@ var (
 	// §59.782 附: 站方 t- 链接为无斜杠相对形态（Location="t-68927"/form
 	// action="t-68927"——243 二次实测）——斜杠可选。
 	reHdcityDetailID = regexp.MustCompile(`/?t-(\d+)`)
-	reHdcityErr      = regexp.MustCompile(`class="error"[^>]*>([^<]+)`)
+	// §59.782 附二: 感谢表单 action 形态（详情页样本实证——层1 特异锚）。
+	reHdcityFormAction = regexp.MustCompile(`action="t-(\d+)"`)
+	reHdcityErr        = regexp.MustCompile(`class="error"[^>]*>([^<]+)`)
 )
 
 // extractHdcityDetailID §59.782: 成功种子 ID 提取（宁缺勿错）。
@@ -276,6 +278,14 @@ func extractHdcityDetailID(s string, fromLocation bool) string {
 		}
 		return ""
 	}
+	// §59.782 附二 层1: form action="t-{id}"——感谢表单形态〔243 详情页
+	// 样本实证——`<form id="praise" method="post" action="t-68927">`——
+	// form action 特异性高，全局匹配安全（侧栏 a-href 干扰不命中）〕
+	if m := reHdcityFormAction.FindStringSubmatch(s); len(m) > 1 {
+		return m[1]
+	}
+	// §59.782 层2: 成功标记之后的 t- 链接〔保守后置锚——详情页样本
+	// 佐证成功提示后的「查看种子」链接形态〕
 	idx := strings.Index(s, "成功")
 	if idx < 0 {
 		idx = strings.Index(s, "succeeded")

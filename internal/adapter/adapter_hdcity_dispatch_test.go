@@ -87,12 +87,25 @@ func TestHdcityTwoStep_NoFollowAnchor(t *testing.T) {
 // 形态①（旧缺陷回放）：成功页侧栏/导航的无关 /t- 在「成功」标记之前
 // ——旧实现裸取全局第一个匹配误抓 10105515；新实现成功锚定取本种。
 func TestHdcityExtractDetailID(t *testing.T) {
-	// 页面形态：侧栏在前（旧实现误抓位）+ 成功提示 + 本种链接在后
+	// 页面形态①：侧栏在前（旧实现误抓位）+ 成功提示 + 本种链接在后
 	page := `<div class="sidebar"><a href="/t-10105515">最新种子A</a>
 		<a href="/t-99999">推荐位B</a></div>
 		<div class="main">发布成功！<a href="/t-68925">查看种子</a></div>`
 	if id := extractHdcityDetailID(page, false); id != "68925" {
 		t.Errorf("页面提取=%q，期望 68925（侧栏干扰不误抓）", id)
+	}
+	// §59.782 附二 层1: form action 感谢表单〔243 详情页样本实证形态〕
+	// ——全局特异性锚（前置/任意位置命中；侧栏 a-href 不干扰）
+	page2 := `<div class="sidebar"><a href="/t-10105515">侧栏</a></div>
+		<div class="blockcontent"><form id="praise" method="post" action="t-68931">
+		<input name="plusone" type="hidden" value="x"/></form></div>`
+	if id := extractHdcityDetailID(page2, false); id != "68931" {
+		t.Errorf("form action 形态提取=%q，期望 68931", id)
+	}
+	// 侧栏干扰+成功标记但无本种链接——宁缺勿错〔两层均不命中返回空〕
+	page3 := `<a href="/t-99999">侧栏</a>` + strings.Repeat("x", 50) + `发布成功（无链接）`
+	if id := extractHdcityDetailID(page3, false); id != "" {
+		t.Errorf("无本种形态应返回空（宁缺勿错），实际=%q", id)
 	}
 	// Location 形态：权威跳转直接提取
 	if id := extractHdcityDetailID("/t-68925", true); id != "68925" {
