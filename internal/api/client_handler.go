@@ -173,7 +173,6 @@ func (h *ClientHandler) HandleList(w http.ResponseWriter, r *http.Request) {
 			}
 			items[i].Connected = h.clientMgr.IsConnected(clients[i].ID)
 			items[i].Unreachable = !items[i].Connected
-			items[i].Unreachable = !items[i].Connected
 			if !items[i].Connected {
 				continue
 			}
@@ -203,6 +202,7 @@ func (h *ClientHandler) HandleList(w http.ResponseWriter, r *http.Request) {
 		for i := range items {
 			if clients[i].Enabled && h.clientMgr != nil {
 				items[i].Connected = h.clientMgr.IsConnected(clients[i].ID)
+				items[i].Unreachable = !items[i].Connected
 			}
 		}
 	}

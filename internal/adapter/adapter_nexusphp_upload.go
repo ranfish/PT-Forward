@@ -912,5 +912,9 @@ func (a *NexusPHPAdapter) fetchUploadCSRFToken(ctx context.Context, config *mode
 // isHdcityUploadDomain §59.781: 城市两步上传域判定（Contains 形态——
 // 含子域 www.hdcity.city；supported_sites 权威键同名兜底）。
 func isHdcityUploadDomain(domain string) bool {
-	return strings.Contains(domain, "hdcity.city")
+	// §59.785 V-2016-01: 边界修正——hdcity.city 为完整域或子域
+	// 前缀〔hdcity.city.evil.example 不误命中〕。剥协议后按域段判。
+	d := strings.TrimPrefix(strings.TrimPrefix(domain, "https://"), "http://")
+	d = strings.TrimPrefix(d, "www.")
+	return d == "hdcity.city" || strings.HasSuffix(d, ".hdcity.city")
 }

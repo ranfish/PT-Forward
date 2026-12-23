@@ -2,10 +2,13 @@ package httpclient
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"io"
 	"net"
 	"net/http"
+	"net/url"
+	"strings"
 	"syscall"
 	"time"
 
@@ -42,7 +45,22 @@ func DownloaderFailureChecker(resp *http.Response, err error) bool {
 		if errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.EOF) {
 			return true // 连接半途被杀
 		}
-		// 其余网络类错误（拨号失败变体等）保守计——快速熔断优于慢烧。
+		// §59.785 V-2022-04: 配置/凭证类排除（与注释「凭证/配置类
+		// 不计」对齐——原「除 Canceled 全 true」过宽致 TLS 证书/
+		// URL 解析类误计熔断）：x509 证书族 + URL 解析错 = 客户端
+		// 配置问题——熔断探测救不了。其余网络类保守计。
+		var x509Err x509.UnknownAuthorityError
+		if errors.As(err, &x509Err) {
+			return false // TLS 证书不受信——配置域
+		}
+		var certErr x509.CertificateInvalidError
+		if errors.As(err, &certErr) {
+			return false
+		}
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) && strings.Contains(urlErr.Err.Error(), "unsupported protocol scheme") {
+			return false // URL 解析/协议错——配置域
+		}
 		return true
 	}
 	if resp == nil {

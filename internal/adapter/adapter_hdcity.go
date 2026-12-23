@@ -258,7 +258,9 @@ var (
 	reHdcityAction = regexp.MustCompile(`action="(https://hctres[^"]+)"`)
 	// §59.782 附: 站方 t- 链接为无斜杠相对形态（Location="t-68927"/form
 	// action="t-68927"——243 二次实测）——斜杠可选。
-	reHdcityDetailID = regexp.MustCompile(`/?t-(\d+)`)
+	// §59.785 V-2019-01: 边界修正〔(?:^|[^a-zA-Z0-9]) 前锚——原 /?t-(\d+)
+	// 无边界致 content-123 误提取 123〔字母尾 t+连字符同源〕〕。
+	reHdcityDetailID = regexp.MustCompile(`(?:^|[^a-zA-Z0-9])/?t-(\d+)`)
 	// §59.782 附二: 感谢表单 action 形态（详情页样本实证——层1 特异锚）。
 	reHdcityFormAction = regexp.MustCompile(`action="t-(\d+)"`)
 	reHdcityErr        = regexp.MustCompile(`class="error"[^>]*>([^<]+)`)

@@ -2,10 +2,12 @@ package httpclient
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"syscall"
 	"testing"
 )
@@ -56,6 +58,14 @@ func TestDownloaderFailureChecker(t *testing.T) {
 	}
 	if DownloaderFailureChecker(&http.Response{StatusCode: 200}, nil) {
 		t.Error("200 不计")
+	}
+	// §59.785 V-2022-04: 配置/凭证类不计〔原「除 Canceled 全 true」过宽〕
+	// 值形态〔真实链:tls→net.OpError→x509.UnknownAuthorityError 值〕
+	if DownloaderFailureChecker(nil, x509.UnknownAuthorityError{}) {
+		t.Error("x509 证书不受信不计〔配置域——熔断救不了〕")
+	}
+	if DownloaderFailureChecker(nil, &url.Error{Op: "Post", URL: "x://", Err: errors.New("unsupported protocol scheme")}) {
+		t.Error("URL 协议错不计〔配置域〕")
 	}
 	// DeadlineExceeded（请求超时变体）应计——net.Error 实现判定
 	var ne net.Error = mockDeadlineErr{}

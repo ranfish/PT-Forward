@@ -67,10 +67,19 @@ func (w *AutoPublishWorker) dispatchAutoRetries(ctx context.Context) {
 	if ctx.Err() != nil {
 		return // 停机语义（对齐 A/B 段模式）
 	}
-	var recs []model.AutoPublishRecord
-	if err := w.db.WithContext(ctx).
+	// §59.785 V-2022-02: 失联任务排除前置进查询——失联记录不占
+	// Limit 额〔原 Limit(2) 截断后失联 continue：每轮重选同样 2 条
+	// 最老失联记录、健康任务饿死——审计复现实证〕。失联集合内存
+	// 预计算（enabled∧池空的任务），SQL NOT IN 干净分配额度。
+	unreachableTaskIDs := w.collectUnreachableTaskIDs(ctx)
+	retryQuery := w.db.WithContext(ctx).
 		Where("status = ? AND retryable = 1 AND retry_count < ? AND task_id IN (SELECT id FROM auto_publish_tasks WHERE enabled = 1)",
-						"failed", maxRetryCount).
+			"failed", maxRetryCount)
+	if len(unreachableTaskIDs) > 0 {
+		retryQuery = retryQuery.Where("task_id NOT IN ?", unreachableTaskIDs)
+	}
+	var recs []model.AutoPublishRecord
+	if err := retryQuery.
 		Order("updated_at ASC"). // 最老失败优先（FIFO）
 		Limit(retryQuotaPerCycle).
 		Find(&recs).Error; err != nil || len(recs) == 0 {
@@ -234,4 +243,22 @@ func (w *AutoPublishWorker) isTaskClientUnreachable(ctx context.Context, taskID 
 		return appErr.Code == client.ErrClientUnreachable
 	}
 	return false
+}
+
+// collectUnreachableTaskIDs §59.785 V-2022-02: 失联任务集合预计算
+// 〔enabled∧下载器失联〕——R 段查询排除用。全任务扫描轻量
+// 〔任务数级〕；循环内 continue 保留兜底〔集合与回置间竞态〕。
+func (w *AutoPublishWorker) collectUnreachableTaskIDs(ctx context.Context) []uint {
+	var tasks []model.AutoPublishTask
+	if err := w.db.WithContext(ctx).Select("id, client_uid").
+		Where("enabled = ?", true).Find(&tasks).Error; err != nil {
+		return nil
+	}
+	var ids []uint
+	for i := range tasks {
+		if tasks[i].ClientUID != 0 && w.isTaskClientUnreachable(ctx, tasks[i].ID) {
+			ids = append(ids, tasks[i].ID)
+		}
+	}
+	return ids
 }

@@ -21,9 +21,9 @@ func TestIsHdcityUploadDomain(t *testing.T) {
 			t.Errorf("domain %q 应命中两步上传分派", d)
 		}
 	}
-	for _, d := range []string{"example.net", "hdcity.example.net", ""} {
+	for _, d := range []string{"example.net", "hdcity.example.net", "hdcity.city.evil.example", "not-hdcity.city", ""} {
 		if isHdcityUploadDomain(d) {
-			t.Errorf("domain %q 不应命中（防误伤）", d)
+			t.Errorf("domain %q 不应命中（防误伤/V-2016-01 边界）", d)
 		}
 	}
 }
@@ -121,6 +121,13 @@ func TestHdcityExtractDetailID(t *testing.T) {
 	// form action 无斜杠形态〔成功页样本实证〕
 	if id := extractHdcityDetailID(`<form id="praise" method="post" action="t-68927">`, true); id != "68927" {
 		t.Errorf("form action 形态提取=%q", id)
+	}
+	// §59.785 V-2019-01: 边界——非 t- 前缀的数字尾不误提取
+	if id := extractHdcityDetailID("content-123", true); id != "" {
+		t.Errorf("content-123 不应提取（无边界回归），实际=%q", id)
+	}
+	if id := extractHdcityDetailID("reHdcityDetailID = regexp.MustCompile(`/?t-(\\d+)`)", true); id != "" {
+		t.Errorf("正则文本自身不应提取，实际=%q", id)
 	}
 	// 宁缺勿错：无成功标记的页面（纯侧栏）不提取
 	if id := extractHdcityDetailID(`<a href="/t-10105515">侧栏</a>`, false); id != "" {

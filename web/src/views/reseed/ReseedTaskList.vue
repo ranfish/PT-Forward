@@ -283,7 +283,9 @@ async function fetchIYUUSupportedTargets() {
 const matchLayers = computed({
   get: () => {
     if (!form.matchMethods) {
-      return ['pieces_hash', 'size_title']
+      // §59.785 V-2007-01: 对齐 model ReseedModeDefaults〔seed_feature
+      // 单层 pieces_hash——原双层默认与后端漂移〕
+      return ['pieces_hash']
     }
     return form.matchMethods.split(',').map((s: string) => s.trim()).filter(Boolean)
   },

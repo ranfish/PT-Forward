@@ -319,10 +319,12 @@ func (s *Syncer) syncClient(ctx context.Context, c model.DownloaderClient) error
 
 	existingHashes, err := s.repo.FindExistingHashes(ctx, clientUID)
 	if err != nil {
-		s.logger.Debug("failed to get existing hashes",
+		// §59.785 V-2023-01: DB 失败如实上抛〔原 return nil 被 AIMD
+		// 当成功——审计复现实证〕。Debug→Warn（DB 失败非噪声）。
+		s.logger.Warn("failed to get existing hashes",
 			zap.Uint("client_uid", clientUID),
 			zap.Error(err))
-		return nil
+		return err
 	}
 
 	for hash, ti := range torrentMap {
