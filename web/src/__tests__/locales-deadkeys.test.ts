@@ -13,6 +13,14 @@ describe('locales 退役域死键锚', () => {
     expect(data.dashboard.chartEvents).toBeUndefined()
     expect(data.settings.cleanupTorrentEventDays).toBeUndefined()
   })
+  it('fitTime 文案契约（§59.780 用户视角词汇·不带秒后缀——DurationInput 带单位选择）', () => {
+    const z = zh as unknown as Record<string, Record<string, string>>
+    const e = en as unknown as Record<string, Record<string, string>>
+    expect(z.seeding.fitTime).toBe('最短保种时间')
+    expect(e.seeding.fitTime).toBe('Min Seeding Duration')
+    expect(z.seeding.fitTime).not.toContain('秒')
+    expect(e.seeding.fitTime).not.toContain('second')
+  })
   it.each([['zh-CN', zh], ['en', en]])('%s 趋势图三线键存在（图例引用完整性）', (_name, d) => {
     const data = d as unknown as Record<string, Record<string, Record<string, string>>>
     for (const key of ['chartRSS', 'chartPublish', 'chartReseed']) {

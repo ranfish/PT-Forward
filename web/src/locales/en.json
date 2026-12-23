@@ -820,7 +820,7 @@
     "seedingTrendCount": "Seeding Count",
     "timeRange": "Time Range",
     "advancedOptions": "Advanced Options",
-    "fitTime": "Fit Time (seconds)",
+    "fitTime": "Min Seeding Duration",
     "onlyDeleteTorrent": "Delete Torrent Only (Keep Data)",
     "limitSpeedBytes": "Speed Limit (bytes)",
     "reannounceBefore": "Reannounce Before Delete",

@@ -821,7 +821,7 @@
     "seedingTrendCount": "做种数",
     "timeRange": "时间范围",
     "advancedOptions": "高级选项",
-    "fitTime": "适应时间(秒)",
+    "fitTime": "最短保种时间",
     "onlyDeleteTorrent": "仅删种子(保留数据)",
     "limitSpeedBytes": "限速字节数",
     "reannounceBefore": "删种前重新汇报",
