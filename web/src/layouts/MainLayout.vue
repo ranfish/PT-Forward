@@ -71,6 +71,10 @@
         </a-menu-item-group>
 
         <a-menu-item-group :title="t('nav.system')">
+          <a-menu-item key="/system" @click="$router.push('/system')">
+            <template #icon><DashboardOutlined /></template>
+            <span>{{ t('nav.systemHealth') }}</span>
+          </a-menu-item>
           <a-menu-item key="/iyuu" @click="$router.push('/iyuu')">
             <template #icon><ApiOutlined /></template>
             <span>{{ t('nav.iyuu') }}</span>
@@ -78,10 +82,6 @@
           <a-menu-item key="/scheduler" @click="$router.push('/scheduler')">
             <template #icon><FieldTimeOutlined /></template>
             <span>{{ t('nav.scheduler') }}</span>
-          </a-menu-item>
-          <a-menu-item key="/system" @click="$router.push('/system')">
-            <template #icon><DashboardOutlined /></template>
-            <span>{{ t('nav.systemHealth') }}</span>
           </a-menu-item>
           <a-menu-item key="/httpclient" @click="$router.push('/httpclient')">
             <template #icon><StopOutlined /></template>
