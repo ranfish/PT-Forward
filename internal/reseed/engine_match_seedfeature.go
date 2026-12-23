@@ -200,8 +200,6 @@ func (e *Engine) runSeedFeatureScan(
 			decision = model.DecisionSameInfoHash
 		case c.MatchMethod == "iyuu":
 			decision = model.DecisionMatch
-		case c.MatchMethod == "fingerprint" || c.MatchMethod == "cloud_fingerprint":
-			decision = model.DecisionMatchPartial
 		case c.MatchMethod == "size_title":
 			decision = model.DecisionMatchSizeOnly
 		}

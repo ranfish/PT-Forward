@@ -121,8 +121,6 @@ func (e *Engine) resolveRunTaskParams(ctx context.Context, task *model.ReseedTas
 }
 
 // runTaskPreload 预载族产物（§59.558 PR-4 抽取自 RunTask）。
-// 注意：currentDomainResolver/currentCloudFPCache 的 defer 清理留主函数
-// （引用本结构字段·闭包不能跨函数）。
 type runTaskPreload struct {
 	ps               *preloadedSites
 	fpCache          *fpCache
@@ -137,7 +135,7 @@ type runTaskPreload struct {
 
 // preloadRunTaskData 预载族（调用顺序=原 RunTask 顺序零变化）：
 // sites→fingerprints→existingMatches→negCache→piecesHash（条件）→
-// domainResolver→cloudFP→贡献上报→IYUU 预载+覆盖联动。
+// IYUU 预载+覆盖联动。
 func (e *Engine) preloadRunTaskData(ctx context.Context, task *model.ReseedTask, s *runTaskSources, p runTaskParams, infoHashes []string) *runTaskPreload {
 	pl := &runTaskPreload{}
 	pl.ps = e.preloadSites(ctx, p.targetSites, p.excludedSites)

@@ -33,7 +33,7 @@ const (
 )
 
 var ReseedModeDefaults = map[string]string{
-	ReseedModeSeedFeature: "pieces_hash,fingerprint",
+	ReseedModeSeedFeature: "pieces_hash",
 	ReseedModeIYUUCloud:   "iyuu",
 }
 

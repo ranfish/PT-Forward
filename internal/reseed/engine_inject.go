@@ -139,10 +139,6 @@ func (e *Engine) injectMatch(ctx context.Context, match *model.ReseedMatch, task
 
 	torrentData, err := targetAdapter.DownloadTorrent(ctx, targetConfig, match.TargetTorrentID)
 	if err != nil {
-		var appErr *model.AppError
-		if errors.As(err, &appErr) && appErr.Code == errAdapterNotFoundCode {
-			// §59.772: 云指纹 markDeleted/Report 随域全删
-		}
 		return e.failMatch(ctx, match, fmt.Sprintf("下载目标种子失败: %v", err))
 	}
 

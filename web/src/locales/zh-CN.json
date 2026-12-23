@@ -136,7 +136,6 @@
     "authSettings": "认证设置",
     "filterRules": "全局排除规则",
     "iyuu": "IYUU配置",
-    "cloudFp": "云指纹配置",
     "seedingDashboard": "总览",
     "tracker": "Tracker 管理",
     "scheduler": "定时任务",
@@ -1020,15 +1019,6 @@
     "pushTags": "推种标签",
     "pushTagHint": "推种分类/标签：本页发布的种子推种到下载器时携带（qB 分类+标签/TR 合并标签）"
   },
-  "event": {
-    "title": "种子事件",
-    "filterBySite": "按站点筛选",
-    "cleanupOldEvents": "清理旧事件",
-    "cleanupConfirm": "确定清理30天前的事件？",
-    "cleanupCompleted": "已清理 {count} 条事件",
-    "torrentId": "种子ID",
-    "sourceId": "源ID"
-  },
   "fingerprint": {
     "searchInfoHash": "搜索 InfoHash",
     "searchPiecesHash": "搜索 PiecesHash",
@@ -1088,17 +1078,6 @@
     "coverageRunning": "执行中",
     "coverageLastRun": "上次运行",
     "coverageRunStarted": "覆盖同步已启动（后台执行）"
-  },
-  "cloudFp": {
-    "title": "云指纹服务",
-    "subtitle": "PT-IDX 云端指纹匹配配置",
-    "baseUrl": "服务地址",
-    "apiToken": "API Token",
-    "requestTimeout": "请求超时(秒)",
-    "statusTitle": "服务状态",
-    "breaker": "熔断器",
-    "breakerOpen": "已熔断",
-    "breakerClosed": "正常"
   },
   "log": {},
   "scheduler": {

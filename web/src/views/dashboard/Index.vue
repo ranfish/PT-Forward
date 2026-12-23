@@ -308,7 +308,7 @@ function initChart(points: TrendPoint[]) {
       trigger: 'axis',
       axisPointer: { type: 'cross', label: { backgroundColor: '#6a7985' } },
     },
-    legend: { data: [t('dashboard.chartEvents'), t('dashboard.chartRSS'), t('dashboard.chartPublish'), t('dashboard.chartReseed')], bottom: 0 },
+    legend: { data: [t('dashboard.chartRSS'), t('dashboard.chartPublish'), t('dashboard.chartReseed')], bottom: 0 },
     grid: { left: 50, right: 30, top: 20, bottom: 40 },
     xAxis: { type: 'category', data: dates, boundaryGap: true },
     yAxis: { type: 'value', minInterval: 1 },

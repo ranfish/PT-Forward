@@ -1,7 +1,6 @@
 package api
 
 import (
-	"context"
 	"net/http"
 	"runtime"
 	"strconv"
@@ -21,12 +20,6 @@ type DashboardHandler struct {
 	version       string
 	clientChecker clientOnlineChecker
 	seedingEngine torrentCounter
-	settingsRepo  SettingGetter // §59.656 刀1：TorrentEvent 清理键化
-}
-
-// SettingGetter §59.656 刀1：通用设置读取接口（nil 容忍——走默认值）
-type SettingGetter interface {
-	Get(ctx context.Context, key string) (string, error)
 }
 
 type clientOnlineChecker interface {
@@ -37,7 +30,7 @@ type torrentCounter interface {
 	GetRealTorrentCounts() map[uint]*seeding.RealTorrentCounts
 }
 
-func NewDashboardHandler(db *gorm.DB, logger *zap.Logger, version string, checker clientOnlineChecker, settingsRepo SettingGetter) *DashboardHandler {
+func NewDashboardHandler(db *gorm.DB, logger *zap.Logger, version string, checker clientOnlineChecker) *DashboardHandler {
 	return &DashboardHandler{db: db, logger: logger, version: version, clientChecker: checker}
 }
 

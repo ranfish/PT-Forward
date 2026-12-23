@@ -266,7 +266,6 @@ import {
   BulbOutlined,
   LogoutOutlined,
   ApiOutlined,
-  CloudOutlined,
   VideoCameraOutlined,
   ClusterOutlined,
   FieldTimeOutlined,

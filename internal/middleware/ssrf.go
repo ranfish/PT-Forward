@@ -55,7 +55,7 @@ func validateURL(rawURL string, blockPrivate bool) error {
 
 	// §59.676 附（78 复审观察①）：拒绝 URL userinfo——
 	// http://user:pass@host 形态的内嵌凭据会随审计 detail/日志全值落库
-	// （CloudFP/CookieCloud/IYUU 三篇 BaseURL 同面）。正常 BaseURL 无
+	// （CookieCloud/IYUU 两篇 BaseURL 同面）。正常 BaseURL 无
 	// userinfo·拒绝零兼容风险。
 	if u.User != nil {
 		return fmt.Errorf("URL must not contain userinfo (user:pass@)")

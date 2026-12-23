@@ -105,7 +105,7 @@ func NewRouter(ctx context.Context, authManager *auth.AuthManager, db *gorm.DB, 
 	if clientMgr != nil {
 		clientMgrIface = clientMgr
 	}
-	dashHandler := NewDashboardHandler(db, logger, appVersion, dashChecker, settingsRepo)
+	dashHandler := NewDashboardHandler(db, logger, appVersion, dashChecker)
 	sysHandler := NewSystemHandler(appVersion, db, clientMgr, logger)
 	// §59.759 刀E: 通知服务注入（auto_update handler 的 stale/回滚/黑名单通知）。
 	sysHandler.SetNotifyService(notifyService)
@@ -674,9 +674,6 @@ func (rt *Router) RegisterWithEndpointLimits(mux *http.ServeMux, corsOrigins []s
 	mux.Handle("/api/v1/iyuu/status/", iyuuHandler)
 	mux.Handle("/api/v1/iyuu/supported-targets", iyuuHandler)
 	mux.Handle("/api/v1/iyuu/supported-targets/", iyuuHandler)
-
-	// §59.676 审计78 V-01：CloudFP=高副作用写链（凭据/启停/BaseURL 变更+
-	// 测试携带 token 外发）——从 rateLimitMW 对齐 writeLimitMW（第九族）。
 
 	// §59.676 审计78 V-04：指纹删除/缓存清理=数据资产销毁型操作——
 	// 从 rateLimitMW 对齐 writeLimitMW。
