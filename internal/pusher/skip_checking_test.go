@@ -46,14 +46,14 @@ func TestResolveSkipChecking_SeedReady(t *testing.T) {
 	fc := &fakeGateClient{torrent: &model.TorrentInfo{Hash: "aa", State: "uploading"}}
 
 	req := &PushRequest{ClientUID: 801, InfoHash: "aa"}
-	if !p.resolveSkipChecking(context.Background(), req, fc) {
+	if !p.resolveSkipChecking(context.Background(), req, fc, nil) {
 		t.Error("S1: 做种态应 skip=true")
 	}
 	// 五态族全覆盖〔§59.723：pausedUP 修正+stoppedUP 补〕
 	for _, st := range []string{"uploading", "stalledUP", "forcedUP", "pausedUP", "stoppedUP"} {
 		fc.torrent.State = st
 		req := &PushRequest{ClientUID: 801, InfoHash: "aa"}
-		if !p.resolveSkipChecking(context.Background(), req, fc) {
+		if !p.resolveSkipChecking(context.Background(), req, fc, nil) {
 			t.Errorf("S1: 态 %s 应过门", st)
 		}
 	}
@@ -69,7 +69,7 @@ func TestResolveSkipChecking_NotReady(t *testing.T) {
 	for _, st := range []string{"checkingUP", "error", "missingFiles", "moving", "downloading", "stalledDL", "stoppedDL"} {
 		fc.torrent.State = st
 		req := &PushRequest{ClientUID: 802, InfoHash: "bb"}
-		if p.resolveSkipChecking(context.Background(), req, fc) {
+		if p.resolveSkipChecking(context.Background(), req, fc, nil) {
 			t.Errorf("S2: 态 %s 应降级（非做种态）", st)
 		}
 	}
@@ -83,12 +83,12 @@ func TestResolveSkipChecking_AnchorMissing(t *testing.T) {
 	fc := &fakeGateClient{torrent: nil}
 
 	req := &PushRequest{ClientUID: 803, InfoHash: "cc"}
-	if p.resolveSkipChecking(context.Background(), req, fc) {
+	if p.resolveSkipChecking(context.Background(), req, fc, nil) {
 		t.Error("S3: 锚定种不存在应降级")
 	}
 	// 无锚定 hash（InfoHash 空）同款降级
 	req2 := &PushRequest{ClientUID: 803}
-	if p.resolveSkipChecking(context.Background(), req2, fc) {
+	if p.resolveSkipChecking(context.Background(), req2, fc, nil) {
 		t.Error("S3: 空锚定 hash 应降级")
 	}
 }
@@ -103,11 +103,11 @@ func TestResolveSkipChecking_SwitchOffAndTR(t *testing.T) {
 	fc := &fakeGateClient{torrent: &model.TorrentInfo{Hash: "dd", State: "uploading"}}
 
 	reqOff := &PushRequest{ClientUID: 804, InfoHash: "dd"}
-	if p.resolveSkipChecking(context.Background(), reqOff, fc) {
+	if p.resolveSkipChecking(context.Background(), reqOff, fc, nil) {
 		t.Error("S4: 开关关应 false")
 	}
 	reqTR := &PushRequest{ClientUID: 805, InfoHash: "dd"}
-	if p.resolveSkipChecking(context.Background(), reqTR, fc) {
+	if p.resolveSkipChecking(context.Background(), reqTR, fc, nil) {
 		t.Error("S4: tr 类型应 false（天然忽略）")
 	}
 }

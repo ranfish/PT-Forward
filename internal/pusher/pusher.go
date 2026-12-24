@@ -270,8 +270,10 @@ func (p *Pusher) Push(ctx context.Context, req *PushRequest) *PushResult {
 	}
 	// §59.159 四轮定案（用户）：加种 id 唯一来源=发布成功页 302 权威——下载源
 	// 正确即无需校验（body fallback 已删，52394 误推源头不存在了）。
-	// 仅记录站方改写导致的 hash 变化（NP 转发改种常态——三例实证）
+	// 仅记录站方改写导致的 hash 变化（NP 转发改种常态——三例实证）。
+	var newMeta *fingerprint.TorrentMeta
 	if fm, ferr := fingerprint.ComputeFromTorrent(torrentData); ferr == nil && fm != nil {
+		newMeta = fm
 		if req.InfoHash != "" && fm.InfoHash != req.InfoHash {
 			p.logger.Info("push: infohash changed by site (torrent rewritten)",
 				zap.String("source", req.InfoHash), zap.String("actual", fm.InfoHash),
@@ -292,7 +294,9 @@ func (p *Pusher) Push(ctx context.Context, req *PushRequest) *PushResult {
 	// 虚假做种防线：qb skip_checking→lt seed_mode（qb 源码「Skip checking
 	// and directly start seeding」——无文件也做种）；state 门保证「资源
 	// 完整已验证」前提下才 skip。tr 天然忽略（opts 零消费+4.x 内建嗅探）。
-	opts.SkipChecking = p.resolveSkipChecking(ctx, req, dlClient)
+	// §59.798: 一级锚 miss 后二级锚（同 save_path 做种态候选逐颗导出比对
+	// PiecesHash+FilesHash+Name——数据在场数学证明，源种在与不在无关）。
+	opts.SkipChecking = p.resolveSkipChecking(ctx, req, dlClient, newMeta)
 	if req.Tags != "" {
 		opts.Tags = strings.Split(req.Tags, ",")
 	}
@@ -418,7 +422,7 @@ func IsNotFoundDownloadErr(err error) bool {
 	return strings.Contains(msg, "种子不存在") || strings.Contains(msg, "not found")
 }
 
-func (p *Pusher) resolveSkipChecking(ctx context.Context, req *PushRequest, dlClient anchorQuerier) bool {
+func (p *Pusher) resolveSkipChecking(ctx context.Context, req *PushRequest, dlClient anchorQuerier, newMeta *fingerprint.TorrentMeta) bool {
 	// 开关层：ClientConfig.SkipChecking（§59.251 id 查询铁律）
 	var cfg model.ClientConfig
 	if p.db == nil || req.ClientUID == 0 {
@@ -444,9 +448,11 @@ func (p *Pusher) resolveSkipChecking(ctx context.Context, req *PushRequest, dlCl
 	}
 	anchor, err := dlClient.GetTorrentByHash(ctx, req.InfoHash)
 	if err != nil || anchor == nil {
-		p.logger.Info("skip_checking: anchor torrent not found, fallback to verify",
+		p.logger.Info("skip_checking: anchor torrent not found, fallback to path anchor",
 			zap.Uint("client_uid", req.ClientUID), zap.String("anchor", req.InfoHash))
-		return false
+		// §59.798: 一级锚 miss → 二级锚（同 save_path 做种态候选逐颗
+		// 导出比对 PiecesHash+FilesHash+Name——数据在场数学证明）。
+		return p.resolveSkipCheckingByPath(ctx, req, dlClient, newMeta)
 	}
 	if !model.SeedReadyState(anchor.State) {
 		p.logger.Info("skip_checking: anchor not in seed-ready state, fallback to verify",
@@ -458,4 +464,68 @@ func (p *Pusher) resolveSkipChecking(ctx context.Context, req *PushRequest, dlCl
 		zap.Uint("client_uid", req.ClientUID), zap.String("anchor", req.InfoHash),
 		zap.String("state", anchor.State))
 	return true
+}
+
+// pathAnchorQuerier §59.798: 二级锚最小依赖（comma-ok 断言——TR 等不满足
+// 即降级；cfg.Type==qbittorrent 前置已挡，防御双保险）。QBClient 现成实现。
+type pathAnchorQuerier interface {
+	GetTorrentsByPath(ctx context.Context, savePath string) ([]*model.TorrentInfo, error)
+	ExportTorrent(ctx context.Context, hash string) ([]byte, error)
+}
+
+// resolveSkipCheckingByPath §59.798: 二级锚定——同 save_path 做种态候选
+// 逐颗导出比对 PiecesHash（数据字节+piece size+文件顺序）+FilesHash
+// （相对路径+大小）+Name（根目录面），全等=新种期望磁盘路径与锚种校验
+// 过数据完全重合 → 数据在场数学证明 → skip。任一不等/无候选/失败 →
+// 回退校验（虚假做种防线不放松）。
+func (p *Pusher) resolveSkipCheckingByPath(ctx context.Context, req *PushRequest, dlClient anchorQuerier, newMeta *fingerprint.TorrentMeta) bool {
+	// newMeta 非 nil ⟺ Push 链种子已下载且解析成功（:274 指纹）——
+	// nil/无 pieces（v2-hybrid）直接回退。
+	if req.SavePath == "" || newMeta == nil || newMeta.PiecesHash == "" {
+		p.logger.Info("skip_checking: path anchor skipped (missing savepath/meta)",
+			zap.Uint("client_uid", req.ClientUID))
+		return false
+	}
+	pq, ok := dlClient.(pathAnchorQuerier)
+	if !ok {
+		p.logger.Info("skip_checking: client not path-anchor capable, fallback to verify",
+			zap.Uint("client_uid", req.ClientUID))
+		return false
+	}
+	cands, err := pq.GetTorrentsByPath(ctx, req.SavePath)
+	if err != nil {
+		p.logger.Warn("skip_checking: path anchor query failed, fallback to verify",
+			zap.Uint("client_uid", req.ClientUID), zap.String("save_path", req.SavePath), zap.Error(err))
+		return false
+	}
+	for _, c := range cands {
+		if c == nil || !model.SeedReadyState(c.State) {
+			continue
+		}
+		if c.Name != newMeta.Name {
+			continue
+		}
+		anchorBytes, err := pq.ExportTorrent(ctx, c.Hash)
+		if err != nil || len(anchorBytes) == 0 {
+			p.logger.Warn("skip_checking: path anchor export failed",
+				zap.Uint("client_uid", req.ClientUID), zap.String("anchor", c.Hash), zap.Error(err))
+			continue
+		}
+		am, err := fingerprint.ComputeFromTorrent(anchorBytes)
+		if err != nil || am == nil {
+			continue
+		}
+		if am.PiecesHash == newMeta.PiecesHash && am.FilesHash == newMeta.FilesHash && am.Name == newMeta.Name {
+			p.logger.Info("skip_checking applied (path anchor: pieces+files+name match)",
+				zap.Uint("client_uid", req.ClientUID), zap.String("anchor", c.Hash),
+				zap.String("save_path", req.SavePath))
+			return true
+		}
+		p.logger.Info("skip_checking: path anchor fingerprint mismatch",
+			zap.Uint("client_uid", req.ClientUID), zap.String("anchor", c.Hash))
+	}
+	p.logger.Info("skip_checking: no path anchor matched, fallback to verify",
+		zap.Uint("client_uid", req.ClientUID), zap.String("save_path", req.SavePath),
+		zap.Int("candidates", len(cands)))
+	return false
 }
