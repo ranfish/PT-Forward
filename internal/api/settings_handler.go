@@ -3,11 +3,12 @@ package api
 import (
 	"fmt"
 	"net/http"
-	"os"
+	"net/url"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/ranfish/pt-forward/internal/cron5"
 	"github.com/ranfish/pt-forward/internal/rss"
 	"github.com/ranfish/pt-forward/internal/setting"
 	"go.uber.org/zap"
@@ -37,10 +38,18 @@ type SettingsHandler struct {
 	repo      *setting.Repository
 	logger    *zap.Logger
 	configBus *rss.ConfigEventBus
+	// blocklistAutoURL §59.796 V-2031-07: 黑名单自动地址〔main 由
+	// cfg.Server 单点计算注入——原 env 复刻函数删除〕。
+	blocklistAutoURL string
 }
 
 func NewSettingsHandler(repo *setting.Repository, logger *zap.Logger) *SettingsHandler {
 	return &SettingsHandler{repo: repo, logger: logger}
+}
+
+// SetBlocklistAutoURL §59.796 V-2031-07: main 注入 cfg 推导的端点地址。
+func (h *SettingsHandler) SetBlocklistAutoURL(u string) {
+	h.blocklistAutoURL = u
 }
 
 func (h *SettingsHandler) SetConfigEventBus(bus *rss.ConfigEventBus) {
@@ -120,27 +129,14 @@ func (h *SettingsHandler) handleList(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// §59.795: 黑名单下载地址自动推导值〔blocklistPublicURL 同源计算〕
-	// ——前端 placeholder 动态显示〔用户一眼看到默认值方便改 IP/域名〕。
-	settings["blocklist_download_url_auto"] = blocklistAutoURL()
+	// §59.795/§59.796: 黑名单下载地址自动推导值〔main 由 cfg 注入——
+	// 前端 placeholder 动态显示〕。未注入（测试/未装配）时不出键。
+	if h.blocklistAutoURL != "" {
+		settings["blocklist_download_url_auto"] = h.blocklistAutoURL
+	}
 	Success(w, map[string]interface{}{
 		"items": settings,
 	})
-}
-
-// blocklistAutoURL §59.795: 自动推导的黑名单端点地址〔与 main 的
-// blocklistPublicURL 同源逻辑——settings 层复刻。留空配置时前端
-// placeholder 显示此值〕。
-func blocklistAutoURL() string {
-	host := "localhost"
-	if h := os.Getenv("PTF_HOST"); h != "" && h != "0.0.0.0" {
-		host = h
-	}
-	port := "8765"
-	if p := os.Getenv("PTF_PORT"); p != "" {
-		port = p
-	}
-	return fmt.Sprintf("http://%s:%s/api/v1/public/blocklist.gz", host, port)
 }
 
 // maskSensitiveValue §59.367 附六: 凭证脱敏——前 4+****+末 4；
@@ -201,6 +197,26 @@ func (h *SettingsHandler) handleSet(w http.ResponseWriter, r *http.Request, key 
 	}
 	if !decodeJSONBody(w, r, &req) {
 		return
+	}
+
+	// §59.796 V-2031-06/2032-01: 键域校验（写入入口）——cron 用
+	// cron5 域〔原 download.ValidCron 错域〕；黑名单地址 URL 格式。
+	switch key {
+	case "blocklist_sync_cron":
+		if req.Value != "" {
+			if _, err := cron5.ValidateCron5(req.Value); err != nil {
+				Error(w, http.StatusBadRequest, 16004, "cron 格式不合法（需 5 位）: "+err.Error())
+				return
+			}
+		}
+	case "blocklist_download_url":
+		if req.Value != "" {
+			u, perr := url.Parse(req.Value)
+			if perr != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+				Error(w, http.StatusBadRequest, 16005, "黑名单下载地址必须是合法的 http(s) URL")
+				return
+			}
+		}
 	}
 
 	if err := h.repo.Set(r.Context(), key, req.Value); err != nil {

@@ -761,3 +761,9 @@ func (rt *Router) SetBlocklistService(svc *blocklist.Service) {
 func (rt *Router) SetPublicBaseURL(u string) {
 	rt.publicBaseURL = u
 }
+
+// Settings §59.796 V-2031-07: settings handler 访问器（main 注入
+// 黑名单自动地址用——同 SystemHandler/PublishTorrents 先例）。
+func (rt *Router) Settings() *SettingsHandler {
+	return rt.settingsHandler
+}

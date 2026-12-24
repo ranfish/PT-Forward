@@ -3,6 +3,8 @@
 package blocklist
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"fmt"
@@ -26,6 +28,12 @@ const (
 	// 本地存储〔data/cache/blocklist/——artifacts 先例同域〕。
 	FileName     = "transmission_blacklist.gz"
 	fetchTimeout = 30 * time.Second
+	// EndpointPath §59.796: 本地端点路径常量〔V-2031-07 地址单点——
+	// main/client_handler/settings 三处魔法串收口〕。
+	EndpointPath = "/api/v1/public/blocklist.gz"
+	// maxFetchBytes §59.796: 拉取体积上限（100MiB）——超限=error
+	// 不落盘〔V-2031-05: 原静默截断污染缓存〕。
+	maxFetchBytes = 100 << 20
 )
 
 // Service 黑名单拉取+推送服务。
@@ -78,8 +86,19 @@ func (s *Service) fileHash() string {
 
 // Fetch 拉取黑名单到本地。返回 (changed bool, err error)。
 // hash 对比：内容未变返回 changed=false〔省无谓推送〕。
+// §59.796 V-2031-01/05 防线：len<2 即 error〔1 字节越界根除〕；
+// 非 gzip 魔数=error 不落盘〔原 Warn 后照写污染缓存〕；gzip 全量
+// 解压校验〔截断/损坏→error〕；超 maxFetchBytes=error〔静默截断
+// 根除〕；resp.Body 真关闭；临时文件原子 rename〔写一半崩溃不留
+// 半截文件〕。
 func (s *Service) Fetch(ctx context.Context) (bool, error) {
-	req, err := http.NewRequestWithContext(ctx, "GET", sourceURL, nil)
+	return s.fetchFrom(ctx, sourceURL)
+}
+
+// fetchFrom §59.796: Fetch 本体（URL 参数化——测试经 httptest 直驱
+// 五态防线，源地址常量不动）。
+func (s *Service) fetchFrom(ctx context.Context, src string) (bool, error) {
+	req, err := http.NewRequestWithContext(ctx, "GET", src, nil)
 	if err != nil {
 		return false, fmt.Errorf("build request: %w", err)
 	}
@@ -87,20 +106,32 @@ func (s *Service) Fetch(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("fetch: %w", err)
 	}
-	defer func() { _, _ = io.Copy(io.Discard, resp.Body) }()
+	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		return false, fmt.Errorf("fetch: HTTP %d", resp.StatusCode)
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 100<<20))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxFetchBytes+1))
 	if err != nil {
 		return false, fmt.Errorf("read body: %w", err)
 	}
-	if len(body) == 0 {
-		return false, fmt.Errorf("empty body")
+	if len(body) > maxFetchBytes {
+		return false, fmt.Errorf("body exceeds %d bytes", maxFetchBytes)
 	}
-	// 非 gzip 形态防御（源方变更内容格式）——0x1f8b gzip magic
+	if len(body) < 2 {
+		return false, fmt.Errorf("body too small: %d bytes", len(body))
+	}
+	// gzip 魔数校验〔源方变更内容格式→error 不落盘〕。
 	if body[0] != 0x1f || body[1] != 0x8b {
-		s.logger.Warn("blocklist: source is not gzip format", zap.Int("len", len(body)))
+		return false, fmt.Errorf("source is not gzip format (magic %02x%02x)", body[0], body[1])
+	}
+	// gzip 全量解压校验——截断/损坏的 gzip 在此报错，不落缓存。
+	if gr, gErr := gzip.NewReader(bytes.NewReader(body)); gErr != nil {
+		return false, fmt.Errorf("gzip header: %w", gErr)
+	} else if _, cErr := io.Copy(io.Discard, gr); cErr != nil {
+		_ = gr.Close()
+		return false, fmt.Errorf("gzip truncated/corrupt: %w", cErr)
+	} else {
+		_ = gr.Close()
 	}
 	newHash := fmt.Sprintf("%x", sha256.Sum256(body))
 	if newHash == s.fileHash() {
@@ -110,9 +141,14 @@ func (s *Service) Fetch(ctx context.Context) (bool, error) {
 	if err := os.MkdirAll(filepath.Dir(s.localPath()), 0o750); err != nil {
 		return false, fmt.Errorf("mkdir: %w", err)
 	}
-	// gosec G306: 0600 文件权限。
-	if err := os.WriteFile(s.localPath(), body, 0o600); err != nil {
-		return false, fmt.Errorf("write: %w", err)
+	// §59.796 V-2031-05: 原子写——同目录临时文件+rename〔G306 0600〕。
+	tmpPath := s.localPath() + ".tmp"
+	if err := os.WriteFile(tmpPath, body, 0o600); err != nil {
+		return false, fmt.Errorf("write tmp: %w", err)
+	}
+	if err := os.Rename(tmpPath, s.localPath()); err != nil {
+		_ = os.Remove(tmpPath)
+		return false, fmt.Errorf("rename: %w", err)
 	}
 	s.logger.Info("blocklist: fetched", zap.Int("bytes", len(body)), zap.String("hash", newHash[:16]))
 	return true, nil
@@ -160,6 +196,9 @@ func (s *Service) PushAll(ctx context.Context, blocklistURL string) []PushResult
 		if err := tr.SetBlocklist(ctx, blocklistURL, true); err != nil {
 			res.Error = err.Error()
 			results = append(results, res)
+			// §59.796 V-2031-04: SetBlocklist 失败可见（原 continue
+			// 无日志——结果丢弃后彻底黑箱）。
+			s.logger.Warn("blocklist: push session-set failed", zap.Uint("client", tr.GetID()), zap.Error(err))
 			continue
 		}
 		size, err := tr.BlocklistUpdate(ctx)
@@ -172,15 +211,6 @@ func (s *Service) PushAll(ctx context.Context, blocklistURL string) []PushResult
 		s.logger.Info("blocklist: pushed", zap.Uint("client", tr.GetID()), zap.Int64("rules", size), zap.String("err", res.Error))
 	}
 	return results
-}
-
-// DisableAll §59.792 b 语义: 全部禁用（关闭功能时 TR 立即停用）。
-func (s *Service) DisableAll(ctx context.Context) {
-	for _, tr := range s.EnabledTRs(ctx) {
-		if err := tr.SetBlocklist(ctx, "", false); err != nil {
-			s.logger.Warn("blocklist: disable failed", zap.Uint("client", tr.GetID()), zap.Error(err))
-		}
-	}
 }
 
 // DownloadURL §59.793: 黑名单下载地址单点〔三路径统一〕——

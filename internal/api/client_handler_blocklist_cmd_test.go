@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -19,25 +20,31 @@ import (
 type mockTRClient struct {
 	model.DownloaderClient
 	setCalls    []string
+	setEnabled  []bool
 	updateCalls int
+	setErr      error
+	updateErr   error
 }
 
 func (m *mockTRClient) GetID() uint { return 9 }
 
 func (m *mockTRClient) SetBlocklist(ctx context.Context, url string, enabled bool) error {
 	m.setCalls = append(m.setCalls, url)
-	return nil
+	m.setEnabled = append(m.setEnabled, enabled)
+	return m.setErr
 }
 
 func (m *mockTRClient) BlocklistUpdate(ctx context.Context) (int64, error) {
 	m.updateCalls++
+	if m.updateErr != nil {
+		return 0, m.updateErr
+	}
 	return 42, nil
 }
 
-// TestHandleUpdate_BlocklistCommand §59.792 桥接层锚:
-// PUT trBlocklistEnabled 变化 → 指令直连 TR〔SetBlocklist+Update〕。
-// 本锚源于 243 实测指令不发的排查——桥接层零锚盲区。
-func TestHandleUpdate_BlocklistCommand(t *testing.T) {
+// mustTestDB 测试库（clients 表）。
+func mustTestDB(t *testing.T) *gorm.DB {
+	t.Helper()
 	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Silent),
 	})
@@ -47,9 +54,21 @@ func TestHandleUpdate_BlocklistCommand(t *testing.T) {
 	if err := db.AutoMigrate(&model.ClientConfig{}); err != nil {
 		t.Fatal(err)
 	}
+	return db
+}
+
+// TestHandleUpdate_BlocklistCommand §59.792 桥接层锚:
+// PUT trBlocklistEnabled 变化 → 指令直连 TR〔SetBlocklist+Update〕。
+// §59.796 V-2031-02: 指令在事务后下发（先校验落库）。
+func TestHandleUpdate_BlocklistCommand(t *testing.T) {
+	db := mustTestDB(t)
 	tr := &model.ClientConfig{ID: 9, Name: "TR", Type: "transmission", Enabled: true}
-	db.Create(tr)
-	db.Model(&model.ClientConfig{}).Where("id = ?", 9).Update("tr_blocklist_enabled", false)
+	if err := db.Create(tr).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&model.ClientConfig{}).Where("id = ?", 9).Update("tr_blocklist_enabled", false).Error; err != nil {
+		t.Fatal(err)
+	}
 
 	mockTR := &mockTRClient{}
 	h := newClientHandlerForTest(db, mockTR)
@@ -60,12 +79,18 @@ func TestHandleUpdate_BlocklistCommand(t *testing.T) {
 	h.HandleUpdate(w, req)
 	t.Logf("PUT resp: %d %s", w.Code, w.Body.String()[:min(80, w.Body.Len())])
 
-	// 断言: 指令发了 SetBlocklist〔URL 含端点路径〕+ Update 被调
+	if w.Code != http.StatusOK {
+		t.Fatalf("开启路径应 200, got %d", w.Code)
+	}
+	// 断言: 指令发了 SetBlocklist〔URL 含端点路径+enabled=true〕+ Update 被调
 	if len(mockTR.setCalls) == 0 {
 		t.Fatal("★ 指令未发: SetBlocklist 零调用——桥接层断裂复现")
 	}
 	if !strings.Contains(mockTR.setCalls[0], "blocklist.gz") {
 		t.Errorf("SetBlocklist URL 应含端点路径, got %q", mockTR.setCalls[0])
+	}
+	if !mockTR.setEnabled[0] {
+		t.Error("SetBlocklist enabled 应为 true")
 	}
 	if mockTR.updateCalls == 0 {
 		t.Error("BlocklistUpdate 未被调用")
@@ -78,6 +103,89 @@ func TestHandleUpdate_BlocklistCommand(t *testing.T) {
 	}
 	_ = setting.NewRepository
 	_ = zap.NewNop
+}
+
+// TestHandleUpdate_BlocklistCmdFailure §59.796 V-2031-02 锚:
+// 指令失败 → 502 回传（原 200 假成功）+ DB 列回滚 false。
+func TestHandleUpdate_BlocklistCmdFailure(t *testing.T) {
+	db := mustTestDB(t)
+	if err := db.Create(&model.ClientConfig{ID: 9, Name: "TR", Type: "transmission", Enabled: true}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&model.ClientConfig{}).Where("id = ?", 9).Update("tr_blocklist_enabled", false).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	mockTR := &mockTRClient{setErr: errors.New("TR busy")}
+	h := newClientHandlerForTest(db, mockTR)
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/downloaders/9",
+		strings.NewReader(`{"trBlocklistEnabled": true}`))
+	req.Header.Set("Content-Type", "application/json")
+	h.HandleUpdate(w, req)
+
+	if w.Code != http.StatusBadGateway {
+		t.Fatalf("指令失败应 502, got %d body=%s", w.Code, w.Body.String())
+	}
+	var after model.ClientConfig
+	db.First(&after, 9)
+	if after.TRBlocklistEnabled {
+		t.Error("指令失败后 tr_blocklist_enabled 应回滚 false")
+	}
+}
+
+// TestHandleUpdate_BlocklistNonTRGuard §59.796 V-2031-02 锚:
+// 非 TR 类型强制 false（原持久化 true 根除）。
+func TestHandleUpdate_BlocklistNonTRGuard(t *testing.T) {
+	db := mustTestDB(t)
+	if err := db.Create(&model.ClientConfig{ID: 8, Name: "qB", Type: "qbittorrent", Enabled: true}).Error; err != nil {
+		t.Fatal(err)
+	}
+	mockTR := &mockTRClient{}
+	h := newClientHandlerForTest(db, mockTR)
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/downloaders/8",
+		strings.NewReader(`{"trBlocklistEnabled": true}`))
+	req.Header.Set("Content-Type", "application/json")
+	h.HandleUpdate(w, req)
+
+	if len(mockTR.setCalls) != 0 {
+		t.Error("qB 不应下发 TR 指令")
+	}
+	var after model.ClientConfig
+	db.First(&after, 8)
+	if after.TRBlocklistEnabled {
+		t.Error("非 TR 类型 tr_blocklist_enabled 应强制 false")
+	}
+}
+
+// TestHandleUpdate_BlocklistDisableCommand §59.796 V-2031-02 锚:
+// true→false 关闭下发 SetBlocklist("",false)。
+func TestHandleUpdate_BlocklistDisableCommand(t *testing.T) {
+	db := mustTestDB(t)
+	if err := db.Create(&model.ClientConfig{ID: 9, Name: "TR", Type: "transmission", Enabled: true}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&model.ClientConfig{}).Where("id = ?", 9).Update("tr_blocklist_enabled", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	mockTR := &mockTRClient{}
+	h := newClientHandlerForTest(db, mockTR)
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/downloaders/9",
+		strings.NewReader(`{"trBlocklistEnabled": false}`))
+	req.Header.Set("Content-Type", "application/json")
+	h.HandleUpdate(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("关闭路径应 200, got %d", w.Code)
+	}
+	if len(mockTR.setCalls) != 1 || mockTR.setEnabled[0] {
+		t.Fatalf("应下发一次 SetBlocklist(enabled=false), got %v", mockTR.setEnabled)
+	}
+	if mockTR.setCalls[0] != "" {
+		t.Errorf("disable URL 应为空, got %q", mockTR.setCalls[0])
+	}
 }
 
 func newClientHandlerForTest(db *gorm.DB, tr *mockTRClient) *ClientHandler {

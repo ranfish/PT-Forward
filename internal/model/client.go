@@ -23,14 +23,14 @@ type ClientConfig struct {
 	// 开启后推种带 skip_checking〔lt seed_mode〕·配 state 门防线防虚假
 	// 做种〔锚定种做种态=资源完整硬证据〕·tr 天然忽略〔4.x 内建嗅探
 	// is_new_torrent_a_seed 快校验〕）
-	SkipChecking      bool           `json:"skip_checking" gorm:"default:false"`
+	SkipChecking bool `json:"skip_checking" gorm:"default:false"`
 	// §59.792: TR 屏蔽PCDN黑名单开关（TR 专属——qB 由第三方项目承载）。
-	TRBlocklistEnabled bool          `json:"tr_blocklist_enabled" gorm:"default:false"`
-	TransferTargetUID uint           `json:"transfer_target_uid,omitempty" gorm:"column:reseed_target_uid"` // §59.251: 目标下载器恒定 ID（名字废弃）
-	LastPingAt        *time.Time     `json:"last_ping_at"`
-	CreatedAt         time.Time      `json:"created_at"`
-	UpdatedAt         time.Time      `json:"updated_at"`
-	DeletedAt         gorm.DeletedAt `json:"deleted_at" gorm:"index"`
+	TRBlocklistEnabled bool           `json:"tr_blocklist_enabled" gorm:"default:false"`
+	TransferTargetUID  uint           `json:"transfer_target_uid,omitempty" gorm:"column:reseed_target_uid"` // §59.251: 目标下载器恒定 ID（名字废弃）
+	LastPingAt         *time.Time     `json:"last_ping_at"`
+	CreatedAt          time.Time      `json:"created_at"`
+	UpdatedAt          time.Time      `json:"updated_at"`
+	DeletedAt          gorm.DeletedAt `json:"deleted_at" gorm:"index"`
 }
 
 func (ClientConfig) TableName() string { return "clients" }

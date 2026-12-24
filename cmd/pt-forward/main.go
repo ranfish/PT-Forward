@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"sync/atomic"
 
 	"github.com/ranfish/pt-forward/internal/ota"
 	"strconv"
@@ -37,6 +38,7 @@ import (
 	"github.com/ranfish/pt-forward/internal/config"
 	"github.com/ranfish/pt-forward/internal/cookiecloud"
 	"github.com/ranfish/pt-forward/internal/coverage"
+	"github.com/ranfish/pt-forward/internal/cron5"
 	"github.com/ranfish/pt-forward/internal/crypto"
 	dbpkg "github.com/ranfish/pt-forward/internal/db"
 	"github.com/ranfish/pt-forward/internal/description"
@@ -537,11 +539,15 @@ func main() {
 				// §59.792: blocklist_sync_cron 变更热生效（Reschedule）。
 				for _, key := range ev.ChangedKeys {
 					if key == "blocklist_sync_cron" {
-						if v, err := settingsRepo.Get(ctx, "blocklist_sync_cron"); err == nil && v != "" && download.ValidCron(v) {
-							if err := globalTaskRegistry.Reschedule("blocklist_sync", v); err != nil {
-								log.Warn("blocklist cron reschedule failed", zap.String("cron", v), zap.Error(err))
-							} else {
-								log.Info("blocklist cron rescheduled", zap.String("cron", v))
+						// §59.796 V-2031-06: cron5 域统一（原 download.ValidCron 错域
+						// ——6 字段/全角容忍差异）。cleaned 传 Reschedule（Registry 同款）。
+						if v, err := settingsRepo.Get(ctx, "blocklist_sync_cron"); err == nil && v != "" {
+							if cleaned, verr := cron5.ValidateCron5(v); verr == nil {
+								if err := globalTaskRegistry.Reschedule("blocklist_sync", cleaned); err != nil {
+									log.Warn("blocklist cron reschedule failed", zap.String("cron", cleaned), zap.Error(err))
+								} else {
+									log.Info("blocklist cron rescheduled", zap.String("cron", cleaned))
+								}
 							}
 						}
 						break
@@ -876,10 +882,14 @@ func main() {
 	registerSchedulerTasks(taskRegistry, syncManager, router.SystemHandler(), siteProvider, clientManager, rssEngine, seedingEngine, publishPipeline, freeWaitMonitor, statsSyncSvc, notifyService, settingsRepo, db, log)
 	// §59.792: TR 黑名单服务注入（registerSchedulerTasks 构造后——
 	// 静态端点+开关指令+baseURL）。
+	// §59.796 V-2031-07: 端点地址由 cfg.Server 单点推导（原
+	// blocklistPublicURL 读 PTF_HOST/PORT 与监听配置脱钩）；settings
+	// handler 注入同值（前端 placeholder 同源）。
 	if blocklistSvc != nil {
-		base := blocklistPublicURL()
-		router.SetPublicBaseURL(strings.TrimSuffix(base, "/api/v1/public/blocklist.gz"))
+		blocklistEndpoint = publicEndpointBaseURL(cfg) + blocklist.EndpointPath
+		router.SetPublicBaseURL(publicEndpointBaseURL(cfg))
 		router.SetBlocklistService(blocklistSvc)
+		router.Settings().SetBlocklistAutoURL(blocklistEndpoint)
 	}
 	reseedEngine.RegisterAllTaskSchedules(ctx)
 	reseedEngine.StartInjectionConsumer(ctx)
@@ -887,6 +897,12 @@ func main() {
 
 	if err := clientManager.LoadClients(ctx); err != nil {
 		log.Warn("some clients failed to connect", zap.Error(err))
+	}
+
+	// §59.796 V-2031-03: 首启黑名单同步移到 LoadClients 之后（原在
+	// registerSchedulerTasks 内早于客户端加载与 HTTP 监听）。
+	if blocklistSvc != nil {
+		go blocklistStartupSync(ctx, blocklistSvc, blocklistEndpoint, log)
 	}
 
 	if err := seedingEngine.Start(ctx); err != nil {
@@ -1818,36 +1834,32 @@ func registerSchedulerTasks(
 		})
 	}
 	// §59.792: TR 屏蔽PCDN黑名单——cron 键可配置（默认 6h）。
+	// §59.796 V-2031-06: cron5 域校验（原 download.ValidCron 错域）。
+	// §59.796 V-2031-04: Fetch/PushAll 失败上抛（scheduler 记录）+
+	// blocklistPushFailed 标记——失败后 cron 重试推（hash 未变也推）。
 	{
 		blocklistSvc = blocklist.NewService(settingsRepo, db, clientMgr, log)
 		cronExpr := "0 */6 * * *"
 		if v, err := settingsRepo.Get(context.Background(), "blocklist_sync_cron"); err == nil && v != "" {
-			if download.ValidCron(v) {
-				cronExpr = v
+			if cleaned, verr := cron5.ValidateCron5(v); verr == nil {
+				cronExpr = cleaned
 			}
 		}
 		register("blocklist_sync", "maintenance", cronExpr, func(ctx context.Context) error {
 			changed, err := blocklistSvc.Fetch(ctx)
 			if err != nil {
 				log.Warn("blocklist fetch failed", zap.Error(err))
-				return nil
+				return err // §59.796 V-2031-04: 上抛（原 return nil 吞错）
 			}
-			if changed {
-				blocklistSvc.PushAll(ctx, blocklistSvc.DownloadURL(ctx, blocklistPublicURL()))
+			if changed || blocklistPushFailed.Load() {
+				if perr := pushBlocklistWithSummary(ctx, blocklistSvc, blocklistEndpoint, log); perr != nil {
+					blocklistPushFailed.Store(true)
+					return perr
+				}
+				blocklistPushFailed.Store(false)
 			}
 			return nil
 		})
-		// 首启即拉〔本地无文件时不等 6h〕
-		go func() {
-			if _, err := os.Stat(filepath.Join("data", "cache", "blocklist", blocklist.FileName)); err != nil {
-				fctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-				if changed, err := blocklistSvc.Fetch(fctx); err == nil && changed {
-					blocklistSvc.PushAll(context.Background(), blocklistSvc.DownloadURL(context.Background(), blocklistPublicURL()))
-				}
-				cancel()
-			}
-		}()
-
 	}
 
 	if freeWaitMonitor != nil && siteProvider != nil {
@@ -1952,19 +1964,100 @@ func reloadImageHostProxy(ctx context.Context, repo *setting.Repository, mgr *im
 // blocklistSvc §59.792: 全局引用〔registerSchedulerTasks 构造+main 注入 router〕。
 var blocklistSvc *blocklist.Service
 
+// blocklistEndpoint §59.796 V-2031-07: 黑名单本地端点完整地址
+// （cfg.Server 单点推导——run() 装配段赋值，cron/startup 消费）。
+var blocklistEndpoint string
+
+// blocklistPushFailed §59.796 V-2031-04: 上轮推送失败标记——cron 在
+// hash 未变时也重推（原「changed 才推」使首次失败后永不重推）。
+var blocklistPushFailed atomic.Bool
+
+// publicEndpointBaseURL §59.796 V-2031-07: 本机对外地址单点——
+// cfg.Server.Host/Port/TLSEnabled 推导（原 PTF_HOST/PTF_PORT 环境
+// 变量路径删除：与实际监听配置脱钩的假地址根除）。
+func publicEndpointBaseURL(cfg *config.Config) string {
+	scheme := "http"
+	if cfg.Server.TLSEnabled {
+		scheme = "https"
+	}
+	host := cfg.Server.Host
+	if host == "" || host == "0.0.0.0" {
+		host = "localhost"
+	}
+	return fmt.Sprintf("%s://%s:%d", scheme, host, cfg.Server.Port)
+}
+
+// pushBlocklistWithSummary §59.796 V-2031-04: 推送全部启用 TR 并把
+// 失败汇总为 error（原 PushAll 结果整体丢弃——失败不可观测）。
+func pushBlocklistWithSummary(ctx context.Context, svc *blocklist.Service, endpoint string, log *zap.Logger) error {
+	url := svc.DownloadURL(ctx, endpoint)
+	results := svc.PushAll(ctx, url)
+	var failed []string
+	for _, r := range results {
+		if r.Error != "" {
+			failed = append(failed, fmt.Sprintf("client %d: %s", r.ClientID, r.Error))
+		}
+	}
+	if len(failed) > 0 {
+		return fmt.Errorf("blocklist push failed for %d TR(s): %s", len(failed), strings.Join(failed, "; "))
+	}
+	log.Info("blocklist push completed", zap.Int("clients", len(results)))
+	return nil
+}
+
+// blocklistStartupSync §59.796 V-2031-03: 首启同步——等服务监听就绪
+// （waitHTTPReady 轮询 /healthz）+客户端已加载（调用点在 LoadClients
+// 之后）才推；本地无文件先拉；推为无条件（hash 未变也推——防首次
+// 推送失败后同 hash 永不重推）；失败 Error 可见+标记重推。
+func blocklistStartupSync(ctx context.Context, svc *blocklist.Service, endpoint string, log *zap.Logger) {
+	defer func() {
+		if p := recover(); p != nil {
+			log.Error("blocklist startup sync panic", zap.Any("panic", p))
+		}
+	}()
+	base := strings.TrimSuffix(endpoint, blocklist.EndpointPath)
+	if !waitHTTPReady(ctx, base+"/healthz", 60*time.Second) {
+		log.Error("blocklist startup sync aborted: HTTP endpoint not ready", zap.String("base", base))
+		return
+	}
+	if _, err := os.Stat(filepath.Join("data", "cache", "blocklist", blocklist.FileName)); err != nil {
+		fctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+		if _, err := svc.Fetch(fctx); err != nil {
+			cancel()
+			log.Error("blocklist startup fetch failed", zap.Error(err))
+			return
+		}
+		cancel()
+	}
+	sctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	if err := pushBlocklistWithSummary(sctx, svc, endpoint, log); err != nil {
+		log.Error("blocklist startup push failed", zap.Error(err))
+		blocklistPushFailed.Store(true)
+	}
+}
+
+// waitHTTPReady §59.796 V-2031-03: 轮询健康端点直至 200 或超时。
+func waitHTTPReady(ctx context.Context, healthzURL string, timeout time.Duration) bool {
+	deadline := time.Now().Add(timeout)
+	client := &http.Client{Timeout: 2 * time.Second}
+	for time.Now().Before(deadline) {
+		select {
+		case <-ctx.Done():
+			return false
+		default:
+		}
+		resp, err := client.Get(healthzURL)
+		if err == nil {
+			_ = resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				return true
+			}
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	return false
+}
+
 // globalTaskRegistry §59.792: configEventBus 热更新闭包引用（声明序解耦）。
 var globalTaskRegistry *scheduler.Registry
-
-// blocklistPublicURL §59.792: 黑名单本地端点地址（TR 拉取目标）。
-// 使用本机服务地址——与 TR 可达的地址一致〔localhost:8765 形态〕。
-func blocklistPublicURL() string {
-	host := "localhost"
-	if h := os.Getenv("PTF_HOST"); h != "" && h != "0.0.0.0" {
-		host = h
-	}
-	port := "8765"
-	if p := os.Getenv("PTF_PORT"); p != "" {
-		port = p
-	}
-	return fmt.Sprintf("http://%s:%s/api/v1/public/blocklist.gz", host, port)
-}

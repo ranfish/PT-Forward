@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ranfish/pt-forward/internal/blocklist"
 	"github.com/ranfish/pt-forward/internal/client/qbittorrent"
 	"github.com/ranfish/pt-forward/internal/client/transmission"
 	dbimpl "github.com/ranfish/pt-forward/internal/db"
@@ -370,6 +371,21 @@ func (h *ClientHandler) HandleCreate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// §59.796 V-2031-02: 创建即指令（原 HandleCreate 不下发——勾选
+	// 开关创建的 TR 需重启/cron 才生效）。指令在 Reload 后（实例入池
+	// 才可 Get）。失败回滚列+502 诚实回传。
+	if client.Type == "transmission" && client.TRBlocklistEnabled {
+		if cmdErr := h.applyBlocklistCmd(r.Context(), &client, "", false, true); cmdErr != nil {
+			h.db.WithContext(r.Context()).Model(&model.ClientConfig{}).
+				Where("id = ?", client.ID).Update("tr_blocklist_enabled", false)
+			if h.clientMgr != nil {
+				_ = h.clientMgr.ReloadClient(context.Background(), client.ID)
+			}
+			Error(w, http.StatusBadGateway, 11004, "TR 黑名单指令失败: "+cmdErr.Error())
+			return
+		}
+	}
+
 	var mappings []model.ClientPathMapping
 	if err := h.db.WithContext(r.Context()).Where("source_client_id = ?", client.ID).Find(&mappings).Error; err != nil {
 		h.logger.Error("query path mappings failed", zap.Uint("clientID", client.ID), zap.Error(err))
@@ -377,6 +393,60 @@ func (h *ClientHandler) HandleCreate(w http.ResponseWriter, r *http.Request) {
 	resp := h.toResponse(&client, mappings)
 	resp.RuntimeSynced = &runtimeSynced
 	Success(w, resp)
+}
+
+// applyBlocklistCmd §59.796 V-2031-02: 按新旧状态差下发 TR 黑名单指令。
+// 开启: session-set(url,true)+blocklist-update；关闭/类型切走/下载器
+// 禁用: 停用。ctx 必须为请求域（§附录A Request=r.Context）；指令失败
+// 返回 error，调用方回滚 DB 列保证指令与落库一致。
+func (h *ClientHandler) applyBlocklistCmd(ctx context.Context, client *model.ClientConfig, prevType string, prevTR bool, prevClientEnabled bool) error {
+	isTR := client.Type == "transmission"
+	needEnable := isTR && client.TRBlocklistEnabled && client.Enabled && (!prevTR || prevType != "transmission")
+	needDisable := prevTR && prevType == "transmission" && (!isTR || !client.TRBlocklistEnabled || !client.Enabled)
+	if !needEnable && !needDisable {
+		return nil
+	}
+	if h.blocklistBaseURL == "" && h.blocklist == nil {
+		return nil // 未装配形态（模块未启用）——无指令面
+	}
+	if h.clientMgr == nil {
+		return nil // 无管理器（退化形态）——无从取实例
+	}
+	cCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	cl, err := h.clientMgr.Get(client.ID)
+	if err != nil {
+		return fmt.Errorf("get client: %w", err)
+	}
+	tr, ok := cl.(blocklistTRController)
+	if !ok {
+		return fmt.Errorf("client %d is not a transmission instance", client.ID)
+	}
+	if needEnable {
+		// §59.793: 地址单点——接口优先〔settings 用户显式〕；
+		// 接口缺〔baseURL 形态〕时拼接。
+		dlURL := h.blocklistBaseURL + blocklist.EndpointPath
+		if h.blocklist != nil {
+			dlURL = h.blocklist.DownloadURL(cCtx, dlURL)
+		}
+		if err := tr.SetBlocklist(cCtx, dlURL, true); err != nil {
+			h.logger.Warn("blocklist: PUT session-set failed", zap.Uint("client", client.ID), zap.Error(err))
+			return fmt.Errorf("session-set: %w", err)
+		}
+		size, err := tr.BlocklistUpdate(cCtx)
+		if err != nil {
+			h.logger.Warn("blocklist: PUT update failed", zap.Uint("client", client.ID), zap.Error(err))
+			return fmt.Errorf("blocklist-update: %w", err)
+		}
+		h.logger.Info("blocklist: enabled via PUT", zap.Uint("client", client.ID), zap.Int64("rules", size))
+		return nil
+	}
+	if err := tr.SetBlocklist(cCtx, "", false); err != nil {
+		h.logger.Warn("blocklist: PUT disable failed", zap.Uint("client", client.ID), zap.Error(err))
+		return fmt.Errorf("disable: %w", err)
+	}
+	h.logger.Info("blocklist: disabled via PUT", zap.Uint("client", client.ID))
+	return nil
 }
 
 func (h *ClientHandler) HandleUpdate(w http.ResponseWriter, r *http.Request) {
@@ -400,6 +470,11 @@ func (h *ClientHandler) HandleUpdate(w http.ResponseWriter, r *http.Request) {
 		Error(w, http.StatusInternalServerError, 50000, "查询下载器失败")
 		return
 	}
+	// §59.796 V-2031-02: 旧态快照（req.Type/TRBlocklistEnabled/Enabled
+	// 变更前抓取——applyBlocklistCmd 按新旧差下发指令）。
+	prevClientType := client.Type
+	prevTRBlocklist := client.TRBlocklistEnabled
+	prevClientEnabled := client.Enabled
 
 	var req createDownloaderRequest
 	if !decodeJSONBody(w, r, &req) {
@@ -457,51 +532,16 @@ func (h *ClientHandler) HandleUpdate(w http.ResponseWriter, r *http.Request) {
 	if req.SkipChecking != nil {
 		client.SkipChecking = *req.SkipChecking
 	}
-	// §59.792: TR 屏蔽PCDN开关（b 语义双向——变化即指令：开=立即
-	// session-set+update 拉取；关=立即 disable TR 停用。指针语义省略
-	// 不改）。仅 TR 类型生效。
-	if req.TRBlocklistEnabled != nil && client.Type == "transmission" && *req.TRBlocklistEnabled != client.TRBlocklistEnabled {
-		enabled := *req.TRBlocklistEnabled
-		if h.blocklistBaseURL != "" || h.blocklist != nil {
-			bCtx, bCancel := context.WithTimeout(context.Background(), 30*time.Second)
-			if cl, gErr := h.clientMgr.Get(client.ID); gErr == nil {
-				if tr, ok := cl.(blocklistTRController); ok {
-					if enabled {
-						// §59.793: 地址单点——接口优先〔settings 用户
-						// 显式〕；接口缺〔baseURL 形态〕时拼接。
-						dlURL := h.blocklistBaseURL + "/api/v1/public/blocklist.gz"
-						if h.blocklist != nil {
-							dlURL = h.blocklist.DownloadURL(bCtx, dlURL)
-						}
-						if sErr := tr.SetBlocklist(bCtx, dlURL, true); sErr == nil {
-							if size, uErr := tr.BlocklistUpdate(bCtx); uErr == nil {
-								h.logger.Info("blocklist: enabled via PUT",
-									zap.Uint("client", client.ID), zap.Int64("rules", size))
-							} else {
-								// §59.795: 失败可见〔原静默——TR 繁忙超时不可观测〕
-								h.logger.Warn("blocklist: PUT update failed",
-									zap.Uint("client", client.ID), zap.Error(uErr))
-							}
-						} else {
-							h.logger.Warn("blocklist: PUT session-set failed",
-								zap.Uint("client", client.ID), zap.Error(sErr))
-						}
-					} else {
-						if dErr := tr.SetBlocklist(bCtx, "", false); dErr != nil {
-							// §59.795: disable 失败可见
-							h.logger.Warn("blocklist: PUT disable failed",
-								zap.Uint("client", client.ID), zap.Error(dErr))
-						} else {
-							h.logger.Info("blocklist: disabled via PUT", zap.Uint("client", client.ID))
-						}
-					}
-				}
-			}
-			bCancel()
+	// §59.792: TR 屏蔽PCDN开关（b 语义双向）。指针语义省略不改。
+	// §59.796 V-2031-02: 仅记录意图——RPC 指令移到校验+事务成功之后
+	// 〔原先改 TR 后校验：校验失败 TR 已被改；失败仅日志仍 200〕。
+	// 非 TR 类型强制 false〔原持久化 true 根除〕。
+	if req.TRBlocklistEnabled != nil {
+		if client.Type == "transmission" {
+			client.TRBlocklistEnabled = *req.TRBlocklistEnabled
+		} else {
+			client.TRBlocklistEnabled = false
 		}
-		client.TRBlocklistEnabled = enabled
-	} else if req.TRBlocklistEnabled != nil {
-		client.TRBlocklistEnabled = *req.TRBlocklistEnabled
 	}
 
 	if client.TransferTargetUID != 0 && client.Type != "qbittorrent" {
@@ -576,6 +616,20 @@ func (h *ClientHandler) HandleUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// §59.796 V-2031-02: TR 指令在事务成功后下发〔校验+落库先行——
+	// 原先改 TR 后校验，校验失败 TR 已被改〕。指令失败回滚
+	// tr_blocklist_enabled 列到旧值+502 回传〔200 假成功根除〕。
+	// 覆盖：开启/关闭+类型从 TR 切走时的旧 TR 停用。
+	if cmdErr := h.applyBlocklistCmd(r.Context(), &client, prevClientType, prevTRBlocklist, prevClientEnabled); cmdErr != nil {
+		h.db.WithContext(r.Context()).Model(&model.ClientConfig{}).
+			Where("id = ?", client.ID).Update("tr_blocklist_enabled", prevTRBlocklist)
+		if h.clientMgr != nil {
+			_ = h.clientMgr.ReloadClient(context.Background(), client.ID)
+		}
+		Error(w, http.StatusBadGateway, 11004, "TR 黑名单指令失败: "+cmdErr.Error())
+		return
+	}
+
 	h.logger.Info("downloader updated", zap.String("name", client.Name))
 
 	auditLog(r, "client", "update", "client", fmt.Sprintf("%d", id), client.Name, "success")
@@ -621,6 +675,15 @@ func (h *ClientHandler) HandleDelete(w http.ResponseWriter, r *http.Request) {
 		}
 		Error(w, http.StatusInternalServerError, 50000, "查询下载器失败")
 		return
+	}
+
+	// §59.796 V-2031-02: 删除前 best-effort 停用旧 TR 黑名单（不阻断
+	// 删除——失败仅日志；TR 侧 session-set 需显式关，否则 TR 继续拉
+	// 已无人管理的端点）。
+	if client.Type == "transmission" && client.TRBlocklistEnabled {
+		if err := h.applyBlocklistCmd(r.Context(), &model.ClientConfig{ID: client.ID, Type: "transmission"}, "transmission", true, true); err != nil {
+			h.logger.Warn("blocklist: disable on delete failed", zap.Uint("client", client.ID), zap.Error(err))
+		}
 	}
 
 	if err := h.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {

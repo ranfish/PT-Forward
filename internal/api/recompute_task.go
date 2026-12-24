@@ -202,36 +202,12 @@ func (h *PublishTorrentsHandler) recomputeRow(ctx context.Context, m model.Torre
 	}
 	// §59.789: tags 权威重算〔B 方案〕——InferFull 同 fetch 构造
 	// （miForInfer MI→SourceMI 兜底·Subtitle 必传——scope=title 匹配
-	// 面含副标题〔River Wild 实证〕）。空产物防御：零产出≠清空——
-	// inferred 空〔MI/Description 全缺场景〕时 tags 不动。覆盖式
-	// （recompute=运维权威通道·与 title 域同语义）——非 fetch 的
-	// 合并语义〔两通道两语义·§59.74 fetch 直采优先不受扰〕。
-	miForInfer := m.MediaInfo
-	if miForInfer == "" {
-		miForInfer = m.SourceMediaInfo
-	}
-	inferredTags := publish.NewMediaTagInferer().InferFull(publish.TagInput{
-		MediaInfo:   miForInfer,
-		Title:       m.Title,
-		Subtitle:    m.Subtitle,
-		Description: m.Description,
-		NFO:         m.BDInfo,
-		Region:      m.RegionCode,
-		Statement:   m.Statement,
-		Size:        snapSize, // §59.791/§59.794: big_pack>1TB 判据〔MAX 聚合——fetch 同源〕
-	})
-	// §59.791 V-2028-02: 空产物两义分离——素材全缺〔MI/Description/
-	// Subtitle/NFO 四者皆空〕=真零产出→防御跳过；有素材但全否决
-	// 〔diy-only 存量经 veto 清空〕=权威重算的正确清空→落空 tags。
-	// 原 len==0 一刀切把 b 拦住致脏 diy 保留。
-	hasMaterial := miForInfer != "" || m.Description != "" || m.Subtitle != "" || m.BDInfo != ""
+	// 面含副标题〔River Wild 实证〕）。空产物防御与 veto 语义在
+	// inferRecomputeTags 单点（§59.796 V-2033-01 提取）。
+	inferredTags, hasMaterial := inferRecomputeTags(m, snapSize)
 	if hasMaterial {
-		// §59.794 V-2030-01: nil slice 归一化——json.Marshal(nil) 产
-		// "null"〔消费端反序列化 null→nil〕——归一 []string{} 落 "[]"。
-		if inferredTags == nil {
-			inferredTags = []string{}
-		}
-		tagData, _ := json.Marshal(inferredTags)
+		// §59.794 V-2030-01/§59.796 V-2033-01: nil 归一化走生产单点。
+		tagData, _ := json.Marshal(normalizeTagsForStore(inferredTags))
 		if string(tagData) != m.Tags {
 			updates["tags"] = string(tagData)
 		}
@@ -272,6 +248,41 @@ func (h *PublishTorrentsHandler) recomputeRow(ctx context.Context, m model.Torre
 	h.recompute.mu.Lock()
 	h.recompute.done++
 	h.recompute.mu.Unlock()
+}
+
+// inferRecomputeTags §59.796 V-2033-01: recompute tags 权威重算单点
+// （从 recomputeRow 内联提取为纯函数——测试锚直接调生产路径，原
+// 自归一化无效锚根除）。
+// 含 §59.791 V-2028-02 空产物两义：素材全缺〔MI/Description/
+// Subtitle/NFO 四者皆空〕=hasMaterial=false 防御跳过；有素材但全
+// 否决〔diy-only 经 veto 清空〕=hasMaterial=true 权威清空。
+func inferRecomputeTags(m model.TorrentMetadata, snapSize int64) ([]string, bool) {
+	miForInfer := m.MediaInfo
+	if miForInfer == "" {
+		miForInfer = m.SourceMediaInfo
+	}
+	inferred := publish.NewMediaTagInferer().InferFull(publish.TagInput{
+		MediaInfo:   miForInfer,
+		Title:       m.Title,
+		Subtitle:    m.Subtitle,
+		Description: m.Description,
+		NFO:         m.BDInfo,
+		Region:      m.RegionCode,
+		Statement:   m.Statement,
+		Size:        snapSize, // §59.791/§59.794: big_pack>1TB 判据〔MAX 聚合——fetch 同源〕
+	})
+	hasMaterial := miForInfer != "" || m.Description != "" || m.Subtitle != "" || m.BDInfo != ""
+	return inferred, hasMaterial
+}
+
+// normalizeTagsForStore §59.796 V-2033-01: nil 归一化单点——
+// json.Marshal(nil) 产 "null"〔消费端反序列化 null→nil〕——归一
+// []string{} 落 "[]"（V-2030-01 契约）。
+func normalizeTagsForStore(tags []string) []string {
+	if tags == nil {
+		return []string{}
+	}
+	return tags
 }
 
 func (h *PublishTorrentsHandler) finishRecompute() {
