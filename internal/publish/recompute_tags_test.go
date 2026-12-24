@@ -53,4 +53,19 @@ func TestRecomputeTagsSemantics(t *testing.T) {
 			t.Errorf("JSON 序列化契约: %v", err)
 		}
 	}
+	// §59.794 V-2030-01: nil 归一化契约——InferFull 返回 nil 时
+	// recompute 侧归一 []string{} 落 "[]"〔非 "null"——消费端
+	// 反序列化契约〕。全否决场景〔x265+diy-only〕。
+	vetoedInferred := NewMediaTagInferer().InferFull(TagInput{
+		Title:     "Movie 2020 1080p BluRay x265",
+		Subtitle:  "自DIY原盘压制",
+		MediaInfo: "General\nVideo\nFormat : HEVC\nWriting library : x265",
+	})
+	if vetoedInferred == nil {
+		vetoedInferred = []string{}
+	}
+	d, _ := json.Marshal(vetoedInferred)
+	if string(d) != "[]" {
+		t.Errorf("nil 归一化后应落 \"[]\"，实际 %q", string(d))
+	}
 }

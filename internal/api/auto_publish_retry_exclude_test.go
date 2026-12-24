@@ -20,9 +20,11 @@ func TestDispatchAutoRetries_ExcludeUnreachable(t *testing.T) {
 		1: &model.AppError{Code: client.ErrClientUnreachable, Message: "失联"},
 	}}
 	db := h.db
-	task1 := &model.AutoPublishTask{ClientUID: 1, Enabled: true}
-	task1b := &model.AutoPublishTask{ClientUID: 1, Enabled: true}
-	task2 := &model.AutoPublishTask{ClientUID: 2, Enabled: true}
+	// §59.794 V-2022-05: task1b 用不同 SavePath——(client_uid, save_path)
+	// 复合唯一索引〔原同空值 Create 静默失败→rec2.TaskID=0 锚失效〕
+	task1 := &model.AutoPublishTask{ClientUID: 1, SavePath: "/p1", Enabled: true}
+	task1b := &model.AutoPublishTask{ClientUID: 1, SavePath: "/p1b", Enabled: true}
+	task2 := &model.AutoPublishTask{ClientUID: 2, SavePath: "/p2", Enabled: true}
 	db.Create(task1)
 	db.Create(task1b)
 	db.Create(task2)

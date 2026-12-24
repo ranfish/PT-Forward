@@ -173,16 +173,25 @@ func (h *PublishTorrentsHandler) recomputeRow(ctx context.Context, m model.Torre
 	// 用统一输入链〔BDInfo>MediaInfo>SourceMediaInfo〕+E1a 守卫——
 	// 原「mi 参数/DOM」的碎片输入链废弃）
 	var torrentData []byte
-	// §59.789: snap 提升至函数域〔tags 簇同步消费——ClientUID/SavePath/Name〕
+	// §59.789: snap 提升至函数域〔tags 簇同步消费〕。
+	// §59.794 V-2028-01 收口: size 用 COALESCE(MAX(size)) 聚合
+	// 〔fetch 同源——原 First 任意行〕+ 查询移出 clientMgr 门控
+	// 〔nil 时也取 size——多快照/nil 场景 big_pack 不丢〕。
 	var snap model.TorrentSnapshot
-	if h.clientMgr != nil && m.InfoHash != "" {
+	var snapSize int64
+	if m.InfoHash != "" {
+		h.db.WithContext(ctx).Model(&model.TorrentSnapshot{}).
+			Where("hash = ?", m.InfoHash).
+			Select("COALESCE(MAX(size),0)").Scan(&snapSize)
 		if err := h.db.WithContext(ctx).Where("hash = ?", m.InfoHash).First(&snap).Error; err == nil {
-			if cl, clErr := h.clientMgr.Get(snap.ClientUID); clErr == nil && cl != nil {
-				fCtx, fCancel := context.WithTimeout(ctx, 15*time.Second)
-				if b, bErr := cl.ExportTorrent(fCtx, m.InfoHash); bErr == nil {
-					torrentData = b
+			if h.clientMgr != nil {
+				if cl, clErr := h.clientMgr.Get(snap.ClientUID); clErr == nil && cl != nil {
+					fCtx, fCancel := context.WithTimeout(ctx, 15*time.Second)
+					if b, bErr := cl.ExportTorrent(fCtx, m.InfoHash); bErr == nil {
+						torrentData = b
+					}
+					fCancel()
 				}
-				fCancel()
 			}
 		}
 	}
@@ -209,7 +218,7 @@ func (h *PublishTorrentsHandler) recomputeRow(ctx context.Context, m model.Torre
 		NFO:         m.BDInfo,
 		Region:      m.RegionCode,
 		Statement:   m.Statement,
-		Size:        snap.Size, // §59.791 V-2028-01: big_pack>1TB 判据（AGSV 硬规则）
+		Size:        snapSize, // §59.791/§59.794: big_pack>1TB 判据〔MAX 聚合——fetch 同源〕
 	})
 	// §59.791 V-2028-02: 空产物两义分离——素材全缺〔MI/Description/
 	// Subtitle/NFO 四者皆空〕=真零产出→防御跳过；有素材但全否决
@@ -217,6 +226,11 @@ func (h *PublishTorrentsHandler) recomputeRow(ctx context.Context, m model.Torre
 	// 原 len==0 一刀切把 b 拦住致脏 diy 保留。
 	hasMaterial := miForInfer != "" || m.Description != "" || m.Subtitle != "" || m.BDInfo != ""
 	if hasMaterial {
+		// §59.794 V-2030-01: nil slice 归一化——json.Marshal(nil) 产
+		// "null"〔消费端反序列化 null→nil〕——归一 []string{} 落 "[]"。
+		if inferredTags == nil {
+			inferredTags = []string{}
+		}
 		tagData, _ := json.Marshal(inferredTags)
 		if string(tagData) != m.Tags {
 			updates["tags"] = string(tagData)
