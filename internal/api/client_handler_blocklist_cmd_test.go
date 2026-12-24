@@ -195,6 +195,70 @@ func newClientHandlerForTest(db *gorm.DB, tr *mockTRClient) *ClientHandler {
 	return h
 }
 
+// mockQBClient 无 blocklist 方法的 qB 实例（type assertion 必失败）。
+type mockQBClient struct {
+	model.DownloaderClient
+}
+
+func (m *mockQBClient) GetID() uint { return 7 }
+
+// seqMgr §59.797 时序锚桩: ReloadClient 前 Get 返回 qB（旧池）、之后
+// 返回 TR（新池）——指令必须在 Reload 后才能拿到 TR 实例。
+type seqMgr struct {
+	qB       *mockQBClient
+	tr       *mockTRClient
+	reloaded bool
+}
+
+func (m *seqMgr) Get(uid uint) (model.DownloaderClient, error) {
+	if m.reloaded {
+		return m.tr, nil
+	}
+	return m.qB, nil
+}
+func (m *seqMgr) ReloadClient(_ context.Context, _ uint) error { m.reloaded = true; return nil }
+func (m *seqMgr) IsConnected(id uint) bool                     { return true }
+func (m *seqMgr) ListClients() []uint                          { return []uint{9} }
+func (m *seqMgr) ConnectedCount() int                          { return 1 }
+func (m *seqMgr) Reload(ctx context.Context) error             { return nil }
+func (m *seqMgr) Pool(client model.DownloaderClient)           {}
+
+// TestHandleUpdate_BlocklistTypeSwitch §59.797 时序锚: qB→TR 同请求
+// 开启——指令必须在 ReloadClient 之后下发（新 TR 实例入池才可 Get）。
+// 顺序回退（指令在 Reload 前）→ Get 到旧 qB → 断言失败 → 本锚红。
+func TestHandleUpdate_BlocklistTypeSwitch(t *testing.T) {
+	db := mustTestDB(t)
+	if err := db.Create(&model.ClientConfig{ID: 9, Name: "PT0", Type: "qbittorrent", Enabled: true}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Model(&model.ClientConfig{}).Where("id = ?", 9).Update("tr_blocklist_enabled", false).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	tr := &mockTRClient{}
+	mgr := &seqMgr{qB: &mockQBClient{}, tr: tr}
+	h := NewClientHandler(db, zap.NewNop(), mgr)
+	h.SetBlocklistPusher(nil, "http://localhost:8765")
+
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/downloaders/9",
+		strings.NewReader(`{"type":"transmission","trBlocklistEnabled": true}`))
+	req.Header.Set("Content-Type", "application/json")
+	h.HandleUpdate(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("Reload 后指令应成功 200, got %d body=%s", w.Code, w.Body.String())
+	}
+	if len(tr.setCalls) != 1 {
+		t.Fatalf("应下发一次 SetBlocklist, got %d", len(tr.setCalls))
+	}
+	var after model.ClientConfig
+	db.First(&after, 9)
+	if after.Type != "transmission" || !after.TRBlocklistEnabled {
+		t.Errorf("DB 应 type=transmission+blocklist=true, got %s/%v", after.Type, after.TRBlocklistEnabled)
+	}
+}
+
 type mockClientMgrForTR struct {
 	tr *mockTRClient
 }

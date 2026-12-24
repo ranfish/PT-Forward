@@ -483,6 +483,18 @@ func (rt *Router) RegisterWithEndpointLimits(mux *http.ServeMux, corsOrigins []s
 	mux.Handle("/api/v1/settings", settingsHandler)
 	mux.Handle("/api/v1/settings/", settingsHandler)
 
+	// §59.797 V-2035-01: 黑名单手动更新端点（auth 链+写限速）——
+	// Fetch + 强制 PushAllWithSummary（不看 changed/pushFailed——
+	// 「拉取完成即推送」手动语义；cron 通道保持省推+失败重推）。
+	blocklistUpdate := rt.chain(writeLimitMW, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var svc blocklistManualService
+		if rt.blocklistSvc != nil {
+			svc = rt.blocklistSvc
+		}
+		HandleBlocklistManualUpdate(w, r, svc, rt.publicBaseURL+blocklist.EndpointPath)
+	}))
+	mux.Handle("/api/v1/blocklist/update", blocklistUpdate)
+
 	// §59.673 审计75 V-01：做种管理/删种规则=高副作用写链（暂停/恢复/触发/
 	// 规则驱动删种限速）——从 rateLimitMW 对齐 writeLimitMW（发布链/自动发布/
 	// 辅种同族惯例；测试/dryrun 实时扫描型接口同时获得写级频控=V-04 频控面）。

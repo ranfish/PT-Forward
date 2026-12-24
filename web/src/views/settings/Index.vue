@@ -274,11 +274,13 @@ const saving = ref(false)
 const blocklistUpdating = ref(false)
 const blocklistAutoUrl = ref('')
 
-// §59.792: 立即更新黑名单（scheduler Trigger 通道——拉取+推送一条龙）。
+// §59.792: 立即更新黑名单。§59.797 V-2035-01: 改调专用手动端点——
+// Fetch+强制推送一条龙、失败 502 诚实回传（原 scheduler Trigger 通道
+// hash 未变不补推）。
 async function triggerBlocklistNow() {
   blocklistUpdating.value = true
   try {
-    await client.post('/scheduler/tasks/blocklist_sync/trigger')
+    await client.post('/blocklist/update')
     message.success(t('settings.blocklistUpdateTriggered'))
   } catch (e: unknown) {
     message.error(String(e))

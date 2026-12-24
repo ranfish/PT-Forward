@@ -34,6 +34,39 @@ type blocklistTRController interface {
 	BlocklistUpdate(ctx context.Context) (int64, error)
 }
 
+// blocklistManualService §59.797: 手动更新端点依赖面（*blocklist.Service
+// 隐式满足）——测试经小接口 mock 三态，不打真网。
+type blocklistManualService interface {
+	Fetch(ctx context.Context) (bool, error)
+	PushAllWithSummary(ctx context.Context, endpoint string) error
+	DownloadURL(ctx context.Context, fallback string) string
+}
+
+// HandleBlocklistManualUpdate §59.797 V-2035-01: 手动「立即更新」——
+// Fetch + 强制 PushAllWithSummary（不看 changed/pushFailed）。失败
+// 502 诚实回传（原 scheduler Trigger 通道手动态 hash 未变不补推）。
+func HandleBlocklistManualUpdate(w http.ResponseWriter, r *http.Request, svc blocklistManualService, endpoint string) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w)
+		return
+	}
+	if svc == nil {
+		Error(w, http.StatusServiceUnavailable, 17001, "黑名单模块未启用")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 120*time.Second)
+	defer cancel()
+	if _, err := svc.Fetch(ctx); err != nil {
+		Error(w, http.StatusBadGateway, 17002, "黑名单拉取失败: "+err.Error())
+		return
+	}
+	if err := svc.PushAllWithSummary(ctx, endpoint); err != nil {
+		Error(w, http.StatusBadGateway, 17003, "TR 推送失败: "+err.Error())
+		return
+	}
+	Success(w, map[string]interface{}{"message": "黑名单已拉取并推送"})
+}
+
 type ClientManager interface {
 	Get(clientUID uint) (model.DownloaderClient, error)
 	Reload(ctx context.Context) error
@@ -381,7 +414,7 @@ func (h *ClientHandler) HandleCreate(w http.ResponseWriter, r *http.Request) {
 			if h.clientMgr != nil {
 				_ = h.clientMgr.ReloadClient(context.Background(), client.ID)
 			}
-			Error(w, http.StatusBadGateway, 11004, "TR 黑名单指令失败: "+cmdErr.Error())
+			Error(w, http.StatusBadGateway, 11004, "TR 黑名单指令失败（TR 繁忙或不可达，详情见服务日志）")
 			return
 		}
 	}
@@ -616,20 +649,6 @@ func (h *ClientHandler) HandleUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// §59.796 V-2031-02: TR 指令在事务成功后下发〔校验+落库先行——
-	// 原先改 TR 后校验，校验失败 TR 已被改〕。指令失败回滚
-	// tr_blocklist_enabled 列到旧值+502 回传〔200 假成功根除〕。
-	// 覆盖：开启/关闭+类型从 TR 切走时的旧 TR 停用。
-	if cmdErr := h.applyBlocklistCmd(r.Context(), &client, prevClientType, prevTRBlocklist, prevClientEnabled); cmdErr != nil {
-		h.db.WithContext(r.Context()).Model(&model.ClientConfig{}).
-			Where("id = ?", client.ID).Update("tr_blocklist_enabled", prevTRBlocklist)
-		if h.clientMgr != nil {
-			_ = h.clientMgr.ReloadClient(context.Background(), client.ID)
-		}
-		Error(w, http.StatusBadGateway, 11004, "TR 黑名单指令失败: "+cmdErr.Error())
-		return
-	}
-
 	h.logger.Info("downloader updated", zap.String("name", client.Name))
 
 	auditLog(r, "client", "update", "client", fmt.Sprintf("%d", id), client.Name, "success")
@@ -644,6 +663,20 @@ func (h *ClientHandler) HandleUpdate(w http.ResponseWriter, r *http.Request) {
 				zap.String("op", "update"), zap.Uint("client_id", client.ID),
 				zap.String("client_name", client.Name), zap.Error(err))
 		}
+	}
+
+	// §59.796 V-2031-02/§59.797: TR 指令在校验+事务+ReloadClient 之后
+	// 〔新实例入池再指令——qB→TR 同请求 raw API 场景旧实例阻断根除〕。
+	// 指令失败回滚 tr_blocklist_enabled 列到旧值+502 回传〔200 假成功
+	// 根除〕。覆盖：开启/关闭+类型切走/下载器禁用停用旧 TR。
+	if cmdErr := h.applyBlocklistCmd(r.Context(), &client, prevClientType, prevTRBlocklist, prevClientEnabled); cmdErr != nil {
+		h.db.WithContext(r.Context()).Model(&model.ClientConfig{}).
+			Where("id = ?", client.ID).Update("tr_blocklist_enabled", prevTRBlocklist)
+		if h.clientMgr != nil {
+			_ = h.clientMgr.ReloadClient(context.Background(), client.ID)
+		}
+		Error(w, http.StatusBadGateway, 11004, "TR 黑名单指令失败（TR 繁忙或不可达，详情见服务日志）")
+		return
 	}
 
 	var mappings []model.ClientPathMapping

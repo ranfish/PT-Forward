@@ -161,7 +161,7 @@ func TestAPIError23_StaticErrErrorAllowance(t *testing.T) {
 	}{
 		{"form_config_handler.go", 0, "全收敛"},
 		{"debug_handler.go", 0, "全收敛"},
-		{"client_handler.go", 2, "仅 :983 内部判别+§59.649 V-3 mapping JSON 校验错误透传"},
+		{"client_handler.go", 4, "仅 :983 内部判别+§59.649 V-3 mapping JSON 校验错误透传+§59.797 手动端点拉取/推送两处受控透传（管理员自用通道·明细进 502 body）"},
 		{"delete_rule_handler.go", 4, "dryrun 两处+§59.652 动作校验两处（受控文案 Error 通道）"},
 	}
 	for _, c := range cases {

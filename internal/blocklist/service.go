@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/ranfish/pt-forward/internal/client"
@@ -228,6 +229,25 @@ func (s *Service) DownloadURL(ctx context.Context, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+// PushAllWithSummary §59.797: 推送全部启用 TR 并把失败汇总为 error
+// 〔原 main 包 pushBlocklistWithSummary 迁入——cron/首启/手动端点
+// 三消费点单点化〕。V-2035-01: 手动通道强制调用（不看 changed）。
+func (s *Service) PushAllWithSummary(ctx context.Context, endpoint string) error {
+	url := s.DownloadURL(ctx, endpoint)
+	results := s.PushAll(ctx, url)
+	var failed []string
+	for _, r := range results {
+		if r.Error != "" {
+			failed = append(failed, fmt.Sprintf("client %d: %s", r.ClientID, r.Error))
+		}
+	}
+	if len(failed) > 0 {
+		return fmt.Errorf("blocklist push failed for %d TR(s): %s", len(failed), strings.Join(failed, "; "))
+	}
+	s.logger.Info("blocklist push completed", zap.Int("clients", len(results)))
+	return nil
 }
 
 // PushResult 推送结果（手动触发/cron 日志观测）。

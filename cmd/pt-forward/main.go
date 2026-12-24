@@ -1852,7 +1852,7 @@ func registerSchedulerTasks(
 				return err // §59.796 V-2031-04: 上抛（原 return nil 吞错）
 			}
 			if changed || blocklistPushFailed.Load() {
-				if perr := pushBlocklistWithSummary(ctx, blocklistSvc, blocklistEndpoint, log); perr != nil {
+				if perr := blocklistSvc.PushAllWithSummary(ctx, blocklistEndpoint); perr != nil {
 					blocklistPushFailed.Store(true)
 					return perr
 				}
@@ -1987,24 +1987,6 @@ func publicEndpointBaseURL(cfg *config.Config) string {
 	return fmt.Sprintf("%s://%s:%d", scheme, host, cfg.Server.Port)
 }
 
-// pushBlocklistWithSummary §59.796 V-2031-04: 推送全部启用 TR 并把
-// 失败汇总为 error（原 PushAll 结果整体丢弃——失败不可观测）。
-func pushBlocklistWithSummary(ctx context.Context, svc *blocklist.Service, endpoint string, log *zap.Logger) error {
-	url := svc.DownloadURL(ctx, endpoint)
-	results := svc.PushAll(ctx, url)
-	var failed []string
-	for _, r := range results {
-		if r.Error != "" {
-			failed = append(failed, fmt.Sprintf("client %d: %s", r.ClientID, r.Error))
-		}
-	}
-	if len(failed) > 0 {
-		return fmt.Errorf("blocklist push failed for %d TR(s): %s", len(failed), strings.Join(failed, "; "))
-	}
-	log.Info("blocklist push completed", zap.Int("clients", len(results)))
-	return nil
-}
-
 // blocklistStartupSync §59.796 V-2031-03: 首启同步——等服务监听就绪
 // （waitHTTPReady 轮询 /healthz）+客户端已加载（调用点在 LoadClients
 // 之后）才推；本地无文件先拉；推为无条件（hash 未变也推——防首次
@@ -2031,7 +2013,7 @@ func blocklistStartupSync(ctx context.Context, svc *blocklist.Service, endpoint 
 	}
 	sctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	if err := pushBlocklistWithSummary(sctx, svc, endpoint, log); err != nil {
+	if err := svc.PushAllWithSummary(sctx, endpoint); err != nil {
 		log.Error("blocklist startup push failed", zap.Error(err))
 		blocklistPushFailed.Store(true)
 	}
