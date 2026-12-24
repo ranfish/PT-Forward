@@ -18,9 +18,10 @@
           <a-input v-model:value="form.blocklistSyncCron" placeholder="0 */6 * * *" style="width: 200px" />
           <a-button size="small" style="margin-left: 8px" :loading="blocklistUpdating" @click="triggerBlocklistNow">{{ t('settings.blocklistUpdateNow') }}</a-button>
         </a-form-item>
-        <!-- §59.793: 黑名单下载地址〔TR 视角——bridge 网络形态需显式〕 -->
+        <!-- §59.793: 黑名单下载地址〔TR 视角——bridge 网络形态需显式〕
+             §59.795: placeholder 动态显示自动推导值〔用户一眼看到默认〕 -->
         <a-form-item :label="t('settings.blocklistDownloadUrl')">
-          <a-input v-model:value="form.blocklistDownloadUrl" :placeholder="t('settings.blocklistDownloadUrlPlaceholder')" style="width: 400px" />
+          <a-input v-model:value="form.blocklistDownloadUrl" :placeholder="blocklistAutoUrl || t('settings.blocklistDownloadUrlPlaceholder')" style="width: 400px" />
           <div style="color: #999; font-size: 12px">{{ t('settings.blocklistDownloadUrlHint') }}</div>
         </a-form-item>
         <!-- §59.759 刀F: 自动更新总开关——开启后 auto_update 定时任务生效
@@ -271,6 +272,7 @@ function saveBoolSetting(key: string, value: boolean) {
 
 const saving = ref(false)
 const blocklistUpdating = ref(false)
+const blocklistAutoUrl = ref('')
 
 // §59.792: 立即更新黑名单（scheduler Trigger 通道——拉取+推送一条龙）。
 async function triggerBlocklistNow() {
@@ -349,6 +351,7 @@ async function fetchSettings() {
       Object.assign(data, raw)
     }
     githubTokenMasked.value = data.github_token_masked || ''
+    blocklistAutoUrl.value = data.blocklist_download_url_auto || ''
     // §59.367 附六: 脱敏值作为表单初始值（哨兵）——不动+保存=保持（提交值
     // ==哨兵跳过）；选中删除+保存=清除（空→DELETE）；输入新值+保存=覆盖。
     // 哨兵安全：脱敏串含 ****，真 token（ghp_[A-Za-z0-9]{36}）不含 *。

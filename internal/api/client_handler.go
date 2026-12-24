@@ -28,6 +28,11 @@ type ClientHandler struct {
 	blocklistBaseURL string
 }
 
+type blocklistTRController interface {
+	SetBlocklist(ctx context.Context, url string, enabled bool) error
+	BlocklistUpdate(ctx context.Context) (int64, error)
+}
+
 type ClientManager interface {
 	Get(clientUID uint) (model.DownloaderClient, error)
 	Reload(ctx context.Context) error
@@ -460,7 +465,7 @@ func (h *ClientHandler) HandleUpdate(w http.ResponseWriter, r *http.Request) {
 		if h.blocklistBaseURL != "" || h.blocklist != nil {
 			bCtx, bCancel := context.WithTimeout(context.Background(), 30*time.Second)
 			if cl, gErr := h.clientMgr.Get(client.ID); gErr == nil {
-				if tr, ok := cl.(*transmission.TRClient); ok {
+				if tr, ok := cl.(blocklistTRController); ok {
 					if enabled {
 						// §59.793: 地址单点——接口优先〔settings 用户
 						// 显式〕；接口缺〔baseURL 形态〕时拼接。
@@ -469,10 +474,26 @@ func (h *ClientHandler) HandleUpdate(w http.ResponseWriter, r *http.Request) {
 							dlURL = h.blocklist.DownloadURL(bCtx, dlURL)
 						}
 						if sErr := tr.SetBlocklist(bCtx, dlURL, true); sErr == nil {
-							_, _ = tr.BlocklistUpdate(bCtx)
+							if size, uErr := tr.BlocklistUpdate(bCtx); uErr == nil {
+								h.logger.Info("blocklist: enabled via PUT",
+									zap.Uint("client", client.ID), zap.Int64("rules", size))
+							} else {
+								// §59.795: 失败可见〔原静默——TR 繁忙超时不可观测〕
+								h.logger.Warn("blocklist: PUT update failed",
+									zap.Uint("client", client.ID), zap.Error(uErr))
+							}
+						} else {
+							h.logger.Warn("blocklist: PUT session-set failed",
+								zap.Uint("client", client.ID), zap.Error(sErr))
 						}
 					} else {
-						_ = tr.SetBlocklist(bCtx, "", false)
+						if dErr := tr.SetBlocklist(bCtx, "", false); dErr != nil {
+							// §59.795: disable 失败可见
+							h.logger.Warn("blocklist: PUT disable failed",
+								zap.Uint("client", client.ID), zap.Error(dErr))
+						} else {
+							h.logger.Info("blocklist: disabled via PUT", zap.Uint("client", client.ID))
+						}
 					}
 				}
 			}

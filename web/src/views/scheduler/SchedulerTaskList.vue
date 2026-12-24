@@ -107,6 +107,7 @@ const taskNameMap: Record<string, string> = {
   rss_cleanup_old_seen: 'RSS 清理旧记录',
   notification_cleanup_history: '通知历史清理',
   site_stats_sync: '站点统计同步',
+  blocklist_sync: 'PCDN黑名单同步',
   seeding_free_wait_check: '刷流免费等待检查',
   // §59.759 用户报告补全：12 项任务缺失中文映射（注册于 main.go
   // registerSchedulerTasks 但未同步本 map——接入遗漏批量根治）

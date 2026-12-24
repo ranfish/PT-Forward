@@ -3,6 +3,7 @@ package api
 import (
 	"fmt"
 	"net/http"
+	"os"
 	"sort"
 	"strings"
 	"time"
@@ -119,9 +120,27 @@ func (h *SettingsHandler) handleList(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// §59.795: 黑名单下载地址自动推导值〔blocklistPublicURL 同源计算〕
+	// ——前端 placeholder 动态显示〔用户一眼看到默认值方便改 IP/域名〕。
+	settings["blocklist_download_url_auto"] = blocklistAutoURL()
 	Success(w, map[string]interface{}{
 		"items": settings,
 	})
+}
+
+// blocklistAutoURL §59.795: 自动推导的黑名单端点地址〔与 main 的
+// blocklistPublicURL 同源逻辑——settings 层复刻。留空配置时前端
+// placeholder 显示此值〕。
+func blocklistAutoURL() string {
+	host := "localhost"
+	if h := os.Getenv("PTF_HOST"); h != "" && h != "0.0.0.0" {
+		host = h
+	}
+	port := "8765"
+	if p := os.Getenv("PTF_PORT"); p != "" {
+		port = p
+	}
+	return fmt.Sprintf("http://%s:%s/api/v1/public/blocklist.gz", host, port)
 }
 
 // maskSensitiveValue §59.367 附六: 凭证脱敏——前 4+****+末 4；
