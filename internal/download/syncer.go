@@ -67,12 +67,11 @@ type clientSchedule struct {
 	fastStreak   int
 }
 
-// adjustAdaptive §59.784 刀3: AIMD 反馈——syncClient 单轮耗时驱动。
-// 慢（>5s）或失败（syncClient 内部 err 早退=耗时短但无进展——由
-// syncClient 返回 ok 判定改造成本高·此处用时延代理：快且成功无法区分
-// 失败早退〔失败早退 elapsed 极小——被当"快"误降频〕——故失败判定由
-// transport 熔断层承担〔刀2〕，本层只对"慢"降频：elapsed>5s 翻倍；
-// 连续 2 次 <2s 折半。防抖：折半需 fastStreak≥2。
+// adjustAdaptive §59.784 刀3+联合回归: AIMD 反馈——syncErr 与
+// 时延双判定。失败〔含刀2 熔断拦截的快失败〕=升 mult 最保守
+// 〔原「快失败被当健康快→恢复期全频轰炸」语义反转已修——syncClient
+// 返回 error〕；成功路径：elapsed>5s 翻倍〔IO 挂起〕；连续 2 次
+// <2s 折半〔渐进恢复〕。防抖：折半需 fastStreak≥2。
 const (
 	aimdSlowThreshold = 5 * time.Second
 	aimdFastThreshold = 2 * time.Second

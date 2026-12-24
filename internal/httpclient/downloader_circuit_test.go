@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"syscall"
 	"testing"
@@ -66,6 +67,11 @@ func TestDownloaderFailureChecker(t *testing.T) {
 	if DownloaderFailureChecker(nil, x509.UnknownAuthorityError{}) {
 		t.Error("x509 证书不受信不计〔配置域——熔断救不了〕")
 	}
+	// §59.790 V-2022-04 负例: 指针形态仍计失败〔保守语义显式契约
+	// ——真实链为值形态·指针罕见；errors.As 指针 target 不匹配值〕
+	if !DownloaderFailureChecker(nil, &x509.HostnameError{}) {
+		t.Error("HostnameError 指针形态仍计失败〔保守——观察项契约〕")
+	}
 	if DownloaderFailureChecker(nil, &url.Error{Op: "Post", URL: "x://", Err: errors.New("unsupported protocol scheme")}) {
 		t.Error("URL 协议错不计〔配置域〕")
 	}
@@ -82,12 +88,28 @@ func (mockDeadlineErr) Error() string   { return "context deadline exceeded" }
 func (mockDeadlineErr) Timeout() bool   { return true }
 func (mockDeadlineErr) Temporary() bool { return false }
 
-// TestNewDownloaderCircuitTransport §59.784 刀2 锚：构造契约
-// 〔threshold 5·半开 3·恢复 60s——阈值漂移必红〕。
+// TestNewDownloaderCircuitTransport §59.784 刀2/§59.790 锚：构造契约
+// 〔配置私有不可直读——源码形态锚：默认五常量漂移必红〕。
 func TestNewDownloaderCircuitTransport(t *testing.T) {
 	tr := NewDownloaderCircuitTransport(nil, nil)
 	if tr == nil {
 		t.Fatal("transport 构造失败")
+	}
+	src, err := os.ReadFile("downloader_circuit.go")
+	if err != nil {
+		t.Fatalf("read source: %v", err)
+	}
+	code := string(src)
+	for _, seg := range []string{
+		"FailureThreshold: 5",
+		"RecoveryTimeout:  60 * time.Second",
+		"HalfOpenMaxReqs:  3",
+		"SuccessThreshold: 2",
+		"FailureChecker:   DownloaderFailureChecker",
+	} {
+		if !strings.Contains(code, seg) {
+			t.Errorf("构造默认配置漂移: 缺 %q〔§59.784 刀2 阈值契约〕", seg)
+		}
 	}
 }
 
