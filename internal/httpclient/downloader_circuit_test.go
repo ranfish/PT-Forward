@@ -67,6 +67,21 @@ func TestDownloaderFailureChecker(t *testing.T) {
 	if DownloaderFailureChecker(nil, x509.UnknownAuthorityError{}) {
 		t.Error("x509 证书不受信不计〔配置域——熔断救不了〕")
 	}
+	// §59.791 V-2022-04 四负例仓内锚〔v0.0.2026 仅临时探针——正典化〕
+	if DownloaderFailureChecker(nil, x509.HostnameError{}) {
+		t.Error("HostnameError 值形态不计〔证书主机名不匹配——配置域〕")
+	}
+	if DownloaderFailureChecker(nil, &url.Error{Op: "Post", URL: "x://", Err: errors.New("missing protocol scheme")}) {
+		t.Error("missing protocol scheme 不计〔配置域〕")
+	}
+	if DownloaderFailureChecker(nil, &url.Error{Op: "Get", URL: "x://", Err: errors.New("invalid URL escape")}) {
+		t.Error("invalid URL escape 不计〔配置域〕")
+	}
+	// Err=nil 不 panic 且走保守计〔true——v0.0.2026 nil 防御的仓内锚
+	// 〔防御前此形态 .Error() panic〕——调用到此处即未 panic〕
+	if !DownloaderFailureChecker(nil, &url.Error{Op: "Post", URL: "x://"}) {
+		t.Error("Err=nil 应保守计 true〔nil 防御下不 panic〕")
+	}
 	// §59.790 V-2022-04 负例: 指针形态仍计失败〔保守语义显式契约
 	// ——真实链为值形态·指针罕见；errors.As 指针 target 不匹配值〕
 	if !DownloaderFailureChecker(nil, &x509.HostnameError{}) {

@@ -209,8 +209,14 @@ func (h *PublishTorrentsHandler) recomputeRow(ctx context.Context, m model.Torre
 		NFO:         m.BDInfo,
 		Region:      m.RegionCode,
 		Statement:   m.Statement,
+		Size:        snap.Size, // §59.791 V-2028-01: big_pack>1TB 判据（AGSV 硬规则）
 	})
-	if len(inferredTags) > 0 {
+	// §59.791 V-2028-02: 空产物两义分离——素材全缺〔MI/Description/
+	// Subtitle/NFO 四者皆空〕=真零产出→防御跳过；有素材但全否决
+	// 〔diy-only 存量经 veto 清空〕=权威重算的正确清空→落空 tags。
+	// 原 len==0 一刀切把 b 拦住致脏 diy 保留。
+	hasMaterial := miForInfer != "" || m.Description != "" || m.Subtitle != "" || m.BDInfo != ""
+	if hasMaterial {
 		tagData, _ := json.Marshal(inferredTags)
 		if string(tagData) != m.Tags {
 			updates["tags"] = string(tagData)

@@ -31,9 +31,9 @@ func TestCleanExistingForMerge_DiyVeto(t *testing.T) {
 
 // TestRecomputeTagsSemantics §59.789 锚②: B 方案核心契约——
 // ① miEncoded〔x265〕+副标题 DIY 文案 → InferFull 不产出 diy
-// ② 空产物防御语义〔零产出≠清空——契约文档化·recompute 实现侧由
+// ② 空产物两义契约〔§59.791 V-2028-02：素材全缺=跳过〔真零产出〕；
 //
-//	recompute_task_test 覆盖调用方〕
+//	有素材全否决=清空落 "[]"——hasMaterial 判定见 recompute_task.go〕
 func TestRecomputeTagsSemantics(t *testing.T) {
 	// River Wild 实据形态: MI x265 + 副标题「DIY官译简繁字幕」
 	inferred := NewMediaTagInferer().InferFull(TagInput{
