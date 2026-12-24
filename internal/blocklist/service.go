@@ -34,6 +34,9 @@ const (
 	// maxFetchBytes §59.796: 拉取体积上限（100MiB）——超限=error
 	// 不落盘〔V-2031-05: 原静默截断污染缓存〕。
 	maxFetchBytes = 100 << 20
+	// maxDecompressedBytes §59.796: gzip 解压校验上限（512MiB）——
+	// G110 解压炸弹防护〔黑名单实际解压远小于此〕。
+	maxDecompressedBytes = 512 << 20
 )
 
 // Service 黑名单拉取+推送服务。
@@ -106,7 +109,7 @@ func (s *Service) fetchFrom(ctx context.Context, src string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("fetch: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return false, fmt.Errorf("fetch: HTTP %d", resp.StatusCode)
 	}
@@ -125,11 +128,15 @@ func (s *Service) fetchFrom(ctx context.Context, src string) (bool, error) {
 		return false, fmt.Errorf("source is not gzip format (magic %02x%02x)", body[0], body[1])
 	}
 	// gzip 全量解压校验——截断/损坏的 gzip 在此报错，不落缓存。
+	// G110: 解压体积有界（maxDecompressedBytes）——解压炸弹防护。
 	if gr, gErr := gzip.NewReader(bytes.NewReader(body)); gErr != nil {
 		return false, fmt.Errorf("gzip header: %w", gErr)
-	} else if _, cErr := io.Copy(io.Discard, gr); cErr != nil {
+	} else if n, cErr := io.Copy(io.Discard, io.LimitReader(gr, maxDecompressedBytes+1)); cErr != nil {
 		_ = gr.Close()
 		return false, fmt.Errorf("gzip truncated/corrupt: %w", cErr)
+	} else if n > maxDecompressedBytes {
+		_ = gr.Close()
+		return false, fmt.Errorf("decompressed size exceeds %d bytes", maxDecompressedBytes)
 	} else {
 		_ = gr.Close()
 	}
