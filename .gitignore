@@ -95,3 +95,4 @@ pt-forward.b*
 **/cookies.json
 cmd/tmp-*/
 verify-pieces-hash
+data/cache/blocklist/
