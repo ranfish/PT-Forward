@@ -752,7 +752,8 @@ func (rt *Router) Hub() *Hub {
 func (rt *Router) SetBlocklistService(svc *blocklist.Service) {
 	rt.blocklistSvc = svc
 	if rt.clientHandler != nil && rt.publicBaseURL != "" {
-		rt.clientHandler.SetBlocklistPusher(nil, rt.publicBaseURL)
+		// §59.793: 传 service 本体〔DownloadURL 单点——settings 优先〕
+		rt.clientHandler.SetBlocklistPusher(svc, rt.publicBaseURL)
 	}
 }
 

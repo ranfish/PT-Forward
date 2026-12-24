@@ -183,6 +183,16 @@ func (s *Service) DisableAll(ctx context.Context) {
 	}
 }
 
+// DownloadURL §59.793: 黑名单下载地址单点〔三路径统一〕——
+// settings blocklist_download_url 非空优先〔用户显式 TR 视角地址
+// ——bridge 网络形态〕；空=调用方自动推导〔host 网络形态正确〕。
+func (s *Service) DownloadURL(ctx context.Context, fallback string) string {
+	if v, err := s.settings.Get(ctx, "blocklist_download_url"); err == nil && v != "" {
+		return v
+	}
+	return fallback
+}
+
 // PushResult 推送结果（手动触发/cron 日志观测）。
 type PushResult struct {
 	ClientID uint

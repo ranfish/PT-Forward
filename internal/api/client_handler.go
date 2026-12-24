@@ -457,12 +457,18 @@ func (h *ClientHandler) HandleUpdate(w http.ResponseWriter, r *http.Request) {
 	// 不改）。仅 TR 类型生效。
 	if req.TRBlocklistEnabled != nil && client.Type == "transmission" && *req.TRBlocklistEnabled != client.TRBlocklistEnabled {
 		enabled := *req.TRBlocklistEnabled
-		if h.blocklistBaseURL != "" {
+		if h.blocklistBaseURL != "" || h.blocklist != nil {
 			bCtx, bCancel := context.WithTimeout(context.Background(), 30*time.Second)
 			if cl, gErr := h.clientMgr.Get(client.ID); gErr == nil {
 				if tr, ok := cl.(*transmission.TRClient); ok {
 					if enabled {
-						if sErr := tr.SetBlocklist(bCtx, h.blocklistBaseURL+"/api/v1/public/blocklist.gz", true); sErr == nil {
+						// §59.793: 地址单点——接口优先〔settings 用户
+						// 显式〕；接口缺〔baseURL 形态〕时拼接。
+						dlURL := h.blocklistBaseURL + "/api/v1/public/blocklist.gz"
+						if h.blocklist != nil {
+							dlURL = h.blocklist.DownloadURL(bCtx, dlURL)
+						}
+						if sErr := tr.SetBlocklist(bCtx, dlURL, true); sErr == nil {
 							_, _ = tr.BlocklistUpdate(bCtx)
 						}
 					} else {
@@ -520,6 +526,10 @@ func (h *ClientHandler) HandleUpdate(w http.ResponseWriter, r *http.Request) {
 			// 此 map——PUT 响应 true 而 DB/回读/前端恒 false（map Updates
 			// 不读 struct 字段——v0.0.1805 实施遗漏·本行补齐）
 			"skip_checking": client.SkipChecking,
+			// §59.792 附〔§59.650 同型教训〕: tr_blocklist_enabled 入 map
+			// ——map Updates 不读 struct 字段〔用户实测: 开关保存后回读
+			// 恒 false——v0.0.2032 前实施遗漏本行〕
+			"tr_blocklist_enabled": client.TRBlocklistEnabled,
 		}).Error; err != nil {
 			return err
 		}
@@ -1176,9 +1186,8 @@ func (h *ClientHandler) SetBlocklistPusher(p BlocklistPusher, baseURL string) {
 	h.blocklistBaseURL = baseURL
 }
 
-// BlocklistPusher §59.792: 黑名单指令最小接口〔解耦——client 包
-// 依赖 transmission 具体类型，此接口只暴露指令〕。
+// BlocklistPusher §59.793: 黑名单地址单点接口〔指令直连 TRClient——
+// service 只贡献 DownloadURL〔settings 优先/fallback〕〕。
 type BlocklistPusher interface {
-	SetBlocklist(ctx context.Context, blocklistURL string, enabled bool) error
-	BlocklistUpdate(ctx context.Context) (int64, error)
+	DownloadURL(ctx context.Context, fallback string) string
 }

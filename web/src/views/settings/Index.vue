@@ -18,6 +18,11 @@
           <a-input v-model:value="form.blocklistSyncCron" placeholder="0 */6 * * *" style="width: 200px" />
           <a-button size="small" style="margin-left: 8px" :loading="blocklistUpdating" @click="triggerBlocklistNow">{{ t('settings.blocklistUpdateNow') }}</a-button>
         </a-form-item>
+        <!-- §59.793: 黑名单下载地址〔TR 视角——bridge 网络形态需显式〕 -->
+        <a-form-item :label="t('settings.blocklistDownloadUrl')">
+          <a-input v-model:value="form.blocklistDownloadUrl" :placeholder="t('settings.blocklistDownloadUrlPlaceholder')" style="width: 400px" />
+          <div style="color: #999; font-size: 12px">{{ t('settings.blocklistDownloadUrlHint') }}</div>
+        </a-form-item>
         <!-- §59.759 刀F: 自动更新总开关——开启后 auto_update 定时任务生效
              （默认每 6h 检查；执行中任务自动等待；工具层升级版本自动暂缓
              并提示重拉镜像；更新后启动失败自动回滚） -->
@@ -292,6 +297,7 @@ const form = reactive({
   otaUseProxy: false,
   blocklistUseProxy: false,
   blocklistSyncCron: '0 */6 * * *',
+  blocklistDownloadUrl: '',
   // §59.759 刀F: 自动更新开关（读取回显在 load；保存走 saveBoolSetting）
   autoUpdateEnabled: false,
   githubToken: '',
@@ -352,6 +358,7 @@ async function fetchSettings() {
       otaUseProxy: data.otaUseProxy === 'true',
       blocklistUseProxy: data.tr_blocklist_use_proxy === 'true',
       blocklistSyncCron: data.blocklist_sync_cron || '0 */6 * * *',
+      blocklistDownloadUrl: data.blocklist_download_url || '',
       autoUpdateEnabled: data.auto_update_enabled === 'true',
       socksProxy: data.socksProxy || '',
       websocketEnabled: data.websocketEnabled !== 'false',
@@ -422,6 +429,7 @@ async function saveSettings() {
       ['otaUseProxy', String(form.otaUseProxy)],
       ['tr_blocklist_use_proxy', String(form.blocklistUseProxy)],
       ['blocklist_sync_cron', form.blocklistSyncCron],
+      ['blocklist_download_url', form.blocklistDownloadUrl.trim()],
       // §59.367 附六: github_token 三态语义单独处理（见 saveSettings 内
       // githubToken 分支——哨兵保持/空清除/新值覆盖），不进批量 entries。
       ['socksProxy', form.socksProxy],

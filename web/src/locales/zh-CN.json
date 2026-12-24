@@ -1323,7 +1323,10 @@
     "blocklistUseProxyHint": "开启且系统代理已配置时，黑名单拉取走代理（GitHub 直连在部分网络会挂起）",
     "blocklistSyncCron": "黑名单同步周期",
     "blocklistUpdateNow": "立即更新",
-    "blocklistUpdateTriggered": "黑名单更新已触发（后台执行）"
+    "blocklistUpdateTriggered": "黑名单更新已触发（后台执行）",
+    "blocklistDownloadUrl": "黑名单下载地址",
+    "blocklistDownloadUrlPlaceholder": "http://192.168.1.100:8765/api/v1/public/blocklist.gz",
+    "blocklistDownloadUrlHint": "TR 下载器视角的可达地址（含完整路径）。留空=自动推导本机地址（host 网络部署适用）；Docker bridge 网络下 TR 容器访问 localhost 不可达，需填宿主机 IP 地址。"
   },
   "cookiecloud": {
     "subtitle": "浏览器 Cookie 自动同步",

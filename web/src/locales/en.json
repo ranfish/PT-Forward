@@ -1348,7 +1348,10 @@
     "blocklistUseProxyHint": "When on and system proxy configured, blocklist fetch uses proxy",
     "blocklistSyncCron": "Blocklist sync schedule",
     "blocklistUpdateNow": "Update now",
-    "blocklistUpdateTriggered": "Blocklist update triggered (background)"
+    "blocklistUpdateTriggered": "Blocklist update triggered (background)",
+    "blocklistDownloadUrl": "Blocklist download URL",
+    "blocklistDownloadUrlPlaceholder": "http://192.168.1.100:8765/api/v1/public/blocklist.gz",
+    "blocklistDownloadUrlHint": "Reachable URL from TR downloader perspective (full path). Empty = auto-derive local address (host network); Docker bridge: TR cannot reach localhost, use host IP."
   },
   "cookiecloud": {
     "subtitle": "Browser Cookie auto-sync",

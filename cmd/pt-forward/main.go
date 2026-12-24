@@ -1833,7 +1833,7 @@ func registerSchedulerTasks(
 				return nil
 			}
 			if changed {
-				blocklistSvc.PushAll(ctx, blocklistPublicURL())
+				blocklistSvc.PushAll(ctx, blocklistSvc.DownloadURL(ctx, blocklistPublicURL()))
 			}
 			return nil
 		})
@@ -1842,7 +1842,7 @@ func registerSchedulerTasks(
 			if _, err := os.Stat(filepath.Join("data", "cache", "blocklist", blocklist.FileName)); err != nil {
 				fctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 				if changed, err := blocklistSvc.Fetch(fctx); err == nil && changed {
-					blocklistSvc.PushAll(context.Background(), blocklistPublicURL())
+					blocklistSvc.PushAll(context.Background(), blocklistSvc.DownloadURL(context.Background(), blocklistPublicURL()))
 				}
 				cancel()
 			}
