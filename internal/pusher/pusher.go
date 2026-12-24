@@ -479,7 +479,7 @@ type pathAnchorQuerier interface {
 // 过数据完全重合 → 数据在场数学证明 → skip。任一不等/无候选/失败 →
 // 回退校验（虚假做种防线不放松）。
 func (p *Pusher) resolveSkipCheckingByPath(ctx context.Context, req *PushRequest, dlClient anchorQuerier, newMeta *fingerprint.TorrentMeta) bool {
-	// newMeta 非 nil ⟺ Push 链种子已下载且解析成功（:274 指纹）——
+	// newMeta 非 nil ⟺ Push 链种子已下载且解析成功（:275 指纹）——
 	// nil/无 pieces（v2-hybrid）直接回退。
 	if req.SavePath == "" || newMeta == nil || newMeta.PiecesHash == "" {
 		p.logger.Info("skip_checking: path anchor skipped (missing savepath/meta)",
@@ -513,6 +513,9 @@ func (p *Pusher) resolveSkipCheckingByPath(ctx context.Context, req *PushRequest
 		}
 		am, err := fingerprint.ComputeFromTorrent(anchorBytes)
 		if err != nil || am == nil {
+			// §59.798 顺刀: 解析失败可观测（原静默 continue——唯一盲点）。
+			p.logger.Warn("skip_checking: path anchor fingerprint compute failed",
+				zap.Uint("client_uid", req.ClientUID), zap.String("anchor", c.Hash), zap.Error(err))
 			continue
 		}
 		if am.PiecesHash == newMeta.PiecesHash && am.FilesHash == newMeta.FilesHash && am.Name == newMeta.Name {
