@@ -1,0 +1,56 @@
+package publish
+
+import (
+	"encoding/json"
+	"testing"
+)
+
+// TestCleanExistingForMerge_DiyVeto §59.789 锚①: existing 清理的 diy
+// 剔除〔miEncoded 场景——「重新获取」通道的存量 diy 修复——River Wild 案。
+func TestCleanExistingForMerge_DiyVeto(t *testing.T) {
+	mi := "General\nVideo\nFormat : HEVC\nWriting library : x265 - 3.4"
+	existing := []string{"diy", "chinese_subtitle", "10_bit"}
+	got := CleanExistingForMerge(existing, mi)
+	for _, tag := range got {
+		if tag == "diy" {
+			t.Error("miEncoded 场景 existing 的 diy 应被剔除〔§59.789〕")
+		}
+	}
+	// 无 MI 铁证——diy 保留〔文案兜底语义不收紧——§59.496 同族〕
+	got2 := CleanExistingForMerge(existing, "")
+	foundDiy := false
+	for _, tag := range got2 {
+		if tag == "diy" {
+			foundDiy = true
+		}
+	}
+	if !foundDiy {
+		t.Error("无 MI 铁证时 diy 保留〔弱证据不收紧〕")
+	}
+}
+
+// TestRecomputeTagsSemantics §59.789 锚②: B 方案核心契约——
+// ① miEncoded〔x265〕+副标题 DIY 文案 → InferFull 不产出 diy
+// ② 空产物防御语义〔零产出≠清空——契约文档化·recompute 实现侧由
+//
+//	recompute_task_test 覆盖调用方〕
+func TestRecomputeTagsSemantics(t *testing.T) {
+	// River Wild 实据形态: MI x265 + 副标题「DIY官译简繁字幕」
+	inferred := NewMediaTagInferer().InferFull(TagInput{
+		Title:     "The River Wild 1994 UHD BluRay 2160p x265 10bit DV HDR mUHD-FRDS",
+		Subtitle:  "【狂野之河/惊涛骇浪】DIY官译简繁字幕",
+		MediaInfo: "General\nVideo\nFormat : HEVC\nWriting library : x265 - 3.4",
+	})
+	for _, tag := range inferred {
+		if tag == "diy" {
+			t.Error("x265 encode + DIY 副标题文案 → diy 不产出〔§59.788 veto〕")
+		}
+	}
+	// 序列化契约〔recompute 落库形态〕
+	if len(inferred) > 0 {
+		data, err := json.Marshal(inferred)
+		if err != nil || len(data) == 0 {
+			t.Errorf("JSON 序列化契约: %v", err)
+		}
+	}
+}

@@ -942,7 +942,9 @@ func CleanExistingForMerge(existing []string, mi string) []string {
 		if IsAudioLanguageTag(t) {
 			continue
 		}
-		if miEncoded && (t == "original_disc" || t == "remux") {
+		// §59.789: diy 同族〔§59.788 延伸——existing 里的旧 diy 在
+		// 重新 fetch 合并时清理——River Wild 存量「重新获取」修复通道〕。
+		if miEncoded && (t == "original_disc" || t == "remux" || t == "diy") {
 			continue
 		}
 		out = append(out, t)

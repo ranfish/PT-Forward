@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ranfish/pt-forward/internal/model"
+	"github.com/ranfish/pt-forward/internal/publish"
 	"go.uber.org/zap"
 )
 
@@ -171,8 +173,9 @@ func (h *PublishTorrentsHandler) recomputeRow(ctx context.Context, m model.Torre
 	// 用统一输入链〔BDInfo>MediaInfo>SourceMediaInfo〕+E1a 守卫——
 	// 原「mi 参数/DOM」的碎片输入链废弃）
 	var torrentData []byte
+	// §59.789: snap 提升至函数域〔tags 簇同步消费——ClientUID/SavePath/Name〕
+	var snap model.TorrentSnapshot
 	if h.clientMgr != nil && m.InfoHash != "" {
-		var snap model.TorrentSnapshot
 		if err := h.db.WithContext(ctx).Where("hash = ?", m.InfoHash).First(&snap).Error; err == nil {
 			if cl, clErr := h.clientMgr.Get(snap.ClientUID); clErr == nil && cl != nil {
 				fCtx, fCancel := context.WithTimeout(ctx, 15*time.Second)
@@ -188,12 +191,40 @@ func (h *PublishTorrentsHandler) recomputeRow(ctx context.Context, m model.Torre
 	if derived != nil {
 		derived.MergeInto(updates)
 	}
+	// §59.789: tags 权威重算〔B 方案〕——InferFull 同 fetch 构造
+	// （miForInfer MI→SourceMI 兜底·Subtitle 必传——scope=title 匹配
+	// 面含副标题〔River Wild 实证〕）。空产物防御：零产出≠清空——
+	// inferred 空〔MI/Description 全缺场景〕时 tags 不动。覆盖式
+	// （recompute=运维权威通道·与 title 域同语义）——非 fetch 的
+	// 合并语义〔两通道两语义·§59.74 fetch 直采优先不受扰〕。
+	miForInfer := m.MediaInfo
+	if miForInfer == "" {
+		miForInfer = m.SourceMediaInfo
+	}
+	inferredTags := publish.NewMediaTagInferer().InferFull(publish.TagInput{
+		MediaInfo:   miForInfer,
+		Title:       m.Title,
+		Subtitle:    m.Subtitle,
+		Description: m.Description,
+		NFO:         m.BDInfo,
+		Region:      m.RegionCode,
+		Statement:   m.Statement,
+	})
+	if len(inferredTags) > 0 {
+		tagData, _ := json.Marshal(inferredTags)
+		if string(tagData) != m.Tags {
+			updates["tags"] = string(tagData)
+		}
+	}
 	// D4（§59.653 五轮）：recompute 覆盖可观测——notes 列附记刷新
 	// 轨迹（「这行的派生列何时被运维重算刷新」——用户手工编辑若被
-	// 覆盖·DB 可查·不靠日志级别）
+	// 覆盖·DB 可查·不靠日志级别）。§59.789: tags 变更同记〔D4 通用化〕。
 	if _, ok := updates["reassembled_notes"]; ok {
 		updates["reassembled_notes"] = fmt.Sprintf("%s [recompute 刷新 %s]",
 			updates["reassembled_notes"], time.Now().Format("01-02 15:04"))
+	} else if _, ok := updates["tags"]; ok {
+		updates["reassembled_notes"] = fmt.Sprintf("[recompute tags 刷新 %s]",
+			time.Now().Format("01-02 15:04"))
 	}
 	if err := h.db.WithContext(ctx).Model(&model.TorrentMetadata{}).
 		Where("info_hash = ? AND site_name = ?", m.InfoHash, m.SiteName).
@@ -212,6 +243,11 @@ func (h *PublishTorrentsHandler) recomputeRow(ctx context.Context, m model.Torre
 		}
 		h.recompute.mu.Unlock()
 		return
+	}
+	// §59.789: tags 变更时簇同步〔Tags 在 clusterInferredFields 白名单
+	// ——副本行同刷；snap 域在上方 torrentData 获取段已查——复用〕
+	if _, ok := updates["tags"]; ok && snap.Hash != "" {
+		h.propagateClusterMetadata(ctx, snap.ClientUID, snap.SavePath, snap.Name, m.InfoHash, m.SiteName)
 	}
 	h.recompute.mu.Lock()
 	h.recompute.done++
