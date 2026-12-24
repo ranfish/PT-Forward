@@ -96,3 +96,4 @@ pt-forward.b*
 cmd/tmp-*/
 verify-pieces-hash
 data/cache/blocklist/
+opencode.jsonc
