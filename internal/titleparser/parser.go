@@ -118,6 +118,18 @@ func ParseTitle(title string) TitleComponents {
 	// 剩余部分 = 无法识别（§59.97 定案: 年份右侧技术区残余不回填主标题——
 	// 边界左侧全是片名、右侧全是技术词，无词性猜测；HKG/ITA 走 RegionCode extractor）
 	if mainLocked != "" {
+		// §59.786: 锁定段头平台词剥离——年份锚把年份前整段（含前缀平台词
+		// CCTV6/NF）锁入 mainLocked 后，:102 的 platform 提取面〔剩余 title
+		// 技术区〕已无该词→漏进主标题〔249 CCTV6 案矩阵实证：无年份形态
+		// 提取正常〕。段头补提取〔webCtx=preBoundary 判定值〕——仅
+		// SourcePlatform 空时补〔无锚形态 :102 已提取则不动·幂等〕——
+		// 与下方段尾剥版式词〔§59.305〕对称：段头剥平台词。
+		if c.SourcePlatform == "" {
+			if plat := extractSourcePlatformWithContext(mainLocked, webCtx); plat != "" {
+				c.SourcePlatform = plat
+				mainLocked = removeToken(mainLocked, plat)
+			}
+		}
 		// §59.305: 年份锚锁定段尾版式词剥除——"Wicked.City.4K.REMASTERED.1987"
 		// 形态中 4K REMASTERED 是 edition_info（v1.05 槽序 year 前），曾直通
 		// 主标题→重组 "Main 4K REMASTERED ... 4K Remaster" 相邻槽重复（妖兽都市
