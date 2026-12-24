@@ -8,8 +8,10 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strings"
 	"syscall"
 	"testing"
+	"time"
 )
 
 // TestDownloaderFailureChecker §59.784 刀2 锚：失联三分类契约
@@ -88,3 +90,52 @@ func TestNewDownloaderCircuitTransport(t *testing.T) {
 		t.Fatal("transport 构造失败")
 	}
 }
+
+// TestDownloaderCircuit_Behavior §59.787 锚2: 熔断行为契约——
+// 连续 5 次失联类失败〔threshold〕→ 电路 open 拦截〔第 6 次不发请求〕
+// → RecoveryTimeout 后 half-open 放行探测。真实 RoundTrip 驱动
+// 〔V-2022-05 原「仅 nil 断言」升级〕。
+func TestDownloaderCircuit_Behavior(t *testing.T) {
+	calls := 0
+	base := roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+		calls++
+		return nil, timeoutErr{} // 失联类失败
+	})
+	tr := NewCircuitBreakerTransport(base, CircuitBreakerConfig{
+		FailureThreshold: 5,
+		RecoveryTimeout:  50 * time.Millisecond,
+		HalfOpenMaxReqs:  3,
+		SuccessThreshold: 1,
+		FailureChecker:   DownloaderFailureChecker,
+	}, nil)
+	req, _ := http.NewRequest("GET", "http://downloader.local/api", nil)
+	// 5 次失败→open
+	for i := 0; i < 5; i++ {
+		_, _ = tr.RoundTrip(req)
+	}
+	if calls != 5 {
+		t.Fatalf("前 5 次应直通 base，calls=%d", calls)
+	}
+	// 第 6 次:被拦〔open〕——base 不被调
+	_, err := tr.RoundTrip(req)
+	if err == nil || !strings.Contains(err.Error(), "circuit open") {
+		t.Fatalf("第 6 次应被 open 拦截，err=%v", err)
+	}
+	if calls != 5 {
+		t.Errorf("open 期不应调 base，calls=%d", calls)
+	}
+	// RecoveryTimeout 后 half-open 放行探测〔放行=错误来自 base
+	// 〔timeoutErr〕而非 "circuit open" 拦截〕
+	time.Sleep(60 * time.Millisecond)
+	_, err = tr.RoundTrip(req)
+	if err != nil && strings.Contains(err.Error(), "circuit open") {
+		t.Errorf("恢复期应放行探测〔非拦截〕，err=%v", err)
+	}
+	if calls != 6 {
+		t.Errorf("半开应调 base 探测，calls=%d", calls)
+	}
+}
+
+type roundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripperFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
