@@ -106,6 +106,18 @@
             <a-radio :value="false">远程</a-radio>
           </a-radio-group>
         </a-form-item>
+        <!-- §59.792: TR 屏蔽PCDN黑名单开关（transmission 专属——b 语义双向：
+             开=立即指令 TR 从 PT-Forward 拉取黑名单；关=立即停用 TR 黑名单。
+             qB 由第三方项目承载〔用户定案〕。 -->
+        <a-form-item v-if="form.type === 'transmission'">
+          <template #label>
+            <span>{{ t('downloader.blocklistPcdn') }}</span>
+            <a-tooltip :title="t('downloader.blocklistPcdnHint')">
+              <QuestionCircleOutlined style="margin-left: 4px; color: #999" />
+            </a-tooltip>
+          </template>
+          <a-switch v-model:checked="form.trBlocklistEnabled" />
+        </a-form-item>
         <a-form-item :label="t('common.enable')" name="enabled">
           <a-switch v-model:checked="form.enabled" />
         </a-form-item>
@@ -194,6 +206,7 @@ const form = reactive({
   password: '',
   role: 'download',
   enabled: true,
+  trBlocklistEnabled: false,
   isDefault: false,
   transferTargetUid: undefined as number | undefined,
   torrentDir: '',
@@ -226,9 +239,9 @@ const pagination = usePagination((page, size) => downloadersApi.list(page, size)
 function openModal(record?: ClientConfig) {
   editingRecord.value = record || null
   if (record) {
-    Object.assign(form, { name: record.name, type: record.type, url: record.url, username: record.username || '', password: '', role: record.role || 'download', enabled: record.enabled ?? true, isDefault: record.isDefault || false, transferTargetUid: record.transferTargetUid || undefined, torrentDir: record.torrentDir || '', isLocal: record.isLocal ?? null, skipChecking: record.skipChecking || false, pathMappings: (record.pathMappings || []).map((p: { sourcePath: string; reseedPath: string }) => ({ sourcePath: p.sourcePath || '', reseedPath: p.reseedPath || '' })) })
+    Object.assign(form, { name: record.name, type: record.type, url: record.url, username: record.username || '', password: '', role: record.role || 'download', enabled: record.enabled ?? true, isDefault: record.isDefault || false, transferTargetUid: record.transferTargetUid || undefined, torrentDir: record.torrentDir || '', isLocal: record.isLocal ?? null, skipChecking: record.skipChecking || false, trBlocklistEnabled: record.trBlocklistEnabled || false, pathMappings: (record.pathMappings || []).map((p: { sourcePath: string; reseedPath: string }) => ({ sourcePath: p.sourcePath || '', reseedPath: p.reseedPath || '' })) })
   } else {
-    Object.assign(form, { name: '', type: 'qbittorrent', url: '', username: '', password: '', role: 'download', enabled: true, isDefault: false, transferTargetUid: undefined, torrentDir: '', isLocal: null, skipChecking: false, pathMappings: [] })
+    Object.assign(form, { name: '', type: 'qbittorrent', url: '', username: '', password: '', role: 'download', enabled: true, isDefault: false, transferTargetUid: undefined, torrentDir: '', isLocal: null, skipChecking: false, trBlocklistEnabled: false, pathMappings: [] })
   }
   modalVisible.value = true
 }
@@ -246,10 +259,13 @@ async function handleSubmit() {
         ...form,
         transferTargetUid: form.transferTargetUid ?? 0,
         skipChecking: form.type === 'qbittorrent' && form.skipChecking,
+        // §59.792: trBlocklistEnabled tr 门控（防 qb→tr 切换残留——
+        // skipChecking 同款）
+        trBlocklistEnabled: form.type === 'transmission' && form.trBlocklistEnabled,
       })
     } else {
       // §59.650: tr 强制 false（天然忽略——防 qb→tr 切换后残留）
-      await downloadersApi.create({ ...form, skipChecking: form.type === 'qbittorrent' && form.skipChecking })
+      await downloadersApi.create({ ...form, skipChecking: form.type === 'qbittorrent' && form.skipChecking, trBlocklistEnabled: form.type === 'transmission' && form.trBlocklistEnabled })
     }
     message.success(t('common.operationSuccess'))
     modalVisible.value = false

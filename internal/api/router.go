@@ -6,6 +6,7 @@ import (
 
 	"github.com/ranfish/pt-forward/internal/adapter"
 	"github.com/ranfish/pt-forward/internal/auth"
+	"github.com/ranfish/pt-forward/internal/blocklist"
 	"github.com/ranfish/pt-forward/internal/client"
 	"github.com/ranfish/pt-forward/internal/compliance"
 	"github.com/ranfish/pt-forward/internal/coverage"
@@ -53,28 +54,31 @@ type Router struct {
 	cookiecloudHandler     *CookieCloudHandler
 	ptgenHandler           *PTGenHandler
 	schedulerHandler       *SchedulerHandler
-	supportedSitesHandler  *SupportedSitesHandler
-	downloadHandler        *DownloadHandler
-	publishLimitHandler    *PublishLimitHandler
-	imageHostHandler       *ImageHostHandler
-	metadataHandler        *MetadataHandler
-	sseLogHandler          *SSELogHandler
-	sseNotifyHandler       *SSENotifyHandler
-	orphanHandler          *OrphanHandler
-	debugSiteProvider      *site.Provider
-	logBroadcaster         *LogBroadcaster
-	torrentExportHandler   *TorrentExportHandler
-	wsHandler              *WSHandler
-	hub                    *Hub
-	authManager            *auth.AuthManager
-	logger                 *zap.Logger
-	corsMW                 func(http.Handler) http.Handler
-	recoveryMW             func(http.Handler) http.Handler
-	secMW                  func(http.Handler) http.Handler
-	authMW                 func(http.Handler) http.Handler
-	rateLimitMW            func(http.Handler) http.Handler
-	publicRateLimitMW      func(http.Handler) http.Handler
-	rateLimitCfg           middleware.RateLimitConfigFunc
+	// §59.792: TR 黑名单服务（静态文件端点+开关指令）。
+	blocklistSvc          *blocklist.Service
+	publicBaseURL         string
+	supportedSitesHandler *SupportedSitesHandler
+	downloadHandler       *DownloadHandler
+	publishLimitHandler   *PublishLimitHandler
+	imageHostHandler      *ImageHostHandler
+	metadataHandler       *MetadataHandler
+	sseLogHandler         *SSELogHandler
+	sseNotifyHandler      *SSENotifyHandler
+	orphanHandler         *OrphanHandler
+	debugSiteProvider     *site.Provider
+	logBroadcaster        *LogBroadcaster
+	torrentExportHandler  *TorrentExportHandler
+	wsHandler             *WSHandler
+	hub                   *Hub
+	authManager           *auth.AuthManager
+	logger                *zap.Logger
+	corsMW                func(http.Handler) http.Handler
+	recoveryMW            func(http.Handler) http.Handler
+	secMW                 func(http.Handler) http.Handler
+	authMW                func(http.Handler) http.Handler
+	rateLimitMW           func(http.Handler) http.Handler
+	publicRateLimitMW     func(http.Handler) http.Handler
+	rateLimitCfg          middleware.RateLimitConfigFunc
 }
 
 func NewRouter(ctx context.Context, authManager *auth.AuthManager, db *gorm.DB, rssEngine *rss.Engine, notifyService *notification.Service, reseedEngine *reseed.Engine, publishPipeline *publish.Pipeline, seedingEngine *seeding.Engine, clientMgr *client.Manager, taskRegistry *scheduler.Registry, iyuuSvc IYUUQueryService, appVersion string, hub *Hub, imageHostMgr *imagehost.Manager, logBroadcaster *LogBroadcaster, logger *zap.Logger) *Router {
@@ -413,6 +417,10 @@ func (rt *Router) RegisterWithEndpointLimits(mux *http.ServeMux, corsOrigins []s
 	mux.Handle("/api/v1/sites/", siteHandler)
 
 	freezeStatusHandler := rt.chain(rt.rateLimitMW, rt.siteHandler.handleFreezeStatus)
+	// §59.792: TR 黑名单静态端点（public——TR 拉取目标）。
+	if rt.blocklistSvc != nil {
+		mux.Handle("/api/v1/public/blocklist.gz", publicRateLimitMW(http.HandlerFunc(rt.blocklistSvc.ServeFile)))
+	}
 	mux.Handle("/api/v1/httpclient/freeze-status", freezeStatusHandler)
 
 	circuitStatusHandler := rt.chain(rt.rateLimitMW, rt.siteHandler.handleCircuitStatus)
@@ -730,4 +738,18 @@ func (rt *Router) chain(rlMW func(http.Handler) http.Handler, fn http.HandlerFun
 
 func (rt *Router) Hub() *Hub {
 	return rt.hub
+}
+
+// SetBlocklistService §59.792: TR 黑名单服务注入（静态端点+
+// ClientHandler 开关指令 baseURL）。
+func (rt *Router) SetBlocklistService(svc *blocklist.Service) {
+	rt.blocklistSvc = svc
+	if rt.clientHandler != nil && rt.publicBaseURL != "" {
+		rt.clientHandler.SetBlocklistPusher(nil, rt.publicBaseURL)
+	}
+}
+
+// SetPublicBaseURL §59.792: 本机对外地址（TR 拉取目标前缀）。
+func (rt *Router) SetPublicBaseURL(u string) {
+	rt.publicBaseURL = u
 }

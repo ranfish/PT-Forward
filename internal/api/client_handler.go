@@ -23,6 +23,9 @@ type ClientHandler struct {
 	db        *gorm.DB
 	logger    *zap.Logger
 	clientMgr ClientManager
+	// §59.792: TR 黑名单服务（开关变化指令）+ 本地端点地址。
+	blocklist        BlocklistPusher
+	blocklistBaseURL string
 }
 
 type ClientManager interface {
@@ -56,9 +59,10 @@ type createDownloaderRequest struct {
 	Enabled           *bool `json:"enabled"`
 	IsDefault         *bool `json:"isDefault"`
 	// §59.650: qb 跳过校验开关（指针语义——nil=不覆盖·显式 false=关）
-	SkipChecking *bool                `json:"skipChecking,omitempty"`
-	TorrentDir   string               `json:"torrentDir"`
-	PathMappings []pathMappingRequest `json:"pathMappings"`
+	SkipChecking       *bool                `json:"skipChecking,omitempty"`
+	TRBlocklistEnabled *bool                `json:"trBlocklistEnabled,omitempty"` // §59.792: TR 屏蔽PCDN（qB 忽略）
+	TorrentDir         string               `json:"torrentDir"`
+	PathMappings       []pathMappingRequest `json:"pathMappings"`
 }
 
 type pathMappingRequest struct {
@@ -86,8 +90,9 @@ type downloaderResponse struct {
 	Connected         bool                 `json:"connected"`
 	// Unreachable §59.784 刀3: 失联态〔enabled∧!connected〕——区别于
 	// 禁用〔enabled=false〕。前端展示「失联」tag；熔断/自愈链工作。
-	Unreachable  bool `json:"unreachable"`
-	SkipChecking bool `json:"skipChecking"` // §59.650: qb 跳过校验开关（tr 忽略）
+	Unreachable        bool `json:"unreachable"`
+	SkipChecking       bool `json:"skipChecking"`       // §59.650: qb 跳过校验开关（tr 忽略）
+	TRBlocklistEnabled bool `json:"trBlocklistEnabled"` // §59.792: TR 屏蔽PCDN（qB 忽略）
 	// RuntimeSynced §59.649 V-2: reload 失败信号（nil=reload 成功或无
 	// manager〔省略形态〕·false=DB 已变更而运行态未同步——调用方可观测）
 	RuntimeSynced *bool     `json:"runtimeSynced,omitempty"`
@@ -97,19 +102,20 @@ type downloaderResponse struct {
 
 func (h *ClientHandler) toResponse(c *model.ClientConfig, mappings []model.ClientPathMapping) downloaderResponse {
 	resp := downloaderResponse{
-		ID:                c.ID,
-		Name:              c.Name,
-		Type:              c.Type,
-		URL:               c.URL,
-		Username:          c.Username,
-		Role:              c.Role,
-		IsLocal:           c.IsLocal,
-		SkipChecking:      c.SkipChecking, // §59.650
-		TransferTargetUID: c.TransferTargetUID,
-		Enabled:           c.Enabled,
-		IsDefault:         c.IsDefault,
-		CreatedAt:         c.CreatedAt,
-		UpdatedAt:         c.UpdatedAt,
+		ID:                 c.ID,
+		Name:               c.Name,
+		Type:               c.Type,
+		URL:                c.URL,
+		Username:           c.Username,
+		Role:               c.Role,
+		IsLocal:            c.IsLocal,
+		SkipChecking:       c.SkipChecking,       // §59.650
+		TRBlocklistEnabled: c.TRBlocklistEnabled, // §59.792
+		TransferTargetUID:  c.TransferTargetUID,
+		Enabled:            c.Enabled,
+		IsDefault:          c.IsDefault,
+		CreatedAt:          c.CreatedAt,
+		UpdatedAt:          c.UpdatedAt,
 	}
 	if c.Config != "" {
 		var cfg struct {
@@ -299,17 +305,18 @@ func (h *ClientHandler) HandleCreate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	client := model.ClientConfig{
-		Name:              req.Name,
-		Type:              req.Type,
-		URL:               req.URL,
-		Username:          req.Username,
-		Password:          req.Password,
-		Enabled:           req.Enabled != nil && *req.Enabled,
-		IsDefault:         req.IsDefault != nil && *req.IsDefault,
-		Role:              req.Role,
-		IsLocal:           req.IsLocal != nil && *req.IsLocal,
-		SkipChecking:      req.SkipChecking != nil && *req.SkipChecking, // §59.650
-		TransferTargetUID: reqTTUID,
+		Name:               req.Name,
+		Type:               req.Type,
+		URL:                req.URL,
+		Username:           req.Username,
+		Password:           req.Password,
+		Enabled:            req.Enabled != nil && *req.Enabled,
+		IsDefault:          req.IsDefault != nil && *req.IsDefault,
+		Role:               req.Role,
+		IsLocal:            req.IsLocal != nil && *req.IsLocal,
+		SkipChecking:       req.SkipChecking != nil && *req.SkipChecking,             // §59.650
+		TRBlocklistEnabled: req.TRBlocklistEnabled != nil && *req.TRBlocklistEnabled, // §59.792
+		TransferTargetUID:  reqTTUID,
 	}
 	if req.TorrentDir != "" {
 		cfgBytes, _ := json.Marshal(map[string]string{"torrent_dir": req.TorrentDir})
@@ -444,6 +451,30 @@ func (h *ClientHandler) HandleUpdate(w http.ResponseWriter, r *http.Request) {
 	// §59.650: qb 跳过校验开关（§59.508 指针语义——省略不改）
 	if req.SkipChecking != nil {
 		client.SkipChecking = *req.SkipChecking
+	}
+	// §59.792: TR 屏蔽PCDN开关（b 语义双向——变化即指令：开=立即
+	// session-set+update 拉取；关=立即 disable TR 停用。指针语义省略
+	// 不改）。仅 TR 类型生效。
+	if req.TRBlocklistEnabled != nil && client.Type == "transmission" && *req.TRBlocklistEnabled != client.TRBlocklistEnabled {
+		enabled := *req.TRBlocklistEnabled
+		if h.blocklistBaseURL != "" {
+			bCtx, bCancel := context.WithTimeout(context.Background(), 30*time.Second)
+			if cl, gErr := h.clientMgr.Get(client.ID); gErr == nil {
+				if tr, ok := cl.(*transmission.TRClient); ok {
+					if enabled {
+						if sErr := tr.SetBlocklist(bCtx, h.blocklistBaseURL+"/api/v1/public/blocklist.gz", true); sErr == nil {
+							_, _ = tr.BlocklistUpdate(bCtx)
+						}
+					} else {
+						_ = tr.SetBlocklist(bCtx, "", false)
+					}
+				}
+			}
+			bCancel()
+		}
+		client.TRBlocklistEnabled = enabled
+	} else if req.TRBlocklistEnabled != nil {
+		client.TRBlocklistEnabled = *req.TRBlocklistEnabled
 	}
 
 	if client.TransferTargetUID != 0 && client.Type != "qbittorrent" {
@@ -1136,4 +1167,18 @@ func (h *ClientHandler) handlePublishTargets(w http.ResponseWriter, r *http.Requ
 	default:
 		methodNotAllowed(w)
 	}
+}
+
+// SetBlocklistPusher §59.792: TR 黑名单服务注入（开关指令+b 语义）。
+// baseURL 为本地端点前缀（如 http://localhost:8765）。
+func (h *ClientHandler) SetBlocklistPusher(p BlocklistPusher, baseURL string) {
+	h.blocklist = p
+	h.blocklistBaseURL = baseURL
+}
+
+// BlocklistPusher §59.792: 黑名单指令最小接口〔解耦——client 包
+// 依赖 transmission 具体类型，此接口只暴露指令〕。
+type BlocklistPusher interface {
+	SetBlocklist(ctx context.Context, blocklistURL string, enabled bool) error
+	BlocklistUpdate(ctx context.Context) (int64, error)
 }

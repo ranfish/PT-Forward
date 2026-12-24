@@ -9,6 +9,15 @@
           <a-switch v-model:checked="form.otaUseProxy" />
           <span style="margin-left: 8px; color: #999; font-size: 12px">{{ t('settings.otaUseProxyHint') }}</span>
         </a-form-item>
+        <!-- §59.792: TR 黑名单代理+定时周期+立即更新 -->
+        <a-form-item :label="t('settings.blocklistUseProxy')">
+          <a-switch v-model:checked="form.blocklistUseProxy" />
+          <span style="margin-left: 8px; color: #999; font-size: 12px">{{ t('settings.blocklistUseProxyHint') }}</span>
+        </a-form-item>
+        <a-form-item :label="t('settings.blocklistSyncCron')">
+          <a-input v-model:value="form.blocklistSyncCron" placeholder="0 */6 * * *" style="width: 200px" />
+          <a-button size="small" style="margin-left: 8px" :loading="blocklistUpdating" @click="triggerBlocklistNow">{{ t('settings.blocklistUpdateNow') }}</a-button>
+        </a-form-item>
         <!-- §59.759 刀F: 自动更新总开关——开启后 auto_update 定时任务生效
              （默认每 6h 检查；执行中任务自动等待；工具层升级版本自动暂缓
              并提示重拉镜像；更新后启动失败自动回滚） -->
@@ -240,6 +249,7 @@
 <script setup lang="ts">
 import { ref, reactive, onMounted } from 'vue'
 import { message, Modal } from 'ant-design-vue'
+import client from '@/api/client'
 import { useI18n } from 'vue-i18n'
 import { settingsApi } from '@/api/settings'
 import CookieCloudModule from './CookieCloudModule.vue'
@@ -255,6 +265,20 @@ function saveBoolSetting(key: string, value: boolean) {
 }
 
 const saving = ref(false)
+const blocklistUpdating = ref(false)
+
+// §59.792: 立即更新黑名单（scheduler Trigger 通道——拉取+推送一条龙）。
+async function triggerBlocklistNow() {
+  blocklistUpdating.value = true
+  try {
+    await client.post('/scheduler/tasks/blocklist_sync/trigger')
+    message.success(t('settings.blocklistUpdateTriggered'))
+  } catch (e: unknown) {
+    message.error(String(e))
+  } finally {
+    blocklistUpdating.value = false
+  }
+}
 // §59.367 附六: GitHub Token 已配置态脱敏回显（后端 github_token_masked）
 const githubTokenMasked = ref('')
 const backingUp = ref(false)
@@ -266,6 +290,8 @@ const cookieCloudRef = ref<InstanceType<typeof CookieCloudModule> | null>(null)
 const form = reactive({
   httpProxy: '',
   otaUseProxy: false,
+  blocklistUseProxy: false,
+  blocklistSyncCron: '0 */6 * * *',
   // §59.759 刀F: 自动更新开关（读取回显在 load；保存走 saveBoolSetting）
   autoUpdateEnabled: false,
   githubToken: '',
@@ -324,6 +350,8 @@ async function fetchSettings() {
     Object.assign(form, {
       httpProxy: data.httpProxy || '',
       otaUseProxy: data.otaUseProxy === 'true',
+      blocklistUseProxy: data.tr_blocklist_use_proxy === 'true',
+      blocklistSyncCron: data.blocklist_sync_cron || '0 */6 * * *',
       autoUpdateEnabled: data.auto_update_enabled === 'true',
       socksProxy: data.socksProxy || '',
       websocketEnabled: data.websocketEnabled !== 'false',
@@ -392,6 +420,8 @@ async function saveSettings() {
     const entries: [string, string][] = [
       ['httpProxy', form.httpProxy],
       ['otaUseProxy', String(form.otaUseProxy)],
+      ['tr_blocklist_use_proxy', String(form.blocklistUseProxy)],
+      ['blocklist_sync_cron', form.blocklistSyncCron],
       // §59.367 附六: github_token 三态语义单独处理（见 saveSettings 内
       // githubToken 分支——哨兵保持/空清除/新值覆盖），不进批量 entries。
       ['socksProxy', form.socksProxy],

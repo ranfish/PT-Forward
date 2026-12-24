@@ -30,6 +30,7 @@ import (
 	"github.com/ranfish/pt-forward/internal/api"
 	"github.com/ranfish/pt-forward/internal/audit"
 	"github.com/ranfish/pt-forward/internal/auth"
+	"github.com/ranfish/pt-forward/internal/blocklist"
 	"github.com/ranfish/pt-forward/internal/browser"
 	"github.com/ranfish/pt-forward/internal/client"
 	"github.com/ranfish/pt-forward/internal/compliance"
@@ -533,6 +534,19 @@ func main() {
 						break
 					}
 				}
+				// §59.792: blocklist_sync_cron 变更热生效（Reschedule）。
+				for _, key := range ev.ChangedKeys {
+					if key == "blocklist_sync_cron" {
+						if v, err := settingsRepo.Get(ctx, "blocklist_sync_cron"); err == nil && v != "" && download.ValidCron(v) {
+							if err := globalTaskRegistry.Reschedule("blocklist_sync", v); err != nil {
+								log.Warn("blocklist cron reschedule failed", zap.String("cron", v), zap.Error(err))
+							} else {
+								log.Info("blocklist cron rescheduled", zap.String("cron", v))
+							}
+						}
+						break
+					}
+				}
 			}
 		}
 	}()
@@ -584,6 +598,7 @@ func main() {
 	eventDispatcher.Register("rss_new", torrentDispatcher)
 
 	taskRegistry := scheduler.NewRegistry(log)
+	globalTaskRegistry = taskRegistry
 	reseedEngine.SetScheduler(taskRegistry)
 
 	router := api.NewRouter(
@@ -859,6 +874,13 @@ func main() {
 	syncManager := scheduler.NewSyncManager(setting.NewRuntimeConfig(settingsRepo, log), log)
 	statsSyncSvc := site.NewStatsSyncService(ctx, db, adapterFactory, log)
 	registerSchedulerTasks(taskRegistry, syncManager, router.SystemHandler(), siteProvider, clientManager, rssEngine, seedingEngine, publishPipeline, freeWaitMonitor, statsSyncSvc, notifyService, settingsRepo, db, log)
+	// §59.792: TR 黑名单服务注入（registerSchedulerTasks 构造后——
+	// 静态端点+开关指令+baseURL）。
+	if blocklistSvc != nil {
+		base := blocklistPublicURL()
+		router.SetPublicBaseURL(strings.TrimSuffix(base, "/api/v1/public/blocklist.gz"))
+		router.SetBlocklistService(blocklistSvc)
+	}
 	reseedEngine.RegisterAllTaskSchedules(ctx)
 	reseedEngine.StartInjectionConsumer(ctx)
 	api.ApplySchedulerOverrides(ctx, db, taskRegistry, log)
@@ -1795,6 +1817,38 @@ func registerSchedulerTasks(
 			return nil
 		})
 	}
+	// §59.792: TR 屏蔽PCDN黑名单——cron 键可配置（默认 6h）。
+	{
+		blocklistSvc = blocklist.NewService(settingsRepo, db, clientMgr, log)
+		cronExpr := "0 */6 * * *"
+		if v, err := settingsRepo.Get(context.Background(), "blocklist_sync_cron"); err == nil && v != "" {
+			if download.ValidCron(v) {
+				cronExpr = v
+			}
+		}
+		register("blocklist_sync", "maintenance", cronExpr, func(ctx context.Context) error {
+			changed, err := blocklistSvc.Fetch(ctx)
+			if err != nil {
+				log.Warn("blocklist fetch failed", zap.Error(err))
+				return nil
+			}
+			if changed {
+				blocklistSvc.PushAll(ctx, blocklistPublicURL())
+			}
+			return nil
+		})
+		// 首启即拉〔本地无文件时不等 6h〕
+		go func() {
+			if _, err := os.Stat(filepath.Join("data", "cache", "blocklist", blocklist.FileName)); err != nil {
+				fctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+				if changed, err := blocklistSvc.Fetch(fctx); err == nil && changed {
+					blocklistSvc.PushAll(context.Background(), blocklistPublicURL())
+				}
+				cancel()
+			}
+		}()
+
+	}
 
 	if freeWaitMonitor != nil && siteProvider != nil {
 		register("seeding_free_wait_check", "seeding", "* * * * *", func(ctx context.Context) error {
@@ -1893,4 +1947,24 @@ func reloadImageHostProxy(ctx context.Context, repo *setting.Repository, mgr *im
 		mgr.SetProxy("")
 		log.Info("image host proxy disabled (hot reload)")
 	}
+}
+
+// blocklistSvc §59.792: 全局引用〔registerSchedulerTasks 构造+main 注入 router〕。
+var blocklistSvc *blocklist.Service
+
+// globalTaskRegistry §59.792: configEventBus 热更新闭包引用（声明序解耦）。
+var globalTaskRegistry *scheduler.Registry
+
+// blocklistPublicURL §59.792: 黑名单本地端点地址（TR 拉取目标）。
+// 使用本机服务地址——与 TR 可达的地址一致〔localhost:8765 形态〕。
+func blocklistPublicURL() string {
+	host := "localhost"
+	if h := os.Getenv("PTF_HOST"); h != "" && h != "0.0.0.0" {
+		host = h
+	}
+	port := "8765"
+	if p := os.Getenv("PTF_PORT"); p != "" {
+		port = p
+	}
+	return fmt.Sprintf("http://%s:%s/api/v1/public/blocklist.gz", host, port)
 }

@@ -230,3 +230,32 @@ func (c *TRClient) Close() {
 		}
 	}
 }
+
+// SetBlocklist §59.792: 配置 TR 黑名单（session-set blocklist_url/enabled）。
+// url 为 PT-Forward 本地静态端点；enabled 即 b 语义双向开关。
+func (c *TRClient) SetBlocklist(ctx context.Context, blocklistURL string, enabled bool) error {
+	args := map[string]interface{}{
+		"blocklist-enabled": enabled,
+	}
+	if blocklistURL != "" {
+		args["blocklist-url"] = blocklistURL
+	}
+	_, err := c.rpcCall(ctx, "session-set", args)
+	return err
+}
+
+// BlocklistUpdate §59.792: 触发 TR 立即下载并加载黑名单（唯一更新通道
+// ——TR 源码实证无内置定时）。返回加载后的规则数。
+func (c *TRClient) BlocklistUpdate(ctx context.Context) (int64, error) {
+	resp, err := c.rpcCall(ctx, "blocklist-update", map[string]interface{}{})
+	if err != nil {
+		return 0, err
+	}
+	var out struct {
+		BlocklistSize int64 `json:"blocklist-size"`
+	}
+	if b, jErr := json.Marshal(resp.Arguments); jErr == nil {
+		_ = json.Unmarshal(b, &out)
+	}
+	return out.BlocklistSize, nil
+}

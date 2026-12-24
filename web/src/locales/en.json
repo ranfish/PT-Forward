@@ -469,7 +469,9 @@
       "running": "Running",
       "completed": "Completed",
       "failed": "Failed"
-    }
+    },
+    "blocklistPcdn": "Block PCDN",
+    "blocklistPcdnHint": "Fetch blocklist from GitHub periodically and instruct TR to update; disable stops immediately."
   },
   "subscription": {
     "title": "Title",
@@ -1341,7 +1343,12 @@
     "screenshotFormat": "Screenshot Format",
     "cookiecloudSaveFailed": "CookieCloud config save failed (other settings saved) — please check the module",
     "rssCleanupDays": "RSS record cleanup (days)",
-    "rssCleanupDaysHint": "Clean RSS seen records and fetch logs older than N days (0=never, prevents DB bloat)"
+    "rssCleanupDaysHint": "Clean RSS seen records and fetch logs older than N days (0=never, prevents DB bloat)",
+    "blocklistUseProxy": "Blocklist via proxy",
+    "blocklistUseProxyHint": "When on and system proxy configured, blocklist fetch uses proxy",
+    "blocklistSyncCron": "Blocklist sync schedule",
+    "blocklistUpdateNow": "Update now",
+    "blocklistUpdateTriggered": "Blocklist update triggered (background)"
   },
   "cookiecloud": {
     "subtitle": "Browser Cookie auto-sync",

@@ -183,6 +183,8 @@ export interface ClientConfig {
   isLocal?: boolean | null // §59.21
   /** §59.650: qb 跳过校验开关（tr 忽略——4.x 内建快校验） */
   skipChecking?: boolean
+  /** §59.792: TR 屏蔽PCDN黑名单（transmission 专属） */
+  trBlocklistEnabled?: boolean
   transferTargetUid?: number
   enabled: boolean
   isDefault: boolean

@@ -471,7 +471,9 @@
       "running": "执行中",
       "completed": "已完成",
       "failed": "失败"
-    }
+    },
+    "blocklistPcdn": "屏蔽PCDN",
+    "blocklistPcdnHint": "开启后定时从 GitHub 拉取黑名单并指令 TR 下载器更新（过滤迅雷/PCDN 等吸血peer）；关闭立即停用。"
   },
   "subscription": {
     "title": "标题",
@@ -1316,7 +1318,12 @@
     "screenshotFormat": "截图格式",
     "cookiecloudSaveFailed": "CookieCloud 配置保存失败（其它设置已保存）——请检查模块内配置",
     "rssCleanupDays": "RSS 记录清理（天）",
-    "rssCleanupDaysHint": "清理 N 天前的 RSS 订阅记录与抓取日志（0=不清理·防 DB 无限膨胀）"
+    "rssCleanupDaysHint": "清理 N 天前的 RSS 订阅记录与抓取日志（0=不清理·防 DB 无限膨胀）",
+    "blocklistUseProxy": "黑名单拉取走代理",
+    "blocklistUseProxyHint": "开启且系统代理已配置时，黑名单拉取走代理（GitHub 直连在部分网络会挂起）",
+    "blocklistSyncCron": "黑名单同步周期",
+    "blocklistUpdateNow": "立即更新",
+    "blocklistUpdateTriggered": "黑名单更新已触发（后台执行）"
   },
   "cookiecloud": {
     "subtitle": "浏览器 Cookie 自动同步",
