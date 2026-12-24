@@ -417,10 +417,16 @@ func (rt *Router) RegisterWithEndpointLimits(mux *http.ServeMux, corsOrigins []s
 	mux.Handle("/api/v1/sites/", siteHandler)
 
 	freezeStatusHandler := rt.chain(rt.rateLimitMW, rt.siteHandler.handleFreezeStatus)
-	// §59.792: TR 黑名单静态端点（public——TR 拉取目标）。
-	if rt.blocklistSvc != nil {
-		mux.Handle("/api/v1/public/blocklist.gz", publicRateLimitMW(http.HandlerFunc(rt.blocklistSvc.ServeFile)))
-	}
+	// §59.792: TR 黑名单静态端点（无条件挂载——handler 运行时判
+	// svc nil → 404〔SetBlocklistService 注入后可服务——构造期注入
+	// 时序晚于本方法〕〕。
+	mux.Handle("/api/v1/public/blocklist.gz", publicRateLimitMW(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if rt.blocklistSvc == nil {
+			http.NotFound(w, r)
+			return
+		}
+		rt.blocklistSvc.ServeFile(w, r)
+	})))
 	mux.Handle("/api/v1/httpclient/freeze-status", freezeStatusHandler)
 
 	circuitStatusHandler := rt.chain(rt.rateLimitMW, rt.siteHandler.handleCircuitStatus)
@@ -740,8 +746,9 @@ func (rt *Router) Hub() *Hub {
 	return rt.hub
 }
 
-// SetBlocklistService §59.792: TR 黑名单服务注入（静态端点+
-// ClientHandler 开关指令 baseURL）。
+// SetBlocklistService §59.792: TR 黑名单服务注入（ClientHandler
+// 开关指令 baseURL）。静态端点在 RegisterWithEndpointLimits 无条件
+// 挂载——handler 运行时判 svc〔注入前 404——注入后可服务〕。
 func (rt *Router) SetBlocklistService(svc *blocklist.Service) {
 	rt.blocklistSvc = svc
 	if rt.clientHandler != nil && rt.publicBaseURL != "" {
