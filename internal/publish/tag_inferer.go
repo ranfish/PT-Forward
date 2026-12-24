@@ -76,7 +76,11 @@ func (i *MediaTagInferer) InferFull(in TagInput) []string {
 	if tech.Encoded || tech.VideoWLPresent {
 		filtered := tags[:0]
 		for _, t := range tags {
-			if t == "original_disc" || t == "remux" {
+			// §59.788: diy 同族剔除——DIY 只有原盘/Remux DIY 两种合法
+			// 语义〔用户领域定案〕——Encode 种永不 DIY；副标题 DIY 字样
+			// 是来源描述（"Encode 来自 DIY 原盘"）非本种属性〔243 River
+			// Wild 案：x265 encode 投了 zmpt「原盘DIY」〕。
+			if t == "original_disc" || t == "remux" || t == "diy" {
 				continue
 			}
 			filtered = append(filtered, t)

@@ -723,6 +723,19 @@ func TestInferFullVersionTypeMIVeto(t *testing.T) {
 			t.Fatalf("encode veto: remux should not be inferred, got %v", got)
 		}
 	}
+	// §59.788: 标题/副标题 DIY 字样〔Encode 来源描述〕+ 编码痕迹 →
+	// diy 不产出〔DIY 只有原盘/Remux DIY——Encode 永不 DIY〕。
+	// 243 River Wild 案：x265 encode 的「来源 DIY」文案投了「原盘DIY」。
+	got = NewMediaTagInferer().InferFull(TagInput{
+		Title:     "The River Wild 1994 2160p UHD BluRay DoVi HDR x265 DTS-HD MA 5.1-mUHD-FRDS",
+		Subtitle:  "狂野之河 自DIY原盘压制 简繁英字幕",
+		MediaInfo: miEncoded,
+	})
+	for _, tg := range got {
+		if tg == "diy" {
+			t.Fatalf("§59.788 encode veto: diy should not be inferred, got %v", got)
+		}
+	}
 	// 无 MI（铁证缺失）→ 文案兜底照旧（"原盘压制"仍产出——弱证据场景不收紧）
 	got = NewMediaTagInferer().InferFull(TagInput{
 		Subtitle: "*WCL原盘压制",
