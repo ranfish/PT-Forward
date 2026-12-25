@@ -96,7 +96,6 @@ func (s *Service) Detect(ctx context.Context, clientUID uint, dlClient TrackerMs
 	if len(keywords) == 0 {
 		return
 	}
-	exclusions := s.LoadExclusions(ctx)
 
 	// 已标记集合（信号源）——标记单向，跳过后续扫描
 	marked, err := s.LoadMarkedHashes(ctx, clientUID)
@@ -109,7 +108,7 @@ func (s *Service) Detect(ctx context.Context, clientUID uint, dlClient TrackerMs
 	switch framework {
 	case "transmission":
 		// TR 档：torrentMap 自带全部消息，全量匹配（零额外请求）
-		s.matchFromTorrentMap(ctx, clientUID, torrentMap, keywords, exclusions, marked)
+		s.matchFromTorrentMap(ctx, clientUID, torrentMap, keywords, marked)
 	case "qbittorrent":
 		// qb 档（§59.31 审计修复 #1/#2）：5.2+ 信号字段只做调度加速，
 		// 不改变覆盖语义——每个 tick 同时跑两路：
@@ -128,13 +127,13 @@ func (s *Service) Detect(ctx context.Context, clientUID uint, dlClient TrackerMs
 				rest = append(rest, hash)
 			}
 		}
-		s.confirmBatch(ctx, clientUID, dlClient, suspects, keywords, exclusions)
-		s.fullScanBatch(ctx, clientUID, dlClient, rest, keywords, exclusions)
+		s.confirmBatch(ctx, clientUID, dlClient, suspects, keywords)
+		s.fullScanBatch(ctx, clientUID, dlClient, rest, keywords)
 	}
 }
 
 // matchFromTorrentMap TR 档：torrentMap 全量消息关键词匹配（零额外请求）。
-func (s *Service) matchFromTorrentMap(ctx context.Context, clientUID uint, torrentMap map[string]*model.TorrentInfo, keywords, exclusions []string, marked map[string]bool) {
+func (s *Service) matchFromTorrentMap(ctx context.Context, clientUID uint, torrentMap map[string]*model.TorrentInfo, keywords []string, marked map[string]bool) {
 	for hash, ti := range torrentMap {
 		if ctx.Err() != nil {
 			return
@@ -145,12 +144,16 @@ func (s *Service) matchFromTorrentMap(ctx context.Context, clientUID uint, torre
 		if ti == nil || len(ti.TrackerMsgs) == 0 {
 			continue
 		}
+		// §59.800 聚合语义第一遍历：任一 tracker 报工作 → 种活 → 跳过
+		if hasWorkingTracker(ti.TrackerMsgs) {
+			continue
+		}
 		for _, tm := range ti.TrackerMsgs {
 			msg := strings.TrimSpace(tm.Msg)
 			if msg == "" || strings.EqualFold(msg, "success") || strings.EqualFold(msg, "ok") {
 				continue
 			}
-			if s.evaluateAndMark(ctx, clientUID, hash, msg, tm.TrackerDomain(), keywords, exclusions, marked) {
+			if s.evaluateAndMark(ctx, clientUID, hash, msg, tm.TrackerDomain(), keywords, marked) {
 				break
 			}
 		}
@@ -162,7 +165,7 @@ func (s *Service) matchFromTorrentMap(ctx context.Context, clientUID uint, torre
 // 单 tick 上限（审计 #3）：站点故障爆发首 tick 冷却表为空，若不限量会全池
 // 串行打完并阻塞 refreshMaindataLoop——限 50/tick，溢出留待下 tick（此时
 // 已有冷却记录，不重复）。
-func (s *Service) confirmBatch(ctx context.Context, clientUID uint, dlClient TrackerMsgGetter, suspects []string, keywords, exclusions []string) {
+func (s *Service) confirmBatch(ctx context.Context, clientUID uint, dlClient TrackerMsgGetter, suspects []string, keywords []string) {
 	now := time.Now()
 	cooldown := s.patrolCooldownDuration()
 	batchSize := s.patrolBatchSize() // §59.31 三审 NEW-F：外提，防循环内逐候选 SQL（#7 模式）
@@ -184,13 +187,17 @@ func (s *Service) confirmBatch(ctx context.Context, clientUID uint, dlClient Tra
 		if err != nil {
 			continue
 		}
+		// §59.800 聚合语义：任一 tracker 报工作 → 种活 → 跳过
+		if hasWorkingTracker(msgs) {
+			continue
+		}
 		matched := false
 		for _, tm := range msgs {
 			msg := strings.TrimSpace(tm.Msg)
 			if msg == "" {
 				continue
 			}
-			if s.evaluateAndMark(ctx, clientUID, hash, msg, tm.TrackerDomain(), keywords, exclusions, nil) {
+			if s.evaluateAndMark(ctx, clientUID, hash, msg, tm.TrackerDomain(), keywords, nil) {
 				matched = true
 				break
 			}
@@ -203,7 +210,7 @@ func (s *Service) confirmBatch(ctx context.Context, clientUID uint, dlClient Tra
 
 // fullScanBatch 全量兜底轮询（批 N，per-client 周期指针循环）。
 // qb <5.2 主路径；qb 5.2+ 的无信号候选兜底（审计 #1）。
-func (s *Service) fullScanBatch(ctx context.Context, clientUID uint, dlClient TrackerMsgGetter, rest []string, keywords, exclusions []string) {
+func (s *Service) fullScanBatch(ctx context.Context, clientUID uint, dlClient TrackerMsgGetter, rest []string, keywords []string) {
 	// §59.31 二审 A：按 hash 排序使游标为确定性轮转（map 迭代序随机，
 	// 不排序时游标是对随机排列的滑窗采样，最坏覆盖延迟 ~2× 标称周期）
 	sorted := make([]string, len(rest))
@@ -233,12 +240,16 @@ func (s *Service) fullScanBatch(ctx context.Context, clientUID uint, dlClient Tr
 		if err != nil {
 			continue
 		}
+		// §59.800 聚合语义：任一 tracker 报工作 → 种活 → 跳过
+		if hasWorkingTracker(msgs) {
+			continue
+		}
 		for _, tm := range msgs {
 			msg := strings.TrimSpace(tm.Msg)
 			if msg == "" {
 				continue
 			}
-			if s.evaluateAndMark(ctx, clientUID, hash, msg, tm.TrackerDomain(), keywords, exclusions, nil) {
+			if s.evaluateAndMark(ctx, clientUID, hash, msg, tm.TrackerDomain(), keywords, nil) {
 				break
 			}
 		}
@@ -248,15 +259,8 @@ func (s *Service) fullScanBatch(ctx context.Context, clientUID uint, dlClient Tr
 // evaluateAndMark §59.799: 判定（关键词命中 × 排除词不中）+ 写信号源。
 // 返回是否命中关键词（供调用方 break/冷却判定）；排除命中=未命中（站点
 // 查询故障不判删种——fnos redis timeout 误判防线）。
-func (s *Service) evaluateAndMark(ctx context.Context, clientUID uint, hash, msg, trackerDomain string, keywords, exclusions []string, marked map[string]bool) bool {
-	matched := HitKeyword(msg, keywords)
-	if !matched {
-		return false
-	}
-	if HitExclusion(msg, exclusions) {
-		s.logger.Info("patrol: keyword hit but exclusion matched, skip",
-			zap.Uint("client_uid", clientUID), zap.String("info_hash", hash),
-			zap.String("tracker_msg", msg))
+func (s *Service) evaluateAndMark(ctx context.Context, clientUID uint, hash, msg, trackerDomain string, keywords []string, marked map[string]bool) bool {
+	if !HitKeyword(msg, keywords) {
 		return false
 	}
 	s.Mark(ctx, clientUID, hash, msg, trackerDomain)
@@ -335,4 +339,17 @@ func (s *Service) setUnregCooldown(clientUID uint, hash string, now time.Time) {
 	defer s.patrolMu.Unlock()
 	key := fmt.Sprintf("%d|%s", clientUID, hash)
 	s.patrolCooldowns[key] = &patrolCooldownEntry{lastChecked: now}
+}
+
+// hasWorkingTracker §59.800 聚合语义：任一 tracker 报工作（空/Success/OK）
+// → 种在站点数据库中存在 → 不标记（公理二：同站镜像查同一个库，
+// 不会 tracker1 报删种 tracker2 报工作——出现分歧=故障误报，种活）。
+func hasWorkingTracker(msgs []model.TrackerMessage) bool {
+	for _, tm := range msgs {
+		msg := strings.TrimSpace(tm.Msg)
+		if msg == "" || strings.EqualFold(msg, "success") || strings.EqualFold(msg, "ok") {
+			return true
+		}
+	}
+	return false
 }

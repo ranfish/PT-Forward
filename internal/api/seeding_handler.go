@@ -84,6 +84,14 @@ func (h *SeedingHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.handleUnregisteredKeywords(w, r)
 		return
 
+	case trimmed == "/api/v1/seeding/unregistered-keywords/test" || trimmed == "/api/v1/seeding/unregistered-keywords/test/":
+		h.handleUnregisteredTest(w, r)
+		return
+
+	case trimmed == "/api/v1/seeding/unregistered-marks" || trimmed == "/api/v1/seeding/unregistered-marks/":
+		h.handleUnregisteredMarks(w, r)
+		return
+
 	case trimmed == "/api/v1/seeding/history" || trimmed == "/api/v1/seeding/history/":
 		if r.Method == http.MethodGet {
 			h.handleListHistory(w, r)

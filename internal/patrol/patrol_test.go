@@ -143,8 +143,8 @@ func TestPatrolDispatch(t *testing.T) {
 
 	// 直接调 confirmBatch/fullScanBatch 的等价组合（框架查 DB clients 表，
 	// 单测无该表行 → 分档走 default 兜底，与原 seeding 版同款处理）
-	s.confirmBatch(context.Background(), 1, mock, []string{"hash-a"}, []string{"torrent not found"}, nil)
-	s.fullScanBatch(context.Background(), 1, mock, []string{"hash-b", "hash-c"}, []string{"torrent not found"}, nil)
+	s.confirmBatch(context.Background(), 1, mock, []string{"hash-a"}, []string{"torrent not found"})
+	s.fullScanBatch(context.Background(), 1, mock, []string{"hash-b", "hash-c"}, []string{"torrent not found"})
 
 	// hash-a 应被标记（信号源行存在）
 	var nA int64
@@ -173,7 +173,7 @@ func TestPatrolCapAttempts(t *testing.T) {
 		mock.errSet[h] = true
 	}
 
-	s.confirmBatch(context.Background(), 1, mock, suspects, []string{"torrent not found"}, nil)
+	s.confirmBatch(context.Background(), 1, mock, suspects, []string{"torrent not found"})
 
 	if len(mock.calls) > s.patrolBatchSize() {
 		t.Errorf("error storm: %d attempts exceed cap %d", len(mock.calls), s.patrolBatchSize())
@@ -195,12 +195,12 @@ func TestPatrolCursorRoundRobin(t *testing.T) {
 	}
 
 	// batchSize=50 > 7 → 一 tick 全扫完，游标=7；下一 tick wrap 到 0 重扫
-	s.fullScanBatch(context.Background(), 2, mock, rest, []string{"kw"}, nil)
+	s.fullScanBatch(context.Background(), 2, mock, rest, []string{"kw"})
 	if len(mock.calls) != 7 {
 		t.Fatalf("first pass: %d calls, want 7", len(mock.calls))
 	}
 	mock.calls = nil
-	s.fullScanBatch(context.Background(), 2, mock, rest, []string{"kw"}, nil)
+	s.fullScanBatch(context.Background(), 2, mock, rest, []string{"kw"})
 	if len(mock.calls) != 7 {
 		t.Fatalf("after wrap: %d calls, want 7 (cursor wrapped)", len(mock.calls))
 	}

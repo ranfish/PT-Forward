@@ -22,25 +22,10 @@ var DefaultKeywords = []string{
 	"torrent has been deleted",
 }
 
-// DefaultExclusions §59.799: 默认排除词（误判防线——fnos 实证 pterclub
-// `err torrent not registered …: redis timeout during torrent lookup` 站点
-// 查询故障被误标删种）。msg 含任一排除词 → 不判删种。用户可编辑
-// （seeding.unregistered_exclusions 独立键）。
-var DefaultExclusions = []string{
-	"timeout",
-	"temporarily",
-	"try again",
-}
-
 // LoadKeywords 生效关键词表：settings 非空自定义 → 否则默认表。
 // §59.799 刀2 将补 is_default 诚实化（GET 回显区分自定义/默认）。
 func (s *Service) LoadKeywords(ctx context.Context) []string {
 	return s.loadList(ctx, "seeding.unregistered_keywords", DefaultKeywords)
-}
-
-// LoadExclusions 生效排除词表：settings 非空自定义 → 否则默认表。
-func (s *Service) LoadExclusions(ctx context.Context) []string {
-	return s.loadList(ctx, "seeding.unregistered_exclusions", DefaultExclusions)
 }
 
 func (s *Service) loadList(ctx context.Context, key string, fallback []string) []string {
@@ -62,15 +47,10 @@ func HitKeyword(msg string, keywords []string) bool {
 	return hitList(msg, keywords)
 }
 
-// HitExclusion §59.799: msg × 排除词表（站点查询故障/临时态防线——
-// 命中排除词 → 不判删种）。
-func HitExclusion(msg string, exclusions []string) bool {
-	return hitList(msg, exclusions)
-}
-
-// EvaluateMsg §59.799 刀2 预留: 单条 msg 判定（语义单点——测试端点/
-// UI 测试工具消费，防前端复刻漂移）。返回命中的关键词与是否被排除词拦截。
-func EvaluateMsg(msg string, keywords, exclusions []string) (matched []string, excluded bool) {
+// EvaluateMsg §59.800: 单条 msg 判定（语义单点——测试端点/
+// UI 测试工具消费，防前端复刻漂移）。返回命中的关键词列表。
+// §59.800 排除词已删除（聚合语义覆盖——两公理定案）。
+func EvaluateMsg(msg string, keywords []string) (matched []string) {
 	msgLower := strings.ToLower(msg)
 	for _, kw := range keywords {
 		kw = strings.TrimSpace(kw)
@@ -81,16 +61,7 @@ func EvaluateMsg(msg string, keywords, exclusions []string) (matched []string, e
 			matched = append(matched, kw)
 		}
 	}
-	if len(matched) == 0 {
-		return nil, false
-	}
-	for _, ex := range exclusions {
-		ex = strings.TrimSpace(ex)
-		if ex != "" && strings.Contains(msgLower, strings.ToLower(ex)) {
-			return matched, true
-		}
-	}
-	return matched, false
+	return matched
 }
 
 func hitList(msg string, words []string) bool {

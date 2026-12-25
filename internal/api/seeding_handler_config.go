@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -361,6 +362,18 @@ func (h *SeedingHandler) handleUnregisteredKeywords(w http.ResponseWriter, r *ht
 		if !decodeJSONBody(w, r, &body) {
 			return
 		}
+		// §59.800: 13 条基础关键词锁死——提交列表必须含全部基础词
+		// （ToLower+Trim 精确比对，大小写不敏感），缺失→400。
+		submitted := make(map[string]bool, len(body.Keywords))
+		for _, kw := range body.Keywords {
+			submitted[strings.ToLower(strings.TrimSpace(kw))] = true
+		}
+		for _, base := range patrol.DefaultKeywords {
+			if !submitted[strings.ToLower(strings.TrimSpace(base))] {
+				Error(w, http.StatusBadRequest, 16006, "基础关键词不可删除: "+base)
+				return
+			}
+		}
 		data, _ := json.Marshal(body.Keywords)
 		// §59.673 附（复审残留①）：原 Exec 错误静默（附录A 副作用错误不
 		// 静默）+补审计。
@@ -374,6 +387,93 @@ func (h *SeedingHandler) handleUnregisteredKeywords(w http.ResponseWriter, r *ht
 		return
 	}
 	Error(w, http.StatusMethodNotAllowed, 40500, "method not allowed")
+}
+
+// handleUnregisteredMarks §59.800: 最近命中（marks 查询+删除——纯记录
+// 管理，不影响检测行为；防膨胀+页面整洁）。
+func (h *SeedingHandler) handleUnregisteredMarks(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		limit := 50
+		if v := r.URL.Query().Get("limit"); v != "" {
+			if n, err := strconv.Atoi(v); err == nil && n > 0 && n <= 500 {
+				limit = n
+			}
+		}
+		var marks []model.UnregisteredMark
+		if err := h.db.WithContext(r.Context()).
+			Order("marked_at DESC").Limit(limit).Find(&marks).Error; err != nil {
+			Error(w, http.StatusInternalServerError, 50000, "查询删种标记失败")
+			return
+		}
+		Success(w, map[string]interface{}{"marks": marks, "total": len(marks)})
+	case http.MethodDelete:
+		var body struct {
+			IDs []uint `json:"ids"`
+			All bool   `json:"all"`
+		}
+		if !decodeJSONBody(w, r, &body) {
+			return
+		}
+		var deleted int64
+		if body.All {
+			if err := h.db.WithContext(r.Context()).
+				Where("1=1").Delete(&model.UnregisteredMark{}).Error; err != nil {
+				Error(w, http.StatusInternalServerError, 50000, "清空删种标记失败")
+				return
+			}
+			deleted = -1 // 全部
+		} else if len(body.IDs) > 0 {
+			if err := h.db.WithContext(r.Context()).
+				Where("id IN ?", body.IDs).Delete(&model.UnregisteredMark{}).Error; err != nil {
+				Error(w, http.StatusInternalServerError, 50000, "删除删种标记失败")
+				return
+			}
+			deleted = int64(len(body.IDs))
+		} else {
+			Error(w, http.StatusBadRequest, 16007, "ids 或 all 必填")
+			return
+		}
+		auditLog(r, "seeding", "unregistered_marks_delete", "marks", "", fmt.Sprintf("deleted=%d", deleted), "success")
+		Success(w, map[string]interface{}{"deleted": deleted})
+	default:
+		methodNotAllowed(w)
+	}
+}
+
+// handleUnregisteredTest §59.800: 测试端点——msg → 命中关键词列表。
+func (h *SeedingHandler) handleUnregisteredTest(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w)
+		return
+	}
+	var body struct {
+		Msg string `json:"msg"`
+	}
+	if !decodeJSONBody(w, r, &body) {
+		return
+	}
+	if strings.TrimSpace(body.Msg) == "" {
+		Error(w, http.StatusBadRequest, 16008, "msg 不能为空")
+		return
+	}
+	// 用当前生效关键词表（settings 自定义或默认）
+	keywords := patrol.DefaultKeywords
+	var val string
+	_ = h.db.WithContext(r.Context()).Raw("SELECT value FROM system_settings WHERE key = 'seeding.unregistered_keywords' LIMIT 1").Row().Scan(&val)
+	if val != "" {
+		var custom []string
+		if json.Unmarshal([]byte(val), &custom) == nil && len(custom) > 0 {
+			keywords = custom
+		}
+	}
+	matched := patrol.EvaluateMsg(body.Msg, keywords)
+	Success(w, map[string]interface{}{
+		"msg":           body.Msg,
+		"matched":       matched,
+		"hit":           len(matched) > 0,
+		"keyword_count": len(matched),
+	})
 }
 
 func (h *SeedingHandler) handleScoringLogs(w http.ResponseWriter, r *http.Request) {

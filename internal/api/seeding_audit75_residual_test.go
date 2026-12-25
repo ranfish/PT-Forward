@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/ranfish/pt-forward/internal/model"
+	"github.com/ranfish/pt-forward/internal/patrol"
 )
 
 // 残留②行为锚：by-ID 版评分开关→scoring_enabled（订阅主开关 enabled 不动）。
@@ -64,7 +65,7 @@ func TestUnregisteredKeywords_Audit(t *testing.T) {
 	defer flush()
 
 	code, out := apiCall(t, shSrv, "PUT", "/api/v1/seeding/unregistered-keywords",
-		map[string]any{"keywords": []string{"unregistered", "torrent not found"}})
+		map[string]any{"keywords": append(patrol.DefaultKeywords, "my-custom-keyword")})
 	if code != 200 {
 		t.Fatalf("PUT keywords %d: %v", code, out)
 	}
