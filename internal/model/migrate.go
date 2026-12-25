@@ -36,6 +36,7 @@ func AllModels() []any {
 		&SeedingTorrentRecord{},
 		&SeedingClientConfig{},
 		&SeedingClientState{},
+		&UnregisteredMark{},
 		&TorrentTraffic{},
 		&TorrentExportTask{},
 		&SiteTrafficFlow{},

@@ -4,11 +4,11 @@ import (
 	"context"
 	"fmt"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/ranfish/pt-forward/internal/event"
 	"github.com/ranfish/pt-forward/internal/model"
+	"github.com/ranfish/pt-forward/internal/patrol"
 	"github.com/ranfish/pt-forward/internal/pusher"
 	"github.com/ranfish/pt-forward/internal/rule"
 	"go.uber.org/zap"
@@ -55,15 +55,9 @@ type Engine struct {
 	pusher         *pusher.Pusher
 	pendingEvents  chan *pusher.PushedEvent
 
-	unregisteredChecking atomic.Bool
-
-	// §59.31: 巡检调度状态（内存态，重启重建）
-	//   patrolCursors: per-client 全量轮询游标（审计 #4：Engine 级单游标会让
-	//     小客户端每 tick 重置，饿死大客户端的扫描段）
-	//   patrolCooldowns: 怀疑池冷却（遗漏 A）
-	patrolMu        sync.Mutex
-	patrolCursors   map[uint]int
-	patrolCooldowns map[string]*patrolCooldownEntry
+	// §59.799: 站点删种检测信号服务（解耦独立包——候选=下载器全量 torrentMap，
+	// 不再依赖 recordMap/record 标记；信号源 unregistered_marks）。
+	patrol *patrol.Service
 
 	spaceAlarmMu   sync.Mutex
 	spaceAlarmLast map[uint]time.Time
@@ -111,6 +105,8 @@ func NewEngine(db *gorm.DB, logger *zap.Logger) *Engine {
 		pendingEvents:   make(chan *pusher.PushedEvent, 1000),
 		spaceAlarmLast:  make(map[uint]time.Time),
 		discountCache:   make(map[string]*discountCacheEntry),
+		// §59.799: 站点删种检测信号服务（解耦独立包）
+		patrol: patrol.NewService(db, logger),
 	}
 	e.freeEndMonitor = NewFreeEndMonitor(db, nil, logger)
 	e.freeEndMonitor.SetEngine(e)

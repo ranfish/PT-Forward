@@ -11,6 +11,7 @@ import (
 
 	"github.com/ranfish/pt-forward/internal/client"
 	"github.com/ranfish/pt-forward/internal/model"
+	"github.com/ranfish/pt-forward/internal/patrol"
 	"github.com/ranfish/pt-forward/internal/rule"
 	"github.com/ranfish/pt-forward/internal/setting"
 	"github.com/ranfish/pt-forward/internal/site"
@@ -785,11 +786,22 @@ func (s *Syncer) evaluateDueTasks(ctx context.Context, c model.DownloaderClient,
 
 	// 聚合层：siteName enrich + PublishedTime enrich + Context 全量构造
 	// （§59.631 刀4 缺口②③——一轮一次·各任务共享）
+	// §59.799: unregistered 信号单源 enrich（patrol 信号源——record 停写，
+	// 下载域 Context 同源取值）
+	patrolSvc := patrol.NewService(s.db, s.logger)
+	marks, merr := patrolSvc.LoadAllByClient(ctx, c.GetID())
+	if merr != nil {
+		marks = map[string]model.UnregisteredMark{}
+	}
 	trackerMatcher := site.NewTrackerMatcher(s.db)
 	pubTime := s.loadEarliestPublishTime(ctx, torrents)
 	contexts := make([]*rule.Context, 0, len(torrents))
 	for _, ti := range torrents {
 		rc := rule.ContextFromTorrentInfo(ti, "", 0, now)
+		if m, ok := marks[strings.ToLower(ti.Hash)]; ok {
+			rc.Unregistered = true
+			rc.UnregisteredMsg = m.Msg
+		}
 		if rc.SiteName == "" && ti.TrackerURL != "" && trackerMatcher != nil {
 			if name := trackerMatcher.Match(ti.TrackerURL); name != "" {
 				rc.SiteName = name

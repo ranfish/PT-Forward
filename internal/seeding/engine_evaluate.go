@@ -19,11 +19,13 @@ import (
 
 func (e *Engine) CleanupStale(ctx context.Context) (int64, error) {
 	cutoff := time.Now().AddDate(0, 0, -30)
+	// §59.799 顺刀: SeedingStatusUnregistered 死值清理（无写点——patrol
+	// 标记走独立字段/信号源，Status 枚举值为 v2 前历史遗留，CleanupStale
+	// 清单死项恒不命中，移除零行为变化）。
 	staleStatuses := []string{
 		string(model.SeedingStatusPausedFreeEnd),
 		string(model.SeedingStatusPausedRule),
 		string(model.SeedingStatusDeleted),
-		string(model.SeedingStatusUnregistered),
 	}
 
 	type staleKey struct {
@@ -167,6 +169,18 @@ func (e *Engine) prepareEvaluateContext(ctx context.Context, clientUID uint, cfg
 	records, err := e.ListByClient(ctx, clientUID)
 	if err != nil {
 		return nil, &model.AppError{Code: 50001, Message: "查询做种记录失败", Cause: err}
+	}
+
+	// §59.799: unregistered 信号单源 enrich（patrol 信号源——record 字段
+	// 停写，回填值副本；下游两处 Context 构造〔rule_convert/context.go〕
+	// 同源消费）。
+	if marks, merr := e.patrol.LoadAllByClient(ctx, clientUID); merr == nil && len(marks) > 0 {
+		for i := range records {
+			if m, ok := marks[strings.ToLower(records[i].InfoHash)]; ok {
+				records[i].Unregistered = true
+				records[i].UnregisteredMsg = m.Msg
+			}
+		}
 	}
 
 	weights := DefaultCleanupWeights()

@@ -242,7 +242,8 @@ func (e *Engine) refreshMaindataOnce(ctx context.Context) {
 
 		e.updateEMA(ctx, clientUID, entry.Maindata, torrentMap)
 		e.syncStaleRecords(ctx, clientUID, torrentMap)
-		e.checkUnregisteredTorrents(ctx, clientUID, dlClient, torrentMap)
+		// §59.799: 站点删种检测信号服务（解耦 patrol 包——候选 torrentMap 全量）
+		e.patrol.Detect(ctx, clientUID, dlClient, torrentMap)
 		e.logOrphanTorrents(ctx, clientUID, torrentMap)
 		e.syncUnmanagedTorrents(ctx, clientUID, torrentMap)
 		e.reconcileStaleRecords(ctx, clientUID, torrentMap)

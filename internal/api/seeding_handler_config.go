@@ -9,6 +9,7 @@ import (
 
 	dbimpl "github.com/ranfish/pt-forward/internal/db"
 	"github.com/ranfish/pt-forward/internal/model"
+	"github.com/ranfish/pt-forward/internal/patrol"
 	"go.uber.org/zap"
 )
 
@@ -347,11 +348,8 @@ func (h *SeedingHandler) handleUnregisteredKeywords(w http.ResponseWriter, r *ht
 			_ = json.Unmarshal([]byte(val), &keywords) // 非法 JSON → 空表回退
 		}
 		if len(keywords) == 0 {
-			keywords = []string{
-				"unregistered torrent", "unregistered", "torrent not found",
-				"torrent not exist", "not registered", "unknown torrent",
-				"invalid torrent", "torrent has been deleted",
-			}
+			// §59.799: 默认表单点化（patrol.DefaultKeywords——原双份硬编码消解）
+			keywords = patrol.DefaultKeywords
 		}
 		Success(w, map[string]interface{}{"keywords": keywords})
 		return
