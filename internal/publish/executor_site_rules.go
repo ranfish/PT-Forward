@@ -152,32 +152,47 @@ func luckptEnglishTagValue(cfg *model.PublishFormConfig, siteName string, meta *
 	return ""
 }
 
-// csptGenreTagValue §59.400: 财神题材标签站规——description ◎类　　别
-// 行含"喜剧"→注入财神"喜剧"标签（Label 直配——label-only 无
-// standard_keys 例外路径，luckptEnglishTagValue 站规注入同款先例）。
+// csptGenreTagValues §59.400/§59.805: 财神题材标签站规——description
+// ◎类　　别 行含"喜剧"/"儿童"→ 注入财神对应标签（Label 直配——
+// label-only 无 standard_keys 例外路径，luckptEnglishTagValue 站规注入
+// 同款先例）。多值双投：「喜剧 / 儿童」同现两标签都投（checkbox 多选
+// 语义+拒信形态「标签与简介类别不一致（儿童/喜剧）」双校验）。
 // 缩小人生案（243 财神种审报"标签与简介类别不一致(喜剧)"）：喜剧是
 // PTGen 题材细分（category 列只存大类 movie、canonical 无 tag.comedy
 // 键——fetch 推断永不产出）；站方审种脚本用简介◎类别行校验——发布
 // 同源消费（确定性正则提取非语义推断，§59.319 附二十七"只消费不
-// 推断"合规）。儿童(24)题材标签零案例不预改（按需生长纪律）。
+// 推断"合规）。儿童(24) §59.805 按需生长：242 id=263903（恐怖/儿童/
+// 奇幻）人工补标案触发——词表只中文词（Bot 只认中文标记·§59.528
+// F 组英文简介实证；cspt.md comedy/animated 等英文词是站方油猴辅助
+// 词表非 Bot 校验源）。
 // 正则注：类/别间是全角空格（U+3000）——Go \s 只匹配 ASCII 空白，
 // 字符类显式含　。
 var reGenreLine = regexp.MustCompile(`◎类[　\s]*别[　\s]*([^\n]+)`)
 
-func csptGenreTagValue(cfg *model.PublishFormConfig, siteName string, meta *model.TorrentMetadata) string {
+// csptGenreWords 题材词表（§59.805：顺序即投递序）。
+var csptGenreWords = []string{"喜剧", "儿童"}
+
+func csptGenreTagValues(cfg *model.PublishFormConfig, siteName string, meta *model.TorrentMetadata) []string {
 	if siteName != "财神" || cfg == nil || meta == nil || meta.Description == "" {
-		return ""
+		return nil
 	}
 	m := reGenreLine.FindStringSubmatch(meta.Description)
-	if len(m) < 2 || !strings.Contains(m[1], "喜剧") {
-		return ""
+	if len(m) < 2 {
+		return nil
 	}
-	for _, t := range cfg.ValueMappings[model.FieldDomainTags] {
-		if t.Label == "喜剧" {
-			return t.Value
+	var out []string
+	for _, word := range csptGenreWords {
+		if !strings.Contains(m[1], word) {
+			continue
+		}
+		for _, t := range cfg.ValueMappings[model.FieldDomainTags] {
+			if t.Label == word {
+				out = append(out, t.Value)
+				break
+			}
 		}
 	}
-	return ""
+	return out
 }
 
 // §59.427 签名扩展：siteName+meta（好多油 TV 双轨分发——站方媒介
@@ -712,7 +727,7 @@ func (e *PublishExecutor) hdcityCodecOption(cfg *model.PublishFormConfig, meta *
 }
 
 // hdcityTag1ingValue §59.454: 城市 tag1ing 题材注入（财神
-// csptGenreTagValue 增强版）——◎类别 行 100% 必有（29 库 315/315），
+// csptGenreTagValues 增强版）——◎类别 行 100% 必有（29 库 315/315），
 // 行内多题材（"剧情 / 喜剧 / 动作"）按序取首个命中映射表的题材。
 // PTGen 题材词→城市 tag1ing label 映射（27 项——"奇幻"→"魔幻/Fantasy"
 // 语义对齐；"恐怖"城市无对应项跳过取行内下一词）。

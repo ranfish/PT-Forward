@@ -857,8 +857,8 @@ func (e *PublishExecutor) AssembleTagArrayForSite(meta *model.TorrentMetadata,
 			applied = append(applied, v)
 		}
 	}
-	// §59.400: 财神题材标签注入（喜剧——◎类别行同源消费）
-	if v := csptGenreTagValue(cfg, targetSite, meta); v != "" {
+	// §59.400/§59.805: 财神题材标签注入（喜剧/儿童——◎类别行同源消费·多值双投）
+	for _, v := range csptGenreTagValues(cfg, targetSite, meta) {
 		dup := false
 		for _, a := range applied {
 			if a == v {
@@ -907,8 +907,8 @@ func (e *PublishExecutor) AssembleTagArrayForSite(meta *model.TorrentMetadata,
 			tagArrayFields = append(tagArrayFields, model.TagKV{Key: field, Value: v})
 		}
 	}
-	// §59.400: 财神题材标签注入（喜剧）——上传真相源同构
-	if v := csptGenreTagValue(cfg, targetSite, meta); v != "" {
+	// §59.400/§59.805: 财神题材标签注入（喜剧/儿童）——上传真相源同构
+	for _, v := range csptGenreTagValues(cfg, targetSite, meta) {
 		dup := false
 		for _, kv := range tagArrayFields {
 			if kv.Value == v {
