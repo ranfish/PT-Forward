@@ -29,8 +29,8 @@ type RuleExecution struct {
 	RepeatCount int `json:"repeat_count" gorm:"default:1"`
 
 	// Result：ok=成功 / fail=失败（error 内容在 Reason）/ skip=删前复核跳过
-	//（§59.803：信号消失或复合条件不再匹配·不下发删除；fail 含复核查询失败）
-	//——每轮执行一行（自动重试=周期自愈·多行可见重试轨迹·0d 定案）。
+	// （§59.803：信号消失或复合条件不再匹配·不下发删除；fail 含复核查询失败）
+	// ——每轮执行一行（自动重试=周期自愈·多行可见重试轨迹·0d 定案）。
 	Result string `json:"result" gorm:"size:10;not null;index"`
 	Reason string `json:"reason" gorm:"size:500"` // 失败原因/详情（not found 等）
 }
