@@ -69,6 +69,7 @@ func (e *PublishExecutor) executeUploadAndDedup(ctx context.Context, uc *execute
 		Screenshots:    parseScreenshotsCol(meta.Screenshots),
 		IMDbLink:       meta.IMDbURL,
 		DoubanLink:     meta.DoubanURL,
+		BangumiLink:    meta.BangumiURL, // §59.806: 馒头 bangumi 字段直构造通道（imdb/douban 同构）
 		Anonymous:      in.Anonymous,
 		SourceSite:     meta.SiteName,
 		SourceInfoHash: in.InfoHash,

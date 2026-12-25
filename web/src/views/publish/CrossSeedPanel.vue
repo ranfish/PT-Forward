@@ -207,11 +207,25 @@
               <!-- §59.341 ③: 豆瓣链接可编辑注入（数据质量差的行用户手动补键——
                    填写后点"重新获取简介（PTGen）"以该链接为最高优先键，成功写回 DB；
                    影片无豆瓣条目则留空——incomplete 是客观反映） -->
-              <div style="margin-top: 12px; display: flex; gap: 8px; align-items: center">
-                <span style="color: #999; font-size: 12px; white-space: nowrap">豆瓣链接：</span>
-                <a-input v-model:value="form.doubanLink" placeholder="https://movie.douban.com/subject/... （可手动填写补键）" style="flex: 1; font-size: 12px" allow-clear />
-                <a v-if="form.imdbLink" :href="form.imdbLink" target="_blank" style="margin-right: 8px; font-size: 12px">IMDb</a>
-                <a v-if="form.tmdbLink" :href="form.tmdbLink" target="_blank" style="font-size: 12px">TMDb</a>
+              <!-- §59.806: 三行链接展示——豆瓣（输入框·补键能力保留+可点链接）/
+                   IMDb（链接+TMDb 并入）/Bangumi（链接·动画类获取侧自动搜索） -->
+              <div style="margin-top: 12px; display: flex; flex-direction: column; gap: 4px">
+                <div style="display: flex; gap: 8px; align-items: center">
+                  <span style="color: #999; font-size: 12px; white-space: nowrap; width: 96px">豆瓣链接：</span>
+                  <a-input v-model:value="form.doubanLink" placeholder="https://movie.douban.com/subject/... （可手动填写补键）" style="flex: 1; font-size: 12px" allow-clear />
+                  <a v-if="form.doubanLink" :href="form.doubanLink" target="_blank" style="font-size: 12px">打开</a>
+                </div>
+                <div style="display: flex; gap: 8px; align-items: center">
+                  <span style="color: #999; font-size: 12px; white-space: nowrap; width: 96px">IMDb链接：</span>
+                  <a v-if="form.imdbLink" :href="form.imdbLink" target="_blank" style="font-size: 12px">{{ form.imdbLink }}</a>
+                  <span v-else style="color: #ccc; font-size: 12px">—</span>
+                  <a v-if="form.tmdbLink" :href="form.tmdbLink" target="_blank" style="margin-left: 8px; font-size: 12px">TMDb</a>
+                </div>
+                <div style="display: flex; gap: 8px; align-items: center">
+                  <span style="color: #999; font-size: 12px; white-space: nowrap; width: 96px">Bangumi链接：</span>
+                  <a v-if="form.bangumiLink" :href="form.bangumiLink" target="_blank" style="font-size: 12px">{{ form.bangumiLink }}</a>
+                  <span v-else style="color: #ccc; font-size: 12px">—</span>
+                </div>
               </div>
             </a-tab-pane>
 
@@ -335,6 +349,7 @@ const form = ref({
   poster: '',
   doubanLink: '',
   imdbLink: '',
+  bangumiLink: '', // §59.806: Bangumi 条目链接（动画类自动搜索）
   tmdbLink: '',
   tags: [] as string[],
   removedDeclarations: [] as string[],
@@ -361,7 +376,7 @@ function resetPanel() {
   previewRenderedDesc.value = ''
   form.value = {
     title: '', reassembledTitle: '', reassembledNotes: '', subtitle: '', mediaInfo: '', description: '', screenshots: [],
-    statement: '', poster: '', doubanLink: '', imdbLink: '', tmdbLink: '',
+    statement: '', poster: '', doubanLink: '', imdbLink: '', bangumiLink: '', tmdbLink: '',
     tags: [], removedDeclarations: [], bdinfo: '', anonymous: false, screenshotInDesc: false,
     titleComponents: {},
     region: [],
@@ -399,7 +414,7 @@ function fillFormFromPreset() {
     screenshots: [],
     statement: '',
     poster: '',
-    doubanLink: '', imdbLink: '', tmdbLink: '',
+    doubanLink: '', imdbLink: '', bangumiLink: '', tmdbLink: '',
     tags: [],
     removedDeclarations: [],
     bdinfo: '',
@@ -438,6 +453,7 @@ async function loadSeedDetail(infoHash: string) {
       form.value.bdinfo = d.bdinfo || ''
       form.value.doubanLink = d.douban_url || ''
       form.value.imdbLink = d.imdb_url || ''
+      form.value.bangumiLink = d.bangumi_url || '' // §59.806: Tab4 Bangumi 行数据源
       form.value.tmdbLink = d.tmdb_url || ''
       // 18 TechProfile 字段 → titleComponents（Tab 1 只读展示）
       form.value.titleComponents = {
@@ -739,6 +755,7 @@ async function doRefresh(type: string) {
       if (data.poster) form.value.poster = data.poster as string
       if (data.douban_link) form.value.doubanLink = data.douban_link as string
       if (data.imdb_link) form.value.imdbLink = data.imdb_link as string
+      if (data.bangumi_link) form.value.bangumiLink = data.bangumi_link as string // §59.806
       if (data.tmdb_link) form.value.tmdbLink = data.tmdb_link as string
     } else if (type === 'intro') {
       if (data.description) form.value.description = data.description as string

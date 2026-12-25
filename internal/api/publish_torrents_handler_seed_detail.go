@@ -341,6 +341,7 @@ func (h *PublishTorrentsHandler) handleGetSeed(w http.ResponseWriter, r *http.Re
 		"statement":       description.ComposeStatement(meta.Statement, meta.SiteName, meta.Title),
 		"imdb_url":        meta.IMDbURL,
 		"douban_url":      meta.DoubanURL,
+		"bangumi_url":     meta.BangumiURL, // §59.806: Tab4 三行链接展示数据源
 		"tmdb_url":        meta.TMDbURL,
 		"flags":           meta.Flags,
 		"source_category": meta.SourceCategory,

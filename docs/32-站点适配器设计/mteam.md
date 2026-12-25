@@ -1701,7 +1701,8 @@ TV 01-12 / Fin+SP / Rev 等内容统一放在副标题
   framework="mteam"。
 - **在线检查更新（2026-11-02）**：swagger spec（/api/v3/api-docs 225KB
   414 端点）TorrentUploadForm 28 字段——**bangumi 字段新增**（发布链无
-  域不配——熊猫 tmdb 定案）；**List 八端点实时值集**（真实组件离线
+  域不配——熊猫 tmdb 定案；**v0.0.2046 §59.806 补**：bangumi 直构造
+  通道 pubReq.BangumiLink 投递——获取侧动画类自动搜索 Bangumi 链接）；**List 八端点实时值集**（真实组件离线
   驱动——29 库 apiKey 解密 [settings encryption_key] 调 /api/torrent/
   *List）：**team 3 增 1 删**（+63 ZZH/+64 DStudio/+65 Aisha/-34
   QHstudIo）；category 22 非成人叶/medium 10/codec 8/audiocodec 15/

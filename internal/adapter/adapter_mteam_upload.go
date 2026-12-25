@@ -63,6 +63,11 @@ func (a *MTeamAdapter) uploadViaAPI(ctx context.Context, config *model.SiteConfi
 	if req.DoubanLink != "" {
 		fw.writeField("douban", req.DoubanLink)
 	}
+	// §59.806: Bangumi 条目链接（站方 API spec 28 字段之一——动画类；
+	// 列空不写·数据面已门控只有动画种子有值）
+	if req.BangumiLink != "" {
+		fw.writeField("bangumi", req.BangumiLink)
+	}
 	if req.MediaInfo != "" {
 		fw.writeField("mediainfo", req.MediaInfo)
 	}

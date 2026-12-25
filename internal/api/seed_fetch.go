@@ -347,6 +347,9 @@ func (h *PublishTorrentsHandler) runFetchPostArtifacts(ctx context.Context, meta
 	}
 	// §59.236 ①/§59.286: 主链 PTGen 单点单责
 	_ = h.runMainlinePTGen(ctx, meta, force)
+	// §59.806: 动画类 Bangumi 条目链接自动搜索（馒头发布投递前置——
+	// 挂 PTGen 之后取 ChineseTitle 终态；失败不阻断获取链）
+	h.runBangumiLookup(ctx, meta)
 	// §59.605 刀3c: PTGen 落库（description/poster）=完整性到达者——补调
 	// 终局推理（覆盖 PTGen 成败两态：幂等读 DB 终态·失败时推理/重算自然
 	// 空转或按当前字段判——钩①重算跑在 PTGen 落库之前·物化过期同补）

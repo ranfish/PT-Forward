@@ -57,19 +57,20 @@ const (
 	FieldDomainTags        = "tags"
 	FieldDomainSmallDescr  = "small_descr"
 	FieldDomainIMDBURL     = "imdb_url"
-	FieldDomainIMDbID      = "imdb_id"   // §59.399: IMDb 编号形态（学校站 imdbid=tt4154756——URL 尾部编号提取）
-	FieldDomainPTGen       = "pt_gen"    // §59.159: PT-Gen 链接（幸运必填——用户实战指认）
-	FieldDomainDoubanURL   = "dburl"     // §59.159: 豆瓣链接（PTNexus 同款）
-	FieldDomainDoubanID    = "douban_id" // §59.399: 豆瓣编号形态（学校站 doubanid=24773958——subject/ 尾部编号提取）
-	FieldDomainUplver      = "uplver"    // §59.159: 匿名发布（checkbox value=yes——语义由 Anonymous 承载，域仅记录存在性）
-	FieldDomainOffer       = "offer"     // §59.421: 候选发布（checkbox value=yes——语义由 Offer 承载，域记录存在性；站方字段名两形态优堡 asoffer/家园 offers——form_fields 映射承载）
-	FieldDomainRegion      = "region"    // §59.471: 地区单选（HDVideo region_sel[4] 必填——适配遗漏补）
-	FieldDomainSource      = "source"    // §59.664 支线三站: 来源域（原始载体 taxonomy——家园 source_sel；二师兄 source_id/海豹 source 已配同键兼容）
-	FieldDomainStyle       = "style"     // §59.471: 风格多选（HDVideo style_sel[4][] 必填——适配遗漏补）
-	FieldDomainSeason      = "season"    // §59.472: 季数（海胆 text——剧集类必填·0=不区分季）
-	FieldDomainEpisode     = "episode"   // §59.472: 集数（海胆 text——0=全季）
-	FieldDomainCollages    = "collages"  // §59.472: 合集 checkbox（海胆·多季/多部电影勾选·value=1）
-	FieldDomainCNName      = "cnname"    // §59.164: 中文名独立字段（修道院——幸运并入 name）
+	FieldDomainIMDbID      = "imdb_id"     // §59.399: IMDb 编号形态（学校站 imdbid=tt4154756——URL 尾部编号提取）
+	FieldDomainPTGen       = "pt_gen"      // §59.159: PT-Gen 链接（幸运必填——用户实战指认）
+	FieldDomainDoubanURL   = "dburl"       // §59.159: 豆瓣链接（PTNexus 同款）
+	FieldDomainDoubanID    = "douban_id"   // §59.399: 豆瓣编号形态（学校站 doubanid=24773958——subject/ 尾部编号提取）
+	FieldDomainBangumiURL  = "bangumi_url" // §59.806: Bangumi 条目链接（动画类——馒头 API bangumi 字段/获取侧自动搜索）
+	FieldDomainUplver      = "uplver"      // §59.159: 匿名发布（checkbox value=yes——语义由 Anonymous 承载，域仅记录存在性）
+	FieldDomainOffer       = "offer"       // §59.421: 候选发布（checkbox value=yes——语义由 Offer 承载，域记录存在性；站方字段名两形态优堡 asoffer/家园 offers——form_fields 映射承载）
+	FieldDomainRegion      = "region"      // §59.471: 地区单选（HDVideo region_sel[4] 必填——适配遗漏补）
+	FieldDomainSource      = "source"      // §59.664 支线三站: 来源域（原始载体 taxonomy——家园 source_sel；二师兄 source_id/海豹 source 已配同键兼容）
+	FieldDomainStyle       = "style"       // §59.471: 风格多选（HDVideo style_sel[4][] 必填——适配遗漏补）
+	FieldDomainSeason      = "season"      // §59.472: 季数（海胆 text——剧集类必填·0=不区分季）
+	FieldDomainEpisode     = "episode"     // §59.472: 集数（海胆 text——0=全季）
+	FieldDomainCollages    = "collages"    // §59.472: 合集 checkbox（海胆·多季/多部电影勾选·value=1）
+	FieldDomainCNName      = "cnname"      // §59.164: 中文名独立字段（修道院——幸运并入 name）
 	FieldDomainDescription = "description"
 	FieldDomainTechInfo    = "technical_info"
 	FieldDomainCover       = "cover" // §59.510: 海报外链 URL 直填（瓷器——PTGen 简介首行剥壳）

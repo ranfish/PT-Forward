@@ -213,6 +213,7 @@ export interface SeedDetail {
   statement: string
   imdb_url: string
   douban_url: string
+  bangumi_url: string // §59.806: Bangumi 条目链接（Tab4 三行展示）
   tmdb_url: string
   flags: string
   source_category: string

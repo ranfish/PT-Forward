@@ -121,6 +121,9 @@ func (e *PublishExecutor) buildExecuteForm(ctx context.Context, in ExecuteInput,
 	// pt_gen 值=豆瓣链接；FormFields 未配站点自然跳过）
 	setForm(model.FieldDomainPTGen, meta.DoubanURL)
 	setForm(model.FieldDomainDoubanURL, meta.DoubanURL)
+	// §59.806: Bangumi 条目链接（动画类获取侧自动搜索存库——配置此域的
+	// 站投递；列空不填天然安全·FormFields 未配站点自然跳过）
+	setForm(model.FieldDomainBangumiURL, meta.BangumiURL)
 	// §59.399: 编号形态字段（学校站 imdbid/doubanid 仅收编号 tt4154756/24773958——
 	// 站方特别要求）——从完整 URL 提取尾部编号；URL 空/形态不匹配不填（站方
 	// 非必填不阻断）；DB 值已是纯编号形态直出兼容（Tab4 用户手输 §59.341）。

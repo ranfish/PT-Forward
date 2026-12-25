@@ -8,6 +8,7 @@ import (
 	"github.com/ranfish/pt-forward/internal/metadata"
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/ranfish/pt-forward/internal/publish"
+	"github.com/ranfish/pt-forward/internal/titleparser"
 	"go.uber.org/zap"
 )
 
@@ -123,6 +124,87 @@ func (h *PublishTorrentsHandler) runMainlinePTGen(ctx context.Context, meta *mod
 		zap.String("hash", meta.InfoHash[:min(10, len(meta.InfoHash))]),
 		zap.String("site", meta.SiteName))
 	return true
+}
+
+// runBangumiLookup §59.806: 动画类 Bangumi 条目链接自动搜索——馒头
+// 动画发布投递的前置数据源。门=Category=="category.animation" ∧
+// bangumi_url 列空（幂等·非空不搜）；键=标题主词优先（用户定案）：
+// ParseTitleTech.MainTitle → 无结果 fallback ChineseTitle；年份=标题
+// Year（air_date 过滤——v0 端内宽匹配回退）；首条命中条件写列（WHERE
+// bangumi_url 空——空态三问显式 skip：并发双写不同值时后写方让位）；
+// 失败/无结果日志可见不阻断获取链（列可后补·非发布硬门）。挂点=fetch
+// 主链 runMainlinePTGen 之后——重读 DB 行取键源（含本轮 PTGen 回填的
+// ChineseTitle 终态）。
+func (h *PublishTorrentsHandler) runBangumiLookup(ctx context.Context, meta *model.TorrentMetadata) {
+	h.runBangumiLookupWith(ctx, meta, metadata.SearchBangumiSubject)
+}
+
+// runBangumiLookupWith §59.806 测试注入形态（search 可 mock——决策层
+// 门/键/写列纯逻辑可测；生产入口用 metadata.SearchBangumiSubject）。
+func (h *PublishTorrentsHandler) runBangumiLookupWith(ctx context.Context, meta *model.TorrentMetadata, search metadata.BangumiSearchFunc) {
+	if meta == nil || h.db == nil {
+		return
+	}
+	// 重读 DB 终态（runMainlinePTGen updates map 不改内存副本——键源取最新）
+	var m model.TorrentMetadata
+	if err := h.db.WithContext(ctx).
+		Where("info_hash = ? AND site_name = ?", meta.InfoHash, meta.SiteName).
+		First(&m).Error; err != nil {
+		return
+	}
+	if m.Category != "category.animation" || m.BangumiURL != "" {
+		return
+	}
+
+	tp := titleparser.ParseTitleTech(m.Title)
+	year := tp.Year
+	var keys []string
+	if tp.MainTitle != "" {
+		keys = append(keys, tp.MainTitle)
+	}
+	if m.ChineseTitle != "" && (len(keys) == 0 || keys[0] != m.ChineseTitle) {
+		keys = append(keys, m.ChineseTitle)
+	}
+	if len(keys) == 0 {
+		h.logger.Debug("bangumi lookup: no keyword, skip",
+			zap.String("hash", m.InfoHash[:min(10, len(m.InfoHash))]))
+		return
+	}
+
+	for _, k := range keys {
+		// §59.806（v0 修订）: keyword=纯主词·year 走 air_date 过滤
+		// （「影片名+年份」语义正解——年份偏差 0 结果时端内回退宽匹配）
+		subj, err := search(ctx, h.db, h.logger, k, year)
+		if err != nil {
+			h.logger.Warn("bangumi lookup: search failed",
+				zap.String("hash", m.InfoHash[:min(10, len(m.InfoHash))]),
+				zap.String("keyword", k),
+				zap.Error(err))
+			return // 失败不阻断——列空幂等门下轮重获再试
+		}
+		if subj == nil {
+			continue // 该键无结果 → 试下一键
+		}
+		res := h.db.WithContext(ctx).Model(&model.TorrentMetadata{}).
+			Where("info_hash = ? AND site_name = ? AND (bangumi_url IS NULL OR bangumi_url = '')", m.InfoHash, m.SiteName).
+			Update("bangumi_url", subj.URL)
+		if res.Error != nil {
+			h.logger.Warn("bangumi lookup: persist failed",
+				zap.String("hash", m.InfoHash[:min(10, len(m.InfoHash))]),
+				zap.Error(res.Error))
+			return
+		}
+		h.logger.Info("bangumi lookup: applied",
+			zap.String("hash", m.InfoHash[:min(10, len(m.InfoHash))]),
+			zap.String("keyword", k),
+			zap.String("bangumi_url", subj.URL),
+			zap.String("name_cn", subj.NameCN),
+			zap.Int64("rows", res.RowsAffected))
+		return
+	}
+	h.logger.Info("bangumi lookup: no subject found",
+		zap.String("hash", m.InfoHash[:min(10, len(m.InfoHash))]),
+		zap.Strings("keywords", keys))
 }
 
 // persistPTGenSource §59.75: PTGen 源结构化持久化（ptgen_source_json）。

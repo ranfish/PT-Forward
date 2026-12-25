@@ -222,6 +222,7 @@ type PublishRequest struct {
 	ScreenshotInDesc bool              `json:"screenshot_in_desc"`
 	IMDbLink         string            `json:"imdb_link"`
 	DoubanLink       string            `json:"douban_link"`
+	BangumiLink      string            `json:"bangumi_link"` // §59.806: Bangumi 条目链接（馒头 API bangumi 字段）
 	Anonymous        bool              `json:"anonymous"`
 	ExtraFields      map[string]string `json:"extra_fields"`
 	// §59.462: 剧组四件套（GazellePW 建组平行数组——Name/ID/SubName+

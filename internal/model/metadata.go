@@ -28,6 +28,7 @@ type TorrentMetadata struct {
 	MediaInfoSource   string    `json:"mediainfo_source" gorm:"size:20;default:''"`
 	IMDbURL           string    `json:"imdb_url" gorm:"column:im_db_url;size:200"`
 	DoubanURL         string    `json:"douban_url" gorm:"column:douban_url;size:200"`
+	BangumiURL        string    `json:"bangumi_url" gorm:"column:bangumi_url;size:200"` // §59.806: Bangumi 条目链接（动画类获取侧自动搜索）
 	TMDbURL           string    `json:"tmdb_url" gorm:"column:tm_db_url;size:200"`
 	FetchSource       string    `json:"fetch_source" gorm:"size:20;default:''"`
 	Reviewed          bool      `json:"reviewed" gorm:"default:false"`
