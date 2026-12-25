@@ -199,7 +199,7 @@ func (w *AutoPublishWorker) evalTaskRules(ctx context.Context, task *model.AutoP
 	for _, rc := range contexts {
 		for j := range rules {
 			if rulepkg.MatchRule(rc, &rules[j]) {
-				w.executeTaskRule(ctx, task, client, recByHash[rc.InfoHash], &rules[j], torrents)
+				w.executeTaskRule(ctx, task, client, recByHash[rc.InfoHash], &rules[j], torrents, rc)
 				break // 首中即停（单绑定方内 Priority 序——0b）
 			}
 		}
@@ -207,7 +207,7 @@ func (w *AutoPublishWorker) evalTaskRules(ctx context.Context, task *model.AutoP
 }
 
 // executeTaskRule 执行（ActionExecutor 统一分派——与 631 引擎对接）。
-func (w *AutoPublishWorker) executeTaskRule(ctx context.Context, task *model.AutoPublishTask, client model.DownloaderClient, rec *model.AutoPublishRecord, r *model.DeleteRule, torrents []*model.TorrentInfo) {
+func (w *AutoPublishWorker) executeTaskRule(ctx context.Context, task *model.AutoPublishTask, client model.DownloaderClient, rec *model.AutoPublishRecord, r *model.DeleteRule, torrents []*model.TorrentInfo, rc *rulepkg.Context) {
 	if w.actionExec == nil {
 		w.actionExec = rulepkg.NewActionExecutor(w.db, w.logger)
 	}
@@ -218,7 +218,7 @@ func (w *AutoPublishWorker) executeTaskRule(ctx context.Context, task *model.Aut
 			break
 		}
 	}
-	ok, reason := w.actionExec.Execute(ctx, rulepkg.ActionInput{
+	res, reason := w.actionExec.ExecuteAction(ctx, rulepkg.ActionInput{
 		Client:      client,
 		ClientUID:   task.ClientUID,
 		InfoHash:    rec.InfoHash,
@@ -226,9 +226,15 @@ func (w *AutoPublishWorker) executeTaskRule(ctx context.Context, task *model.Aut
 		SavePath:    rec.SavePath,
 		Rule:        r,
 		AllTorrents: torrents,
+		Context:     rc,
 	})
-	if !ok {
+	if res == rulepkg.ActionResultFail {
 		w.logger.Warn("task rule action failed",
+			zap.String("hash", rec.InfoHash[:min(10, len(rec.InfoHash))]),
+			zap.String("action", r.Action),
+			zap.String("reason", reason))
+	} else if res == rulepkg.ActionResultSkip {
+		w.logger.Info("task rule action skipped by pre-delete recheck",
 			zap.String("hash", rec.InfoHash[:min(10, len(rec.InfoHash))]),
 			zap.String("action", r.Action),
 			zap.String("reason", reason))

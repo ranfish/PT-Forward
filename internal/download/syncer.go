@@ -904,11 +904,13 @@ func (s *Syncer) evaluateTaskRules(ctx context.Context, c model.DownloaderClient
 
 	activeHashes := make(map[string]bool)
 	matchedSet := make(map[string]*model.DeleteRule)
+	matchedCtx := make(map[string]*rule.Context)
 	for _, rc := range scopedCtx {
 		for _, r := range rulePtrs {
 			if rule.MatchRule(rc, r) {
 				activeHashes[rc.InfoHash] = true
 				matchedSet[rc.InfoHash] = r
+				matchedCtx[rc.InfoHash] = rc
 				break
 			}
 		}
@@ -963,7 +965,7 @@ func (s *Syncer) evaluateTaskRules(ctx context.Context, c model.DownloaderClient
 		if s.actionExecutor == nil {
 			s.actionExecutor = rule.NewActionExecutor(s.db, s.logger)
 		}
-		ok, reason := s.actionExecutor.Execute(ctx, rule.ActionInput{
+		res, reason := s.actionExecutor.ExecuteAction(ctx, rule.ActionInput{
 			Client:      c,
 			ClientUID:   c.GetID(),
 			InfoHash:    hash,
@@ -971,14 +973,24 @@ func (s *Syncer) evaluateTaskRules(ctx context.Context, c model.DownloaderClient
 			SavePath:    ti.SavePath,
 			Rule:        r,
 			AllTorrents: torrents,
+			// §59.803: 删前复核用评估时上下文（信号消失清 mark 后同步清零）
+			Context: matchedCtx[hash],
 			// §59.655 刀2：任务维度（rule_executions 可观测「哪个任务执行的」）
 			TaskID:   task.ID,
 			TaskName: task.Name,
 		})
-		if !ok {
+		if res == rule.ActionResultFail {
 			s.logger.Warn("rule action failed",
 				zap.String("hash", hash),
 				zap.String("action", r.Action),
+				zap.String("reason", reason))
+			continue
+		}
+		if res == rule.ActionResultSkip {
+			s.logger.Info("rule action skipped by pre-delete recheck",
+				zap.String("hash", hash),
+				zap.String("action", r.Action),
+				zap.String("rule", r.Alias),
 				zap.String("reason", reason))
 			continue
 		}

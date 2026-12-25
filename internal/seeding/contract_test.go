@@ -93,6 +93,7 @@ func TestRuleExprPathCoverage(t *testing.T) {
 	}{
 		{"downloadUploadRatio", "downloadUploadRatio > 5"},
 		{"unregistered", "unregistered == true"},
+		{"unregistered_msg", `unregistered_msg contains "not found"`}, // §59.803 双域 expr 一致性
 		{"downloaded", "downloaded > 0"},
 		{"error", `error != ""`},
 		{"diskUsedPercent", "diskUsedPercent > 0"},

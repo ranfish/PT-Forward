@@ -28,8 +28,10 @@ func NewRuleEvaluator(db *gorm.DB, logger *zap.Logger) *RuleEvaluator {
 }
 
 type RuleMatch struct {
-	Rule     model.DeleteRule
-	Records  []model.SeedingTorrentRecord
+	Rule    model.DeleteRule
+	Records []model.SeedingTorrentRecord
+	// §59.803: 与 Records 对齐的评估时上下文（删前复核精确重评估复合条件用）。
+	Contexts []*rule.Context
 	Priority int
 }
 
@@ -243,11 +245,12 @@ func (re *RuleEvaluator) EvaluateRules(ctx context.Context, clientUID uint, torr
 	cache := re.preloadScoringCache(ctx, clientUID, records)
 	var matches []RuleMatch
 	for _, rule := range rules {
-		matched := re.matchRuleWithCache(ctx, rule, records, torrentMap, freeSpace, totalSpace, now, globalUpSpeed, globalDownSpeed, cache)
+		matched, matchedCtx := re.matchRuleWithCache(ctx, rule, records, torrentMap, freeSpace, totalSpace, now, globalUpSpeed, globalDownSpeed, cache)
 		if len(matched) > 0 {
 			matches = append(matches, RuleMatch{
 				Rule:     rule,
 				Records:  matched,
+				Contexts: matchedCtx,
 				Priority: rule.Priority,
 			})
 		}
@@ -287,11 +290,12 @@ func (re *RuleEvaluator) MatchRules(ctx context.Context, rules []model.DeleteRul
 	cache := re.preloadScoringCache(ctx, clientUID, records)
 	var matches []RuleMatch
 	for _, rule := range rules {
-		matched := re.matchRuleWithCache(ctx, rule, records, torrentMap, freeSpace, totalSpace, now, globalUpSpeed, globalDownSpeed, cache)
+		matched, matchedCtx := re.matchRuleWithCache(ctx, rule, records, torrentMap, freeSpace, totalSpace, now, globalUpSpeed, globalDownSpeed, cache)
 		if len(matched) > 0 {
 			matches = append(matches, RuleMatch{
 				Rule:     rule,
 				Records:  matched,
+				Contexts: matchedCtx,
 				Priority: rule.Priority,
 			})
 		}
@@ -464,14 +468,15 @@ func (re *RuleEvaluator) preloadScoringCache(ctx context.Context, clientUID uint
 	return cache
 }
 
-func (re *RuleEvaluator) matchRuleWithCache(ctx context.Context, r model.DeleteRule, records []model.SeedingTorrentRecord, torrentMap map[string]*model.TorrentInfo, freeSpace int64, totalSpace int64, now time.Time, globalUpSpeed, globalDownSpeed float64, cache *scoringCache) []model.SeedingTorrentRecord {
+func (re *RuleEvaluator) matchRuleWithCache(ctx context.Context, r model.DeleteRule, records []model.SeedingTorrentRecord, torrentMap map[string]*model.TorrentInfo, freeSpace int64, totalSpace int64, now time.Time, globalUpSpeed, globalDownSpeed float64, cache *scoringCache) ([]model.SeedingTorrentRecord, []*rule.Context) {
 	if r.Conditions == "" && r.Expr == "" {
-		return nil
+		return nil, nil
 	}
 
 	activeUploads, activeDownloads := countActiveStates(torrentMap)
 
 	var matched []model.SeedingTorrentRecord
+	var matchedCtx []*rule.Context
 	for _, rec := range records {
 		var ti *model.TorrentInfo
 		if torrentMap != nil {
@@ -490,14 +495,16 @@ func (re *RuleEvaluator) matchRuleWithCache(ctx context.Context, r model.DeleteR
 
 		if rule.MatchRule(rc, &r) {
 			matched = append(matched, rec)
+			matchedCtx = append(matchedCtx, rc)
 		}
 	}
 
 	if r.DeleteNum > 0 && len(matched) > r.DeleteNum {
 		matched = matched[:r.DeleteNum]
+		matchedCtx = matchedCtx[:r.DeleteNum]
 	}
 
-	return matched
+	return matched, matchedCtx
 }
 
 // matchReleaseWithCache §59.670 刀2：解除方向单规则匹配（镜像

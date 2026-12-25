@@ -52,3 +52,15 @@ func TestRuleExprDownloadUploadRatioCompiles(t *testing.T) {
 		t.Errorf("rule 包 expr 编译失败（V-02 回归）: %v", err)
 	}
 }
+
+// §59.803: 删前复核 expr 规则需用新鲜站点删种信号重评估——双字段必须可编译。
+func TestRuleExprSiteDeletionFieldsCompile(t *testing.T) {
+	for _, probe := range []string{
+		"unregistered == true",
+		`unregistered_msg contains "not found"`,
+	} {
+		if err := ValidateExprForTest(probe); err != nil {
+			t.Errorf("rule 包 expr 编译失败（%s）: %v", probe, err)
+		}
+	}
+}

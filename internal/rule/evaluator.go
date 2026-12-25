@@ -435,6 +435,10 @@ type ExprEnv struct {
 	ScoringRank         int     `expr:"scoringRank"`
 	LowScoreCount       int     `expr:"lowScoreCount"`
 	PublishedTime       int64   `expr:"publishedTime"`
+	// §59.803: 站点删种信号字段（两域 expr 环境一致性——删前复核 expr 规则
+	// 需用新鲜值重评估；与 fieldValue 的 unregistered/unregistered_msg 对齐）。
+	Unregistered    bool   `expr:"unregistered"`
+	UnregisteredMsg string `expr:"unregistered_msg"`
 }
 
 func buildExprEnv(c *Context) *ExprEnv {
@@ -476,6 +480,8 @@ func buildExprEnv(c *Context) *ExprEnv {
 		ScoringRank:         c.ScoringRank,
 		LowScoreCount:       c.LowScoreCount,
 		PublishedTime:       c.PublishedTime,
+		Unregistered:        c.Unregistered,
+		UnregisteredMsg:     c.UnregisteredMsg,
 	}
 	if c.TotalSpace > 0 {
 		env.DiskUsedPct = float64(c.TotalSpace-c.FreeSpace) / float64(c.TotalSpace) * 100.0

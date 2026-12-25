@@ -28,6 +28,9 @@ type mockDownloaderClient struct {
 	clearErr     error
 	// §59.670 刀3：pause 调用记录（per-任务调度锚断言）
 	pauseHashes []string
+	// §59.803: 删前复核数据源桩
+	trackerMsgs []model.TrackerMessage
+	trackerErr  error
 }
 
 func (m *mockDownloaderClient) GetMainData(_ context.Context) (*model.Maindata, error) {
@@ -127,7 +130,7 @@ func (m *mockDownloaderClient) GetGlobalTransferStats(_ context.Context) (*model
 	return &model.GlobalTransferStats{}, nil
 }
 func (m *mockDownloaderClient) GetTrackerMessagesAll(_ context.Context, _ string) ([]model.TrackerMessage, error) {
-	return nil, nil
+	return m.trackerMsgs, m.trackerErr
 }
 
 func (m *mockDownloaderClient) GetTrackers(_ context.Context, _ string) ([]string, error) {

@@ -42,7 +42,7 @@ func TestRecordExecutionThrottle(t *testing.T) {
 	}
 
 	// ① 第一次执行 → INSERT（repeat_count=1）
-	executor.recordExecution(context.Background(), input, true, "")
+	executor.recordExecution(context.Background(), input, ActionResultOK, "")
 	var count int64
 	db.Model(&model.RuleExecution{}).Where("info_hash = ?", "hash-throttle-test").Count(&count)
 	if count != 1 {
@@ -55,7 +55,7 @@ func TestRecordExecutionThrottle(t *testing.T) {
 	}
 
 	// ② 同日同键再执行 → repeat_count+1（不 INSERT）
-	executor.recordExecution(context.Background(), input, true, "")
+	executor.recordExecution(context.Background(), input, ActionResultOK, "")
 	db.Model(&model.RuleExecution{}).Where("info_hash = ?", "hash-throttle-test").Count(&count)
 	if count != 1 {
 		t.Errorf("②同日同键应仍 1 行: %d", count)
@@ -68,7 +68,7 @@ func TestRecordExecutionThrottle(t *testing.T) {
 	// ③ 同日但不同键（不同 rule_id）→ INSERT 新行
 	input2 := input
 	input2.Rule = &model.DeleteRule{ID: 2, Alias: "R2", Action: "pause"}
-	executor.recordExecution(context.Background(), input2, true, "")
+	executor.recordExecution(context.Background(), input2, ActionResultOK, "")
 	db.Model(&model.RuleExecution{}).Where("info_hash = ?", "hash-throttle-test").Count(&count)
 	if count != 2 {
 		t.Errorf("③不同键应 2 行: %d", count)
@@ -77,7 +77,7 @@ func TestRecordExecutionThrottle(t *testing.T) {
 	// ④ 不同日（手动把已有行时间拨到昨天）→ INSERT 新行
 	db.Model(&model.RuleExecution{}).Where("info_hash = ?", "hash-throttle-test").
 		Update("created_at", time.Now().AddDate(0, 0, -1))
-	executor.recordExecution(context.Background(), input, true, "")
+	executor.recordExecution(context.Background(), input, ActionResultOK, "")
 	db.Model(&model.RuleExecution{}).Where("info_hash = ?", "hash-throttle-test").Count(&count)
 	if count != 3 {
 		t.Errorf("④不同日应 3 行: %d", count)

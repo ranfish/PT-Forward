@@ -4,9 +4,20 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"time"
 
 	"github.com/ranfish/pt-forward/internal/model"
 )
+
+// TrackerLookupFaultMarker §59.803 窄故障文案守卫：fnos 实证
+// `err torrent not registered with this tracker: redis timeout during torrent lookup`
+// ——站点查询故障文案恰好含 "not registered" 子串，不能当作删种信号。
+// 仅在消息包含该精确片段时屏蔽（不做宽泛 timeout 排除，避免吞掉真实删种）。
+const TrackerLookupFaultMarker = "redis timeout during torrent lookup"
+
+func isTrackerLookupFault(msg string) bool {
+	return strings.Contains(strings.ToLower(msg), TrackerLookupFaultMarker)
+}
 
 // DefaultKeywords §59.31 默认判定语料（§59.799 单点化——原 engine_patrol.go
 // 与 seeding_handler_config.go 双份硬编码消解，handler GET 回退引用本单点）。
@@ -67,14 +78,39 @@ func (s *Service) loadList(ctx context.Context, key string, fallback []string) [
 
 // HitKeyword msg 文本 × 关键词表（大小写不敏感 Contains——§59.31 语义：
 // tracker msg 变体多，子串包含是宽容匹配的正确选择；12 环境 31 形态实证）。
+// §59.803: 窄故障文案守卫单点——命中 TrackerLookupFaultMarker 的消息
+// 即使含删种关键词也不视为删种信号（检测与删前复核共用）。
 func HitKeyword(msg string, keywords []string) bool {
+	if msg == "" || isTrackerLookupFault(msg) {
+		return false
+	}
 	return hitList(msg, keywords)
+}
+
+// HitTrackerMessages §59.803: 统一多 tracker 判定入口（检测与删前复核共用）。
+// 遍历种子全部 tracker 消息，任一命中当前关键词即判站点删种（纯关键词——
+// 不再受其它 tracker 的 Success/空串影响）。返回命中消息与脱敏域名。
+func HitTrackerMessages(msgs []model.TrackerMessage, keywords []string) (hit bool, msg, domain string) {
+	for _, tm := range msgs {
+		m := strings.TrimSpace(tm.Msg)
+		if m == "" {
+			continue
+		}
+		if HitKeyword(m, keywords) {
+			return true, m, tm.TrackerDomain()
+		}
+	}
+	return false, "", ""
 }
 
 // EvaluateMsg §59.800: 单条 msg 判定（语义单点——测试端点/
 // UI 测试工具消费，防前端复刻漂移）。返回命中的关键词列表。
 // §59.800 排除词已删除（聚合语义覆盖——两公理定案）。
+// §59.803: 故障文案守卫生效（返回 nil）。
 func EvaluateMsg(msg string, keywords []string) (matched []string) {
+	if msg == "" || isTrackerLookupFault(msg) {
+		return nil
+	}
 	msgLower := strings.ToLower(msg)
 	for _, kw := range keywords {
 		kw = strings.TrimSpace(kw)
@@ -129,6 +165,20 @@ func (s *Service) LoadAllByClient(ctx context.Context, clientUID uint) (map[stri
 		out[strings.ToLower(m.InfoHash)] = m
 	}
 	return out, nil
+}
+
+// ClearMarkIfUnchanged §59.803: 删前复核确认删种信号消失 → 安全清 mark。
+// 条件删除防并发误删新 mark：client_uid + info_hash + msg 快照一致且
+// marked_at <= 复核开始时刻（复核期间新写入/更新的 mark 不被误删）。
+func (s *Service) ClearMarkIfUnchanged(ctx context.Context, clientUID uint, hash, msgSnapshot string, before time.Time) (bool, error) {
+	res := s.db.WithContext(ctx).
+		Where("client_uid = ? AND info_hash = ? AND msg = ? AND marked_at <= ?",
+			clientUID, strings.ToLower(hash), msgSnapshot, before).
+		Delete(&model.UnregisteredMark{})
+	if res.Error != nil {
+		return false, res.Error
+	}
+	return res.RowsAffected > 0, nil
 }
 
 // RecentMarks §59.799 刀2 预留: 最近命中（观测面/最近命中表格消费）。

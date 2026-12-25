@@ -342,16 +342,10 @@ func (h *SeedingHandler) handleScoringConfig(w http.ResponseWriter, r *http.Requ
 
 func (h *SeedingHandler) handleUnregisteredKeywords(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
-		var val string
-		_ = h.db.WithContext(r.Context()).Raw("SELECT value FROM system_settings WHERE key = 'seeding.unregistered_keywords' LIMIT 1").Row().Scan(&val) // 空表 → 空串
-		var keywords []string
-		if val != "" {
-			_ = json.Unmarshal([]byte(val), &keywords) // 非法 JSON → 空表回退
-		}
-		if len(keywords) == 0 {
-			// §59.799: 默认表单点化（patrol.DefaultKeywords——原双份硬编码消解）
-			keywords = patrol.DefaultKeywords
-		}
+		// §59.803 V-2039-03: GET 复用 patrol.LoadKeywords 单点（运行时并集
+		// 归一——存量 settings 缺基础词也保证全集生效，不再只靠 PUT 锁）。
+		svc := patrol.NewService(h.db, h.logger)
+		keywords := svc.LoadKeywords(r.Context())
 		// §59.802: default_keywords 供前端区分内置词（不可删）与自定义词
 		Success(w, map[string]interface{}{"keywords": keywords, "default_keywords": patrol.DefaultKeywords})
 		return
@@ -408,8 +402,12 @@ func (h *SeedingHandler) handleUnregisteredMarks(w http.ResponseWriter, r *http.
 			return
 		}
 		// §59.801 V-2039-05: total 改真实总记录数（原是当前页 len）
+		// §59.803: Count 失败显式 500（不静默返回 0）。
 		var total int64
-		h.db.WithContext(r.Context()).Model(&model.UnregisteredMark{}).Count(&total)
+		if err := h.db.WithContext(r.Context()).Model(&model.UnregisteredMark{}).Count(&total).Error; err != nil {
+			Error(w, http.StatusInternalServerError, 50000, "统计删种标记失败")
+			return
+		}
 		Success(w, map[string]interface{}{"marks": marks, "total": total})
 	case http.MethodDelete:
 		var body struct {

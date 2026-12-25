@@ -53,6 +53,7 @@ type exprEnv struct {
 	// （声明式）；diskUsedPercent 为 fieldValue 键名（expr 旧键
 	// diskUsedPct 保留兼容）。
 	Unregistered    bool    `expr:"unregistered"`
+	UnregisteredMsg string  `expr:"unregistered_msg"` // §59.803 双域 expr 一致性
 	Downloaded      int64   `expr:"downloaded"`
 	Error           string  `expr:"error"`
 	DiskUsedPercent float64 `expr:"diskUsedPercent"`
@@ -84,9 +85,10 @@ func buildExprEnv(rc *RuleContext) *exprEnv {
 		Source:       rc.Record.Source,
 		LastActionBy: rc.Record.LastActionBy,
 		// 15 刀2 补（v0.0.1661）: 双路径一致性——unregistered 生产在用。
-		Unregistered: rc.Record.Unregistered,
-		FreeSpace:    rc.FreeSpace,
-		TotalSpace:   rc.TotalSpace,
+		Unregistered:    rc.Record.Unregistered,
+		UnregisteredMsg: rc.Record.UnregisteredMsg,
+		FreeSpace:       rc.FreeSpace,
+		TotalSpace:      rc.TotalSpace,
 		DiskUsedPct: func() float64 {
 			if rc.TotalSpace > 0 {
 				return float64(rc.TotalSpace-rc.FreeSpace) / float64(rc.TotalSpace) * 100.0

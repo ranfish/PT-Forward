@@ -15,18 +15,20 @@ import (
 
 // mockClient 记录指令调用序列（十动作分派验证）。
 type mockClient struct {
-	deleteHashes []string
-	pauseHashes  []string
-	resumeHashes []string
-	reannounceC  int
-	recheckC     int
-	uploadLimits map[string]int64
-	clears       []string // §59.670 刀2：ClearUploadLimit 调用记录
-	superSeeding map[string]bool
-	categories   map[string]string
-	tags         map[string][]string
-	savePaths    map[string]string
-	failOn       map[string]error
+	deleteHashes   []string
+	pauseHashes    []string
+	resumeHashes   []string
+	reannounceC    int
+	recheckC       int
+	uploadLimits   map[string]int64
+	clears         []string // §59.670 刀2：ClearUploadLimit 调用记录
+	superSeeding   map[string]bool
+	categories     map[string]string
+	tags           map[string][]string
+	savePaths      map[string]string
+	failOn         map[string]error
+	trackerMsgs    []model.TrackerMessage
+	trackerLookups int
 }
 
 func (m *mockClient) GetName() string { return "mock" }
@@ -94,6 +96,15 @@ func (m *mockClient) SetSavePath(_ context.Context, h string, sp string) error {
 	}
 	m.savePaths[h] = sp
 	return nil
+}
+
+// §59.803: 删前复核数据源桩（默认空消息=无删种信号）。
+func (m *mockClient) GetTrackerMessagesAll(_ context.Context, _ string) ([]model.TrackerMessage, error) {
+	m.trackerLookups++
+	if err := m.failOn["tracker_messages"]; err != nil {
+		return nil, err
+	}
+	return m.trackerMsgs, nil
 }
 
 func newActionTestDB(t *testing.T) *gorm.DB {

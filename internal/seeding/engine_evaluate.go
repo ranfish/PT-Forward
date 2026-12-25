@@ -187,6 +187,13 @@ func (e *Engine) prepareEvaluateContext(ctx context.Context, clientUID uint, cfg
 				records[i].UnregisteredMsg = ""
 			}
 		}
+	} else {
+		// §59.803 V-2038-01 尾缺口：marks 查询失败保守清零旧 unregistered
+		// 残留（fail-closed——不让历史 record true 误删）。
+		for i := range records {
+			records[i].Unregistered = false
+			records[i].UnregisteredMsg = ""
+		}
 	}
 
 	weights := DefaultCleanupWeights()
@@ -1046,6 +1053,10 @@ func (e *Engine) evaluateRulesPhase(ctx context.Context, ec *evaluateContext, tr
 			if !e.fitTimer.IsFit(rule.ID, rec.InfoHash, rule.FitTime, now) {
 				continue
 			}
+			var matchCtx *rul.Context
+			if i < len(match.Contexts) {
+				matchCtx = match.Contexts[i]
+			}
 
 			result.Evaluated++
 
@@ -1063,7 +1074,7 @@ func (e *Engine) evaluateRulesPhase(ctx context.Context, ec *evaluateContext, tr
 			}
 
 			ti := ec.torrentMap[rec.InfoHash]
-			e.executeRuleAction(ctx, rec, ti, ec, &rule, tr.task, result)
+			e.executeRuleAction(ctx, rec, ti, ec, &rule, tr.task, result, matchCtx)
 			handled[rec.InfoHash] = true
 		}
 	}
@@ -1138,7 +1149,7 @@ func (e *Engine) evaluateReleasesPhase(ctx context.Context, ec *evaluateContext,
 	}
 }
 
-func (e *Engine) executeRuleAction(ctx context.Context, rec *model.SeedingTorrentRecord, ti *model.TorrentInfo, ec *evaluateContext, rule *model.DeleteRule, task *model.RuleTask, result *EvaluateResult) {
+func (e *Engine) executeRuleAction(ctx context.Context, rec *model.SeedingTorrentRecord, ti *model.TorrentInfo, ec *evaluateContext, rule *model.DeleteRule, task *model.RuleTask, result *EvaluateResult, ruleCtx *rul.Context) {
 	switch rule.Action {
 	case "delete", "pause", "limit_speed":
 		// §59.631 刀2：旧三动作保留域副作用形态（行为等价——域状态机在域侧）
@@ -1146,15 +1157,17 @@ func (e *Engine) executeRuleAction(ctx context.Context, rec *model.SeedingTorren
 		// 记录能力单点复用——域副作用形态保持·跨域历史覆盖面补齐）
 		prevErr := result.Errors
 		prevDel, prevPause, prevLimit := result.Deleted, result.Paused, result.Limited
+		skipped := false
+		skipReason := ""
 		switch rule.Action {
 		case "delete":
-			e.executeRuleDelete(ctx, rec, ti, ec, rule, result)
+			skipped, skipReason = e.executeRuleDelete(ctx, rec, ti, ec, rule, ruleCtx, result)
 		case "pause":
 			e.executeRulePause(ctx, rec, ec, rule, result)
 		case "limit_speed":
 			e.executeRuleLimitSpeed(ctx, rec, ec, rule, result)
 		}
-		e.recordRuleExec(ctx, rec, ti, rule, task, result, prevErr, prevDel, prevPause, prevLimit)
+		e.recordRuleExec(ctx, rec, ti, rule, task, result, skipped, skipReason, prevErr, prevDel, prevPause, prevLimit)
 	default:
 		// §59.631 刀2：七新动作族走统一分派引擎（resume/upload_limit/super_seeding/
 		// set_category/set_tags/set_save_path/reannounce/recheck——种子级指令+执行记录）
@@ -1176,7 +1189,7 @@ func (e *Engine) executeRuleAction(ctx context.Context, rec *model.SeedingTorren
 			taskID = task.ID
 			taskName = task.Name
 		}
-		ok, reason := e.actionExecutor.Execute(ctx, rul.ActionInput{
+		res, reason := e.actionExecutor.ExecuteAction(ctx, rul.ActionInput{
 			Client:      client,
 			ClientUID:   rec.ClientUID,
 			InfoHash:    rec.InfoHash,
@@ -1184,23 +1197,26 @@ func (e *Engine) executeRuleAction(ctx context.Context, rec *model.SeedingTorren
 			SavePath:    ti.SavePath,
 			Rule:        rule,
 			AllTorrents: allTorrents,
+			Context:     ruleCtx,
 			// §59.655 刀3：任务维度（rule_executions 可观测）
 			TaskID:   taskID,
 			TaskName: taskName,
 		})
-		if ok {
-			result.Evaluated++
-		} else {
+		if res == rul.ActionResultFail {
 			result.Errors++
 			e.logger.Warn("rule action failed（新动作族）",
 				zap.String("hash", rec.InfoHash[:min(10, len(rec.InfoHash))]),
 				zap.String("action", rule.Action),
 				zap.String("reason", reason))
+		} else {
+			result.Evaluated++
 		}
 	}
 }
 
-func (e *Engine) executeRuleDelete(ctx context.Context, rec *model.SeedingTorrentRecord, ti *model.TorrentInfo, ec *evaluateContext, rule *model.DeleteRule, result *EvaluateResult) {
+// executeRuleDelete 返回值：skipped=true 时 reason 为跳过原因；
+// skipped=false 时 reason 可携带删前复核失败原因（空=沿用通用失败描述）。
+func (e *Engine) executeRuleDelete(ctx context.Context, rec *model.SeedingTorrentRecord, ti *model.TorrentInfo, ec *evaluateContext, rule *model.DeleteRule, ruleCtx *rul.Context, result *EvaluateResult) (skipped bool, reason string) {
 
 	e.logger.Debug("executeRuleDelete: starting rule delete",
 		zap.Uint("client_uid", rec.ClientUID),
@@ -1212,6 +1228,44 @@ func (e *Engine) executeRuleDelete(ctx context.Context, rec *model.SeedingTorren
 
 	if rule.ReannounceBefore && ti != nil {
 		e.reannounceRuleBeforeDelete(ctx, ec.client, rec.InfoHash, rule)
+	}
+
+	// §59.803 删前复核（仅依赖站点删种字段的 delete 规则）：reannounce
+	// 之后、真正下发删除之前——用下载器最新 tracker 消息重评估整条规则。
+	if rul.NeedsPreDeleteRecheck(rule) {
+		rechecker := rul.NewPreDeleteRechecker(e.db, e.logger)
+		out := rechecker.Recheck(ctx, ec.client, rec.ClientUID, rec.InfoHash, rule, ruleCtx)
+		switch out.Status {
+		case rul.RecheckSignalGone, rul.RecheckConditionChanged:
+			e.logger.Info("executeRuleDelete: skipped by pre-delete recheck",
+				zap.Uint("client_uid", rec.ClientUID),
+				zap.String("info_hash", rec.InfoHash),
+				zap.String("rule_alias", rule.Alias),
+				zap.String("reason", out.Reason))
+			// 信号消失：同步当轮内存记录/上下文（防同轮重复匹配复核）；
+			// 条件变化时保留 mark，不改内存 unregistered 值。
+			if out.Status == rul.RecheckSignalGone {
+				rec.Unregistered = false
+				rec.UnregisteredMsg = ""
+				for i := range ec.records {
+					if ec.records[i].ClientUID == rec.ClientUID && strings.EqualFold(ec.records[i].InfoHash, rec.InfoHash) {
+						ec.records[i].Unregistered = false
+						ec.records[i].UnregisteredMsg = ""
+					}
+				}
+			}
+			return true, out.Reason
+		case rul.RecheckQueryFailed:
+			// 查询失败/超时/清 mark 失败 → fail-closed 不删、保留 mark；
+			// 不置 delete_failed（避免绕过规则被评分清理路径直接删除）。
+			result.Errors++
+			e.logger.Warn("executeRuleDelete: blocked by pre-delete recheck failure",
+				zap.Uint("client_uid", rec.ClientUID),
+				zap.String("info_hash", rec.InfoHash),
+				zap.String("rule_alias", rule.Alias),
+				zap.String("reason", out.Reason))
+			return false, out.Reason
+		}
 	}
 
 	e.saveFinalTraffic(ctx, rec, ti)
@@ -1227,7 +1281,7 @@ func (e *Engine) executeRuleDelete(ctx context.Context, rec *model.SeedingTorren
 		e.fitTimer.Remove(rec.InfoHash)
 		// §59.670 刀2：种子消失·release 计时同步清（对齐 fitTimer 生命周期）
 		e.releaseFitTimer.Remove(rec.InfoHash)
-		return
+		return false, ""
 	}
 	e.logger.Info("executeRuleDelete: torrent deleted by rule",
 		zap.Uint("client_uid", rec.ClientUID),
@@ -1250,6 +1304,7 @@ func (e *Engine) executeRuleDelete(ctx context.Context, rec *model.SeedingTorren
 	e.fitTimer.Remove(rec.InfoHash)
 	// §59.670 刀2：种子消失·release 计时同步清（对齐 fitTimer 生命周期）
 	e.releaseFitTimer.Remove(rec.InfoHash)
+	return false, ""
 }
 
 func (e *Engine) executeRulePause(ctx context.Context, rec *model.SeedingTorrentRecord, ec *evaluateContext, rule *model.DeleteRule, result *EvaluateResult) {
@@ -1383,28 +1438,42 @@ func (e *Engine) reannounceRuleBeforeDelete(ctx context.Context, client model.Do
 
 // recordRuleExec §59.631 刀2 回归审核 B 修：旧三动作的执行记录（rule_executions
 // 跨域历史覆盖面——七新动作走引擎自带记录·旧三域副作用形态此处补齐）。
-func (e *Engine) recordRuleExec(ctx context.Context, rec *model.SeedingTorrentRecord, ti *model.TorrentInfo, rule *model.DeleteRule, task *model.RuleTask, result *EvaluateResult, prevErr int, prevDel, prevPause, prevLimit int) {
+func (e *Engine) recordRuleExec(ctx context.Context, rec *model.SeedingTorrentRecord, ti *model.TorrentInfo, rule *model.DeleteRule, task *model.RuleTask, result *EvaluateResult, skipped bool, recheckReason string, prevErr int, prevDel, prevPause, prevLimit int) {
 	if e.db == nil || rule == nil || rec == nil {
 		return
 	}
-	ok := true
+	_ = prevErr
+	resultStr := "ok"
 	reason := ""
-	switch rule.Action {
-	case "delete":
-		if result.Deleted <= prevDel {
-			ok, reason = false, "delete failed（域状态机未推进——详见引擎日志）"
-		}
-	case "pause":
-		if result.Paused <= prevPause {
-			ok, reason = false, "pause failed（域状态机未推进）"
-		}
-	case "limit_speed":
-		if result.Limited <= prevLimit {
-			// limit_speed 幂等防抖（LastActionBy actionKey 已执行过跳过——非失败）
-			if rec.LastActionBy == "limit_speed:"+rule.Alias {
-				return // 幂等跳过——不记录（防抖语义·非执行）
+	if skipped {
+		resultStr = "skip"
+		reason = recheckReason
+	} else {
+		ok := true
+		switch rule.Action {
+		case "delete":
+			if result.Deleted <= prevDel {
+				ok = false
+				reason = recheckReason
+				if reason == "" {
+					reason = "delete failed（域状态机未推进——详见引擎日志）"
+				}
 			}
-			ok, reason = false, "limit_speed failed（域状态机未推进）"
+		case "pause":
+			if result.Paused <= prevPause {
+				ok, reason = false, "pause failed（域状态机未推进）"
+			}
+		case "limit_speed":
+			if result.Limited <= prevLimit {
+				// limit_speed 幂等防抖（LastActionBy actionKey 已执行过跳过——非失败）
+				if rec.LastActionBy == "limit_speed:"+rule.Alias {
+					return // 幂等跳过——不记录（防抖语义·非执行）
+				}
+				ok, reason = false, "limit_speed failed（域状态机未推进）"
+			}
+		}
+		if !ok {
+			resultStr = "fail"
 		}
 	}
 	name := ""
@@ -1427,14 +1496,14 @@ func (e *Engine) recordRuleExec(ctx context.Context, rec *model.SeedingTorrentRe
 		InfoHash:    hash,
 		TorrentName: name,
 		Action:      rule.Action,
-		Result:      map[bool]string{true: "ok", false: "fail"}[ok],
+		Result:      resultStr,
 		Reason:      reason,
 		RepeatCount: 1,
 	}
 
 	// §59.656 刀3：节流——同日同键不 INSERT·UPDATE repeat_count+1
 	// 〔与 ActionExecutor 的 recordExecution 同款——两域统一〕
-	resultStr := map[bool]string{true: "ok", false: "fail"}[ok]
+	// §59.803: 节流键含 result（skip/fail/ok 各计各的轨迹）。
 	today := util.LocalDayStart(time.Now()) // §59.656 刀3：日界——16 篇 V-01 门禁
 	tomorrow := today.Add(24 * time.Hour)
 

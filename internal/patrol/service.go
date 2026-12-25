@@ -5,9 +5,10 @@
 // （torrentMap），写入信号源 unregistered_marks。
 //
 // 四原则（§59.31 保持）：检测与处置分离（纯标记无副作用）/声明式规则
-// （unregistered==true 条件消费信号）/宁可慢不可错（关键词×排除词判定，
-// 排除词防站点查询故障误判——fnos redis timeout 实证）/标记单向
-// （PT 站不恢复种子，无复查无重置）。
+// （unregistered==true 条件消费信号）/宁可慢不可错（§59.803 纯关键词判定
+// ——任一 tracker 命中即删种信号，窄故障文案守卫防 fnos redis timeout
+// 误判）/标记单向（PT 站不恢复种子，无复查无重置；§59.803 删前复核确认
+// 信号消失时可安全清 mark）。
 //
 // 处置分层：检测面全量；处置面仍由 RuleTask Scope(managed|all) 严格把关
 // （§59.655）——检测广、处置严，未绑定规则则只标记不删除。
@@ -148,19 +149,8 @@ func (s *Service) matchFromTorrentMap(ctx context.Context, clientUID uint, torre
 		if ti == nil || len(ti.TrackerMsgs) == 0 {
 			continue
 		}
-		// §59.800 聚合语义第一遍历：任一 tracker 报工作 → 种活 → 跳过
-		if hasWorkingTracker(ti.TrackerMsgs) {
-			continue
-		}
-		for _, tm := range ti.TrackerMsgs {
-			msg := strings.TrimSpace(tm.Msg)
-			if msg == "" || strings.EqualFold(msg, "success") || strings.EqualFold(msg, "ok") {
-				continue
-			}
-			if s.evaluateAndMark(ctx, clientUID, hash, msg, tm.TrackerDomain(), keywords, marked) {
-				break
-			}
-		}
+		// §59.803 纯关键词：遍历全部 tracker，任一命中即标记（不再有聚合门）
+		s.evaluateAndMarkTrackerMessages(ctx, clientUID, hash, ti.TrackerMsgs, keywords, marked)
 	}
 }
 
@@ -191,25 +181,8 @@ func (s *Service) confirmBatch(ctx context.Context, clientUID uint, dlClient Tra
 		if err != nil {
 			continue
 		}
-		// §59.800 聚合语义：任一 tracker 报工作 → 种活 → 跳过
-		// §59.801 V-2039-04: 跳过也写冷却（防混合态种子每 tick 重复
-		// 调 GetTrackerMessagesAll 浪费批预算）。
-		if hasWorkingTracker(msgs) {
-			s.setUnregCooldown(clientUID, hash, now)
-			continue
-		}
-		matched := false
-		for _, tm := range msgs {
-			msg := strings.TrimSpace(tm.Msg)
-			if msg == "" {
-				continue
-			}
-			if s.evaluateAndMark(ctx, clientUID, hash, msg, tm.TrackerDomain(), keywords, nil) {
-				matched = true
-				break
-			}
-		}
-		if !matched {
+		// §59.803 纯关键词：任一 tracker 命中即标记（未命中写冷却）
+		if !s.evaluateAndMarkTrackerMessages(ctx, clientUID, hash, msgs, keywords, nil) {
 			s.setUnregCooldown(clientUID, hash, now)
 		}
 	}
@@ -247,30 +220,19 @@ func (s *Service) fullScanBatch(ctx context.Context, clientUID uint, dlClient Tr
 		if err != nil {
 			continue
 		}
-		// §59.800 聚合语义：任一 tracker 报工作 → 种活 → 跳过
-		if hasWorkingTracker(msgs) {
-			continue
-		}
-		for _, tm := range msgs {
-			msg := strings.TrimSpace(tm.Msg)
-			if msg == "" {
-				continue
-			}
-			if s.evaluateAndMark(ctx, clientUID, hash, msg, tm.TrackerDomain(), keywords, nil) {
-				break
-			}
-		}
+		// §59.803 纯关键词：任一 tracker 命中即标记
+		s.evaluateAndMarkTrackerMessages(ctx, clientUID, hash, msgs, keywords, nil)
 	}
 }
 
-// evaluateAndMark §59.799: 判定（关键词命中 × 排除词不中）+ 写信号源。
-// 返回是否命中关键词（供调用方 break/冷却判定）；排除命中=未命中（站点
-// 查询故障不判删种——fnos redis timeout 误判防线）。
-func (s *Service) evaluateAndMark(ctx context.Context, clientUID uint, hash, msg, trackerDomain string, keywords []string, marked map[string]bool) bool {
-	if !HitKeyword(msg, keywords) {
+// evaluateAndMarkTrackerMessages §59.803: 统一判定（HitTrackerMessages 单点）
+// + 写信号源。返回是否命中（供冷却/跳过判定）。
+func (s *Service) evaluateAndMarkTrackerMessages(ctx context.Context, clientUID uint, hash string, msgs []model.TrackerMessage, keywords []string, marked map[string]bool) bool {
+	hit, msg, domain := HitTrackerMessages(msgs, keywords)
+	if !hit {
 		return false
 	}
-	s.Mark(ctx, clientUID, hash, msg, trackerDomain)
+	s.Mark(ctx, clientUID, hash, msg, domain)
 	if marked != nil {
 		marked[strings.ToLower(hash)] = true
 	}
@@ -346,17 +308,4 @@ func (s *Service) setUnregCooldown(clientUID uint, hash string, now time.Time) {
 	defer s.patrolMu.Unlock()
 	key := fmt.Sprintf("%d|%s", clientUID, hash)
 	s.patrolCooldowns[key] = &patrolCooldownEntry{lastChecked: now}
-}
-
-// hasWorkingTracker §59.800 聚合语义：任一 tracker 报工作（空/Success/OK）
-// → 种在站点数据库中存在 → 不标记（公理二：同站镜像查同一个库，
-// 不会 tracker1 报删种 tracker2 报工作——出现分歧=故障误报，种活）。
-func hasWorkingTracker(msgs []model.TrackerMessage) bool {
-	for _, tm := range msgs {
-		msg := strings.TrimSpace(tm.Msg)
-		if msg == "" || strings.EqualFold(msg, "success") || strings.EqualFold(msg, "ok") {
-			return true
-		}
-	}
-	return false
 }

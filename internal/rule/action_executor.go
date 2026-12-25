@@ -59,6 +59,8 @@ type DownloaderClient interface {
 	SetCategory(ctx context.Context, hash string, category string) error
 	SetTorrentTags(ctx context.Context, hash string, tags []string) error
 	SetSavePath(ctx context.Context, hash string, savePath string) error
+	// §59.803: 删前复核数据源（读取下载器缓存的最近 tracker announce 结果）。
+	GetTrackerMessagesAll(ctx context.Context, hash string) ([]model.TrackerMessage, error)
 }
 
 // ActionExecutor 统一动作分派引擎。
@@ -86,6 +88,9 @@ type ActionInput struct {
 	// 刷流域/发布任务侧调用不传=零值——历史兼容）。
 	TaskID   uint
 	TaskName string
+	// §59.803: 评估时规则上下文（删前复核用新鲜 unregistered 值重评估
+	// 整条规则；信号消失清 mark 后同步清零当轮上下文）。非 delete 可 nil。
+	Context *Context
 }
 
 // actionParams 解析后的新动作参数。
@@ -120,11 +125,19 @@ func ResolveRuleLimitBytes(r *model.DeleteRule) int64 {
 	return resolveRuleLimitBytes(r, parseActionParams(r.ActionParams))
 }
 
-// Execute 执行规则动作（分派+执行记录）。返回 (ok, reason)。
-// 执行记录每行落库（含失败——重试轨迹可见）。
+// Execute 执行规则动作（分派+执行记录）。返回 (ok, reason)——§59.803
+// 三态兼容包装：skip（复核跳过）不是失败，返回 ok=true；新调用方应使用
+// ExecuteAction 区分 skip 与 ok（防把 skip 当删除成功推进域状态）。
 func (e *ActionExecutor) Execute(ctx context.Context, in ActionInput) (bool, string) {
+	res, reason := e.ExecuteAction(ctx, in)
+	return res != ActionResultFail, reason
+}
+
+// ExecuteAction §59.803 三态执行入口：返回 ok / fail / skip。
+// 执行记录每行落库（含失败与复核跳过——重试/跳过轨迹可见）。
+func (e *ActionExecutor) ExecuteAction(ctx context.Context, in ActionInput) (ActionResult, string) {
 	if in.Client == nil || in.Rule == nil || in.InfoHash == "" {
-		return false, "invalid action input"
+		return ActionResultFail, "invalid action input"
 	}
 	// §59.652 幂等门（律一恒命中族）：目标态已达成 → 不执行不落记录
 	// （每轮重查判据=当轮 AllTorrents 实态·跳过=无事发生）。判据缺失
@@ -138,11 +151,12 @@ func (e *ActionExecutor) Execute(ctx context.Context, in ActionInput) (bool, str
 				zap.String("info_hash", in.InfoHash),
 				zap.Uint("rule_id", in.Rule.ID))
 		}
-		return true, "skip: target state already reached"
+		// 旧语义：目标态已达=成功跳过（不落记录）；保留 ActionResultOK 防调用方误报
+		return ActionResultOK, "skip: target state already reached"
 	}
-	ok, reason := e.dispatch(ctx, in)
-	e.recordExecution(ctx, in, ok, reason)
-	return ok, reason
+	res, reason := e.dispatch(ctx, in)
+	e.recordExecution(ctx, in, res, reason)
+	return res, reason
 }
 
 // ExecuteRelease §59.670 刀2：解除方向执行（同一规则 trigger 未中+解除条件命中
@@ -175,10 +189,10 @@ func (e *ActionExecutor) ExecuteRelease(ctx context.Context, in ActionInput) (bo
 	}
 	if err := in.Client.ClearUploadLimit(ctx, in.InfoHash); err != nil {
 		reason := fmt.Sprintf("clear_upload_limit: %v", err)
-		e.recordExecutionAction(ctx, in, "clear_upload_limit", false, reason)
+		e.recordExecutionAction(ctx, in, "clear_upload_limit", ActionResultFail, reason)
 		return false, reason
 	}
-	e.recordExecutionAction(ctx, in, "clear_upload_limit", true, "")
+	e.recordExecutionAction(ctx, in, "clear_upload_limit", ActionResultOK, "")
 	return true, ""
 }
 
@@ -234,7 +248,7 @@ func tagsEqual(current, target []string) bool {
 	return true
 }
 
-func (e *ActionExecutor) dispatch(ctx context.Context, in ActionInput) (bool, string) {
+func (e *ActionExecutor) dispatch(ctx context.Context, in ActionInput) (ActionResult, string) {
 	r := in.Rule
 	hash := in.InfoHash
 	c := in.Client
@@ -246,15 +260,15 @@ func (e *ActionExecutor) dispatch(ctx context.Context, in ActionInput) (bool, st
 
 	case "pause":
 		if err := c.PauseTorrent(ctx, hash); err != nil {
-			return false, fmt.Sprintf("pause: %v", err)
+			return ActionResultFail, fmt.Sprintf("pause: %v", err)
 		}
-		return true, ""
+		return ActionResultOK, ""
 
 	case "resume":
 		if err := c.ResumeTorrent(ctx, hash); err != nil {
-			return false, fmt.Sprintf("resume: %v", err)
+			return ActionResultFail, fmt.Sprintf("resume: %v", err)
 		}
-		return true, ""
+		return ActionResultOK, ""
 
 	case "limit_speed", "upload_limit":
 		// 参数源：ActionParams 优先（新形态）·LimitSpeedBytes 散字段兜底（存量）
@@ -263,55 +277,55 @@ func (e *ActionExecutor) dispatch(ctx context.Context, in ActionInput) (bool, st
 			limit = r.LimitSpeedBytes
 		}
 		if limit <= 0 {
-			return false, "limit_speed: 参数为 0（LimitSpeedBytes/ActionParams 均未配）"
+			return ActionResultFail, "limit_speed: 参数为 0（LimitSpeedBytes/ActionParams 均未配）"
 		}
 		if err := c.SetUploadLimit(ctx, hash, limit); err != nil {
-			return false, fmt.Sprintf("limit_speed: %v", err)
+			return ActionResultFail, fmt.Sprintf("limit_speed: %v", err)
 		}
-		return true, ""
+		return ActionResultOK, ""
 
 	case "super_seeding":
 		if err := c.SetSuperSeeding(ctx, hash, p.Enable); err != nil {
-			return false, fmt.Sprintf("super_seeding: %v", err)
+			return ActionResultFail, fmt.Sprintf("super_seeding: %v", err)
 		}
-		return true, ""
+		return ActionResultOK, ""
 
 	case "set_category":
 		if p.Category == "" {
-			return false, "set_category: 参数 category 未配"
+			return ActionResultFail, "set_category: 参数 category 未配"
 		}
 		if err := c.SetCategory(ctx, hash, p.Category); err != nil {
-			return false, fmt.Sprintf("set_category: %v", err)
+			return ActionResultFail, fmt.Sprintf("set_category: %v", err)
 		}
-		return true, ""
+		return ActionResultOK, ""
 
 	case "set_tags":
 		if len(p.Tags) == 0 {
-			return false, "set_tags: 参数 tags 未配"
+			return ActionResultFail, "set_tags: 参数 tags 未配"
 		}
 		if err := c.SetTorrentTags(ctx, hash, p.Tags); err != nil {
-			return false, fmt.Sprintf("set_tags: %v", err)
+			return ActionResultFail, fmt.Sprintf("set_tags: %v", err)
 		}
-		return true, ""
+		return ActionResultOK, ""
 
 	case "set_save_path":
 		// §59.652 手动专用收缩：数据物理移动（§59.635 竞态域）不自动
 		// 执行——配置层已拒绝新规则·此处为存量/API 直造兜底拦截。
-		return false, "set_save_path: 该动作已收缩为手动专用（迁移保存路径由用户自行执行）"
+		return ActionResultFail, "set_save_path: 该动作已收缩为手动专用（迁移保存路径由用户自行执行）"
 
 	case "reannounce":
 		if err := c.Reannounce(ctx, hash); err != nil {
-			return false, fmt.Sprintf("reannounce: %v", err)
+			return ActionResultFail, fmt.Sprintf("reannounce: %v", err)
 		}
-		return true, ""
+		return ActionResultOK, ""
 
 	case "recheck":
 		// §59.652 手动专用收缩：全量读盘 IO（242 重载实证+串行循环
 		// 无解）不自动执行——同 set_save_path 兜底拦截。
-		return false, "recheck: 该动作已收缩为手动专用（重新校验由用户自行执行）"
+		return ActionResultFail, "recheck: 该动作已收缩为手动专用（重新校验由用户自行执行）"
 
 	default:
-		return false, fmt.Sprintf("unknown action: %s", r.Action)
+		return ActionResultFail, fmt.Sprintf("unknown action: %s", r.Action)
 	}
 }
 
@@ -320,7 +334,7 @@ func (e *ActionExecutor) dispatch(ctx context.Context, in ActionInput) (bool, st
 // → DeleteData 强制 false）+簇连带（DeleteCompanions）+同伴逐删。
 // DeleteNum 每轮 N 颗节流属匹配层（matchRuleWithCache）不在执行层——
 // 本引擎执行单颗（调用方已按 N 截断后逐颗调）。
-func (e *ActionExecutor) executeDelete(ctx context.Context, in ActionInput) (bool, string) {
+func (e *ActionExecutor) executeDelete(ctx context.Context, in ActionInput) (ActionResult, string) {
 	r := in.Rule
 	hash := in.InfoHash
 	c := in.Client
@@ -333,6 +347,32 @@ func (e *ActionExecutor) executeDelete(ctx context.Context, in ActionInput) (boo
 				e.logger.Warn("rule action: reannounce before delete failed（继续删）",
 					zap.String("hash", hash[:min(10, len(hash))]), zap.Error(err))
 			}
+		}
+	}
+
+	// ①.5 §59.803 删前复核（仅依赖站点删种字段的 delete 规则）：
+	// 读取下载器缓存的最新 tracker 消息，用新鲜 unregistered/unregistered_msg
+	// 重评估整条规则；信号消失清 mark 并 skip，查询失败 fail-closed。
+	if NeedsPreDeleteRecheck(r) {
+		rechecker := NewPreDeleteRechecker(e.db, e.logger)
+		out := rechecker.Recheck(ctx, c, in.ClientUID, hash, r, in.Context)
+		switch out.Status {
+		case RecheckSignalGone, RecheckConditionChanged:
+			if e.logger != nil {
+				e.logger.Info("rule action: delete skipped by pre-delete recheck",
+					zap.String("hash", hash[:min(10, len(hash))]),
+					zap.String("rule_alias", r.Alias),
+					zap.String("reason", out.Reason))
+			}
+			return ActionResultSkip, out.Reason
+		case RecheckQueryFailed:
+			if e.logger != nil {
+				e.logger.Warn("rule action: delete blocked by pre-delete recheck failure",
+					zap.String("hash", hash[:min(10, len(hash))]),
+					zap.String("rule_alias", r.Alias),
+					zap.String("reason", out.Reason))
+			}
+			return ActionResultFail, out.Reason
 		}
 	}
 
@@ -356,9 +396,9 @@ func (e *ActionExecutor) executeDelete(ctx context.Context, in ActionInput) (boo
 		}
 	}
 	if err := c.DeleteTorrent(ctx, plan.MainHash, plan.DeleteData); err != nil {
-		return false, fmt.Sprintf("delete: %v", err)
+		return ActionResultFail, fmt.Sprintf("delete: %v", err)
 	}
-	return true, ""
+	return ActionResultOK, ""
 }
 
 func findTorrent(all []*model.TorrentInfo, hash string) *model.TorrentInfo {
@@ -371,19 +411,20 @@ func findTorrent(all []*model.TorrentInfo, hash string) *model.TorrentInfo {
 }
 
 // recordExecution 执行记录（每执行一行含失败——0d 周期自愈重试轨迹）。
-func (e *ActionExecutor) recordExecution(ctx context.Context, in ActionInput, ok bool, reason string) {
-	e.recordExecutionAction(ctx, in, in.Rule.Action, ok, reason)
+func (e *ActionExecutor) recordExecution(ctx context.Context, in ActionInput, res ActionResult, reason string) {
+	e.recordExecutionAction(ctx, in, in.Rule.Action, res, reason)
 }
 
 // recordExecutionAction §59.670 刀2：带动作标签的执行记录（release 方向
 // 标签=clear_upload_limit——与规则自身 Action 区分·轨迹可观测指令方向）。
-func (e *ActionExecutor) recordExecutionAction(ctx context.Context, in ActionInput, action string, ok bool, reason string) {
+// §59.803: result 三态 ok/fail/skip。
+func (e *ActionExecutor) recordExecutionAction(ctx context.Context, in ActionInput, action string, res ActionResult, reason string) {
 	if e.db == nil {
 		return
 	}
-	result := "ok"
-	if !ok {
-		result = "fail"
+	result := string(res)
+	if result != string(ActionResultOK) && result != string(ActionResultFail) && result != string(ActionResultSkip) {
+		result = string(ActionResultFail)
 	}
 	rec := &model.RuleExecution{
 		RuleID:      in.Rule.ID,
