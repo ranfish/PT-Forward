@@ -211,3 +211,79 @@ func TestPatrolCursorRoundRobin(t *testing.T) {
 		}
 	}
 }
+
+// TestDetectFrameworkDispatch §59.804（V-2038-02 / V-2041-01c 行为锚）：
+// Detect 分档显式断言——clients 表 type=transmission 走 TR 分支零额外 RPC
+// （torrentMap 自带消息直接匹配）；无 clients 行（framework 空）兜底走 qB
+// 分支（fullScanBatch 有 GetTrackerMessagesAll 调用）。
+func TestDetectFrameworkDispatch(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("transmission_zero_rpc", func(t *testing.T) {
+		s, db := newPatrolTestService(t)
+		if err := db.Create(&model.ClientConfig{ID: 1, Name: "tr1", Type: "transmission", URL: "http://x", Username: "u", Password: "p", Enabled: true}).Error; err != nil {
+			t.Fatalf("create client: %v", err)
+		}
+		mock := &patrolMockClient{msgs: map[string][]model.TrackerMessage{}}
+		s.Detect(ctx, 1, mock, map[string]*model.TorrentInfo{
+			"h1": {Hash: "h1", TrackerMsgs: []model.TrackerMessage{{URL: "https://t.example.com/announce", Msg: "torrent not found"}}},
+		})
+		if len(mock.calls) != 0 {
+			t.Errorf("TR 分支应零额外 RPC, calls=%v", mock.calls)
+		}
+		var n int64
+		db.Model(&model.UnregisteredMark{}).Where("client_uid = ? AND info_hash = ?", 1, "h1").Count(&n)
+		if n != 1 {
+			t.Errorf("TR 分支应从 torrentMap 直接标记, rows=%d", n)
+		}
+	})
+
+	t.Run("unknown_framework_qb_fallback", func(t *testing.T) {
+		s, db := newPatrolTestService(t)
+		// 不建 clients 行 → clientFramework 返回空 → qB 全量兜底
+		mock := &patrolMockClient{msgs: map[string][]model.TrackerMessage{
+			"q1": {{URL: "https://t.example.com/announce", Msg: "torrent not found"}},
+		}}
+		s.Detect(ctx, 2, mock, map[string]*model.TorrentInfo{
+			"q1": {Hash: "q1"},
+		})
+		if len(mock.calls) == 0 {
+			t.Error("空 framework 应兜底走 qB 分支（有 RPC），got 0 calls")
+		}
+		var n int64
+		db.Model(&model.UnregisteredMark{}).Where("client_uid = ? AND info_hash = ?", 2, "q1").Count(&n)
+		if n != 1 {
+			t.Errorf("qB 兜底分支应标记, rows=%d", n)
+		}
+	})
+}
+
+// TestConfirmBatchCooldownNoRefetch §59.804（V-2039-04 / V-2041-01d 行为锚）：
+// 纯关键词语义下「查询不命中即冷却」——首轮查询 1 次；冷却窗口内次轮零查询；
+// entry 过期（>30min 默认窗口）后重查。mock.calls 计数驱动。
+func TestConfirmBatchCooldownNoRefetch(t *testing.T) {
+	s, _ := newPatrolTestService(t)
+	ctx := context.Background()
+	mock := &patrolMockClient{msgs: map[string][]model.TrackerMessage{
+		"cool-hash": {{URL: "https://t.example.com/announce", Msg: "Success"}},
+	}}
+
+	// 首轮：查询 1 次（不命中）→ 写冷却
+	s.confirmBatch(ctx, 1, mock, []string{"cool-hash"}, DefaultKeywords)
+	if len(mock.calls) != 1 {
+		t.Fatalf("first round: calls=%d want 1", len(mock.calls))
+	}
+
+	// 次轮：冷却命中 → 零查询
+	s.confirmBatch(ctx, 1, mock, []string{"cool-hash"}, DefaultKeywords)
+	if len(mock.calls) != 1 {
+		t.Fatalf("second round within cooldown: calls=%d want 1 (no refetch)", len(mock.calls))
+	}
+
+	// 冷却过期（entry 回拨 31min > 默认 30min 窗口）→ 重查
+	s.setUnregCooldown(1, "cool-hash", time.Now().Add(-31*time.Minute))
+	s.confirmBatch(ctx, 1, mock, []string{"cool-hash"}, DefaultKeywords)
+	if len(mock.calls) != 2 {
+		t.Fatalf("after cooldown expiry: calls=%d want 2 (refetch)", len(mock.calls))
+	}
+}
