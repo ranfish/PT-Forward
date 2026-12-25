@@ -10,24 +10,21 @@ import (
 
 // DefaultKeywords §59.31 默认判定语料（§59.799 单点化——原 engine_patrol.go
 // 与 seeding_handler_config.go 双份硬编码消解，handler GET 回退引用本单点）。
-// 12 环境全网语料实证（§59.799/§59.800）：测试锚内 11 真删种形态+1
-// 故障形态覆盖验证（文档口径§59.801修正）。
+// §59.802 13→11 收敛为子串核心词：旧 13 条全部被新 11 条覆盖（召回不降）；
+// 短词收窄为 torrent not found / torrent banned（避开 404 Not Found / IP ban
+// 全站故障误标）。存量 settings 由 migration214 一次性重写。
 var DefaultKeywords = []string{
-	"unregistered torrent",
-	"unregistered",
+	"deleted",
+	"torrent banned",
 	"torrent not found",
-	"torrent not exist",
+	"not exist",
+	"unregistered",
 	"not registered",
 	"unknown torrent",
 	"invalid torrent",
-	"torrent has been deleted",
-	// §59.800 附: 刀1 后续讨论新增 5 条（12 环境实证语料扩充——
-	// 代码常量与 settings 现状对齐，纳入锁死范围）
-	"已经被删除",
 	"木有了",
-	"种子不存在",
-	"deleted due to dupe",
-	"torrent banned",
+	"被删除",
+	"不存在",
 }
 
 // LoadKeywords 生效关键词表：settings 非空自定义 → 否则默认表。

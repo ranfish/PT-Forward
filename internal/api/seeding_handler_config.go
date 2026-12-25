@@ -352,7 +352,8 @@ func (h *SeedingHandler) handleUnregisteredKeywords(w http.ResponseWriter, r *ht
 			// §59.799: 默认表单点化（patrol.DefaultKeywords——原双份硬编码消解）
 			keywords = patrol.DefaultKeywords
 		}
-		Success(w, map[string]interface{}{"keywords": keywords})
+		// §59.802: default_keywords 供前端区分内置词（不可删）与自定义词
+		Success(w, map[string]interface{}{"keywords": keywords, "default_keywords": patrol.DefaultKeywords})
 		return
 	}
 	if r.Method == http.MethodPut || r.Method == http.MethodPost {

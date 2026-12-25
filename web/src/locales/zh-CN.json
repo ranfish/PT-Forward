@@ -862,7 +862,7 @@
     "deleteCompanionsOn": "删除辅种 + 数据",
     "deleteCompanionsOff": "仅删本站种子",
     "unregisteredKeywordsTitle": "站点删种检测关键词",
-    "unregisteredKeywordsHint": "tracker 返回信息包含以下关键词时，标记该种子为站点删种；处置由绑定的下载规则执行，未绑定规则则只标记不删除",
+    "unregisteredKeywordsHint": "tracker 返回信息包含以下关键词时，标记该种子为站点删种；处置由绑定的下载规则执行，未绑定规则则只标记不删除。内置关键词不可删除，仅可追加自定义关键词",
     "unregisteredKeywordsPlaceholder": "输入关键词，如 unregistered torrent"
   },
   "reseed": {

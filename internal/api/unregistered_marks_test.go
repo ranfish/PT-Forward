@@ -73,7 +73,20 @@ func TestKeywordsPutAppendMode(t *testing.T) {
 		t.Fatalf("缺基础词应 400, got %d: %v", w.Code, out)
 	}
 
-	// ② 含全部 13 条基础词 + 追加自定义 → 200
+	// GET 应返回 default_keywords（§59.802 前端内置词锁定依赖）
+	w, out = doReq(t, mux, http.MethodGet, "/api/v1/seeding/unregistered-keywords", nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET keywords 应 200, got %d", w.Code)
+	}
+	if d, ok := out["data"].(map[string]any); ok {
+		if dk, ok := d["default_keywords"].([]any); !ok || len(dk) != len(patrol.DefaultKeywords) {
+			t.Errorf("GET default_keywords 应 %d 条, got %v", len(patrol.DefaultKeywords), d["default_keywords"])
+		}
+	} else {
+		t.Error("GET 响应缺 data")
+	}
+
+	// ② 含全部 11 条基础词 + 追加自定义 → 200
 	kws := make([]string, 0, len(patrol.DefaultKeywords)+1)
 	kws = append(kws, patrol.DefaultKeywords...)
 	kws = append(kws, "my-site-custom")
@@ -83,7 +96,7 @@ func TestKeywordsPutAppendMode(t *testing.T) {
 		t.Fatalf("含基础词应 200, got %d: %v", w.Code, out)
 	}
 
-	// ③ 删自定义词（保留 13 条）→ 200（用户可删自定义词）
+	// ③ 删自定义词（保留 11 条）→ 200（用户可删自定义词）
 	w, _ = doReq(t, mux, http.MethodPut, "/api/v1/seeding/unregistered-keywords",
 		map[string]any{"keywords": patrol.DefaultKeywords})
 	if w.Code != http.StatusOK {

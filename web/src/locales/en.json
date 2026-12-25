@@ -862,7 +862,7 @@
     "deleteCompanionsOn": "Delete companions + data",
     "deleteCompanionsOff": "Only this site",
     "unregisteredKeywordsTitle": "Site-Deleted Detection Keywords",
-    "unregisteredKeywordsHint": "When tracker messages contain these keywords, the torrent is marked as site-deleted; disposal is done by bound delete rules (marked only if unbound)",
+    "unregisteredKeywordsHint": "When tracker messages contain these keywords, the torrent is marked as site-deleted; disposal is done by bound delete rules (marked only if unbound). Built-in keywords cannot be removed; only custom keywords can be added",
     "unregisteredKeywordsPlaceholder": "Enter keyword, e.g. unregistered torrent"
   },
   "reseed": {

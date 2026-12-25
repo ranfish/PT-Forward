@@ -84,7 +84,7 @@ export const seedingApi = {
     return client.get<ApiResponsePaginated<SeedingTorrentRecord>>('/seeding/history', { params })
   },
   getUnregisteredKeywords() {
-    return client.get<ApiResponse<{ keywords: string[] }>>('/seeding/unregistered-keywords')
+    return client.get<ApiResponse<{ keywords: string[]; default_keywords: string[] }>>('/seeding/unregistered-keywords')
   },
   updateUnregisteredKeywords(keywords: string[]) {
     return client.put<ApiResponse<{ keywords: string[] }>>('/seeding/unregistered-keywords', { keywords })

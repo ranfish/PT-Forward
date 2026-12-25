@@ -1,6 +1,7 @@
 package patrol
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/ranfish/pt-forward/internal/model"
@@ -35,11 +36,46 @@ var realCorpusFixture = []struct {
 	// —— 非删种形态（不命中）——
 	{"Tracker did not respond", false},
 	{"Tracker HTTP response 500 (Internal Server Error)", false},
+	{"Tracker HTTP response 404 (Not Found)", false},
+	{"Your IP is banned", false},
+	{"Tracker not found", false},
 	{"Could not connect to tracker", false},
 	{"Request too frequent(h)", false},
 	{"You cannot seed the same torrent in the same location from more than 1 client.", false},
 	{"", false},
 	{"success", false},
+}
+
+// TestDefaultKeywordsCoverage §59.802: 旧 13 条每条都被新 11 条以子串覆盖
+// （13→11 收敛不丢识别能力——数学锚）。
+func TestDefaultKeywordsCoverage(t *testing.T) {
+	legacy13 := []string{
+		"unregistered torrent", "unregistered", "torrent not found",
+		"torrent not exist", "not registered", "unknown torrent",
+		"invalid torrent", "torrent has been deleted", "已经被删除",
+		"木有了", "种子不存在", "deleted due to dupe", "torrent banned",
+	}
+	if len(DefaultKeywords) != 11 {
+		t.Fatalf("DefaultKeywords 应为 11 条·实 %d", len(DefaultKeywords))
+	}
+	for _, old := range legacy13 {
+		covered := false
+		for _, nw := range DefaultKeywords {
+			if strings.Contains(old, nw) {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			t.Errorf("旧关键词 %q 未被新 11 条覆盖（收敛丢召回）", old)
+		}
+	}
+	// 旧 13 条内的真实消息用新表也必须命中
+	for _, oldMsg := range legacy13 {
+		if !HitKeyword(oldMsg, DefaultKeywords) {
+			t.Errorf("旧词 %q 作为消息在新表下未命中", oldMsg)
+		}
+	}
 }
 
 // TestRealCorpusRegression §59.800: 关键词对真实语料的命中回归。

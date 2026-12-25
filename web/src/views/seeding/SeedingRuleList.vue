@@ -318,7 +318,7 @@
         <a-tag
           v-for="(kw, i) in unregisteredKeywords"
           :key="i"
-          closable
+          :closable="!isBuiltinKeyword(kw)"
           style="margin-bottom: 4px"
           @close.prevent="removeKeyword(i)"
         >
@@ -348,15 +348,24 @@ const showRawJson = ref(false)
 
 // ==================== §59.31 站点删种检测关键词 ====================
 const unregisteredKeywords = ref<string[]>([])
+const defaultKeywords = ref<string[]>([])
 const newKeyword = ref('')
 const keywordsSaving = ref(false)
+
+// §59.802: 内置关键词不可删除（后端锁死 + 前端禁用关闭按钮）
+function isBuiltinKeyword(kw: string) {
+  const k = kw.trim().toLowerCase()
+  return defaultKeywords.value.some((d) => d.trim().toLowerCase() === k)
+}
 
 async function fetchUnregisteredKeywords() {
   try {
     const resp = await seedingApi.getUnregisteredKeywords()
     unregisteredKeywords.value = resp.data?.data?.keywords || []
+    defaultKeywords.value = resp.data?.data?.default_keywords || []
   } catch {
     unregisteredKeywords.value = []
+    defaultKeywords.value = []
   }
 }
 
@@ -369,6 +378,8 @@ function addKeyword() {
 }
 
 function removeKeyword(i: number) {
+  const kw = unregisteredKeywords.value[i]
+  if (kw !== undefined && isBuiltinKeyword(kw)) return
   unregisteredKeywords.value.splice(i, 1)
 }
 
@@ -379,6 +390,8 @@ async function saveKeywords() {
     message.success(t('common.saveSuccess'))
   } catch (e: unknown) {
     message.error((e as Error).message)
+    // §59.802: 保存失败回滚列表（防本地删除假象滞留）
+    await fetchUnregisteredKeywords()
   } finally {
     keywordsSaving.value = false
   }
