@@ -144,6 +144,13 @@ func main() {
 		os.Exit(1) //nolint:gocritic
 	}
 
+	// §59.807 刀2: 启动 quick_check 自检——损坏 fail-fast（明确指引），
+	// 防止带病运行+AutoMigrate 撞坏页的误导性 crash loop（12/249 案形态）
+	if err := dbpkg.QuickCheck(db, log); err != nil {
+		log.Error("数据库自检未通过，启动中止", zap.Error(err))
+		os.Exit(1) //nolint:gocritic
+	}
+
 	if err := model.AutoMigrate(db); err != nil {
 		log.Error("failed to run auto migration", zap.Error(err))
 		os.Exit(1) //nolint:gocritic
