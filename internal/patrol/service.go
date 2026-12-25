@@ -105,6 +105,10 @@ func (s *Service) Detect(ctx context.Context, clientUID uint, dlClient TrackerMs
 	}
 
 	framework := s.clientFramework(clientUID)
+	// §59.801 V-2038-02: 未知/空 framework 走 qb 全量兜底（宁扫勿漏）
+	if framework != "transmission" {
+		framework = "qbittorrent"
+	}
 	switch framework {
 	case "transmission":
 		// TR 档：torrentMap 自带全部消息，全量匹配（零额外请求）
@@ -188,7 +192,10 @@ func (s *Service) confirmBatch(ctx context.Context, clientUID uint, dlClient Tra
 			continue
 		}
 		// §59.800 聚合语义：任一 tracker 报工作 → 种活 → 跳过
+		// §59.801 V-2039-04: 跳过也写冷却（防混合态种子每 tick 重复
+		// 调 GetTrackerMessagesAll 浪费批预算）。
 		if hasWorkingTracker(msgs) {
+			s.setUnregCooldown(clientUID, hash, now)
 			continue
 		}
 		matched := false

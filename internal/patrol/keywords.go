@@ -10,7 +10,8 @@ import (
 
 // DefaultKeywords §59.31 默认判定语料（§59.799 单点化——原 engine_patrol.go
 // 与 seeding_handler_config.go 双份硬编码消解，handler GET 回退引用本单点）。
-// 12 环境全网语料实证（§59.799）：31 个真实删种形态 100% 命中零漏判。
+// 12 环境全网语料实证（§59.799/§59.800）：测试锚内 11 真删种形态+1
+// 故障形态覆盖验证（文档口径§59.801修正）。
 var DefaultKeywords = []string{
 	"unregistered torrent",
 	"unregistered",
@@ -32,7 +33,26 @@ var DefaultKeywords = []string{
 // LoadKeywords 生效关键词表：settings 非空自定义 → 否则默认表。
 // §59.799 刀2 将补 is_default 诚实化（GET 回显区分自定义/默认）。
 func (s *Service) LoadKeywords(ctx context.Context) []string {
-	return s.loadList(ctx, "seeding.unregistered_keywords", DefaultKeywords)
+	loaded := s.loadList(ctx, "seeding.unregistered_keywords", DefaultKeywords)
+	// §59.801 V-2039-03: 并集归一——存量 settings 缺基础词自动补齐
+	// （锁死不只在 PUT 层——运行时加载也保证全集生效）。
+	seen := make(map[string]bool, len(loaded)+len(DefaultKeywords))
+	out := make([]string, 0, len(loaded)+len(DefaultKeywords))
+	for _, kw := range loaded {
+		k := strings.ToLower(strings.TrimSpace(kw))
+		if k != "" && !seen[k] {
+			seen[k] = true
+			out = append(out, kw)
+		}
+	}
+	for _, base := range DefaultKeywords {
+		bk := strings.ToLower(strings.TrimSpace(base))
+		if !seen[bk] {
+			seen[bk] = true
+			out = append(out, base)
+		}
+	}
+	return out
 }
 
 func (s *Service) loadList(ctx context.Context, key string, fallback []string) []string {

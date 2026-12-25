@@ -406,7 +406,10 @@ func (h *SeedingHandler) handleUnregisteredMarks(w http.ResponseWriter, r *http.
 			Error(w, http.StatusInternalServerError, 50000, "查询删种标记失败")
 			return
 		}
-		Success(w, map[string]interface{}{"marks": marks, "total": len(marks)})
+		// §59.801 V-2039-05: total 改真实总记录数（原是当前页 len）
+		var total int64
+		h.db.WithContext(r.Context()).Model(&model.UnregisteredMark{}).Count(&total)
+		Success(w, map[string]interface{}{"marks": marks, "total": total})
 	case http.MethodDelete:
 		var body struct {
 			IDs []uint `json:"ids"`

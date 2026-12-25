@@ -174,11 +174,17 @@ func (e *Engine) prepareEvaluateContext(ctx context.Context, clientUID uint, cfg
 	// §59.799: unregistered 信号单源 enrich（patrol 信号源——record 字段
 	// 停写，回填值副本；下游两处 Context 构造〔rule_convert/context.go〕
 	// 同源消费）。
-	if marks, merr := e.patrol.LoadAllByClient(ctx, clientUID); merr == nil && len(marks) > 0 {
+	if marks, merr := e.patrol.LoadAllByClient(ctx, clientUID); merr == nil {
+		// §59.801 V-2038-01: 双向 enrich——marks 命中设 true，不命中清零
+		// 旧残留（原只设不清：fnos timeout 旧 record true 被 migration 过滤
+		// 后仍被规则消费→误删）。
 		for i := range records {
 			if m, ok := marks[strings.ToLower(records[i].InfoHash)]; ok {
 				records[i].Unregistered = true
 				records[i].UnregisteredMsg = m.Msg
+			} else {
+				records[i].Unregistered = false
+				records[i].UnregisteredMsg = ""
 			}
 		}
 	}
