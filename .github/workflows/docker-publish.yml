@@ -64,9 +64,12 @@ jobs:
           context: .
           platforms: linux/amd64
           push: true
+          # §59.808: latest 语义固化——仅 tag 触发的 run 推 latest（最新发版）；
+          # main run 推 main tag（main 分支构建入口）+ describe 短码 tag。
+          # 根治「发版后任意 main 提交把 latest 覆盖成短码」（12 部署撞上实证）。
           tags: |
-            ghcr.io/ranfish/pt-forward:latest
             ghcr.io/ranfish/pt-forward:${{ steps.version.outputs.VERSION }}
+            ${{ startsWith(github.ref, 'refs/tags/') && 'ghcr.io/ranfish/pt-forward:latest' || 'ghcr.io/ranfish/pt-forward:main' }}
           build-args: |
             VERSION=${{ steps.version.outputs.VERSION }}
             CACHEBUST=${{ github.sha }}
@@ -80,9 +83,10 @@ jobs:
           context: .
           platforms: linux/amd64
           push: true
+          # §59.808: 同 GHCR——latest 仅 tag run；main run 推 main+短码
           tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/pt-forward:latest
             ${{ secrets.DOCKERHUB_USERNAME }}/pt-forward:${{ steps.version.outputs.VERSION }}
+            ${{ startsWith(github.ref, 'refs/tags/') && format('{0}/pt-forward:latest', secrets.DOCKERHUB_USERNAME) || format('{0}/pt-forward:main', secrets.DOCKERHUB_USERNAME) }}
           build-args: |
             VERSION=${{ steps.version.outputs.VERSION }}
             CACHEBUST=${{ github.sha }}
