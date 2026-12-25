@@ -74,7 +74,9 @@ func TestKeywordsPutAppendMode(t *testing.T) {
 	}
 
 	// ② 含全部 13 条基础词 + 追加自定义 → 200
-	kws := append(patrol.DefaultKeywords, "my-site-custom")
+	kws := make([]string, 0, len(patrol.DefaultKeywords)+1)
+	kws = append(kws, patrol.DefaultKeywords...)
+	kws = append(kws, "my-site-custom")
 	w, out = doReq(t, mux, http.MethodPut, "/api/v1/seeding/unregistered-keywords",
 		map[string]any{"keywords": kws})
 	if w.Code != http.StatusOK {
