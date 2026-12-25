@@ -20,6 +20,13 @@ var DefaultKeywords = []string{
 	"unknown torrent",
 	"invalid torrent",
 	"torrent has been deleted",
+	// §59.800 附: 刀1 后续讨论新增 5 条（12 环境实证语料扩充——
+	// 代码常量与 settings 现状对齐，纳入锁死范围）
+	"已经被删除",
+	"木有了",
+	"种子不存在",
+	"deleted due to dupe",
+	"torrent banned",
 }
 
 // LoadKeywords 生效关键词表：settings 非空自定义 → 否则默认表。

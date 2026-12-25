@@ -370,7 +370,7 @@ func (h *SeedingHandler) handleUnregisteredKeywords(w http.ResponseWriter, r *ht
 		}
 		for _, base := range patrol.DefaultKeywords {
 			if !submitted[strings.ToLower(strings.TrimSpace(base))] {
-				Error(w, http.StatusBadRequest, 16006, "基础关键词不可删除: "+base)
+				Error(w, http.StatusBadRequest, 16009, "基础关键词不可删除: "+base)
 				return
 			}
 		}
@@ -417,19 +417,21 @@ func (h *SeedingHandler) handleUnregisteredMarks(w http.ResponseWriter, r *http.
 		}
 		var deleted int64
 		if body.All {
-			if err := h.db.WithContext(r.Context()).
-				Where("1=1").Delete(&model.UnregisteredMark{}).Error; err != nil {
+			result := h.db.WithContext(r.Context()).
+				Where("1=1").Delete(&model.UnregisteredMark{})
+			if result.Error != nil {
 				Error(w, http.StatusInternalServerError, 50000, "清空删种标记失败")
 				return
 			}
-			deleted = -1 // 全部
+			deleted = result.RowsAffected
 		} else if len(body.IDs) > 0 {
-			if err := h.db.WithContext(r.Context()).
-				Where("id IN ?", body.IDs).Delete(&model.UnregisteredMark{}).Error; err != nil {
+			result := h.db.WithContext(r.Context()).
+				Where("id IN ?", body.IDs).Delete(&model.UnregisteredMark{})
+			if result.Error != nil {
 				Error(w, http.StatusInternalServerError, 50000, "删除删种标记失败")
 				return
 			}
-			deleted = int64(len(body.IDs))
+			deleted = result.RowsAffected
 		} else {
 			Error(w, http.StatusBadRequest, 16007, "ids 或 all 必填")
 			return
@@ -457,16 +459,9 @@ func (h *SeedingHandler) handleUnregisteredTest(w http.ResponseWriter, r *http.R
 		Error(w, http.StatusBadRequest, 16008, "msg 不能为空")
 		return
 	}
-	// 用当前生效关键词表（settings 自定义或默认）
-	keywords := patrol.DefaultKeywords
-	var val string
-	_ = h.db.WithContext(r.Context()).Raw("SELECT value FROM system_settings WHERE key = 'seeding.unregistered_keywords' LIMIT 1").Row().Scan(&val)
-	if val != "" {
-		var custom []string
-		if json.Unmarshal([]byte(val), &custom) == nil && len(custom) > 0 {
-			keywords = custom
-		}
-	}
+	// §59.800 附: 关键词加载引用 patrol 单点（原第三份 SQL 拷贝收敛）
+	svc := patrol.NewService(h.db, h.logger)
+	keywords := svc.LoadKeywords(r.Context())
 	matched := patrol.EvaluateMsg(body.Msg, keywords)
 	Success(w, map[string]interface{}{
 		"msg":           body.Msg,
