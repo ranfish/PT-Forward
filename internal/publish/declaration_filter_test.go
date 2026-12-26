@@ -39,8 +39,8 @@ func TestDeclarationFilter_SiteDisclaimers(t *testing.T) {
 	if strings.Contains(got.CleanedText, "互珍互重，禁转PTT") {
 		t.Error("禁转PTT模板应剥除（§59.542 回流治）")
 	}
-	if len(got.RemovedDecls) != 4 {
-		t.Errorf("应剥除恰好 4 块，实际 %d", len(got.RemovedDecls))
+	if len(got.RemovedDecls) != 5 {
+		t.Errorf("应剥除恰好 5 块，实际 %d", len(got.RemovedDecls))
 	}
 }
 
