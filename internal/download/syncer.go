@@ -840,8 +840,8 @@ func (s *Syncer) evaluateDueTasks(ctx context.Context, c model.DownloaderClient,
 	}
 
 	// 聚合层：managed 集合一次（scope=managed 的任务共享——
-	// DownloadTask 在管判据：「仅 PT-Forward 推送」语义）
-	managedHashes := s.loadManagedHashes(ctx, torrents)
+	// §59.814 刀2：「PT-Forward 推送」四表并集判据）
+	managedHashes := s.loadManagedHashes(ctx, c.GetID())
 
 	// 聚合清除（刀2 回归 a7 修复）：per-rule 匹配并集一轮一次
 	// ClearUnmatched——原 per-task 调用时任务 A 的 Clear(R, A集) 会误清
@@ -1188,28 +1188,71 @@ func trackerHostOf(u string) string {
 // （DownloadTask 存在性判据——「仅 PT-Forward 推送」语义：订阅链+转移+发布
 // 加种的 hash 并集。DownloadTask 现覆盖 RSS 订阅链——多源 hash 并集实施
 // 时对齐〔㉗ 标注〕）。
-// loadManagedHashes §59.655 刀2：managed 集合版（聚合层一次——
-// scope=managed 的任务共享；filterManagedTorrents 的集合形态）。
-func (s *Syncer) loadManagedHashes(ctx context.Context, torrents []*model.TorrentInfo) map[string]bool {
-	if s.db == nil {
-		return nil
-	}
-	var hashes []string
-	for _, t := range torrents {
-		if t != nil && t.Hash != "" {
-			hashes = append(hashes, t.Hash)
-		}
-	}
-	if len(hashes) == 0 {
+// loadManagedHashes §59.814 刀2: scope=managed 判据——「PT-Forward 推送」四表并集
+// （§59.655 刀2 ㉗标注补齐）。原 DownloadTask 单表存在性语义反了：外部种子被
+// importTask 建档成了 managed，RSS 推的被 §55.14 排除反而不在 managed。
+// 表 ① source 白名单是关键防线——syncUnmanagedTorrents 导入的外部种子
+// source=imported 不在白名单（否则 fnOS 3,937 颗全部污染 managed）。
+// 签名按 clientUID 查询（原 IN 子句 29k 种子撑变量上限风险；不在下载器的
+// 多余 hash 不匹配 context 无副作用）。
+func (s *Syncer) loadManagedHashes(ctx context.Context, clientUID uint) map[string]bool {
+	if s.db == nil || clientUID == 0 {
 		return map[string]bool{}
 	}
-	var rows []string
+	managed := make(map[string]bool)
+
+	// ① seeding_torrent_records：RSS 订阅 / free_wait / flush 推送
+	//    （排除 imported=syncUnmanaged 导入的外部种子、deleted/archived=已放弃）
+	var seedingHashes []string
+	s.db.WithContext(ctx).Model(&model.SeedingTorrentRecord{}).
+		Where("client_uid = ? AND status NOT IN ? AND source IN ?",
+			clientUID,
+			[]string{string(model.SeedingStatusDeleted), string(model.SeedingStatusArchived)},
+			[]string{"rss", "free_wait"}).
+		Pluck("info_hash", &seedingHashes)
+
+	// ② publish_result_records：发布三页面推种（§59.814 刀1 加列）
+	var publishHashes []string
+	s.db.WithContext(ctx).Model(&model.PublishResultRecord{}).
+		Where("downloader_id = ? AND seeded = ? AND pushed_info_hash != ''",
+			clientUID, true).
+		Pluck("pushed_info_hash", &publishHashes)
+
+	// ③ reseed_matches：辅种注入
+	var reseedHashes []string
+	s.db.WithContext(ctx).Model(&model.ReseedMatch{}).
+		Where("client_uid = ? AND status = ? AND target_info_hash != ''",
+			clientUID, "injected").
+		Pluck("target_info_hash", &reseedHashes)
+
+	// ④ DownloadTask：手动添加(manual) + 孤儿恢复(orphan) + 转移(transfer)
+	//    （排除 import=importTask 导入的外部种子）
+	var taskHashes []string
 	s.db.WithContext(ctx).Model(&model.DownloadTask{}).
-		Where("info_hash IN ? AND status != ?", hashes, model.DownloadStatusDeleted).
-		Pluck("info_hash", &rows)
-	managed := make(map[string]bool, len(rows))
-	for _, h := range rows {
-		managed[h] = true
+		Where("client_uid = ? AND source != ? AND status != ?",
+			clientUID, model.DownloadSourceImport, model.DownloadStatusDeleted).
+		Pluck("info_hash", &taskHashes)
+
+	// 并集 + LOWER 归一（所有 hash 源均小写 hex，防御性归一）
+	for _, h := range seedingHashes {
+		if h != "" {
+			managed[strings.ToLower(h)] = true
+		}
+	}
+	for _, h := range publishHashes {
+		if h != "" {
+			managed[strings.ToLower(h)] = true
+		}
+	}
+	for _, h := range reseedHashes {
+		if h != "" {
+			managed[strings.ToLower(h)] = true
+		}
+	}
+	for _, h := range taskHashes {
+		if h != "" {
+			managed[strings.ToLower(h)] = true
+		}
 	}
 	return managed
 }
