@@ -1775,7 +1775,9 @@ func registerSchedulerTasks(
 			}
 		}
 		qsCutoff := time.Now().AddDate(0, 0, -qsDays)
-		qc := db.Where("created_at < ?", qsCutoff).Delete(&model.CoverageQueryState{})
+		// §59.809: 清理谓词用模型真实列 queried_at（原误写 created_at——
+		// 模型无该字段→每日 03:30 no such column 空转+轨迹永不清理）
+		qc := db.Where("queried_at < ?", qsCutoff).Delete(&model.CoverageQueryState{})
 		if qc.RowsAffected > 0 {
 			log.Info("query state cleanup", zap.Int64("rows", qc.RowsAffected), zap.Int("days", qsDays))
 		}
