@@ -7,6 +7,7 @@ import (
 
 	"github.com/ranfish/pt-forward/internal/metadata"
 	"github.com/ranfish/pt-forward/internal/model"
+	"github.com/ranfish/pt-forward/internal/publish"
 	"go.uber.org/zap"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -142,4 +143,45 @@ func TestRunBangumiLookup(t *testing.T) {
 			t.Fatalf("无结果零写, bangumi_url=%q", m.BangumiURL)
 		}
 	})
+
+	// §59.812: 首获顺序锚——源站 category.movie + PTGen genre 动画 →
+	// finalize 落 Category=category.animation 后 Bangumi 门才命中（原挂
+	// runFetchPostArtifacts 内先搜=空 Category 静默跳过·243 哆啦A梦案）。
+	t.Run("first_fetch_finalize_before_lookup", func(t *testing.T) {
+		h, db := newBangumiLookupEnv(t)
+		pipe := publish.NewPipeline(db, zap.NewNop(), nil)
+		h.executor = publish.NewPublishExecutor(pipe)
+		db.Create(&model.TorrentMetadata{
+			InfoHash: "h7", SiteName: "源站", Title: "Kimi.no.Na.wa.2016.BluRay.1080p",
+			SourceCategory: "category.movie", PTGenSourceJSON: `{"genre":["动画"]}`,
+			// Category 首获前为空（由 finalize 单点物化）
+		})
+		fake := &fakeBangumiSearch{results: map[string]*metadata.BangumiSubject{
+			"Kimi no Na wa": {URL: "https://bgm.tv/subject/160209"},
+		}}
+		h.finalizeFetchAndBangumiWith(ctx, &model.TorrentMetadata{InfoHash: "h7", SiteName: "源站"},
+			0, "/p", "n", false, fake.search)
+		if len(fake.calls) != 1 {
+			t.Fatalf("finalize 后应命中动画门并搜索, calls=%v", fake.calls)
+		}
+		var m model.TorrentMetadata
+		db.First(&m, "info_hash = ? AND site_name = ?", "h7", "源站")
+		if m.Category != "category.animation" {
+			t.Fatalf("finalize 后 category=%q want category.animation", m.Category)
+		}
+		if m.BangumiURL != "https://bgm.tv/subject/160209" {
+			t.Fatalf("finalize 后 bangumi_url=%q want 160209", m.BangumiURL)
+		}
+	})
+}
+
+// TestClusterInferredFieldsIncludesBangumiURL §59.812: 链接族白名单与
+// IMDb/Douban/TMDb 同步——编辑/重算簇传播不漏 BangumiURL。
+func TestClusterInferredFieldsIncludesBangumiURL(t *testing.T) {
+	for _, f := range clusterInferredFields {
+		if f == "BangumiURL" {
+			return
+		}
+	}
+	t.Fatal("clusterInferredFields 缺 BangumiURL")
 }

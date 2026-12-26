@@ -347,9 +347,9 @@ func (h *PublishTorrentsHandler) runFetchPostArtifacts(ctx context.Context, meta
 	}
 	// §59.236 ①/§59.286: 主链 PTGen 单点单责
 	_ = h.runMainlinePTGen(ctx, meta, force)
-	// §59.806: 动画类 Bangumi 条目链接自动搜索（馒头发布投递前置——
-	// 挂 PTGen 之后取 ChineseTitle 终态；失败不阻断获取链）
-	h.runBangumiLookup(ctx, meta)
+	// §59.812: Bangumi 自动搜索移至 finalizeFetchProfile 之后（Category 由
+	// 单点填表人物化落库后动画门才可见；原挂此处会在首获源站 movie→
+	// PTGen 动画类型形态下被空 Category 静默跳过）。
 	// §59.605 刀3c: PTGen 落库（description/poster）=完整性到达者——补调
 	// 终局推理（覆盖 PTGen 成败两态：幂等读 DB 终态·失败时推理/重算自然
 	// 空转或按当前字段判——钩①重算跑在 PTGen 落库之前·物化过期同补）
@@ -444,6 +444,21 @@ func (h *PublishTorrentsHandler) finalizeFetchProfile(ctx context.Context, meta 
 	h.inferFinalTags(ctx, clientUID, meta.InfoHash, meta.SiteName)
 }
 
+// finalizeFetchAndBangumi §59.812: 获取收尾终态顺序单点——先 finalizeFetchProfile
+// 落库派生列（Category 由 RefreshDerivedColumns 单点产出），再做 Bangumi 自动搜索。
+// 根因（243 哆啦A梦首获实证）：首获源站 category.movie + PTGen genre 动画时，
+// Category 列在 finalize 前为空；runBangumiLookup 的动画门读取 DB Category 恒 miss
+// → 首获静默跳过（二次获取已物化才命中）。顺序固定在此，单条/批量获取共用。
+func (h *PublishTorrentsHandler) finalizeFetchAndBangumi(ctx context.Context, meta *model.TorrentMetadata, clientUID uint, savePath, name string, isLocal bool) {
+	h.finalizeFetchAndBangumiWith(ctx, meta, clientUID, savePath, name, isLocal, metadata.SearchBangumiSubject)
+}
+
+// finalizeFetchAndBangumiWith §59.812 测试注入形态（fake search 锁定顺序）。
+func (h *PublishTorrentsHandler) finalizeFetchAndBangumiWith(ctx context.Context, meta *model.TorrentMetadata, clientUID uint, savePath, name string, isLocal bool, search metadata.BangumiSearchFunc) {
+	h.finalizeFetchProfile(ctx, meta, clientUID, savePath, name, isLocal)
+	h.runBangumiLookupWith(ctx, meta, search)
+}
+
 // fetchSingleTorrent §59.558 PR-3 拆分后编排（1 屏）：
 // 准备（coverage/路由/源站/预算/本地工件）→ 获取降级链 → 后处理 → 终态 Profile。
 func (h *PublishTorrentsHandler) fetchSingleTorrent(ctx context.Context, clientUID uint, hash, name string, size int64, savePath string, isLocal bool, forcePTGen ...bool) error {
@@ -483,7 +498,7 @@ func (h *PublishTorrentsHandler) fetchSingleTorrent(ctx context.Context, clientU
 	h.clearFetchBrand(ctx, clientUID, savePath, name)
 
 	h.runFetchPostArtifacts(ctx, meta, clientUID, savePath, name, isLocal, force, localMI)
-	h.finalizeFetchProfile(ctx, meta, clientUID, savePath, name, isLocal)
+	h.finalizeFetchAndBangumi(ctx, meta, clientUID, savePath, name, isLocal)
 	return nil
 }
 

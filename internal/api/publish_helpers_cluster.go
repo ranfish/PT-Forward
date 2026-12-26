@@ -344,7 +344,7 @@ var clusterInferredFields = []string{
 	"Title", "TorrentRawName", "Subtitle", "SourceCategory", "StandardType",
 	"Tags", "Flags", "SourceDescription", "Description", "Screenshots",
 	"Poster", "MediaInfo", "SourceMediaInfo", "MediaInfoSource",
-	"IMDbURL", "DoubanURL", "TMDbURL",
+	"IMDbURL", "DoubanURL", "TMDbURL", "BangumiURL",
 	"ChineseTitle", "EnglishTitle", "Genre",
 	"DetailSourceJSON", "PTGenSourceJSON", "LocalSourceJSON",
 	"MergedJSON", "LastMergeMode", "Statement",

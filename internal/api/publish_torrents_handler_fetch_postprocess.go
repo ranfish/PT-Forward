@@ -133,8 +133,9 @@ func (h *PublishTorrentsHandler) runMainlinePTGen(ctx context.Context, meta *mod
 // Year（air_date 过滤——v0 端内宽匹配回退）；首条命中条件写列（WHERE
 // bangumi_url 空——空态三问显式 skip：并发双写不同值时后写方让位）；
 // 失败/无结果日志可见不阻断获取链（列可后补·非发布硬门）。挂点=fetch
-// 主链 runMainlinePTGen 之后——重读 DB 行取键源（含本轮 PTGen 回填的
-// ChineseTitle 终态）。
+// 主链终态 finalizeFetchProfile 之后（§59.812 订正：先物化 Category 列再
+// 过动画门；PTGen 已在 runFetchPostArtifacts 内先落库）——重读 DB 行取
+// 键源（含本轮 PTGen 回填的 ChineseTitle 终态）。
 func (h *PublishTorrentsHandler) runBangumiLookup(ctx context.Context, meta *model.TorrentMetadata) {
 	h.runBangumiLookupWith(ctx, meta, metadata.SearchBangumiSubject)
 }
