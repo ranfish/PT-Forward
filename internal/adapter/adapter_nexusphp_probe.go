@@ -287,7 +287,7 @@ func (a *NexusPHPAdapter) detectDiscountPage(ctx context.Context, config *model.
 	}
 	html := strings.ToLower(string(body))
 
-	result := DetectDiscountFromDetailsPage(html, &config.DiscountDetection)
+	result := DetectDiscountFromDetailsPageForSite(html, config)
 	if result.Level != model.DiscountNone {
 		return result, nil
 	}
@@ -380,7 +380,7 @@ func (a *NexusPHPAdapter) DetectHRAndDiscount(ctx context.Context, config *model
 		hrResult.SeedTimeH = config.HR.SeedTimeH()
 	}
 
-	discResult := DetectDiscountFromDetailsPage(html, &config.DiscountDetection)
+	discResult := DetectDiscountFromDetailsPageForSite(html, config)
 
 	return hrResult, discResult, nil
 }
@@ -442,7 +442,7 @@ func (a *NexusPHPAdapter) DetectHRDiscountAndSL(ctx context.Context, config *mod
 	if hrResult.HasHR {
 		hrResult.SeedTimeH = config.HR.SeedTimeH()
 	}
-	discResult := DetectDiscountFromDetailsPage(lowerHTML, &config.DiscountDetection)
+	discResult := DetectDiscountFromDetailsPageForSite(lowerHTML, config)
 	sl := parseNexusSLFromHTML(rawHTML)
 
 	return hrResult, discResult, sl, nil

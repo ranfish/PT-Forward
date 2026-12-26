@@ -220,6 +220,7 @@
 
 - 新种子默认 free 8h（不区分是否官种）
 - 大体积种子可用憨豆购买促销：免费1天(7,000)/置顶1天(14,000)/置顶+免费1天(27,000)
+- 促销徽章（详情页实录）：`<span class="promotion-tag promotion-tag-free">免费</span>`；其他档位 class `promotion-tag-2xfree` / `promotion-tag-50` / `promotion-tag-30`；限时促销带 `[&nbsp;剩余时间：<span title="YYYY-MM-DD HH:MM:SS">…</span>&nbsp;]`，过期后徽章与剩余时间均不在页面。
 
 ---
 
@@ -437,6 +438,13 @@ func mapProcessing(val int) string {
     }
 }
 ```
+
+### 6.4 优惠检测标记（详情页实录·§59.811）
+
+- **详情页无 `<h1>` 标签**：标题为 `<div class='font-bold leading-6'>标题</div>` 块；检测走无 h1 路径（只匹配显式 class，不做关键词全文扫描）。
+- **当前促销徽章**：多 class 形态 `class="promotion-tag promotion-tag-free"`（另 `promotion-tag-2xfree` / `promotion-tag-50` / `promotion-tag-30`）。**过期后站方直接移除徽章与剩余时间**——残留的 `<style type="text/tailwindcss">` 里有 `.promotion-tag-free`/`.promotion-tag-2xfree` 类声明，**不是本种促销状态**。
+- **页面噪声陷阱（务必剥离）**：① `<style>` 内 Tailwind 类声明含 `promotion-tag-2xfree`；② 顶部筛选下拉 `<select id="search_area">`/spstate `<select>` 的 `<option value="4">2x免费</option>` 等选项文案；③ 购买按钮「帖子免费1天（将扣除 7,000 憨豆）」。这三类都不得判本种免费。
+- **实现**：`internal/adapter/discount_detector.go` 内置 `hhanclub.net` 专用 `DiscountClassMapping`（promotion-tag-2xfree→2XFREE、promotion-tag-free→FREE、promotion-tag-50→PERCENT_50、promotion-tag-30→PERCENT_30），生产链经 `DetectDiscountFromDetailsPageForSite` 合并；判定前剥离 `<style>/<script>/<noscript>/<template>/<select>/<option>/注释`。
 
 ---
 
