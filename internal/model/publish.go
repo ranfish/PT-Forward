@@ -153,6 +153,9 @@ type PublishResultRecord struct {
 	PiecesHash string `json:"pieces_hash" gorm:"size:40;index"`
 	// §59.159: 源种 hash（记录溯源）
 	SourceInfoHash string `json:"source_info_hash" gorm:"size:40;index"`
+	// §59.814: 实际推入下载器的 info_hash（pusher.Push 返回——转发场景
+	// 源种 hash ≠ 推种 hash，SourceInfoHash 不可替代；scope=managed 判据消费）
+	PushedInfoHash string `json:"pushed_info_hash" gorm:"size:40;index"`
 	// §59.159: 加种目标路径（发布时落库——补推纯记录回放，不依赖快照行存活）
 	SavePath     string     `json:"save_path" gorm:"size:500"`
 	PublishURL   string     `json:"publish_url" gorm:"size:500"`
@@ -163,7 +166,7 @@ type PublishResultRecord struct {
 	BatchGroupID string `json:"batch_group_id" gorm:"size:36;index"` // 批量发布 UUID
 	Title        string `json:"title" gorm:"size:500"`
 	Subtitle     string `json:"subtitle" gorm:"size:500"`
-	DownloaderID uint   `json:"downloader_id"`
+	DownloaderID uint   `json:"downloader_id" gorm:"index"`          // §59.814: 索引（loadManagedHashes 四表查询）
 	CostMS       int64  `json:"cost_ms" gorm:"default:0"`
 	Logs         string `json:"logs" gorm:"type:text"`
 

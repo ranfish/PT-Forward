@@ -102,8 +102,11 @@ type ExecuteResult struct {
 	TagsLabels       []string               `json:"tags_labels,omitempty"`
 	Tags             []string               `json:"tags,omitempty"`
 	Upload           *model.PublishResponse `json:"upload,omitempty"`
-	LocalAudit       []LocalAuditFinding    `json:"local_audit,omitempty"` // §59.166 内部规范提示（advisory）
+	LocalAudit       []LocalAuditFinding    `json:"local_audit,omitempty"` // §59.166 内部规范提示（advisory)
 	TargetTorrentURL string                 `json:"target_torrent_url,omitempty"`
+	// §59.814: 实际推入下载器的 info_hash（pusher.Push 成功后回填——
+	// 转发场景源种 hash ≠ 推种 hash；scope=managed 判据消费）
+	PushedInfoHash string `json:"pushed_info_hash,omitempty"`
 }
 
 // PublishExecutor 新发布执行器。
@@ -472,7 +475,7 @@ func pushTagsJoined(tags []string) string {
 }
 
 func (e *PublishExecutor) recordResultFullWithLogs(ctx context.Context, in ExecuteInput, meta *model.TorrentMetadata,
-	rv *ResourceView, status, note, torrentID, url string, seeded bool, piecesHash string, logs string) {
+	rv *ResourceView, status, note, torrentID, url string, seeded bool, piecesHash string, logs string, pushedInfoHash string) {
 	now := time.Now()
 	seedErr := ""
 	if strings.Contains(note, "加种失败") {
@@ -499,6 +502,7 @@ func (e *PublishExecutor) recordResultFullWithLogs(ctx context.Context, in Execu
 		TargetSite:     in.TargetSite,
 		SourceSite:     meta.SiteName,
 		SourceInfoHash: in.InfoHash,
+		PushedInfoHash: pushedInfoHash, // §59.814: 实际推入下载器的 hash
 		SavePath:       rv.SavePath,
 		TorrentID:      torrentID,
 		Status:         model.PublishResultStatus(status),

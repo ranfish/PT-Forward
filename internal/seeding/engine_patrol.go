@@ -78,9 +78,26 @@ func (e *Engine) transferRecord(ctx context.Context, rec model.SeedingTorrentRec
 			e.logger.Warn("auto transfer: get target client failed", zap.Uint("target_uid", targetID), zap.Error(err))
 			continue
 		}
-		if _, err := client.TransferTorrent(ctx, sourceClient, targetClient, rec.InfoHash); err != nil {
-			e.logger.Warn("auto transfer: transfer to target failed", zap.Uint("target_uid", targetID), zap.String("hash", rec.InfoHash), zap.Error(err))
+		result, terr := client.TransferTorrent(ctx, sourceClient, targetClient, rec.InfoHash)
+		if terr != nil {
+			e.logger.Warn("auto transfer: transfer to target failed", zap.Uint("target_uid", targetID), zap.String("hash", rec.InfoHash), zap.Error(terr))
 			continue
+		}
+		// §59.814: 目标端补建 DownloadTask(source="transfer")——幂等
+		if result != nil && result.InfoHash != "" {
+			var cnt int64
+			e.db.WithContext(ctx).Model(&model.DownloadTask{}).
+				Where("client_uid = ? AND info_hash = ? AND status != ?", targetID, result.InfoHash, model.DownloadStatusDeleted).
+				Count(&cnt)
+			if cnt == 0 {
+				e.db.WithContext(ctx).Create(&model.DownloadTask{
+					Source:      model.DownloadSourceTransfer,
+					ClientUID:   targetID,
+					InfoHash:    result.InfoHash,
+					TorrentName: rec.SiteName,
+					Status:      model.DownloadStatusCompleted,
+				})
+			}
 		}
 		successCount++
 		e.logger.Info("auto transfer: added to target", zap.Uint("target_uid", targetID), zap.String("hash", rec.InfoHash))

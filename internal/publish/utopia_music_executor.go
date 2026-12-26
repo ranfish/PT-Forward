@@ -260,9 +260,11 @@ func (e *PublishExecutor) executeMusicPublish(ctx context.Context, in ExecuteInp
 				} else {
 					result.Status = "pushed"
 				}
+				result.PushedInfoHash = pr.InfoHash // §59.814
 			case pr.AlreadyExist:
 				result.Status = "pushed_existing"
 				result.Message = mergeMsg("下载器已有该种子（已做种）")
+				result.PushedInfoHash = pr.InfoHash // §59.814
 			default:
 				if pr.Error != nil {
 					result.Message = mergeMsg("加种失败: " + pr.Error.Error())
@@ -273,6 +275,6 @@ func (e *PublishExecutor) executeMusicPublish(ctx context.Context, in ExecuteInp
 
 	seeded := result.Status == "pushed" || result.Status == "pushed_existing"
 	e.recordResultFullWithLogs(ctx, in, meta, rv, result.Status,
-		result.Message, resp.TorrentID, result.TargetTorrentURL, seeded, piecesHash, "")
+		result.Message, resp.TorrentID, result.TargetTorrentURL, seeded, piecesHash, "", result.PushedInfoHash)
 	return result
 }

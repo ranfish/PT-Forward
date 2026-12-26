@@ -3,8 +3,11 @@ package model
 import "time"
 
 const (
-	DownloadSourceRSS    = "rss"
-	DownloadSourceManual = "manual"
+	DownloadSourceRSS     = "rss"
+	DownloadSourceManual  = "manual"
+	DownloadSourceImport  = "import"
+	DownloadSourceOrphan   = "orphan"  // §59.814: 孤儿恢复推种
+	DownloadSourceTransfer = "transfer" // §59.814: 下载器间转移
 
 	DownloadStatusPending     = "pending"
 	DownloadStatusDownloading = "downloading"

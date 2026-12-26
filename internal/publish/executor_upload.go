@@ -339,9 +339,13 @@ func (e *PublishExecutor) finalizeExecuteResult(ctx context.Context, uc *execute
 				} else {
 					result.Status = "pushed"
 				}
+				// §59.814: 实际推入下载器的 info_hash（scope=managed 判据消费）
+				result.PushedInfoHash = pr.InfoHash
 			case pr.AlreadyExist:
 				result.Status = "pushed_existing"
 				result.Message = mergeMsg("下载器已有该种子（已做种）")
+				// §59.814: 下载器已有该种——pr.InfoHash 即下载器内 hash
+				result.PushedInfoHash = pr.InfoHash
 			default:
 				if pr.Error != nil {
 					result.Message = mergeMsg("加种失败: " + pr.Error.Error())
@@ -358,7 +362,7 @@ func (e *PublishExecutor) finalizeExecuteResult(ctx context.Context, uc *execute
 	e.recordResultFullWithLogs(ctx, in, meta, rv, result.Status,
 		joinNotes(paNoteOf(preAudit), result.Message),
 		resp.TorrentID, result.TargetTorrentURL, seeded, fingerprintPiecesHash(uc.torrentData),
-		SerializeLocalAudit(localFindings))
+		SerializeLocalAudit(localFindings), result.PushedInfoHash)
 	return result
 }
 

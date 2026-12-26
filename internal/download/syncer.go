@@ -618,6 +618,9 @@ func (s *Syncer) processRecordTransfers(ctx context.Context, clientUID uint) {
 			continue
 		}
 
+		// §59.814: 目标端补建 DownloadTask(source="transfer")
+		s.ensureTransferTask(ctx, targetUID, result.InfoHash, rec.SiteName)
+
 		if err := sourceClient.DeleteTorrent(ctx, rec.InfoHash, false); err != nil {
 			s.logger.Warn("record transfer: delete source failed (target already added)",
 				zap.String("hash", rec.InfoHash), zap.Error(err))
@@ -631,6 +634,28 @@ func (s *Syncer) processRecordTransfers(ctx context.Context, clientUID uint) {
 			zap.String("hash", rec.InfoHash),
 			zap.Bool("duplicate", result.IsDuplicate))
 	}
+}
+
+// ensureTransferTask §59.814: 转移成功后目标端补建 DownloadTask(source="transfer")
+// （幂等：同 client 同 hash 已有非删除任务时跳过——对齐 persistManualTask 模式）。
+func (s *Syncer) ensureTransferTask(ctx context.Context, clientUID uint, infoHash, name string) {
+	if s.db == nil || clientUID == 0 || infoHash == "" {
+		return
+	}
+	var count int64
+	s.db.WithContext(ctx).Model(&model.DownloadTask{}).
+		Where("client_uid = ? AND info_hash = ? AND status != ?", clientUID, infoHash, model.DownloadStatusDeleted).
+		Count(&count)
+	if count > 0 {
+		return
+	}
+	s.db.WithContext(ctx).Create(&model.DownloadTask{
+		Source:      model.DownloadSourceTransfer,
+		ClientUID:   clientUID,
+		InfoHash:    infoHash,
+		TorrentName: name,
+		Status:      model.DownloadStatusCompleted, // 转移的种子数据已到位（做种态）
+	})
 }
 
 func (s *Syncer) processTransfer(ctx context.Context, task *model.DownloadTask) {
@@ -688,6 +713,9 @@ func (s *Syncer) processTransfer(ctx context.Context, task *model.DownloadTask) 
 			}
 			return
 		}
+
+		// §59.814: 目标端补建 DownloadTask(source="transfer")——scope=managed 判据
+		s.ensureTransferTask(ctx, targetUID, result.InfoHash, task.TorrentName)
 
 		if result.IsDuplicate {
 			s.logger.Info("transfer: target already has torrent (skip add)",
@@ -1235,36 +1263,8 @@ func filterContextsBySet(contexts []*rule.Context, set map[string]bool) []*rule.
 	return out
 }
 
-func (s *Syncer) filterManagedTorrents(ctx context.Context, torrents []*model.TorrentInfo) []*model.TorrentInfo {
-	if s.db == nil {
-		return torrents
-	}
-	managed := map[string]bool{}
-	var hashes []string
-	for _, t := range torrents {
-		if t != nil && t.Hash != "" {
-			hashes = append(hashes, t.Hash)
-		}
-	}
-	if len(hashes) == 0 {
-		return nil
-	}
-	// DownloadTask 存在性（在管=有任务行·status!=deleted）
-	var rows []string
-	s.db.WithContext(ctx).Model(&model.DownloadTask{}).
-		Where("info_hash IN ? AND status != ?", hashes, model.DownloadStatusDeleted).
-		Pluck("info_hash", &rows)
-	for _, h := range rows {
-		managed[h] = true
-	}
-	var out []*model.TorrentInfo
-	for _, t := range torrents {
-		if t != nil && managed[t.Hash] {
-			out = append(out, t)
-		}
-	}
-	return out
-}
+// §59.814: filterManagedTorrents 已删除（§59.655 刀2 集合形态重构后死代码——
+// 生产零调用方，仅 syncer_scope_test.go 引用）。
 
 // loadEarliestPublishTime §59.631 刀4：PublishedTime enrich（批量查每 hash 的
 // 最早成功发布时刻——join 形态对齐 covered 面3 先例。一轮一次）。

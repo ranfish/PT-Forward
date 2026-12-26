@@ -1168,6 +1168,25 @@ func (r *Recovery) addTorrentWithRecheck(ctx context.Context, orphan *Entry, cli
 			}
 		}
 	}
+
+	// §59.814: 孤儿恢复推种成功后补建 DownloadTask(source="orphan")
+	// （幂等：同 client 同 hash 已有非删除任务时跳过——scope=managed 判据）
+	if infoHash != "" && r.db != nil {
+		var cnt int64
+		r.db.WithContext(ctx).Model(&model.DownloadTask{}).
+			Where("client_uid = ? AND info_hash = ? AND status != ?", clientUID, infoHash, model.DownloadStatusDeleted).
+			Count(&cnt)
+		if cnt == 0 {
+			r.db.WithContext(ctx).Create(&model.DownloadTask{
+				Source:      model.DownloadSourceOrphan,
+				ClientUID:   clientUID,
+				InfoHash:    infoHash,
+				TorrentName: orphan.Name,
+				SavePath:    savePath,
+				Status:      model.DownloadStatusCompleted,
+			})
+		}
+	}
 	return nil
 }
 

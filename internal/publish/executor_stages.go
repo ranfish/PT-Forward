@@ -50,6 +50,7 @@ func (e *PublishExecutor) executePushOnly(ctx context.Context, in ExecuteInput, 
 		switch {
 		case pr.Success:
 			res.Status = "pushed"
+			res.PushedInfoHash = pr.InfoHash // §59.814
 			var s2 model.Site
 			if err := e.db.WithContext(ctx).Where("name = ?", in.TargetSite).First(&s2).Error; err == nil {
 				res.TargetTorrentURL = strings.TrimRight(s2.BaseURL, "/") + "/details.php?id=" + in.TorrentID
@@ -57,6 +58,7 @@ func (e *PublishExecutor) executePushOnly(ctx context.Context, in ExecuteInput, 
 		case pr.AlreadyExist:
 			res.Status = "pushed_existing"
 			res.Message = "下载器已有该种子（已做种）"
+			res.PushedInfoHash = pr.InfoHash // §59.814
 		default:
 			if pr.Error != nil {
 				res.Status = "failed"
@@ -68,6 +70,13 @@ func (e *PublishExecutor) executePushOnly(ctx context.Context, in ExecuteInput, 
 	// 否则按钮反复可点[幂等无害但状态不收敛]、发布日志页 seeded 恒 0）
 	if res.Status == "pushed" || res.Status == "pushed_existing" {
 		e.repushConverge(ctx, in, time.Now())
+		// §59.814: 补推成功后回写实际推种 hash 到原记录（scope=managed 判据）
+		if res.PushedInfoHash != "" {
+			e.db.WithContext(ctx).Model(&model.PublishResultRecord{}).
+				Where("target_site = ? AND torrent_id = ?", in.TargetSite, in.TorrentID).
+				Order("id DESC").Limit(1).
+				Update("pushed_info_hash", res.PushedInfoHash)
+		}
 	}
 	return res, "", ""
 }
