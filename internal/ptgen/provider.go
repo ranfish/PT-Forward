@@ -380,6 +380,14 @@ func (p *Provider) queryStandard(ctx context.Context, endpoint, query string) (*
 	return result, nil
 }
 
+// isIMDbQuery §59.815: 检测 query 是否 IMDb 形态——tt 前缀 ID（如 tt9603208）
+// 或含 imdb.com 的 URL（如 https://www.imdb.com/title/tt9603208/）。
+// 豆影对 IMDb 输入默认返回英文；调用方据此追加 &douban=1 强制中文。
+func isIMDbQuery(query string) bool {
+	q := strings.ToLower(query)
+	return strings.HasPrefix(q, "tt") || strings.Contains(q, "imdb.com")
+}
+
 func (p *Provider) queryDoubanInfo(ctx context.Context, endpoint, key, query string) (*model.PTGenResult, error) {
 	sep := "?"
 	if strings.Contains(endpoint, "?") {
@@ -387,6 +395,13 @@ func (p *Provider) queryDoubanInfo(ctx context.Context, endpoint, key, query str
 	}
 	params := url.Values{}
 	params.Set("url", query)
+
+	// §59.815: IMDb 输入追加 &douban=1 强制中文模式——豆影对 IMDb 默认
+	// 返回英文原始数据（Mode B）；&douban 反推豆瓣返回中文（冷门条目 TMDB
+	// 中文兜底）。豆瓣/TMDB/片名查询不加（本来就中文/自匹配）。
+	if isIMDbQuery(query) {
+		params.Set("douban", "1")
+	}
 
 	reqURL := endpoint + sep + params.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
