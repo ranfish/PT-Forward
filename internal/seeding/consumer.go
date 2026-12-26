@@ -3,6 +3,7 @@ package seeding
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"sort"
 	"time"
 
@@ -210,6 +211,7 @@ func (e *Engine) scoreAndPushForClient(ctx context.Context, clientUID uint, subs
 	}
 
 	pushed := 0
+	recordFailed := 0
 	for i := 0; i < topN && pushed < remaining; i++ {
 		c := candidates[i]
 
@@ -277,7 +279,18 @@ func (e *Engine) scoreAndPushForClient(ctx context.Context, clientUID uint, subs
 			continue
 		}
 
-		e.createRecordFromPush(ctx, clientUID, c.Event, result.InfoHash)
+		if err := e.createRecordFromPush(ctx, clientUID, c.Event, result.InfoHash); err != nil {
+			// §59.813: 正向检测——推送成功但记录落库失败（种子已在下载器）。
+			e.logger.Error("push succeeded but seeding record creation failed",
+				zap.Uint("client_uid", clientUID),
+				zap.String("site", c.Event.SiteName),
+				zap.String("torrent_id", c.Event.TorrentID),
+				zap.String("expected_hash", c.Event.InfoHash),
+				zap.String("actual_hash", result.InfoHash),
+				zap.Bool("is_free", c.Event.IsFree),
+				zap.Error(err))
+			recordFailed++
+		}
 		pushed++
 	}
 
@@ -285,6 +298,7 @@ func (e *Engine) scoreAndPushForClient(ctx context.Context, clientUID uint, subs
 		zap.Uint("client_uid", clientUID),
 		zap.Int("candidates", len(candidates)),
 		zap.Int("pushed", pushed),
+		zap.Int("record_failed", recordFailed),
 		zap.Int("remaining_capacity", remaining-pushed))
 }
 
@@ -438,24 +452,40 @@ func (e *Engine) buildPushRequest(ctx context.Context, clientUID uint, event *pu
 	return req
 }
 
-func (e *Engine) createRecordFromPush(ctx context.Context, clientUID uint, event *pusher.PushedEvent, actualHash string) {
+// createRecordFinalizeTimeout §59.813: 推送成功后记录落库的 Finalize 超时
+// （一次 Create 最坏 5s busy_timeout + 失败后 blocked 回写最坏 5s，10s 卡
+// 边界，15s 留余量；附录A Finalize=Background+短超时）。
+const createRecordFinalizeTimeout = 15 * time.Second
+
+// createRecordFromPush §59.813: 推送成功后建 seeding_torrent_records——
+// 正向检测（写入失败返回 error 而非静默 Warn）。
+// DB 为真相源：去掉 recordMap 短路（§59.227 Ashes 幽灵案——内存有/DB 无
+// 不再掩盖写入缺失）；推送前的 recordMap 预检查（scoreAndPushForClient）
+// 保留——DB 有 deleted/archived 记录时不进 map，靠本函数 OnConflict 复活。
+// 失败时（仅免费种 event.IsFree）回写 seen→blocked（status='seen' 门——
+// 不重置 updated_at 的 7 天 blockedRetryMaxAge、不碰终态），走 retryBlocked
+// 重推（幂等：TR duplicate/qB 重复 add 均走成功返回）。非免费保留 seen
+// （retryBlocked 无条件免费门会标 expired——§59.813 已知限制 4）。
+func (e *Engine) createRecordFromPush(ctx context.Context, clientUID uint, event *pusher.PushedEvent, actualHash string) error {
+	if event == nil {
+		return fmt.Errorf("nil event")
+	}
 	infoHash := actualHash
 	if infoHash == "" {
 		infoHash = event.InfoHash
 	}
-
 	key := recordKey(clientUID, infoHash)
-	e.mu.RLock()
-	_, exists := e.recordMap[key]
-	e.mu.RUnlock()
-	if exists {
-		return
-	}
+
+	// §59.813: Finalize ctx——推送已成功（种子在下载器），后续 DB 写入不被
+	// 停机 ctx 取消打断（consumeLoop 在 ctx.Done 时仍调 scoreAndPush——
+	// 原 ctx 已取消 → 记录落库必败）。
+	fctx, cancel := context.WithTimeout(context.Background(), createRecordFinalizeTimeout)
+	defer cancel()
 
 	// §55.14 阶段2：查下载器 role 存入 record（consumeLoop 据此决定是否评分）
 	var dlClient model.ClientConfig
 	clientRole := ""
-	if err := e.db.WithContext(ctx).Where("id = ?", clientUID).First(&dlClient).Error; err == nil {
+	if err := e.db.WithContext(fctx).Where("id = ?", clientUID).First(&dlClient).Error; err == nil {
 		clientRole = dlClient.Role
 	}
 
@@ -482,37 +512,37 @@ func (e *Engine) createRecordFromPush(ctx context.Context, clientUID uint, event
 	now := time.Now()
 	record.FlushedAt = &now
 
-	result := e.db.WithContext(ctx).Clauses(clause.OnConflict{
+	result := e.db.WithContext(fctx).Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "client_uid"}, {Name: "info_hash"}},
 		DoNothing: true,
 	}).Create(record)
 	if result.Error != nil {
-		e.logger.Warn("createRecordFromPush: create failed",
-			zap.String("info_hash", infoHash),
-			zap.Error(result.Error))
-		return
+		e.markSeenBlockedOnRecordFailure(fctx, event, infoHash)
+		return fmt.Errorf("create seeding record: %w", result.Error)
 	}
 
 	if result.RowsAffected == 0 {
 		var loaded model.SeedingTorrentRecord
-		if err := e.db.WithContext(ctx).
+		if err := e.db.WithContext(fctx).
 			Where("client_uid = ? AND info_hash = ?", clientUID, infoHash).
 			First(&loaded).Error; err != nil {
-			return
+			e.markSeenBlockedOnRecordFailure(fctx, event, infoHash)
+			return fmt.Errorf("load conflicting record: %w", err)
 		}
 		if loaded.Status == model.SeedingStatusDeleted {
-			e.db.WithContext(ctx).Model(&loaded).Updates(map[string]interface{}{
+			if err := e.db.WithContext(fctx).Model(&loaded).Updates(map[string]interface{}{
 				"status":         model.SeedingStatusSeeding,
 				"flushed_at":     now,
 				"last_action_by": "",
 				"updated_at":     now,
-			})
+			}).Error; err != nil {
+				e.markSeenBlockedOnRecordFailure(fctx, event, infoHash)
+				return fmt.Errorf("restore deleted record: %w", err)
+			}
 			loaded.Status = model.SeedingStatusSeeding
 			loaded.FlushedAt = &now
-			record = &loaded
-		} else {
-			record = &loaded
 		}
+		record = &loaded
 	}
 
 	e.mu.Lock()
@@ -530,16 +560,40 @@ func (e *Engine) createRecordFromPush(ctx context.Context, clientUID uint, event
 	// §55.5 P1 修复：推送成功后回写 rss_torrent_seen.status="pushed"，避免下轮 RSS 重复投递。
 	// 仅在 pusher.Push 成功（即调用 createRecordFromPush）后执行；推送失败保持 seen，下轮重试。
 	// §55.19 补丁：同时回写 push_time（之前只写 status，导致诊断时看不到推送时间）。
-	if err := e.db.WithContext(ctx).Model(&model.RSSTorrentSeen{}).
+	if err := e.db.WithContext(fctx).Model(&model.RSSTorrentSeen{}).
 		Where("site_name = ? AND torrent_id = ? AND subscription_id = ?", event.SiteName, event.TorrentID, event.SubscriptionID).
 		Updates(map[string]interface{}{
 			"status":    "pushed",
 			"push_time": now,
 		}).Error; err != nil {
-		e.logger.Debug("mark rss seen as pushed failed",
+		e.logger.Warn("mark rss seen as pushed failed",
 			zap.String("site", event.SiteName),
 			zap.String("torrent_id", event.TorrentID),
 			zap.Error(err))
+	}
+	return nil
+}
+
+// markSeenBlockedOnRecordFailure §59.813: 建记录失败时 best-effort 回写
+// seen→blocked（免费种限定——retryBlocked 无条件免费门会对非免费标
+// expired 虚假终态；status='seen' 门——GORM Update 自动刷 updated_at，
+// 已是 blocked 不重写以保 7 天 blockedRetryMaxAge 不被重置，终态
+// pushed/expired 不碰）。回写失败仅 Error 日志（DB 不可用时唯一可
+// 见信号——正向检测主体）。
+func (e *Engine) markSeenBlockedOnRecordFailure(fctx context.Context, event *pusher.PushedEvent, infoHash string) {
+	if event.SubscriptionID == "" || !event.IsFree {
+		return
+	}
+	res := e.db.WithContext(fctx).Model(&model.RSSTorrentSeen{}).
+		Where("site_name = ? AND torrent_id = ? AND subscription_id = ? AND status = ?",
+			event.SiteName, event.TorrentID, event.SubscriptionID, "seen").
+		Update("status", "blocked")
+	if res.Error != nil {
+		e.logger.Error("mark seen blocked on record failure failed",
+			zap.String("site", event.SiteName),
+			zap.String("torrent_id", event.TorrentID),
+			zap.String("info_hash", infoHash),
+			zap.Error(res.Error))
 	}
 }
 

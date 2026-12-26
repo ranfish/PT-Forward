@@ -2,7 +2,6 @@ package seeding
 
 import (
 	"context"
-	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -244,7 +243,6 @@ func (e *Engine) refreshMaindataOnce(ctx context.Context) {
 		e.syncStaleRecords(ctx, clientUID, torrentMap)
 		// §59.799: 站点删种检测信号服务（解耦 patrol 包——候选 torrentMap 全量）
 		e.patrol.Detect(ctx, clientUID, dlClient, torrentMap)
-		e.logOrphanTorrents(ctx, clientUID, torrentMap)
 		e.syncUnmanagedTorrents(ctx, clientUID, torrentMap)
 		e.reconcileStaleRecords(ctx, clientUID, torrentMap)
 		e.checkAutoTransfer(ctx, clientUID, torrentMap, dlClient)
@@ -339,53 +337,6 @@ func (e *Engine) syncMaindata(ctx context.Context, clientUID uint, dlClient mode
 	return torrentMap, freeSpace, totalDiskSpace, newRid, false
 }
 
-// logOrphanTorrents: logs torrents that exist in the downloader but have no
-// tracking record at all (not even deleted). This runs only for clients that
-// have seeding configs (i.e., actively managed by the seeding engine) to avoid
-// noise from non-seeding clients with many torrents. It only logs, never creates records.
-func (e *Engine) logOrphanTorrents(ctx context.Context, clientUID uint, torrentMap map[string]*model.TorrentInfo) {
-	var configCount int64
-	if err := e.db.WithContext(ctx).Model(&model.SeedingClientConfig{}).
-		Where("client_uid = ? AND enabled = ?", clientUID, true).Count(&configCount).Error; err != nil {
-		return
-	}
-	if configCount == 0 {
-		return
-	}
-
-	var orphans []string
-	for hash, ti := range torrentMap {
-		if ti.State == "error" || ti.Removed {
-			continue
-		}
-		lowerHash := strings.ToLower(hash)
-
-		var count int64
-		e.db.WithContext(ctx).Model(&model.SeedingTorrentRecord{}).
-			Where("client_uid = ? AND LOWER(info_hash) = ?", clientUID, lowerHash).
-			Count(&count)
-		if count == 0 {
-			shortHash := lowerHash
-			if len(shortHash) > 12 {
-				shortHash = shortHash[:12]
-			}
-			orphans = append(orphans, fmt.Sprintf("%s(%s)", ti.Name, shortHash))
-		}
-	}
-
-	if len(orphans) > 0 {
-		logOrphans := orphans
-		if len(logOrphans) > 20 {
-			logOrphans = append(logOrphans[:20], fmt.Sprintf("... and %d more", len(orphans)-20))
-		}
-		e.logger.Warn("orphan torrents detected: in downloader but not tracked",
-			zap.Uint("client_uid", clientUID),
-			zap.Int("count", len(orphans)),
-			zap.Int("total_in_downloader", len(torrentMap)),
-			zap.Strings("orphans", logOrphans))
-	}
-}
-
 // reconcileStaleRecords §59.227 场景1: record 状态机与下载器实际状态对账。
 //
 // 失联形态（249 生产案）：record ∈ {archived, pausedFreeEnd, pausedRule,
@@ -399,7 +350,7 @@ func (e *Engine) logOrphanTorrents(ctx context.Context, clientUID uint, torrentM
 // 语义铁律（§59.227 ④用户定案）：刷流删除规则优先级 > 用户手动 resume
 // （托管语义——手动恢复的种子被对账纠正回 seeding 后由规则处置）。
 func (e *Engine) reconcileStaleRecords(ctx context.Context, clientUID uint, torrentMap map[string]*model.TorrentInfo) {
-	// 只对有启用的 seeding 配置的下载器对账（与 logOrphanTorrents 同门）
+	// 只对有启用的 seeding 配置的下载器对账（§59.813：logOrphanTorrents 已删——此门独立保留）
 	var configCount int64
 	if err := e.db.WithContext(ctx).Model(&model.SeedingClientConfig{}).
 		Where("client_uid = ? AND enabled = ?", clientUID, true).Count(&configCount).Error; err != nil || configCount == 0 {
@@ -508,8 +459,7 @@ func (e *Engine) syncUnmanagedTorrents(ctx context.Context, clientUID uint, torr
 		}
 		// §59.227: DB 为真相源——内存 recordMap 幽灵（写内存成功/DB 写失败的
 		// 残留 key）不再短路导入；以 DB count 为准（Ashes 永久孤儿案根因之一）。
-		// DB count 用 LOWER 归一（对齐 logOrphanTorrents 写法——RSS 事件 hash
-		// 大写 vs qb 小写形态不一致时旧查询漏判）。
+		// DB count 用 LOWER 归一（RSS 事件 hash 大写 vs qb 小写形态不一致时旧查询漏判）。
 		var count int64
 		e.db.WithContext(ctx).Model(&model.SeedingTorrentRecord{}).
 			Where("client_uid = ? AND LOWER(info_hash) = ?", clientUID, strings.ToLower(hash)).

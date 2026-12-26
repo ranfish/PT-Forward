@@ -35,14 +35,16 @@ func TestCreateRecordFromPush_MarksRSSTorrentSeenPushed(t *testing.T) {
 	}
 
 	// 调用 createRecordFromPush（模拟推送成功路径）
-	e.createRecordFromPush(context.Background(), 1, &pusher.PushedEvent{
+	if err := e.createRecordFromPush(context.Background(), 1, &pusher.PushedEvent{
 		ClientUID:      1,
 		SiteName:       "site1",
 		TorrentID:      "t100",
 		SubscriptionID: "1",
 		InfoHash:       "hash100",
 		Size:           1024,
-	}, "")
+	}, ""); err != nil {
+		t.Fatalf("createRecordFromPush: %v", err)
+	}
 
 	// 验证 rss_torrent_seen.status 升级为 "pushed"
 	var seen model.RSSTorrentSeen
