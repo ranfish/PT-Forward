@@ -144,12 +144,14 @@ func main() {
 		os.Exit(1) //nolint:gocritic
 	}
 
-	// §59.807 刀2: 启动 quick_check 自检——损坏 fail-fast（明确指引），
-	// 防止带病运行+AutoMigrate 撞坏页的误导性 crash loop（12/249 案形态）
-	if err := dbpkg.QuickCheck(db, log); err != nil {
-		log.Error("数据库自检未通过，启动中止", zap.Error(err))
+	// §59.810 刀2: 启动自检三态分层——SchemaProbe（阻塞·秒级·schema 区
+	// 探测——12/249 损坏页 3/37 形态覆盖）+ QuickCheckAsync（后台 goroutine
+	// 全库扫描——HDD 大库 3.7GB 随机 IO 理论 1.5h，28 实证阻塞式不可接受）
+	if err := dbpkg.SchemaProbe(db, log); err != nil {
+		log.Error("数据库 schema 探测未通过，启动中止", zap.Error(err))
 		os.Exit(1) //nolint:gocritic
 	}
+	dbpkg.QuickCheckAsync(db, log)
 
 	if err := model.AutoMigrate(db); err != nil {
 		log.Error("failed to run auto migration", zap.Error(err))

@@ -416,17 +416,22 @@ func (c *TRClient) GetTrackerMessagesAll(ctx context.Context, hash string) ([]mo
 	if err != nil {
 		return nil, fmt.Errorf("torrent-get rpc: %w", err)
 	}
-	var torrents []struct {
-		TrackerStats []struct {
-			Announce           string `json:"announce"`
-			LastAnnounceResult string `json:"lastAnnounceResult"`
-		} `json:"trackerStats"`
+	var wrap struct {
+		Torrents []struct {
+			TrackerStats []struct {
+				Announce           string `json:"announce"`
+				LastAnnounceResult string `json:"lastAnnounceResult"`
+			} `json:"trackerStats"`
+		} `json:"torrents"`
 	}
-	if err := json.Unmarshal(resp.Arguments, &torrents); err != nil {
+	// §59.810: TR RPC arguments 是 object（{"torrents":[...]}）非裸 array——
+	// §59.469 附五 GetTrackers 同型坑（§59.803 首版直解裸数组→28 全环境
+	// TR 删前复核 decode error→fail-closed 阻断删种实证）——wrap 形态对齐。
+	if err := json.Unmarshal(resp.Arguments, &wrap); err != nil {
 		return nil, fmt.Errorf("decode trackerStats: %w", err)
 	}
 	var out []model.TrackerMessage
-	for _, t := range torrents {
+	for _, t := range wrap.Torrents {
 		for _, ts := range t.TrackerStats {
 			if ts.Announce != "" {
 				out = append(out, model.TrackerMessage{URL: ts.Announce, Msg: ts.LastAnnounceResult})
