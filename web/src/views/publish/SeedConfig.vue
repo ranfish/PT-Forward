@@ -217,6 +217,12 @@
           <a-tag v-if="record.external_group && record.status !== 'unsupported'" color="geekblue" size="small" style="margin-left: 4px">外站组</a-tag>
         </template>
 
+        <!-- §59.817: 类型列（彩色 tag——与 PublishTorrents/PublishData 同源） -->
+        <template v-else-if="column.key === 'category'">
+          <a-tag v-if="record.category" :color="categoryTagColor(record.category)" style="margin: 0">{{ CATEGORY_LABELS[record.category] || record.category }}</a-tag>
+          <span v-else class="text-missing">—</span>
+        </template>
+
         <template v-else-if="column.key === 'size'">
           {{ formatBytes(record.size) }}
         </template>
@@ -332,6 +338,8 @@ import MusicDetailPanel from './MusicDetailPanel.vue'
 import BatchFetchPanel from './BatchFetchPanel.vue'
 import { formatBytes, formatTime } from '@/utils/format'
 import { seedConfigApi, type SeedDetail, type SeedListItem } from '@/api/publish'
+import { categoryTagColor } from '@/utils/categoryDisplay'
+import { CATEGORY_LABELS } from '@/generated/dict'
 
 const route = useRoute()
 const router = useRouter()
@@ -571,9 +579,11 @@ function canEdit(status: string): boolean {
 
 const columns = [
   { title: '标题', key: 'title', ellipsis: true, width: 280 },
-  { title: '下载器/路径', key: 'client', width: 140 },
-  { title: '状态', key: 'status', width: 90 },
-  { title: '大小', key: 'size', width: 80 },
+  { title: '下载器/路径', key: 'client', width: 130 },
+  { title: '状态', key: 'status', width: 80 },
+  // §59.817: 类型列（彩色 tag + 可排序——与 PublishTorrents/PublishData 同源复用）
+  { title: '类型', key: 'category', width: 80, sorter: (a: SeedListItem, b: SeedListItem) => (a.category || '').localeCompare(b.category || '') },
+  { title: '大小', key: 'size', width: 80, sorter: (a: SeedListItem, b: SeedListItem) => a.size - b.size },
   { title: '技术参数', key: 'tech', width: 200 },
   { title: '字段', key: 'fields', width: 150 },
   { title: '操作', key: 'action', width: 200, fixed: 'right' as const },
