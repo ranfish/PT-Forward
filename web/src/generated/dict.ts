@@ -164,6 +164,7 @@ export const PLATFORM_FULLNAMES: Record<string, string> = {
   "CTV": "CTV",
   "CUR": "CuriosityStream",
   "CW": "The CW",
+  "CWJDTV": "中国广电重温经典频道",
   "CWS": "CWSeed",
   "Crunchyroll": "Crunchyroll",
   "DCU": "DC Universe",

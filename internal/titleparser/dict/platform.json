@@ -1336,6 +1336,11 @@
       "canonical": "Giloo",
       "full_name": "Giloo 纪录片平台",
       "pattern": "\\bGiloo\\b"
+    },
+    {
+      "canonical": "CWJDTV",
+      "full_name": "中国广电重温经典频道",
+      "pattern": "\\bCWJDTV\\b"
     }
   ]
 }
