@@ -29,18 +29,14 @@ import (
 // 包依赖定案：publish import metadata 单向——本类型必须放 metadata 包
 // （镜像 DeclarationFilter 放 publish 会循环依赖）。
 
-// defaultSubtitleTailWords 内置标注词表（参与「组名+标注词」组合尾剥）。
-// 随版演进可增类型（用户定案）。顺序=长词在前（正则交替从左到右尝试）。
+// defaultSubtitleTailWords §59.819: 后缀锚单关键词——「作品」。
+// 12 台 163,180 条全量摸底：唯一需剥形态 QHstudIo小组录制作品（91x），
+// 全部以「作品」结尾。正则后缀锚定：[\p{Han}]{0,4}(?:作品)$——
+// 前面的中文（小组/录制等）是通配路过，决定剥不剥的只有末尾词。
+// OpenCD 族（出品≠作品）和 WCL 压制（压制≠作品）天然不命中。
+// 覆盖全族：XX作品 / XX小组作品 / XX小组录制作品 / XX小组压制作品。
 var defaultSubtitleTailWords = []string{
-	"小组作品",
-	"压制组",
-	"字幕组",
-	"制作组",
-	"出品",
-	"制作",
-	"压制",
 	"作品",
-	"小组",
 }
 
 // subtitleFilterWordsKey DB settings 键（snake_case §59.368）。
@@ -56,7 +52,10 @@ func buildSubtitleGroupTailRe() *regexp.Regexp {
 	for i, w := range defaultSubtitleTailWords {
 		words[i] = regexp.QuoteMeta(w)
 	}
-	return regexp.MustCompile(`[\s\x{3000}\x{00a0}]*[A-Za-z][A-Za-z0-9@_.]{1,}(?:` +
+	// §59.819: 后缀锚——[\p{Han}]{0,4} 允许 ASCII 组名与后缀词之间
+	// 最多 4 个中文字符前缀（小组/录制/原抓组等）。决定剥不剥的只有
+	// 末尾的后缀词（作品），前面的中文是通配路过。
+	return regexp.MustCompile(`[\s\x{3000}\x{00a0}]*[A-Za-z][A-Za-z0-9@_.]{1,}[\p{Han}]{0,4}(?:` +
 		strings.Join(words, "|") + `)[\s\x{3000}\x{00a0}]*$`)
 }
 
