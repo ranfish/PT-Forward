@@ -103,6 +103,12 @@ func ExtractMediaInfo(text string) MediaInfoTech {
 			// 不影响段级在场判定）
 			result.HasVideo = true
 			result.Resolution = resolutionFromHeightOrWidth(s.fields["height"], s.fields["width"])
+			// §59.820: MI Scan type 隔行判据——Height 1080 + Scan type
+			// Interlaced = 1080i（HDTV 录播主战场·MI 恒报此字段）。
+			// Progressive/缺失不干预（默认 progressive）。
+			if result.Resolution == "1080p" && isInterlacedScan(s.fields["scan type"]) {
+				result.Resolution = "1080i"
+			}
 			// §59.235 P3: BDAV 语境 Format 优先（AVC 规范名——V1.05 原盘写法；
 			// Writing library 的 x264 是制作管线痕迹，非民间压制标识）
 			if strings.EqualFold(strings.TrimSpace(containerFormat), "BDAV") {
@@ -671,4 +677,11 @@ func selectBestAudioStream(streams []miStream) miStream {
 		}
 	}
 	return streams[bestIdx]
+}
+
+// isInterlacedScan §59.820: MI Scan type 隔行判据。
+// "Interlaced" / "Interlaced" 任意大小写含子串 → true。
+// "Progressive" / 空串 → false（默认 progressive）。
+func isInterlacedScan(scanType string) bool {
+	return strings.Contains(strings.ToLower(scanType), "interlac")
 }
