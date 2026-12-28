@@ -201,6 +201,8 @@ HDFans 已有 30 个制作组，基本不再新增。列表包括：HDFans, CHDB
 | 11 | SG/新加坡 |
 | 12 | MY/马来西亚 |
 
+> **§59.824 migration224 已配（2026-12-28）**：B 层逐站复查第一批——`processing_sel[4]`（region 域）已注入发布配置。桶键分配（**分国精确主义**）：每桶只挂对应国键（US=us/UK=gb/HK=hk+mo/TW=tw/SG=sg/MY=my/IN=in）；EU 桶=欧洲组（§59.823 A 组 30+se+eu）；无桶国（法德意西俄加澳等）miss 兜 Other——分国站语义即精确。词条源：12 环境 PTGen 摸底全收（dict 98 键）。
+
 #### 制作组（`team_sel[4]`）— 30个选项
 
 | 值 | 显示名称 |

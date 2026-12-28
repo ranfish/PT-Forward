@@ -144,6 +144,8 @@
 | 5 | KR（韩） |
 | 6 | OT（其他） |
 
+> **§59.824 migration221 已配（2026-12-28）**：B 层逐站复查第一批——`processing_sel`（region 域）已注入发布配置。桶键分配：CN=cn / US-EU=欧美组 43 键（§59.823 A 组欧洲+A 组外既有+ru）/ HK-TW=hk+tw+mo / JP / KR / OT=兜底（B/C 组中东美洲词 miss 兜此）。词条源：12 环境 PTGen 摸底全收（dict 98 键）。
+
 ### 制作组 team_sel
 
 | ID | 名称 |

@@ -128,6 +128,8 @@
 
 **注意**: 含 India(6) 和 SEA(8)，是已采集站点中地区分类较细的之一。
 
+> **§59.824 migration223 已配（2026-12-28）**：B 层逐站复查第一批——`processing_sel`（region 域）已注入发布配置。桶键分配（同熊猫 8 桶形态）：CN=cn / HK-TW 港台合并=hk+tw+mo / US-EU 欧美组 43 键（§59.823）/ JP / KR / India=in / SEA=东南亚 8 键含 D 组 mm/kh / Other=兜底。词条源：12 环境 PTGen 摸底全收（dict 98 键）。
+
 ### 1.8 制作组（`team_sel`）— 3个
 
 | 值 | 显示名称 |
