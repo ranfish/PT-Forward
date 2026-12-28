@@ -49,7 +49,7 @@ WORD2VAL 生成方法（参考）：站桶键集（DB `sites.publish_form_config
 | 跨 select 误匹配（selected 正则跨越整个页面） | **selBlock 截取法**：先截 `<select name="source_sel[4]">…</select>` 块再找 selected | v1 |
 | Console 粘贴超长行 token 错（WORD2VAL 4.6KB 单行） | 多行化（每行 6 词条）+ Snippets 备用通道 | v2 |
 | **逗号分隔产地**（「美国，英国」——拆词只按 `/` → 整串 miss → 期望值兜底成 Other=当前值 → 判一致跳过） | **6 分隔符拆词**（/ 、 ， , ； \|）——注意：PTGen JSON 数组全斜杠（摸底实证，发布链 `/` 够用），但**描述行分隔符形态多样**（读描述的修正脚本必须宽拆） | v3 |
-| **英文国名**（`South Korea, United States`/`united states` 小写——词表只有中文+缩写代码，英文全名 miss → 兜底 Other 误判「一致」） | 词表补 84 英文全名（小写键）+ expectOf 英文 token **toLowerCase 查表**（CI）；JSON 数组无英文全名（摸底实证——发布链无需改），描述行形态第三例 | v4 |
+| **英文国名**（`South Korea, United States`/`united states` 小写——词表只有中文+缩写代码，英文全名 miss → 兜底 Other 误判「一致」） | 词表补 84 英文全名（小写键）+ expectOf 英文 token **toLowerCase 查表**（CI）。**来源认知（用户定案）**：英文形态=豆影 PTGen 无豆瓣时 IMDb 反查 TMDb 路径的极少数产物（摸底 201,911 次仅 1 例实证）——**发布链正常零改动**，仅修正脚本（读描述行）需要宽形态 | v4 |
 | HTTP 200 ≠ 登录态（7-15KB 登录页 vs 30KB+ 表单页） | title 判定 | siteprobe 同款 |
 | 锁定种（无 source_sel） | 跳过（已审核锁定无编辑权） | v1 |
 
