@@ -659,11 +659,19 @@ func (e *PublishExecutor) regionMappingOf(cfg *model.PublishFormConfig, siteName
 	}
 	_ = siteName
 	for _, raw := range ptgenRegionGenreWords(meta, model.FieldDomainRegion) {
-		if k := titleparser.LookupDictKey("region", raw); k != "" {
-			if m := e.lookupByStdKey(cfg, model.FieldDomainRegion, k); m != nil {
-				return m
-			}
+		k := titleparser.LookupDictKey("region", raw)
+		if k == "" {
+			continue // 未知词跳过（与 region-fix 脚本 expectOf 一致）
 		}
+		if m := e.lookupByStdKey(cfg, model.FieldDomainRegion, k); m != nil {
+			return m
+		}
+		// §59.827: 首国优先严格化——dict 命中但本站未挂该桶键（B/C/D 组
+		// 等分国站的缺口国）时，该词在站方语义下即 Other，立即兜底返回，
+		// 不再向后搜下一个有桶词（region-fix 脚本 WORD2VAL 全键预计算 +
+		// 首个命中词定值语义对齐：熊猫「墨西哥 / 美国」= Other 而非
+		// EU/US）。存量修正与发布链同源防漂移。
+		return fallbackByOtherLabel(mappings)
 	}
 	// §59.494: 兜底站自适应——miss 时按 label 词形找"其它/其他"条目
 	// （各站其它桶通用形态）。
