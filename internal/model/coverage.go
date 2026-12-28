@@ -38,7 +38,7 @@ type SiteCoverageCache struct {
 	Confidence     float64   `gorm:"not null;default:0" json:"confidence"`
 	TorrentID      string    `gorm:"size:50" json:"torrent_id"`
 	DetailURL      string    `gorm:"type:text" json:"detail_url"`
-	QueriedAt      time.Time `gorm:"not null" json:"queried_at"`
+	QueriedAt      time.Time `gorm:"not null;index:idx_site_coverage_cache_queried_at" json:"queried_at"`
 	ExpiresAt      time.Time `gorm:"not null;index" json:"expires_at"`
 }
 
@@ -57,7 +57,7 @@ func (SiteCoverageCache) TableName() string {
 
 type CoverageQueryState struct {
 	InfoHash  string    `gorm:"size:40;primaryKey" json:"info_hash"`
-	QueriedAt time.Time `gorm:"not null" json:"queried_at"`
+	QueriedAt time.Time `gorm:"not null;index:idx_coverage_query_state_queried_at" json:"queried_at"`
 	ExpiresAt time.Time `gorm:"not null;index" json:"expires_at"`
 }
 

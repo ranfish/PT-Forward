@@ -1338,27 +1338,20 @@ func initDB(cfg *config.Config, log *zap.Logger, ctx context.Context) (*gorm.DB,
 	sqlDB.SetConnMaxIdleTime(5 * time.Minute)
 
 	if cfg.Database.Driver == "sqlite" {
-		if _, err := sqlDB.ExecContext(ctx, "PRAGMA wal_checkpoint(FULL)"); err != nil {
-			log.Warn("failed to checkpoint WAL on startup", zap.Error(err))
+		// §59.832 刀A-A3: 启动 TRUNCATE（原 FULL——只同步不收缩文件）。TRUNCATE
+		// = FULL + 物理归零：每次 OTA/手动重启即收缩 WAL 高水位（28 实测 393M），
+		// 把「重启重置周期计时器」的原病根反转为「重启即治疗」（发版日 11 次重启
+		// 使 6h 周期任务存活不足——C3 修正）。原 6h TRUNCATE goroutine 删除
+		// （C2 合并——周期 TRUNCATE 由 wal_checkpoint scheduler 任务同刀升级
+		// 承载，单一机制单点）。三值（busy/log/checkpointed）可观测：busy>0=有
+		// 读者未跟进（正常形态·不报错）。
+		var ckBusy, ckLog, ckDone int64
+		if err := sqlDB.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&ckBusy, &ckLog, &ckDone); err != nil {
+			log.Warn("failed to truncate-checkpoint WAL on startup", zap.Error(err))
 		} else {
-			log.Info("sqlite WAL checkpoint completed on startup")
+			log.Info("sqlite WAL truncate checkpoint on startup",
+				zap.Int64("busy", ckBusy), zap.Int64("wal_pages", ckLog), zap.Int64("checkpointed", ckDone))
 		}
-		// §59.37: 周期性 TRUNCATE checkpoint——WAL 文件只复用不自动收缩，
-		// TRUNCATE 模式 checkpoint 后物理归零。每 6h 一次，避开启动期 IO 高峰（+1min）。
-		go func() {
-			time.Sleep(time.Minute)
-			ticker := time.NewTicker(6 * time.Hour)
-			defer ticker.Stop()
-			for range ticker.C {
-				cctx, ccancel := context.WithTimeout(context.Background(), 5*time.Minute)
-				if _, err := sqlDB.ExecContext(cctx, "PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
-					log.Warn("periodic WAL truncate checkpoint failed", zap.Error(err))
-				} else {
-					log.Info("periodic WAL truncate checkpoint completed")
-				}
-				ccancel()
-			}
-		}()
 	}
 
 	return db, nil
@@ -1672,18 +1665,22 @@ func registerSchedulerTasks(
 			}
 		}
 		cutoff := time.Now().AddDate(0, 0, -retentionDays)
-		tc := db.Where("recorded_at < ?", cutoff).Delete(&model.TorrentTraffic{})
-		sc := db.Where("recorded_at < ?", cutoff).Delete(&model.DownloaderSpeedSnapshot{})
-		// §59.152: 聚合表 7 天保留（Vertex tracker_flow 模式）
-		sf := db.Where("recorded_at < ?", time.Now().AddDate(0, 0, -7)).Delete(&model.SiteTrafficFlow{})
-		if tc.RowsAffected > 0 || sc.RowsAffected > 0 || sf.RowsAffected > 0 {
+		// §59.832 刀A-A2: 分批 DELETE——单事务巨删持锁分钟级（fnos 364 万行/天
+		// 2.5min 持锁·03:00 风暴实证；28 同款 2.7~28min；243 静音同款）。批间
+		// 释放写锁给并发写方与 checkpoint。§59.37 scoring 模板单点化；错误
+		// 如实上抛（原单事务版吞错——空态三问 Q3 修复）。聚合表 7 天保留
+		// （Vertex tracker_flow 模式）。
+		tc, tcErr := dbpkg.DeleteInBatches(ctx, db, "torrent_traffic", "recorded_at < ?", 0, cutoff)
+		sc, scErr := dbpkg.DeleteInBatches(ctx, db, "downloader_speed_snapshots", "recorded_at < ?", 0, cutoff)
+		sf, sfErr := dbpkg.DeleteInBatches(ctx, db, "site_traffic_flows", "recorded_at < ?", 0, time.Now().AddDate(0, 0, -7))
+		if tc > 0 || sc > 0 || sf > 0 {
 			log.Info("cleaned old traffic data",
-				zap.Int64("torrent_traffic", tc.RowsAffected),
-				zap.Int64("speed_snapshots", sc.RowsAffected),
-				zap.Int64("site_traffic_flows", sf.RowsAffected),
+				zap.Int64("torrent_traffic", tc),
+				zap.Int64("speed_snapshots", sc),
+				zap.Int64("site_traffic_flows", sf),
 				zap.Int("retention_days", retentionDays))
 		}
-		return nil
+		return errors.Join(tcErr, scErr, sfErr)
 	})
 
 	// §59.153: VACUUM 30 天一次（删除后 SQLite 空闲页不归还 OS——243 实测 3400 万行
@@ -1699,14 +1696,18 @@ func registerSchedulerTasks(
 		return nil
 	})
 
-	// §59.152: WAL 周期 checkpoint（观察项 4——243 实测 3 天涨 2.4GB 拖垮批量写，
-	// autocheckpoint 被长事务饿死 §59.33；每日 4 次 PASSIVE 主动落盘）
+	// §59.152→§59.832 刀A-A3: WAL 周期 TRUNCATE checkpoint（原 PASSIVE——只落盘
+	// 不收缩文件；TRUNCATE=落盘+物理归零。周期承载长存活窗口，重启兜底由启动
+	// TRUNCATE 承载——goroutine 版已删·C2 单机制合并）。busy>0（有读者未跟进）
+	// 属正常形态不报错——三值日志可观测。
 	register("wal_checkpoint", "maintenance", "0 */6 * * *", func(ctx context.Context) error {
 		if sqlDB, err := db.DB(); err == nil {
-			if _, err := sqlDB.ExecContext(ctx, "PRAGMA wal_checkpoint(PASSIVE)"); err != nil {
-				log.Warn("wal checkpoint failed", zap.Error(err))
+			var ckBusy, ckLog, ckDone int64
+			if qerr := sqlDB.QueryRowContext(ctx, "PRAGMA wal_checkpoint(TRUNCATE)").Scan(&ckBusy, &ckLog, &ckDone); qerr != nil {
+				log.Warn("wal checkpoint failed", zap.Error(qerr))
 			} else {
-				log.Info("wal checkpoint done")
+				log.Info("wal truncate checkpoint done",
+					zap.Int64("busy", ckBusy), zap.Int64("wal_pages", ckLog), zap.Int64("checkpointed", ckDone))
 			}
 		}
 		return nil
