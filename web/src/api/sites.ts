@@ -1,6 +1,12 @@
 import client from './client'
 import type { ApiResponse, ApiResponsePaginated, Site, SiteCredentials, SiteConfigOverride, UpdatePartial, SearchTorrentResult, DiscountResult } from './types'
 
+// §59.830: 单站统计同步失败降级响应——{ site, syncWarning }（正常成功直接返回 Site）
+export interface SiteStatsSyncWarning {
+  site: Site
+  syncWarning: string
+}
+
 export const sitesApi = {
   list(page = 1, size = 20, search = '', extraParams?: Record<string, string>) {
     return client.get<ApiResponsePaginated<Site>>('/sites', { params: { page, size, search, ...extraParams } })
@@ -13,9 +19,6 @@ export const sitesApi = {
   },
   testConnection(id: number) {
     return client.post<ApiResponse<{ success: boolean; message?: string }>>(`/sites/${id}/test`)
-  },
-  downloadTest(id: number) {
-    return client.post<ApiResponse<{ success: boolean; message?: string; info_hash?: string; size?: number }>>(`/sites/${id}/download-test`)
   },
   detect(id: number) {
     return client.post<ApiResponse<{ framework: string; detail?: string }>>(`/sites/${id}/detect`)
@@ -42,7 +45,7 @@ export const sitesApi = {
     return client.get<ApiResponse<{ running: boolean; synced: number; failed: number; failedSites: string[] }>>('/sites/stats-sync', { params: { t: Date.now() } })
   },
   syncSiteStats(id: number) {
-    return client.post<ApiResponse<Record<string, unknown>>>(`/sites/${id}/stats`)
+    return client.post<ApiResponse<Site | SiteStatsSyncWarning>>(`/sites/${id}/stats`)
   },
   batchUpdate(ids: number[], fields: UpdatePartial<Site>) {
     return client.post<ApiResponse<{ updated: number }>>('/sites/batch-update', { ids, fields })

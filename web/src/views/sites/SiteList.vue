@@ -248,6 +248,7 @@ import { message, Modal } from 'ant-design-vue'
 import type { UploadProps } from 'ant-design-vue'
 import { useI18n } from 'vue-i18n'
 import { sitesApi } from '@/api/sites'
+import { extractSyncWarning } from './syncStatsWarning'
 import { ensureSupportedSitesCache, getSiteFieldOverride, type SupportedSite } from '@/api/supported-sites'
 import { useSiteCredentialFields } from '@/composables/useSiteCredentialFields'
 import { publishTorrentsApi } from '@/api/publish'
@@ -583,8 +584,13 @@ async function batchSyncSelected() {
 async function syncSingleStats(id: number) {
   syncingSingleId.value = id
   try {
-    await sitesApi.syncSiteStats(id)
-    message.success(t('site.syncSingleSuccess'))
+    const resp = await sitesApi.syncSiteStats(id)
+    const warning = extractSyncWarning(resp.data?.data)
+    if (warning) {
+      message.warning(t('site.syncSingleFailed', { error: warning }))
+    } else {
+      message.success(t('site.syncSingleSuccess'))
+    }
     await fetchAll()
   } catch (e: unknown) {
     message.error(t('site.syncSingleFailed', { error: e instanceof Error ? e.message : String(e) }))

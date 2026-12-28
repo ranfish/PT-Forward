@@ -334,6 +334,7 @@ import { message } from 'ant-design-vue'
 import FormConfigPanel from '@/views/publish/FormConfigPanel.vue'
 import { useI18n } from 'vue-i18n'
 import { sitesApi } from '@/api/sites'
+import { extractSyncWarning } from './syncStatsWarning'
 import { publishTorrentsApi } from '@/api/publish'
 import { ensureSupportedSitesCache, getSiteFieldOverride } from '@/api/supported-sites'
 import { useSiteCredentialFields } from '@/composables/useSiteCredentialFields'
@@ -597,8 +598,13 @@ async function fetchStats() {
 async function syncStats() {
   statsSyncing.value = true
   try {
-    await sitesApi.syncSiteStats(siteId)
-    message.success(t('site.statsSynced'))
+    const resp = await sitesApi.syncSiteStats(siteId)
+    const warning = extractSyncWarning(resp.data?.data)
+    if (warning) {
+      message.warning(t('site.syncSingleFailed', { error: warning }))
+    } else {
+      message.success(t('site.statsSynced'))
+    }
     fetchStats()
   } catch (e: unknown) {
     message.error((e as Error).message)

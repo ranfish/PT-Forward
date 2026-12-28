@@ -213,7 +213,7 @@ func (h *SiteHandler) handleDownloadTest(w http.ResponseWriter, r *http.Request,
 	var req struct {
 		TorrentID string `json:"torrentId"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&req) // 空/坏 body → 空 torrentID 走 400
+	_ = json.NewDecoder(r.Body).Decode(&req) // 空/坏 body → torrentID 留空，走 resolveTorrentIDsForTest 自动探测
 
 	torrentID := req.TorrentID
 	var candidateIDs []string
