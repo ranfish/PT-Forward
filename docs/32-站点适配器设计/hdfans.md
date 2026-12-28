@@ -502,6 +502,7 @@ BD  + Remux         → 23 (BD Remux)
 Encode + 1080p/i    → 24 (1080P/i压制)
 Encode + 720p       → 25 (720P压制)
 Encode + SD         → 26 (MiniSD)
+WEBRip（重编码语义）→ 按 Encode+分辨率投 20/24/25/26（不投 WEB-DL，§59.831）
 WEB-DL              → 5
 HDTV                → 6
 DVD                 → 7
@@ -818,3 +819,14 @@ HDFans 区分原盘编码和压制编码：
   考核条款无公开文档不可考，原"全站 H&R V2.0"章节系文档杜撰已勘误
   §59.419 附）+盒子规则+黑名单组+游戏候选制+Dupe 媒介优先级+色情禁。
 - 遗留：首颗真实发布。
+
+## WEBRip 媒介映射修正（v0.0.2075 §59.831·2026-12-28）
+
+- **站方规则**（摸站取证 2026-12-28）：
+  - `upload.php` 当前无「来源」字段，`medium_sel[4]` 共 19 项、无 WEBRip 独立槽也无通用 Encode 项；压制按分辨率拆为四项：`20 UHD压制` / `24 1080P/i压制` / `25 720P压制` / `26 MiniSD`。
+  - 论坛 topicid=173（admin《经常发种的会员注意了，媒介要选对。》）：2022-03-10 更新「已经不再显示来源这个选项……为避免混淆，已经将媒介中的 encode 删除，重编码作品请在来源处选择合适的选项」，旧帖示例确认 UHD压制/1080P压制/720P压制按分辨率选择；`来源` 旧机制已被现行压制媒介选项替代。
+  - 论坛 topicid=27（发种图文教程）§4.4.5/§4.4.6：「一般重编码作品的来源选择为压制」；`rules.php` 要求「请正确选择资源的类型和质量信息」并允许高清重编码。
+  - 详情页实种抽样：近一年 FRDS/cXcY 等 1080p WEBRip 发布均登记媒介 `1080P/i压制`（tid 211484 / 209802 / 202613 / 199995 / 187683 / 181546 / 179625 / 177930）；较老杂组偶见 `WEB-DL`/`Other` 历史个例。我方账号近两颗 WEBRip（290363 Caddo Lake、290593 The Godfather Part III）被投成 `WEB-DL`，即配置误挂键所致。
+- **根因**：migration103 给 `WEB-DL(5)` 槽错挂 `[medium.webdl, medium.webrip]`，源 WEBRip 经 §59.549 源保真命中 `medium.webrip` 投 WEB-DL(5)，与站方归类「重编码→压制」冲突。
+- **修正**：migration238 外科式摘掉 `WEB-DL(5)` 槽的 `medium.webrip` 键（保留 `medium.webdl`）；WEBRip 源回退 `medium.encode` → `resolutionEncodeOption` 按分辨率投 `20/24/25/26`（1080p/1080i→24，2160p/4320p→20，720p→25，SD→26）。空态/坏 JSON/幂等锚见 migration238 测试；发布链锚见 `medium_webrip_test.go` ⑩。
+- **存量**：已上传的 290363、290593 两颗站内媒介仍为 WEB-DL，如需可在站内编辑为 `1080P/i压制`。

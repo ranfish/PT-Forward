@@ -120,4 +120,37 @@ func TestMediumMappingWebRipSourceFidelity(t *testing.T) {
 	if m == nil || m.Value != "29" {
 		t.Fatalf("⑨ 麒麟摘 key 后 WEBRip 应投 Encode(29)·got %v", m)
 	}
+
+	// ⑩ §59.831 红豆饭式值集（WEB-DL(5) 摘 webrip 键 / 无通用 Encode 项，
+	// 压制按分辨率四分）：摘键后 WEBRip 回退 medium.encode →
+	// resolutionEncodeOption 按分辨率投 20/24/25/26。
+	hdfansAfter := &model.PublishFormConfig{ValueMappings: map[string][]model.FormValueMapping{
+		model.FieldDomainMedium: {
+			{Label: "UHD压制", Value: "20"},
+			{Label: "1080P/i压制", Value: "24"},
+			{Label: "720P压制", Value: "25"},
+			{Label: "MiniSD", Value: "26"},
+			{Label: "WEB-DL", Value: "5", StandardKeys: []string{"medium.webdl"}},
+		},
+	}}
+	for _, tc := range []struct {
+		resolution string
+		want       string
+	}{
+		{"1080p", "24"}, {"1080i", "24"}, {"2160p", "20"}, {"720p", "25"}, {"480p", "26"},
+	} {
+		tp := titleparser.TechProfile{Specification: "WEBRip", Resolution: tc.resolution,
+			RawTitle: "Film 2025 " + tc.resolution + " WEBRip x265"}
+		m = e.mediumMappingOf(hdfansAfter, "红豆饭", nil, tp)
+		if m == nil || m.Value != tc.want {
+			t.Fatalf("⑩ 红豆饭摘 key 后 WEBRip(%s) 应投压制(%s)·got %v", tc.resolution, tc.want, m)
+		}
+	}
+	// WEB-DL spec 仍应投 WEB-DL(5)（摘键不误伤真 WEB-DL）
+	tpWebDL := titleparser.TechProfile{Specification: "WEB-DL", Resolution: "1080p",
+		RawTitle: "Film 2025 1080p WEB-DL x265"}
+	m = e.mediumMappingOf(hdfansAfter, "红豆饭", nil, tpWebDL)
+	if m == nil || m.Value != "5" {
+		t.Fatalf("⑩ 红豆饭 WEB-DL spec 应仍投 WEB-DL(5)·got %v", m)
+	}
 }
