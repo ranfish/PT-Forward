@@ -238,6 +238,8 @@
 | 8 | SEA(东南亚) |
 | 6 | Other(其他) |
 
+**产区词归并（migration216 + §59.823 migration217 修正）**：CHN=region.cn / 欧美桶=us,gb,ca,au,fr,de,it,es,**ru**,**eu**+A 组欧洲 30 键（be,nl,ie,ch,hu,no,lu,at,cz,tr,pl,mt,fi,bg,is,gr,pt,ro,hr,rs,lt,mc,li,mk,lv,cy,sk,ee,ua,si）/ 港澳台=hk,tw,mo / JPN=jp / KOR=kr / IND=in / SEA=th,vn,ph,my,sg,id,**mm,kh** / Other=兜底（B 组中东/非洲/中亚+C 组美洲不挂键——审核 pattern 未枚举→default 6 实践一致·待定案）。同源实证：用户熊猫审核脚本（`Panda-Torrent-Assistant.js`·`fixedRegionMap`）产区判定与发布映射语义一致——「中国香港」优先判港（dict 精确词）、多产区取首、兜底 Other 同构。复合串拆词见 §59.823（首国优先）。
+
 #### 特别区 source_sel[5]
 
 与种子区相同。

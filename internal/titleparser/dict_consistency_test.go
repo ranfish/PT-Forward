@@ -113,6 +113,9 @@ func TestDictForwardAnchors(t *testing.T) {
 		{"audio_codec", "DD+", "audio.ddp"},
 		{"audio_codec", "AC3", "audio.dd"},
 		{"source", "欧美", "source.western"},
+		{"region", "欧洲", "region.eu"},   // §59.823 泛词（PTGen 偶报泛区）
+		{"region", "欧美", "region.eu"},   // §59.823 泛词
+		{"region", "俄罗斯", "region.ru"}, // §59.823 死键修正回归锚（熊猫桶 keys 修正后此键生效）
 		{"hdr", "DoVi HDR10+", "hdr.dv_hdr10plus"},
 		{"medium", "UNK0", ""}, // 垃圾值 → 空（§59.34 MergeDOMInto 防御依赖）
 		{"medium", "UNK11", ""},

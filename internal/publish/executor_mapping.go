@@ -611,9 +611,31 @@ func ptgenRegionGenreWords(meta *model.TorrentMetadata, domain string) []string 
 		return nil
 	}
 	if domain == model.FieldDomainRegion {
-		return src.Region
+		return splitRegionComposite(src.Region)
 	}
 	return src.Genre
+}
+
+// splitRegionComposite §59.823: PTGen region 复合串拆词（豆瓣「制片
+// 国家/地区」=斜杠分隔自由文本整串——12 环境摸底 18.5% 复合形态/646 种，
+// 1316 种整串形态仅由 116 原子词组成）。整串进 dict 精确级恒 miss、
+// contains 级伪命中且语义错序（探针实证「英国 / 法国 / 美国」判 us 而
+// 非首国 gb；「中国大陆 / 中国香港」判 cn 而非数据首国）——拆词保序
+// =首国优先（用户定案 2026-12-28）。genre 域不拆：豆瓣类型字段=干净
+// 枚举（242 top25 全原子词）——字段形态学差异实证，不做预防性泛化。
+func splitRegionComposite(words []string) []string {
+	if len(words) == 0 {
+		return nil
+	}
+	var out []string
+	for _, w := range words {
+		for _, p := range strings.Split(w, "/") {
+			if p = strings.TrimSpace(p); p != "" {
+				out = append(out, p)
+			}
+		}
+	}
+	return out
 }
 
 // fallbackByValue §59.471: 域内按站方值找兜底项（region miss→"28"其他地区

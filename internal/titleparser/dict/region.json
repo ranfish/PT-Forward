@@ -106,6 +106,9 @@
    "variants": [
     "印度",
     "IND"
+,
+    "印度 india",
+    "印度 Indian"
    ],
    "origin": "wiki",
    "note": "§59.75 系统资产域——PTGen ◎产　地归一（国家层，站点粗区映射由发布适配层归并）"
@@ -129,6 +132,8 @@
     "俄罗斯",
     "俄国",
     "RU"
+,
+    "苏联"
    ],
    "origin": "wiki",
    "note": "§59.75 系统资产域——PTGen ◎产　地归一（国家层，站点粗区映射由发布适配层归并）"
@@ -140,6 +145,9 @@
    "variants": [
     "德国",
     "DE"
+,
+    "西德",
+    "东德"
    ],
    "origin": "wiki",
    "note": "§59.75 系统资产域——PTGen ◎产　地归一（国家层，站点粗区映射由发布适配层归并）"
@@ -151,6 +159,8 @@
    "variants": [
     "法国",
     "FR"
+,
+    "法国 France"
    ],
    "origin": "wiki",
    "note": "§59.75 系统资产域——PTGen ◎产　地归一（国家层，站点粗区映射由发布适配层归并）"
@@ -184,6 +194,8 @@
    "variants": [
     "加拿大",
     "CA"
+,
+    "加拿大 Canada"
    ],
    "origin": "wiki",
    "note": "§59.75 系统资产域——PTGen ◎产　地归一（国家层，站点粗区映射由发布适配层归并）"
@@ -196,6 +208,8 @@
     "澳大利亚",
     "澳洲",
     "AU"
+,
+    "澳大利亚 Australia"
    ],
    "origin": "wiki",
    "note": "§59.75 系统资产域——PTGen ◎产　地归一（国家层，站点粗区映射由发布适配层归并）"
@@ -218,6 +232,8 @@
    "variants": [
     "新加坡",
     "SG"
+,
+    "新加坡 Singapore"
    ],
    "origin": "wiki",
    "note": "§59.75 系统资产域——PTGen ◎产　地归一（国家层，站点粗区映射由发布适配层归并）"
@@ -296,9 +312,801 @@
     "印度尼西亚",
     "印尼",
     "ID"
+,
+    "印度尼西亚 Indonesia",
+    "Indonesia"
    ],
    "origin": "wiki",
    "note": "§59.75 系统资产域——PTGen ◎产　地归一（国家层，站点粗区映射由发布适配层归并）"
+  },
+  {
+   "canonical": "region.eu",
+   "standard_key": "region.eu",
+   "display": "欧洲",
+   "variants": [
+    "欧洲",
+    "欧美",
+    "EU"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.be",
+   "standard_key": "region.be",
+   "display": "比利时",
+   "variants": [
+    "比利时",
+    "BE"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.nl",
+   "standard_key": "region.nl",
+   "display": "荷兰",
+   "variants": [
+    "荷兰",
+    "NL"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.ie",
+   "standard_key": "region.ie",
+   "display": "爱尔兰",
+   "variants": [
+    "爱尔兰",
+    "IE"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.ch",
+   "standard_key": "region.ch",
+   "display": "瑞士",
+   "variants": [
+    "瑞士",
+    "CH",
+    "瑞士  Switzerland",
+    "瑞士 Switzerland"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.hu",
+   "standard_key": "region.hu",
+   "display": "匈牙利",
+   "variants": [
+    "匈牙利",
+    "HU"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.no",
+   "standard_key": "region.no",
+   "display": "挪威",
+   "variants": [
+    "挪威",
+    "NO"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.lu",
+   "standard_key": "region.lu",
+   "display": "卢森堡",
+   "variants": [
+    "卢森堡",
+    "LU"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.at",
+   "standard_key": "region.at",
+   "display": "奥地利",
+   "variants": [
+    "奥地利",
+    "AT"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.cz",
+   "standard_key": "region.cz",
+   "display": "捷克",
+   "variants": [
+    "捷克",
+    "CZ",
+    "捷克斯洛伐克",
+    "捷克共和国"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.tr",
+   "standard_key": "region.tr",
+   "display": "土耳其",
+   "variants": [
+    "土耳其",
+    "TR"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.pl",
+   "standard_key": "region.pl",
+   "display": "波兰",
+   "variants": [
+    "波兰",
+    "PL"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.mt",
+   "standard_key": "region.mt",
+   "display": "马耳他",
+   "variants": [
+    "马耳他",
+    "MT"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.fi",
+   "standard_key": "region.fi",
+   "display": "芬兰",
+   "variants": [
+    "芬兰",
+    "FI"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.bg",
+   "standard_key": "region.bg",
+   "display": "保加利亚",
+   "variants": [
+    "保加利亚",
+    "BG"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.is",
+   "standard_key": "region.is",
+   "display": "冰岛",
+   "variants": [
+    "冰岛",
+    "IS"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.gr",
+   "standard_key": "region.gr",
+   "display": "希腊",
+   "variants": [
+    "希腊",
+    "GR"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.pt",
+   "standard_key": "region.pt",
+   "display": "葡萄牙",
+   "variants": [
+    "葡萄牙",
+    "PT"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.ro",
+   "standard_key": "region.ro",
+   "display": "罗马尼亚",
+   "variants": [
+    "罗马尼亚",
+    "RO"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.hr",
+   "standard_key": "region.hr",
+   "display": "克罗地亚",
+   "variants": [
+    "克罗地亚",
+    "HR"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.rs",
+   "standard_key": "region.rs",
+   "display": "塞尔维亚",
+   "variants": [
+    "塞尔维亚",
+    "RS",
+    "南斯拉夫"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.lt",
+   "standard_key": "region.lt",
+   "display": "立陶宛",
+   "variants": [
+    "立陶宛",
+    "LT"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.cr",
+   "standard_key": "region.cr",
+   "display": "哥斯达黎加",
+   "variants": [
+    "哥斯达黎加",
+    "CR"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.mc",
+   "standard_key": "region.mc",
+   "display": "摩纳哥",
+   "variants": [
+    "摩纳哥",
+    "MC"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.li",
+   "standard_key": "region.li",
+   "display": "列支敦士登",
+   "variants": [
+    "列支敦士登",
+    "LI"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.mk",
+   "standard_key": "region.mk",
+   "display": "北马其顿",
+   "variants": [
+    "北马其顿",
+    "MK"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.uy",
+   "standard_key": "region.uy",
+   "display": "乌拉圭",
+   "variants": [
+    "乌拉圭",
+    "UY"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.lv",
+   "standard_key": "region.lv",
+   "display": "拉脱维亚",
+   "variants": [
+    "拉脱维亚",
+    "LV"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.cy",
+   "standard_key": "region.cy",
+   "display": "塞浦路斯",
+   "variants": [
+    "塞浦路斯",
+    "CY"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.sk",
+   "standard_key": "region.sk",
+   "display": "斯洛伐克",
+   "variants": [
+    "斯洛伐克",
+    "SK"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.ee",
+   "standard_key": "region.ee",
+   "display": "爱沙尼亚",
+   "variants": [
+    "爱沙尼亚",
+    "EE"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.ua",
+   "standard_key": "region.ua",
+   "display": "乌克兰",
+   "variants": [
+    "乌克兰",
+    "UA"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.si",
+   "standard_key": "region.si",
+   "display": "斯洛文尼亚",
+   "variants": [
+    "斯洛文尼亚",
+    "SI"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.jo",
+   "standard_key": "region.jo",
+   "display": "约旦",
+   "variants": [
+    "约旦",
+    "JO"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.pr",
+   "standard_key": "region.pr",
+   "display": "波多黎各",
+   "variants": [
+    "波多黎各",
+    "PR"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.kh",
+   "standard_key": "region.kh",
+   "display": "柬埔寨",
+   "variants": [
+    "柬埔寨",
+    "KH"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.by",
+   "standard_key": "region.by",
+   "display": "白俄罗斯",
+   "variants": [
+    "白俄罗斯",
+    "BY"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.jm",
+   "standard_key": "region.jm",
+   "display": "牙买加",
+   "variants": [
+    "牙买加",
+    "Jamaica",
+    "JM"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.mw",
+   "standard_key": "region.mw",
+   "display": "马拉维",
+   "variants": [
+    "马拉维",
+    "MW"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.ky",
+   "standard_key": "region.ky",
+   "display": "开曼群岛",
+   "variants": [
+    "开曼群岛",
+    "KY"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.do",
+   "standard_key": "region.do",
+   "display": "多米尼加",
+   "variants": [
+    "多米尼加",
+    "DO"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.lb",
+   "standard_key": "region.lb",
+   "display": "黎巴嫩",
+   "variants": [
+    "黎巴嫩",
+    "LB"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.na",
+   "standard_key": "region.na",
+   "display": "纳米比亚",
+   "variants": [
+    "纳米比亚",
+    "NA"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.ng",
+   "standard_key": "region.ng",
+   "display": "尼日利亚",
+   "variants": [
+    "尼日利亚",
+    "NG"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.iq",
+   "standard_key": "region.iq",
+   "display": "伊拉克",
+   "variants": [
+    "伊拉克",
+    "IQ"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.sd",
+   "standard_key": "region.sd",
+   "display": "苏丹",
+   "variants": [
+    "苏丹",
+    "SD"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.ir",
+   "standard_key": "region.ir",
+   "display": "伊朗",
+   "variants": [
+    "伊朗",
+    "IR"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.za",
+   "standard_key": "region.za",
+   "display": "南非",
+   "variants": [
+    "南非",
+    "ZA"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.ma",
+   "standard_key": "region.ma",
+   "display": "摩洛哥",
+   "variants": [
+    "摩洛哥",
+    "MA"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.ae",
+   "standard_key": "region.ae",
+   "display": "阿联酋",
+   "variants": [
+    "阿联酋",
+    "AE"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.cl",
+   "standard_key": "region.cl",
+   "display": "智利",
+   "variants": [
+    "智利",
+    "CL"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.ge",
+   "standard_key": "region.ge",
+   "display": "格鲁吉亚",
+   "variants": [
+    "格鲁吉亚",
+    "GE"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.eg",
+   "standard_key": "region.eg",
+   "display": "埃及",
+   "variants": [
+    "埃及",
+    "EG"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.sa",
+   "standard_key": "region.sa",
+   "display": "沙特阿拉伯",
+   "variants": [
+    "沙特阿拉伯",
+    "SA"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.cu",
+   "standard_key": "region.cu",
+   "display": "古巴",
+   "variants": [
+    "古巴",
+    "CU"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.il",
+   "standard_key": "region.il",
+   "display": "以色列",
+   "variants": [
+    "以色列",
+    "IL"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.pk",
+   "standard_key": "region.pk",
+   "display": "巴基斯坦",
+   "variants": [
+    "巴基斯坦",
+    "PK"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.dz",
+   "standard_key": "region.dz",
+   "display": "阿尔及利亚",
+   "variants": [
+    "阿尔及利亚",
+    "DZ"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.sz",
+   "standard_key": "region.sz",
+   "display": "斯威士兰",
+   "variants": [
+    "斯威士兰",
+    "SZ"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.ke",
+   "standard_key": "region.ke",
+   "display": "肯尼亚",
+   "variants": [
+    "肯尼亚",
+    "KE"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.kw",
+   "standard_key": "region.kw",
+   "display": "科威特",
+   "variants": [
+    "科威特",
+    "KW"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.mm",
+   "standard_key": "region.mm",
+   "display": "缅甸",
+   "variants": [
+    "缅甸",
+    "MM"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.kz",
+   "standard_key": "region.kz",
+   "display": "哈萨克斯坦",
+   "variants": [
+    "哈萨克斯坦",
+    "KZ"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.tn",
+   "standard_key": "region.tn",
+   "display": "突尼斯",
+   "variants": [
+    "突尼斯",
+    "TN"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.mn",
+   "standard_key": "region.mn",
+   "display": "蒙古",
+   "variants": [
+    "蒙古",
+    "MN"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.mx",
+   "standard_key": "region.mx",
+   "display": "墨西哥",
+   "variants": [
+    "墨西哥",
+    "墨西哥 Mexico",
+    "MX"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.co",
+   "standard_key": "region.co",
+   "display": "哥伦比亚",
+   "variants": [
+    "哥伦比亚",
+    "CO"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.ar",
+   "standard_key": "region.ar",
+   "display": "阿根廷",
+   "variants": [
+    "阿根廷",
+    "AR"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.pe",
+   "standard_key": "region.pe",
+   "display": "秘鲁",
+   "variants": [
+    "秘鲁",
+    "PE"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.ve",
+   "standard_key": "region.ve",
+   "display": "委内瑞拉",
+   "variants": [
+    "委内瑞拉",
+    "VE"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.bo",
+   "standard_key": "region.bo",
+   "display": "玻利维亚",
+   "variants": [
+    "玻利维亚",
+    "BO"
+   ],
+   "origin": "wiki",
+   "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
   },
   {
    "canonical": "region.other",
