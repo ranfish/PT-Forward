@@ -216,4 +216,94 @@ func init() {
 			{value: "12", label: "MY/马来西亚", keys: []string{"region.my"}},
 		})
 	})
+	// migration228 麒麟：source_sel[4]=地区 18 桶（§59.824 二批实测——
+	// 分国最细：CN/HK/TW/US/EU/JPN/KR/GB/FR/DE/IN/RU/CA/BR/SE/DK/TH/
+	// Other，value 实测非连续 15~35。EU 桶=欧洲组（A 组 30+eu+nz——
+	// se/dk 有独立桶不重挂）；AU/IT/ES 无桶词 miss 兜 14 Other=分国精确。
+	RegisterMigration(228, "hdkyl_region_config", func(gormDB *gorm.DB) error {
+		return applyRegionMapping(gormDB, "www.hdkyl.in", "source_sel[4]", []regionBucketSpec{
+			{value: "15", label: "CN/中国", keys: []string{"region.cn"}},
+			{value: "16", label: "HK/香港", keys: []string{"region.hk", "region.mo"}},
+			{value: "17", label: "TW/台湾", keys: []string{"region.tw"}},
+			{value: "18", label: "US/美国", keys: []string{"region.us"}},
+			{value: "19", label: "JPN/日本", keys: []string{"region.jp"}},
+			{value: "20", label: "Kr/韩国", keys: []string{"region.kr"}},
+			{value: "21", label: "GB/英国", keys: []string{"region.gb"}},
+			{value: "22", label: "FR/法国", keys: []string{"region.fr"}},
+			{value: "23", label: "DE/德国", keys: []string{"region.de"}},
+			{value: "25", label: "IN/印度", keys: []string{"region.in"}},
+			{value: "30", label: "RU/俄罗斯", keys: []string{"region.ru"}},
+			{value: "31", label: "CA/加拿大", keys: []string{"region.ca"}},
+			{value: "32", label: "BR/巴西", keys: []string{"region.br"}},
+			{value: "33", label: "SE/瑞典", keys: []string{"region.se"}},
+			{value: "34", label: "DK/丹麦", keys: []string{"region.dk"}},
+			{value: "35", label: "TH/泰国", keys: []string{"region.th"}},
+			{value: "28", label: "EU/欧洲", keys: append([]string{"region.eu", "region.nz"}, m217EuropeKeys...)},
+			{value: "14", label: "Other/其他", bare: true},
+		})
+	})
+	// migration229 猫：team_sel 实义地区 8 桶（§59.824 二批实测——字段名
+	// team_sel 但值集是地区，文档+实测双证；「其它」桶语义描述含阿联酋/
+	// 柬埔寨等=B/C/D 组兜底一致）。
+	RegisterMigration(229, "pterclub_region_config", func(gormDB *gorm.DB) error {
+		return applyRegionMapping(gormDB, "pterclub.net", "team_sel", []regionBucketSpec{
+			{value: "1", label: "大陆 (Mainland,CHN)", keys: []string{"region.cn"}},
+			{value: "2", label: "香港 (HKG,CHN)", keys: []string{"region.hk", "region.mo"}},
+			{value: "3", label: "台湾 (TWN,CHN)", keys: []string{"region.tw"}},
+			{value: "4", label: "欧美 (Western)", keys: euroUSBucketKeys()},
+			{value: "5", label: "韩国 (KOR)", keys: []string{"region.kr"}},
+			{value: "6", label: "日本 (JPN)", keys: []string{"region.jp"}},
+			{value: "7", label: "印度 (IND)", keys: []string{"region.in"}},
+			{value: "8", label: "其它 (Other)", bare: true},
+		})
+	})
+	// migration230 蟹黄堡：processing_sel[4]=地区 7 桶（§59.824 二批实测
+	// ——文档记 8 值有误实测 7〔其他/CN/港台/欧美/日/韩/印·无东南亚桶
+	// ——泰国词 miss 兜其他〕；[6] 特别区 mode 同值集，form_fields 只配
+	// [4] 同 OKPT/熊猫先例）。
+	RegisterMigration(230, "crabpt_region_config", func(gormDB *gorm.DB) error {
+		return applyRegionMapping(gormDB, "crabpt.vip", "processing_sel[4]", []regionBucketSpec{
+			{value: "2", label: "中国大陆（CN）", keys: []string{"region.cn"}},
+			{value: "3", label: "港台（HK/TW）", keys: hkTWKeys()},
+			{value: "4", label: "欧美（EU/US）", keys: euroUSBucketKeys()},
+			{value: "5", label: "日本（JP）", keys: []string{"region.jp"}},
+			{value: "6", label: "韩国（KR）", keys: []string{"region.kr"}},
+			{value: "7", label: "印度（India）", keys: []string{"region.in"}},
+			{value: "1", label: "其他（Other）", bare: true},
+		})
+	})
+	// migration231 阿玲：source_sel[4]=地区 11 桶（§59.824 二批——文档值集
+	// 〔实测 500 异常站方防护·值集以文档为准待发布实测修正〕；分国细型：
+	// 印尼/泰国/苏联独立桶——苏联是 region.ru 的 variant 归挂）。
+	RegisterMigration(231, "aling_region_config", func(gormDB *gorm.DB) error {
+		return applyRegionMapping(gormDB, "pt.aling.de", "source_sel[4]", []regionBucketSpec{
+			{value: "1", label: "内地", keys: []string{"region.cn"}},
+			{value: "2", label: "香港", keys: []string{"region.hk", "region.mo"}},
+			{value: "3", label: "台湾", keys: []string{"region.tw"}},
+			{value: "4", label: "日本", keys: []string{"region.jp"}},
+			{value: "5", label: "朝鲜（韩国）", keys: []string{"region.kr"}},
+			{value: "6", label: "印度", keys: []string{"region.in"}},
+			{value: "7", label: "印尼", keys: []string{"region.id"}},
+			{value: "8", label: "泰国", keys: []string{"region.th"}},
+			{value: "9", label: "苏联", keys: []string{"region.ru"}},
+			{value: "10", label: "欧米（欧美）", keys: euroUSBucketKeys()},
+			{value: "11", label: "其他", bare: true},
+		})
+	})
+	// migration232 野马：region=地区 8 桶（§59.824 二批——文档值集〔实测
+	// JSON 拒绝 upload.php 防护·值集以文档为准〕；**value 形态为字符串**
+	// 非数字〔"CN(中国)" 等——按文档字面〕；美欧分立：US=[us]、EU=欧洲组
+	// 〔澳/加无桶 miss 兜 Other=分国精确〕）。
+	RegisterMigration(232, "yemapt_region_config", func(gormDB *gorm.DB) error {
+		return applyRegionMapping(gormDB, "www.yemapt.org", "region", []regionBucketSpec{
+			{value: "CN(中国)", label: "中国大陆", keys: []string{"region.cn"}},
+			{value: "HK/CN(香港)", label: "香港", keys: []string{"region.hk", "region.mo"}},
+			{value: "TW/CN(台湾)", label: "台湾", keys: []string{"region.tw"}},
+			{value: "US(美国)", label: "美国", keys: []string{"region.us"}},
+			{value: "EU(欧洲)", label: "欧洲", keys: append([]string{"region.eu", "region.nz"}, m217EuropeKeys...)},
+			{value: "JP(日本)", label: "日本", keys: []string{"region.jp"}},
+			{value: "KR(韩国)", label: "韩国", keys: []string{"region.kr"}},
+			{value: "Other", label: "其他", bare: true},
+		})
+	})
 }

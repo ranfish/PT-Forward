@@ -77,6 +77,45 @@ var bLayerCases = []bLayerCase{
 			"3": {"region.us", "region.at"},
 			"8":  nil,
 		}},
+	{name: "麒麟 18 桶分国最细", version: 228, domain: "www.hdkyl.in", field: "source_sel[4]", buckets: 18,
+		checks: map[string][]string{
+			"15": {"region.cn"},   // CN
+			"16": {"region.hk", "region.mo"}, // HK 港澳组
+			"18": {"region.us"},   // US 独立
+			"30": {"region.ru"},   // RU 独立
+			"33": {"region.se"},   // SE 独立
+			"28": {"region.eu", "region.no", "region.nz"}, // EU=欧洲组+泛词+新西兰
+			"14":  nil,            // Other bare
+		}},
+	{name: "猫 team_sel 实义地区 8 桶", version: 229, domain: "pterclub.net", field: "team_sel", buckets: 8,
+		checks: map[string][]string{
+			"1": {"region.cn"},
+			"2": {"region.hk", "region.mo"},
+			"4": {"region.us", "region.si"}, // 欧美
+			"8":  nil,
+		}},
+	{name: "蟹黄堡 7 桶", version: 230, domain: "crabpt.vip", field: "processing_sel[4]", buckets: 7,
+		checks: map[string][]string{
+			"3": {"region.hk", "region.tw", "region.mo"}, // 港台合并
+			"4": {"region.us", "region.bg"},
+			"1":  nil, // 其他 bare
+		}},
+	{name: "阿玲 11 桶分国细", version: 231, domain: "pt.aling.de", field: "source_sel[4]", buckets: 11,
+		checks: map[string][]string{
+			"7":  {"region.id"},          // 印尼独立
+			"8":  {"region.th"},          // 泰国独立
+			"9":  {"region.ru"},          // 苏联（ru variant 归挂）
+			"10": {"region.us", "region.is"}, // 欧米
+			"11":  nil,
+		}},
+	{name: "野马 region 字符串 value 8 桶", version: 232, domain: "www.yemapt.org", field: "region", buckets: 8,
+		checks: map[string][]string{
+			"CN(中国)":    {"region.cn"},
+			"HK/CN(香港)": {"region.hk", "region.mo"},
+			"US(美国)":    {"region.us"},
+			"EU(欧洲)":    {"region.eu", "region.no"},
+			"Other":      nil,
+		}},
 }
 
 func bLayerDB(t *testing.T) *gorm.DB {

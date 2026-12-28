@@ -84,6 +84,8 @@
 
 ### 1.5 来源（`source_sel[4]`）= 地区 — 18 个
 
+> **§59.824 migration228 已配（2026-12-28 实测）**：siteprobe 实测 18 桶 value 非连续（15~35）与本文档一致。桶键（分国最细）：每桶只挂对应国键（CN=cn/HK=hk+mo/TW/US/JPN/KR/GB/FR/DE/IN/RU/CA/BR/SE/DK/TH）；EU 桶=欧洲组（A 组 30+eu+nz——se/dk 有独立桶不重挂）；AU/IT/ES 无桶词 miss 兜 14 Other=分国精确主义。词条源：dict 98 键。
+
 | 值 | 显示名称 |
 |----|----------|
 | 15 | CN/中国 |

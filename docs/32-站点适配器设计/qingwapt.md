@@ -620,7 +620,7 @@ FROG / FROGE / FROGWeb
 |--------|-----------------|-----------------|
 | MediaInfo | 放在 `descr` 的 `[hide=MediaInfo]` 中 | **独立 `technical_info` 字段** |
 | 豆瓣链接 | 独立 `douban` 字段 | 无独立字段，用 `pt_gen` |
-| 地区选择 | `team_sel`（大陆/香港/台湾/欧美/韩国/日本/印度/其他） | **无地区选择字段** |
+| 地区选择 | ~~`team_sel`（大陆/香港/台湾/欧美/韩国/日本/印度/其他）~~ **§59.824 实测修正（2026-12-28）**：误记——siteprobe 实测 upload.php 的 `team_sel[4]` 值集为制作组（FROG/FROGE/FROGWeb/CatEDU/Other），全表单无地区字段 | **无地区选择字段** |
 | 质量/媒介 | `source_sel`（15 选项，含 FLAC/WAV/ISO/PDF 等） | `source_sel[4]`（11 选项，纯视频媒介） |
 | 视频编码 | **无独立字段** | `codec_sel[4]`（8 选项） |
 | 音频编码 | **无独立字段** | `audiocodec_sel[4]`（18 选项） |
