@@ -169,13 +169,15 @@ func TestAutoPublishAudit73_StaticAnchors(t *testing.T) {
 	}
 
 	// V-04：updateStatus/recordSiteDetail 的 Updates 带错误接收（形态锚——
-	// `Updates(...)` 后无 `.Error` 赋值即裸调用）
-	if !strings.Contains(worker, `Updates(updates).Error; err != nil`) {
-		t.Error("V-04: updateStatus 的 Updates 应带 .Error 检查")
+	// `Updates(...)` 后无 `.Error` 接收即裸调用）。
+	// §59.832 刀B：重试收敛为 dbpkg.RetryOnce 闭包形态——`.Error` 在闭包
+	// return 行接收、经 RetryOnce 返回值检查（断言字面量随形态后继）。
+	if !strings.Contains(worker, `Updates(updates).Error`) {
+		t.Error("V-04: updateStatus 的 Updates 应带 .Error 检查（§59.832 刀B 闭包形态）")
 	}
 	stamp := read("../../internal/api/auto_publish_stamp.go")
-	if !strings.Contains(stamp, `"detail": rec.Detail, "updated_at": time.Now()}).Error; err != nil`) {
-		t.Error("V-04: recordSiteDetail 的 Updates 应带 .Error 检查")
+	if !strings.Contains(stamp, `"detail": rec.Detail, "updated_at": time.Now()}).Error`) {
+		t.Error("V-04: recordSiteDetail 的 Updates 应带 .Error 检查（§59.832 刀B 闭包形态）")
 	}
 }
 
