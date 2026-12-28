@@ -82,4 +82,18 @@ func TestMediumMappingWebRipSourceFidelity(t *testing.T) {
 	if m == nil || m.Value != "5" {
 		t.Fatalf("⑥ BD 血统 encode 应保持 BDRip(5)〔适配期定案〕·got %v", m)
 	}
+
+	// ⑦ §59.828 青蛙式值集（WEB-DL 槽摘掉 medium.webrip 键后）：源 WEBRip
+	// 无独立槽 → 回退 medium.encode 命中 Encode(10)，不得投 WEB-DL(7)。
+	frogAfter := &model.PublishFormConfig{ValueMappings: map[string][]model.FormValueMapping{
+		model.FieldDomainMedium: {
+			{Label: "Encode", Value: "10", StandardKeys: []string{"medium.encode"}},
+			{Label: "WEB-DL", Value: "7", StandardKeys: []string{"medium.webdl"}},
+		},
+	}}
+	frogTP := titleparser.TechProfile{Specification: "WEBRip", RawTitle: "The Godfather Part III 1990 1080p NF WEBRip x264 DDP 5.1-PTerWEB"}
+	m = e.mediumMappingOf(frogAfter, "青蛙", nil, frogTP)
+	if m == nil || m.Value != "10" {
+		t.Fatalf("⑦ 青蛙摘 key 后 WEBRip 应投 Encode(10)·got %v", m)
+	}
 }

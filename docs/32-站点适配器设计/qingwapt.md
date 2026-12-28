@@ -2251,3 +2251,10 @@ Saki S01-S03 BluRay 1080p / 720p Hi10P x264 FLAC 2.0-VCB-Studio
   78 模板不动（历史尸体·191 统一 fresh+存量终态）·锚=migration191 直调
   测试（修正+13 不动+幂等+跨站隔离）。
 - 存量处置：三颗被拒站方删除/打回——修复后重发（或上站手动补勾 HDR）。
+
+## WEBRip 媒介映射修正（v0.0.2072 §59.828·2026-12-28）
+
+- **案**：242 `The Godfather Part III 1990 1080p NF WEBRip AVC DDP 5.1-PTerWEB`（tid 213594）被拒。
+- **站方规则**（上文权威表）：标题识别词表 `webrip → Encode(10)`；表单与标题媒介必须一致（#31/D3）；选 WEB-DL(7) 时标题必须含标准 WEB-DL 标识。规格允许 WEB-DL / WEBRip，但值集无 WEBRip 独立媒介槽。
+- **根因**：migration78 给 `WEB-DL(7)` 错挂了 `medium.webrip` 键，源标题 WEBRip 经 §59.549 源保真命中该键投了 WEB-DL(7)，与站方解析 Encode(10) 冲突。另发布时刻 242 旧版 `codecStyle` 未归一 encode 编码写法输出 `AVC`（v0.0.2070 已修，现应输出 `x264/x265`）。
+- **修正**：migration236 外科式摘掉 `WEB-DL(7)` 的 `medium.webrip` 键（保留 webdl 键）；此后 WEBRip 源回退 `medium.encode` → 投 `Encode(10)`，标题 `... WEBRip x264 ...` 与站方识别一致。空态/坏 JSON/幂等锚见 migration236 测试。
