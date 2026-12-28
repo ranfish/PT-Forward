@@ -60,7 +60,8 @@ const WORD2VAL = {
   const expectOf = (origin) => {
     for (const w of origin.split(/[\/、，,；;|]/)) {
       const t = w.trim();
-      if (t && WORD2VAL[t] !== undefined) return WORD2VAL[t];
+      const key = /^[A-Za-z\s\.]+$/.test(t) ? t.toLowerCase() : t;
+      if (key && WORD2VAL[key] !== undefined) return WORD2VAL[key];
     }
     return '6';
   };
