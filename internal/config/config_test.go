@@ -84,6 +84,10 @@ func TestDefaultConfig_Values(t *testing.T) {
 	if cfg.Server.Mode != "release" {
 		t.Errorf("expected mode release, got %s", cfg.Server.Mode)
 	}
+	// §59.832 刀B：busy_timeout 默认 15000（原 DSN 硬编码 5000 升三倍）
+	if cfg.Database.BusyTimeout != 15000 {
+		t.Errorf("expected busy_timeout 15000, got %d", cfg.Database.BusyTimeout)
+	}
 }
 
 func TestLoad_Defaults(t *testing.T) {

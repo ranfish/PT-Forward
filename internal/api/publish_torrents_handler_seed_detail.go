@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ranfish/pt-forward/internal/compliance"
+	dbpkg "github.com/ranfish/pt-forward/internal/db"
 	"github.com/ranfish/pt-forward/internal/description"
 	"github.com/ranfish/pt-forward/internal/fingerprint"
 	"github.com/ranfish/pt-forward/internal/metadata"
@@ -618,23 +619,17 @@ func (h *PublishTorrentsHandler) handlePutSeed(w http.ResponseWriter, r *http.Re
 				// D1（§59.653 二轮）：编辑链簇级联——素材变化的全列刷新
 				// 同步簇内兄弟行（info_hash 维度——与 BDI 回调簇级写同款·
 				// 防 WEB-DL 种〔无 BDI 事件〕兄弟行停在复制值）
-				// §59.653 联合回归复验修：原 _ = 吞错——242 实证「database
-				// is locked」偶发（稀疏峰时撞锁·每小时 0-3 次·非持续饥饿
-				// 〔busy_timeout=5000+WAL §59.37 已配〕——busy 等待 5s 仍
-				// 超时的残余竞争）。处置：错误显性化+锁忙重试一次
-				// （编辑链低频操作·重试窗口错峰概率高）。
-				if uerr := h.db.WithContext(r.Context()).Model(&model.TorrentMetadata{}).
-					Where("info_hash = ?", updated.InfoHash).
-					Updates(updates).Error; uerr != nil {
-					h.logger.Warn("§59.653 编辑链单点刷列失败（将重试一次）",
-						zap.String("info_hash", updated.InfoHash), zap.Error(uerr))
-					time.Sleep(200 * time.Millisecond)
-					if rerr := h.db.WithContext(r.Context()).Model(&model.TorrentMetadata{}).
+				// §59.653 联合回归复验修 →§59.832 刀B：dbpkg.RetryOnce 收敛
+				// （原 _ = 吞错——242 实证「database is locked」偶发。编辑链
+				// 低频操作·重试窗口错峰概率高；仍败 Warn（分叉风险——列停
+				// 旧值·下次事件自愈））。
+				if rerr := dbpkg.RetryOnce(func() error {
+					return h.db.WithContext(r.Context()).Model(&model.TorrentMetadata{}).
 						Where("info_hash = ?", updated.InfoHash).
-						Updates(updates).Error; rerr != nil {
-						h.logger.Warn("§59.653 编辑链单点刷列重试仍失败（分叉风险——列停旧值·下次事件自愈）",
-							zap.String("info_hash", updated.InfoHash), zap.Error(rerr))
-					}
+						Updates(updates).Error
+				}); rerr != nil {
+					h.logger.Warn("§59.653 编辑链刷列重试仍失败（分叉风险——列停旧值·下次事件自愈）",
+						zap.String("info_hash", updated.InfoHash), zap.Error(rerr))
 				}
 				_ = h.db.WithContext(r.Context()).Model(&model.TorrentMetadata{}).
 					Where("info_hash = ?", updated.InfoHash).

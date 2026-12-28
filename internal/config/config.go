@@ -57,6 +57,7 @@ func DefaultConfig() *Config {
 			MaxOpenConns: 10,
 			MaxIdleConns: 5,
 			LogLevel:     "warn",
+			BusyTimeout:  15000, // §59.832 刀B：锁竞争「报错丢失→排队等待」
 		},
 		Log: model.LogConfig{
 			Directory:  "./logs",

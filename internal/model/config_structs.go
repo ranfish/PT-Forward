@@ -18,6 +18,9 @@ type DatabaseConfig struct {
 	MaxOpenConns int    `yaml:"max_open_conns"  mapstructure:"max_open_conns"`
 	MaxIdleConns int    `yaml:"max_idle_conns"  mapstructure:"max_idle_conns"`
 	LogLevel     string `yaml:"log_level"       mapstructure:"log_level"`
+	// BusyTimeout §59.832 刀B：SQLite busy_timeout 毫秒（默认 15000——
+	// 原 DSN 硬编码 5000 升三倍：锁竞争下「报错丢失→排队等待」）。
+	BusyTimeout int `yaml:"busy_timeout" mapstructure:"busy_timeout"`
 }
 
 type LogConfig struct {

@@ -214,13 +214,6 @@ func main() {
 		os.Exit(1) //nolint:gocritic
 	}
 
-	var writeQueue *dbpkg.WriteQueue
-	if cfg.Database.Driver == "mysql" {
-		writeQueue = dbpkg.NewPassthroughWriteQueue(db)
-	} else {
-		writeQueue = dbpkg.NewWriteQueue(db, 256)
-	}
-
 	memMonitor := dbpkg.NewMemoryMonitor(dbpkg.MemoryConfig{
 		MaxTotalMB:  int(cfg.Memory.MaxTotalMB),
 		WarnPercent: cfg.Memory.WarnPercent,
@@ -252,7 +245,6 @@ func main() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	writeQueue.Start(ctx)
 	memMonitor.Start(ctx)
 
 	settingsRepo := setting.NewRepository(db)
@@ -990,7 +982,6 @@ func main() {
 		router.Stop()
 		authManager.Stop()
 		memMonitor.Stop()
-		_ = writeQueue.Stop(ctx)
 		close(stopCh)
 
 		if err := srv.Shutdown(shutdownCtx); err != nil {
@@ -1317,7 +1308,14 @@ func initDB(cfg *config.Config, log *zap.Logger, ctx context.Context) (*gorm.DB,
 		}
 		// §59.37: _wal_autocheckpoint=4000（16MB）——默认 1000 页在有持续读事务 +
 		// 长事务 DELETE 的负载下 checkpoint 长期被阻塞，WAL 无限增长（243 实证 4.5GB）
-		dsn := cfg.Database.SQLitePath + "?_journal_mode=WAL&_busy_timeout=5000&_synchronous=NORMAL&_wal_autocheckpoint=4000"
+		// §59.832 刀B: _busy_timeout 从硬编码 5000 改配置化（默认 15000——28 弥散
+		// 锁的 busy 等待窗扩三倍「报错丢失→排队等待」；≤0 用默认）。
+		busyTimeout := cfg.Database.BusyTimeout
+		if busyTimeout <= 0 {
+			busyTimeout = 15000
+		}
+		dsn := cfg.Database.SQLitePath + fmt.Sprintf(
+			"?_journal_mode=WAL&_busy_timeout=%d&_synchronous=NORMAL&_wal_autocheckpoint=4000", busyTimeout)
 		db, err = gorm.Open(sqlite.Open(dsn), gormCfg)
 	default:
 		return nil, fmt.Errorf("unsupported database driver: %s", cfg.Database.Driver)

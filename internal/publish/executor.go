@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/ranfish/pt-forward/internal/compliance"
+	dbpkg "github.com/ranfish/pt-forward/internal/db"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -437,7 +438,10 @@ func (e *PublishExecutor) recordResult(ctx context.Context, in ExecuteInput, met
 // 语义（用户定案 2026-11-24）：发布动作已完成·落库失败不反转终态（副作用更大）
 // ·纯审计面观测（定位字段九项）；后续若确认强一致依赖再评估重试/返回策略。
 func (e *PublishExecutor) createResultLogged(ctx context.Context, rec *model.PublishResultRecord) {
-	if err := e.pipe.CreateResult(ctx, rec); err != nil {
+	// §59.832 刀B：RetryOnce 接线——最高危数据丢失点（242 实证 48h 内 348
+	// 起「已发布无记录」，§59.832 七轮回归）。重试后仍败保持原语义：
+	// §59.564 终态不反转（发布动作已完成·副作用更大）+§59.667 metrics。
+	if err := dbpkg.RetryOnce(func() error { return e.pipe.CreateResult(ctx, rec) }); err != nil {
 		// §59.667 审计72 V-04: 失败计数（/metrics 暴露——「已发布无记录」
 		// 缺口的可观测面；终态不反转=§59.564 用户定案保持）
 		metrics.PublishResultPersistFailures.WithLabelValues(rec.TargetSite, string(rec.Status)).Inc()

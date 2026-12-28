@@ -10,6 +10,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/ranfish/pt-forward/internal/compliance"
+	dbpkg "github.com/ranfish/pt-forward/internal/db"
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/ranfish/pt-forward/internal/util"
 )
@@ -89,18 +90,16 @@ func recordSiteDetail(db *gorm.DB, rec *model.AutoPublishRecord, d autoPublishSi
 		rec.Detail = string(b)
 		// §59.671 审计73 V-04：落库错误闭环（原 Updates 错误静默——同
 		// updateStatus 处置：Warn 显性化·流程语义不变）。
-		// §59.691（242 实证锁面五处之一）：锁忙重试一次（§59.653 同款
-		// 200ms 退避——站级 detail 丢失=R 段站级过滤〔§59.689〕的数据源
-		// 缺失·重试把丢失窗压到极端窗）。
-		if err := db.Model(&model.AutoPublishRecord{}).Where("id = ?", rec.ID).
-			Updates(map[string]interface{}{"detail": rec.Detail, "updated_at": time.Now()}).Error; err != nil {
-			time.Sleep(200 * time.Millisecond)
-			if rerr := db.Model(&model.AutoPublishRecord{}).Where("id = ?", rec.ID).
-				Updates(map[string]interface{}{"detail": rec.Detail, "updated_at": time.Now()}).Error; rerr != nil {
-				if logger != nil {
-					logger.Warn("auto-publish: recordSiteDetail persist failed (retry exhausted)",
-						zap.Uint("record_id", rec.ID), zap.String("site", d.Site), zap.Error(rerr))
-				}
+		// §59.691（242 实证锁面五处之一）→§59.832 刀B：dbpkg.RetryOnce 收敛
+		// （站级 detail 丢失=R 段站级过滤〔§59.689〕的数据源缺失·重试把
+		// 丢失窗压到极端窗）。
+		if rerr := dbpkg.RetryOnce(func() error {
+			return db.Model(&model.AutoPublishRecord{}).Where("id = ?", rec.ID).
+				Updates(map[string]interface{}{"detail": rec.Detail, "updated_at": time.Now()}).Error
+		}); rerr != nil {
+			if logger != nil {
+				logger.Warn("auto-publish: recordSiteDetail persist failed (retry exhausted)",
+					zap.Uint("record_id", rec.ID), zap.String("site", d.Site), zap.Error(rerr))
 			}
 		}
 	} else if logger != nil {

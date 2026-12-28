@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"github.com/ranfish/pt-forward/internal/comment"
+	dbpkg "github.com/ranfish/pt-forward/internal/db"
 	"sort"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/ranfish/pt-forward/internal/util"
@@ -522,14 +522,12 @@ func (d *SourceSiteDetector) persistSelectEvent(layer, groupName, siteName, torr
 		InfoHash: h, Layer: layer, GroupName: groupName,
 		SiteName: siteName, TorrentID: torrentID, Evidence: evidence,
 	}
-	if err := d.db.Create(rec).Error; err != nil {
-		// §59.691（242 实证锁面五处之一）：锁忙重试一次（§59.653 同款
-		// 200ms 退避）——原「静默失败」在 242 稀疏锁环境下丢层选可观测
-		// 事件（14:07 三连实证）。可观测增强非主链·重试仍败保静默语义。
-		time.Sleep(200 * time.Millisecond)
-		if rerr := d.db.Create(rec).Error; rerr != nil {
-			_ = rerr // 静默失败——落库是可观测增强非主链（原语义保留）
-		}
+	// §59.691（242 实证锁面五处之一）→§59.832 刀B：dbpkg.RetryOnce 收敛
+	// （§59.653 同款 200ms 退避）——原「静默失败」在 242 稀疏锁环境下丢
+	// 层选可观测事件（14:07 三连实证）。可观测增强非主链·重试仍败保
+	// 静默语义（_ = 丢弃——原语义保留）。
+	if rerr := dbpkg.RetryOnce(func() error { return d.db.Create(rec).Error }); rerr != nil {
+		_ = rerr // 静默失败——落库是可观测增强非主链（原语义保留）
 	}
 }
 

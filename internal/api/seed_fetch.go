@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/ranfish/pt-forward/internal/comment"
+	dbpkg "github.com/ranfish/pt-forward/internal/db"
 	"github.com/ranfish/pt-forward/internal/metadata"
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/ranfish/pt-forward/internal/publish"
@@ -419,21 +420,16 @@ func (h *PublishTorrentsHandler) finalizeFetchProfile(ctx context.Context, meta 
 	if newFlags, err := json.Marshal(detailFlags); err == nil {
 		updates["flags"] = string(newFlags)
 	}
-	// §59.653 回归审核同族修：fetch 链主落库原零错误处理（比编辑链
-	// 原吞错更彻底）——锁忙显性化+重试一次（同 1814 编辑链同款）。
-	// fetch 高频链：失败重试后仍败则记 Warn（下次 fetch 事件自愈）。
-	if uerr := h.db.WithContext(ctx).Model(&model.TorrentMetadata{}).
-		Where("info_hash = ? AND site_name = ?", meta.InfoHash, meta.SiteName).
-		Updates(updates).Error; uerr != nil {
-		h.logger.Warn("§59.653 fetch 链单点刷列失败（将重试一次）",
-			zap.String("info_hash", meta.InfoHash), zap.Error(uerr))
-		time.Sleep(200 * time.Millisecond)
-		if rerr := h.db.WithContext(ctx).Model(&model.TorrentMetadata{}).
+	// §59.653 回归审核同族修 →§59.832 刀B：dbpkg.RetryOnce 收敛（原
+	// fetch 链主落库零错误处理——比编辑链原吞错更彻底）。fetch 高频链：
+	// 重试后仍败记 Warn（下次 fetch 事件自愈）。
+	if rerr := dbpkg.RetryOnce(func() error {
+		return h.db.WithContext(ctx).Model(&model.TorrentMetadata{}).
 			Where("info_hash = ? AND site_name = ?", meta.InfoHash, meta.SiteName).
-			Updates(updates).Error; rerr != nil {
-			h.logger.Warn("§59.653 fetch 链刷列重试仍失败（下次 fetch 自愈）",
-				zap.String("info_hash", meta.InfoHash), zap.Error(rerr))
-		}
+			Updates(updates).Error
+	}); rerr != nil {
+		h.logger.Warn("§59.653 fetch 链刷列重试仍失败（下次 fetch 自愈）",
+			zap.String("info_hash", meta.InfoHash), zap.Error(rerr))
 	}
 	// §59.514 附八: 重组标题簇传播 + §59.500 刀1: inferFinalTags 单点
 	if rt, ok := updates["reassembled_title"].(string); ok && rt != "" {
