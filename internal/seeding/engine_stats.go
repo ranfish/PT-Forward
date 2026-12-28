@@ -12,6 +12,7 @@ import (
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/ranfish/pt-forward/internal/util"
 	"go.uber.org/zap"
+	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
 
@@ -570,6 +571,13 @@ func (e *Engine) collectTorrentTraffic(ctx context.Context, clientUID uint, md *
 		// ② site_traffic_flows 写时聚合（内存差值→站点增量，7 天保留——查询永不扫全量）
 		// ③ torrent_traffic 明细照写（当日增量原料，保留期 30→1 天由配置层改）
 		siteDeltas := map[string]*model.SiteTrafficFlow{}
+		// §59.832 刀C：O(N) 差值匹配（原 O(N²) 内层线性扫 records 找同
+		// hash——fnos 26,905²=7.24 亿次比较/轮≈72s CPU/10min 实证；242
+		// trafficBatch~195 行无感）。差值算法语义不变（行为等价）。
+		recMap := make(map[string]*model.SeedingTorrentRecord, len(records))
+		for i := range records {
+			recMap[records[i].InfoHash] = &records[i]
+		}
 		for _, t := range trafficBatch {
 			sd, ok := siteDeltas[t.SiteName]
 			if !ok {
@@ -577,24 +585,42 @@ func (e *Engine) collectTorrentTraffic(ctx context.Context, clientUID uint, md *
 				siteDeltas[t.SiteName] = sd
 			}
 			// 与上次快照的差值（collect 前从 record 缓存查——rec.Uploaded 是上轮值）
-			for _, r := range records {
-				if r.InfoHash == t.InfoHash {
-					if t.Uploaded > r.CurrentUploaded {
-						sd.UploadDelta += t.Uploaded - r.CurrentUploaded
-					}
-					if t.Downloaded > r.CurrentDownloaded {
-						sd.DownloadDelta += t.Downloaded - r.CurrentDownloaded
-					}
-					break
+			if r, ok := recMap[t.InfoHash]; ok {
+				if t.Uploaded > r.CurrentUploaded {
+					sd.UploadDelta += t.Uploaded - r.CurrentUploaded
+				}
+				if t.Downloaded > r.CurrentDownloaded {
+					sd.DownloadDelta += t.Downloaded - r.CurrentDownloaded
 				}
 			}
-			// ① 单行 UPSERT 最新累计到 record
-			e.db.WithContext(ctx).Model(&model.SeedingTorrentRecord{}).
-				Where("info_hash = ?", t.InfoHash).
-				Updates(map[string]interface{}{
-					"current_uploaded":   t.Uploaded,
-					"current_downloaded": t.Downloaded,
-				})
+		}
+		// ① §59.832 刀C：分块事务批量 UPSERT 最新累计（原逐行单事务在
+		// trafficBatch 循环内——fnos 2.7 万事务/10min=45 事务/s 写洪流
+		// ·WAL 高水位主源）。块 100 行/事务（§59.657 快照批同款·不整轮
+		// 事务防锁全表）；块失败 Warn（原逐行吞错——易错点表 GORM .Error
+		// 必查违规顺手修）·下轮全量重写自愈语义保持。
+		const recChunk = 100
+		for i := 0; i < len(trafficBatch); i += recChunk {
+			end := i + recChunk
+			if end > len(trafficBatch) {
+				end = len(trafficBatch)
+			}
+			if terr := e.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+				for _, t := range trafficBatch[i:end] {
+					if err := tx.Model(&model.SeedingTorrentRecord{}).
+						Where("info_hash = ?", t.InfoHash).
+						Updates(map[string]interface{}{
+							"current_uploaded":   t.Uploaded,
+							"current_downloaded": t.Downloaded,
+						}).Error; err != nil {
+						return err
+					}
+				}
+				return nil
+			}); terr != nil {
+				e.logger.Warn("batch update seeding records failed",
+					zap.Uint("client_uid", clientUID), zap.Error(terr))
+			}
 		}
 		// ② 站点增量落库
 		for _, sd := range siteDeltas {
