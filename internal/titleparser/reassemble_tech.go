@@ -355,7 +355,7 @@ func formatBitDepthForTitle(p TechProfile) string {
 // 原盘/Remux → AVC / HEVC
 // WEB-DL     → H.264 / H.265
 // HDTV       → H264 / H265（无点）
-// 压制       → x264 / x265
+// 压制（Encode/WEBRip/BDRip/驼峰 BluRay）→ x264 / x265（§59.825）
 //
 // Writing Library 明确有 x264/x265 时（压制编码器），WEB/HDTV 也可写 x264/x265。
 func codecStyle(codec, medium string) string {
@@ -396,6 +396,19 @@ func codecStyle(codec, medium string) string {
 			return "H264"
 		}
 		return "H265"
+	// §59.825: 压制类（WEBRip/BDRip/Encode/驼峰 BluRay）→ x264/x265。
+	// v1.05 权威（qingwapt.md 视频编码按媒介严格区分）：原盘 AVC/HEVC、
+	// WEB H.264/H.265、HDTV H264/H265、压制 x264/x265——「原盘用
+	// AVC/HEVC，压制用 x264/x265，严禁混用」。此前 encode 落 default
+	// 原样保留 AVC/HEVC（馒头审核实抓：Godfather III 1080p NF WEBRip
+	// AVC → 「實際是壓制檔,應使用 x264/H.264/x265/H.265」禁用整改）。
+	// §59.532 的「空隙残留不杜撰」只约束 MI 合并层（无编码器词不把
+	// HEVC 改写成 x265 的原始事实）——投递/标题层按媒介语义归一。
+	case "encode":
+		if family == "h264" {
+			return "x264"
+		}
+		return "x265"
 	default:
 		return codec // 无法判断媒介，原样返回
 	}
@@ -416,8 +429,8 @@ func classifyMediumForCodec(medium string) string {
 	// §59.532 解挂：驼峰 BLURAY（无连字符）=压制写法（v1.05 :34/§59.349
 	// 连字符=原盘）→ encode 类。原 BLURAY 与 BLU-RAY 同归 disc——压制片源
 	// （composeMedium 走 SourceType 驼峰形态）被归原盘类（Zhizn HEVC 输出
-	// 路径之一·AVC 族同型 BluRay AVC 同坑）。codecStyle 无 encode case
-	// （default 原样）——空隙残留语义：无编码器词不杜撰。
+	// 路径之一·AVC 族同型 BluRay AVC 同坑）。§59.825 起 codecStyle
+	// encode 分支输出 x264/x265（v1.05 严禁媒介/编码词混用）。
 	if strings.Contains(upper, "BLURAY") {
 		return "encode"
 	}

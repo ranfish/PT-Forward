@@ -1223,6 +1223,7 @@ TV 01-12 / Fin+SP / Rev 等内容统一放在副标题
 | `/torrent/audioCodecList` | 音频编码列表 | 缓存：15 个 |
 | `/torrent/teamList` | 制作组列表 | 缓存：23 个 |
 | `/torrent/processingList` | 地区列表 | 缓存：6 个 |
+| `/system/countryList` | 国家/地区列表（POST·系统类端点·实测 165 国） | 发布链 countries 域值集来源（§59.826） |
 
 #### 种子操作端点
 
@@ -1772,3 +1773,15 @@ TV 01-12 / Fin+SP / Rev 等内容统一放在副标题
   列写），投递/预检/落库（§59.653 刀3「日志=发出的」）三点自动同源。
 - 锚：表驱动 12 例（词形三对/六符号/点号保留/幂等/非馒头零影响）+
   接线锚（源码扫描·consumer_gate 正向版——挂点+写回双断言）。
+
+### 附三：countries 国家级地区投递 + 压制编码写法（§59.825/§59.826·2026-12-28）
+
+- **审核实证**：242 发布动画类两颗（Zombie Brother Awakening 2026 1080p/2160p，馒头 id 1323034/1323032，category 405 动画）被管理员禁用「未填國家/地區(countries)」。同时 Godfather Part III 1999 1080p NF WEBRip AVC（id 1323008，category 419）被禁用「實際是壓制檔，應使用 x264/H.264/x265/H.265」。
+- **案② 根因**：馒头站点有两个地区投递点——`processing`（6 粗桶隐藏字段）与 `countries`（国家级多选，最多 3 个，值为国家 ID 字符串）。站方系统配置 `TORRENT_UPLOAD_COUNTRY_HIDE_CATS=["401","419","420","421","439","403","402","438","435"]` 仅电影/剧集分类隐藏国家选择；**动画(405)/音乐/游戏等其余分类上传页强制显示并要求必填**（前端 chunk 实证：`hasCountriesField` 不在隐藏分类表时提交 `countries:[]` 数组）。此前 migration133「countries 不配（发布链无产区投递）」策略债现重审翻转。
+- **值集实测**：`POST /api/system/countryList`（需 UA + x-api-key）返回 165 国（id/name/pic）。国家 ID 为数字字符串；前端 form 多选数组经 axios/FormData 序列化为**逗号分隔字符串**（`"8"` / `"2,12"` / `"8,109,17"`——与 Swagger `countries: string` 一致）。detail 返回 `countries:["8"]` 数组形态。
+- **实施（migration235）**：新增独立值域 `value_mappings.countries`（不进 region 粗桶——馒头 processing 6 桶仍不配，隐藏字段不投）；`form_fields.countries="countries"`；93/98 dict region 键 → 国家 ID 全表（label=站方 countryList 原文）。缺口 5 键不杜撰：`region.eu`（欧洲聚合无国家 ID）/ `region.ky`（开曼）/ `region.sd`（苏丹）/ `region.ae`（阿联酋）/ `region.other`。关键 ID：cn=8/hk=109/tw=108/mo=110/us=2/gb=12/jp=17/kr=30（完整表见 migration235 源码）。
+- **注入**：`mteamCountriesInject`（executor_prefill.go·executor_stages.go TargetSite=="馒头" 挂点）——PTGen region 拆词（复用 `ptgenRegionGenreWords`/`splitRegionComposite` 保序首国优先）→ `LookupDictKey("region", word)` → dict 键查 countries 域映射收集去重 ≤3 → `form["countries"]=strings.Join(ids,",")`。全 miss 不投（不杜撰）；未配置 countries 域零影响。
+- **适配器**：`uploadViaAPI` 新增 `countries` 显式字段透传（req.FormFields["countries"] 非空才写）；`SubmitEdit` 遍历 FormFields 自动覆盖。
+- **案① 根因与修**：`titleparser/reassemble_tech.go` `codecStyle` 的 `classifyMediumForCodec("NF WEBRip")`→`encode`，但 switch 只有 disc/web/hdtv，encode 落 default 原样保留 MI 格式词 `AVC`/`HEVC`——违反 v1.05「原盘 AVC/HEVC、WEB H.264/H.265、HDTV H264/H265、压制 x264/x265，严禁混用」。修=`codecStyle` 补 encode case（h264 族→x264，h265 族→x265）。非站点特化（全局重组链）；§59.532 合并层「空隙残留」仍保留格式词不改（不杜撰编码器），标题层按媒介语义归一。
+- **锚**：`mteam_countries_test.go`（单国/复合拆词/去重/≤3/未命中/全 miss/无 PTGen/未配置域/nil 安全）+ `migration235_mteam_countries_test.go`（注入/关键 ID/已有域保留/幂等/空态）+ `reassemble_tech_test.go` codecStyle 新增 4 例（AVC/HEVC×NF WEBRip/BluRay/Encode）。
+- **遗留**：三颗被拒存量种子（1323034/1323032 已由用户或站方填入 countries=["8"]；1323008 标题已改 x264）需站方解禁/重审流程，非发布链可代办；未命中 5 键（eu/ky/sd/ae/other）发布动画等必填分类时仍可能缺 countries——观察后定是否需特判（如 eu→US 或待站方新增）。

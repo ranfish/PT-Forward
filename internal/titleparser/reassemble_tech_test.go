@@ -208,6 +208,11 @@ func TestCodecStyle(t *testing.T) {
 		// HDTV → H264/H265（无点）
 		{"HEVC", "HDTV", "H265"},
 		{"AVC", "HDTV", "H264"},
+		// §59.825 压制类（Encode/WEBRip/BDRip/驼峰 BluRay）→ x264/x265
+		{"AVC", "NF WEBRip", "x264"},
+		{"HEVC", "NF WEBRip", "x265"},
+		{"AVC", "BluRay", "x264"},
+		{"HEVC", "Encode", "x265"},
 		// 压制编码器 x264/x265 直接返回
 		{"x264", "Encode", "x264"},
 		{"x265", "BDRip", "x265"},

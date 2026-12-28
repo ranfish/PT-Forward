@@ -351,6 +351,11 @@ func (e *PublishExecutor) buildExecuteForm(ctx context.Context, in ExecuteInput,
 	if in.TargetSite == "野马" {
 		yemaPublishInject(form, meta)
 	}
+	// §59.826: 馒头 countries 国家级地区注入（PTGen region 拆词→国家 ID
+	// ≤3 逗号分隔——非隐藏分类站方必填，审核实抓未投递禁用整改）
+	if in.TargetSite == "馒头" {
+		mteamCountriesInject(form, cfg, meta)
+	}
 	if in.TargetSite == "城市" {
 		hdcityPrefill(form, cfg, meta, tp)
 		// codec 音频类切换（§2.7 编码-媒介对应表——音频类查 codec 域

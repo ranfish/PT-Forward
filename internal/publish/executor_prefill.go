@@ -90,6 +90,53 @@ func yemaPublishInject(form map[string]string, meta *model.TorrentMetadata) {
 	form["yema_poster"] = meta.Poster
 }
 
+// mteamCountriesInject §59.826: 馒头 countries（國家/地區）注入——
+// PTGen region 拆词（首国优先）→ dict 键 → value_mappings.countries
+// 国家 ID 收集（去重·最多 3·逗号分隔=站方前端数组 FormData toString
+// 形态）。miss/无映射不投（不杜撰）。密码：动画/音乐等非隐藏分类
+// 站方要求必填（电影/剧集分类 TORRENT_UPLOAD_COUNTRY_HIDE_CATS 隐藏）。
+func mteamCountriesInject(form map[string]string, cfg *model.PublishFormConfig, meta *model.TorrentMetadata) {
+	if form == nil || cfg == nil || meta == nil {
+		return
+	}
+	mappings := cfg.ValueMappings[model.FieldDomainCountries]
+	if len(mappings) == 0 {
+		return
+	}
+	var ids []string
+	seen := map[string]bool{}
+	for _, raw := range ptgenRegionGenreWords(meta, model.FieldDomainRegion) {
+		key := titleparser.LookupDictKey("region", raw)
+		if key == "" {
+			continue
+		}
+		for i := range mappings {
+			matched := false
+			for _, k := range mappings[i].StandardKeys {
+				if k == key {
+					matched = true
+					break
+				}
+			}
+			if !matched {
+				continue
+			}
+			if v := mappings[i].Value; v != "" && !seen[v] {
+				seen[v] = true
+				ids = append(ids, v)
+			}
+			break
+		}
+		if len(ids) >= 3 {
+			break
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	form["countries"] = strings.Join(ids, ",")
+}
+
 // rousiPublishInject §59.458-②③: 肉丝 attributes 数据源注入——
 // genre（PTGen 题材数组剥 miss 后 JSON；全空兜"其它"——站方必填）
 // +region（PTGen 产地 norm 三条+合拍首值优先（§59.391 葡萄先例同数据

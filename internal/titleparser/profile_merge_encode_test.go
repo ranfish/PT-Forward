@@ -46,7 +46,8 @@ func TestMergeMediaInfoIntoEncodePassthrough(t *testing.T) {
 
 // §59.532 解挂：classifyMediumForCodec 连字符区分锚——驼峰 BLURAY=压制
 // 写法（v1.05 :34/§59.349 连字符=原盘）→ encode；连字符 BLU-RAY/REMUX=disc。
-// codecStyle 无 encode case（default 原样）——空隙残留语义。
+// §59.825：codecStyle 补 encode case（x264/x265）——v1.05 压制词表；
+// 合并层「空隙残留」仍保留格式词（不杜撰编码器），标题层按媒介归一。
 func TestClassifyMediumForCodecHyphen(t *testing.T) {
 	cases := map[string]string{
 		"BluRay":      "encode", // 驼峰=压制写法（composeMedium 走 SourceType 此形态）

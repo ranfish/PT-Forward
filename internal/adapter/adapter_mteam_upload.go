@@ -96,6 +96,11 @@ func (a *MTeamAdapter) uploadViaAPI(ctx context.Context, config *model.SiteConfi
 	if v, ok := req.FormFields["processing"]; ok {
 		fw.writeField("processing", v)
 	}
+	// §59.826: 國家/地區（国家 ID 逗号分隔 ≤3——动画等非隐藏分类必填；
+	// 站方 upload 前端数组经 FormData.toString 为 "8" / "2,12" 形态）
+	if v, ok := req.FormFields["countries"]; ok && v != "" {
+		fw.writeField("countries", v)
+	}
 
 	for k, v := range req.ExtraFields {
 		fw.writeField(k, v)
