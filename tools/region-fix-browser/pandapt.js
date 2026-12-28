@@ -38,7 +38,21 @@ const WORD2VAL = {
   "突尼斯":"6","TN":"6","蒙古":"6","MN":"6","墨西哥":"6","墨西哥 Mexico":"6",
   "MX":"6","哥伦比亚":"6","CO":"6","阿根廷":"6","AR":"6","秘鲁":"6",
   "PE":"6","委内瑞拉":"6","VE":"6","玻利维亚":"6","BO":"6","其他":"6",
-  "其它":"6","Other":"6","OT":"6"
+  "其它":"6","Other":"6","OT":"6","china":"7","mainland china":"7","united states":"1",
+  "united states of america":"1","usa":"1","us":"1","america":"1","united kingdom":"1","uk":"1",
+  "great britain":"1","britain":"1","england":"1","france":"1","germany":"1","west germany":"1",
+  "east germany":"1","italy":"1","spain":"1","canada":"1","australia":"1","russia":"1",
+  "soviet union":"1","new zealand":"1","sweden":"1","netherlands":"1","denmark":"1","norway":"1",
+  "finland":"1","belgium":"1","switzerland":"1","austria":"1","ireland":"1","poland":"1",
+  "portugal":"1","greece":"1","turkey":"1","hungary":"1","czech republic":"1","czechoslovakia":"1",
+  "iceland":"1","ukraine":"1","romania":"1","bulgaria":"1","croatia":"1","serbia":"1",
+  "yugoslavia":"1","luxembourg":"1","malta":"1","monaco":"1","liechtenstein":"1","north macedonia":"1",
+  "latvia":"1","lithuania":"1","estonia":"1","cyprus":"1","slovakia":"1","slovenia":"1",
+  "hong kong":"2","macau":"2","macao":"2","taiwan":"2","japan":"3","south korea":"4",
+  "korea":"4","republic of korea":"4","india":"9","thailand":"8","vietnam":"8","philippines":"8",
+  "malaysia":"8","singapore":"8","indonesia":"8","myanmar":"8","burma":"8","cambodia":"8",
+  "mexico":"6","argentina":"6","brazil":"6","iran":"6","egypt":"6","south africa":"6",
+  "united arab emirates":"6","israel":"6","turkey europe":"1"
 };
 
 (async () => {
