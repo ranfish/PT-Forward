@@ -109,7 +109,9 @@ func loadSite() *model.Site {
 	if err != nil {
 		panic(err)
 	}
-	if err := crypto.RegisterCallbacks(gdb, enc, nil); err != nil {
+	// nil logger 修复：解密回调 decryptValue 失败路径用 logger.Error——
+	// nil panic（2026-12-28 54 站实测抓出）。Nop 与工具静默语义一致。
+	if err := crypto.RegisterCallbacks(gdb, enc, zap.NewNop()); err != nil {
 		panic(err)
 	}
 	var s model.Site

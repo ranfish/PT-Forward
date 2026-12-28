@@ -152,6 +152,51 @@ func init() {
 			{value: "7", label: "Other", bare: true},
 		})
 	})
+	// migration225 13城：processing_sel[4]=地区 7 桶（§59.824 实测——
+	// 「中国（含港澳台）」合并桶形态：cn+hk+tw+mo 归一桶；泰国独立无
+	// 东南亚桶）。历史注：migration103 时代「产区槽不配」旧策略残留
+	// （咖啡定案——HDVideo migration149 单站翻转未推广·§59.824 根因）。
+	RegisterMigration(225, "city13_region_config", func(gormDB *gorm.DB) error {
+		return applyRegionMapping(gormDB, "13city.org", "processing_sel[4]", []regionBucketSpec{
+			{value: "1", label: "中国（含港澳台）", keys: []string{"region.cn", "region.hk", "region.tw", "region.mo"}},
+			{value: "2", label: "日本", keys: []string{"region.jp"}},
+			{value: "3", label: "泰国", keys: []string{"region.th"}},
+			{value: "4", label: "印度", keys: []string{"region.in"}},
+			{value: "5", label: "韩国", keys: []string{"region.kr"}},
+			{value: "6", label: "欧美", keys: euroUSBucketKeys()},
+			{value: "7", label: "Other（其他）", bare: true},
+		})
+	})
+	// migration226 农场：source_sel[4]=地区 9 桶（§59.824 实测——港台分立
+	// 型同垃圾堆：内地/香港/台湾三桶，欧美粗桶）。
+	RegisterMigration(226, "farm_region_config", func(gormDB *gorm.DB) error {
+		return applyRegionMapping(gormDB, "pt.0ff.cc", "source_sel[4]", []regionBucketSpec{
+			{value: "1", label: "内地 (China,CHN)", keys: []string{"region.cn"}},
+			{value: "2", label: "香港 (HKG,CHN)", keys: []string{"region.hk", "region.mo"}},
+			{value: "3", label: "台湾 (TWN,CHN)", keys: []string{"region.tw"}},
+			{value: "4", label: "韩国 (KOR)", keys: []string{"region.kr"}},
+			{value: "5", label: "欧美 (Western)", keys: euroUSBucketKeys()},
+			{value: "6", label: "日本 (JPN)", keys: []string{"region.jp"}},
+			{value: "7", label: "印度 (IND)", keys: []string{"region.in"}},
+			{value: "8", label: "泰国 (Th)", keys: []string{"region.th"}},
+			{value: "9", label: "其它 (Other)", bare: true},
+		})
+	})
+	// migration227 OKPT：processing_sel[4]=地区 8 桶（§59.824 实测——
+	// 同熊猫 8 桶形态〔中国大陆/港澳台/欧美/日/韩/印/东南亚/其他〕；
+	// [5] 特别区 mode 同值集不配——form_fields 单键同熊猫 216 先例）。
+	RegisterMigration(227, "okpt_region_config", func(gormDB *gorm.DB) error {
+		return applyRegionMapping(gormDB, "www.okpt.net", "processing_sel[4]", []regionBucketSpec{
+			{value: "1", label: "中国大陆（CN）", keys: []string{"region.cn"}},
+			{value: "2", label: "港澳台（HK/MAC/TW）", keys: hkTWKeys()},
+			{value: "3", label: "欧美（EU/US）", keys: euroUSBucketKeys()},
+			{value: "4", label: "日本（JP）", keys: []string{"region.jp"}},
+			{value: "5", label: "韩国（KR）", keys: []string{"region.kr"}},
+			{value: "6", label: "印度（India）", keys: []string{"region.in"}},
+			{value: "7", label: "东南亚（SEA）", keys: seaBucketKeys()},
+			{value: "8", label: "其他（Other）", bare: true},
+		})
+	})
 	// migration224 红豆饭：processing_sel[4]=地区 12 桶分国（US/UK/EU/
 	// HK/TW/SG/MY 独立——分国精确主义：无桶词 miss 兜 Other；EU 桶=
 	// 欧洲组不含 ru/us/gb 等已有独立桶国）。

@@ -55,6 +55,28 @@ var bLayerCases = []bLayerCase{
 			"11": {"region.sg"},             // SG 独立
 			"9":  nil,                       // Other bare
 		}},
+	{name: "13城 7 桶中国含港澳台", version: 225, domain: "13city.org", field: "processing_sel[4]", buckets: 7,
+		checks: map[string][]string{
+			"1": {"region.cn", "region.hk", "region.tw", "region.mo"}, // 中国（含港澳台）合并桶
+			"3": {"region.th"},           // 泰国独立（无东南亚桶）
+			"6": {"region.us", "region.no"}, // 欧美
+			"7":  nil,
+		}},
+	{name: "农场 9 桶港台分立", version: 226, domain: "pt.0ff.cc", field: "source_sel[4]", buckets: 9,
+		checks: map[string][]string{
+			"1": {"region.cn"},
+			"2": {"region.hk", "region.mo"}, // 香港桶港澳组
+			"3": {"region.tw"},              // 台湾独立
+			"8": {"region.th"},              // 泰国独立
+			"5": {"region.us", "region.ie"}, // 欧美
+		}},
+	{name: "OKPT 8 桶同熊猫", version: 227, domain: "www.okpt.net", field: "processing_sel[4]", buckets: 8,
+		checks: map[string][]string{
+			"2": {"region.hk", "region.tw", "region.mo"}, // 港澳台合并
+			"7": {"region.th", "region.mm", "region.kh"}, // SEA 含 D 组
+			"3": {"region.us", "region.at"},
+			"8":  nil,
+		}},
 }
 
 func bLayerDB(t *testing.T) *gorm.DB {

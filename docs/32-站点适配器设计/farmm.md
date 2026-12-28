@@ -10,6 +10,8 @@
 | 站点地址 | https://pt.0ff.cc |
 | 站点框架 | NexusPHP |
 | 特殊规则 | **双区域种子+特别区·Cloudflare防护·source_sel=地区·processing_sel=年级/内容分级·17媒介·15编码·20音频·1440p·3D Blu-ray·儿童/教育特色分类** |
+
+> **§59.824 migration226 已配（2026-12-28 实测）**：siteprobe 实测 `source_sel[4]`=地区 9 桶（港台分立：内地/香港/台湾三桶）。桶键：内地=cn / 香港=hk+mo（港澳组）/ 台湾=tw / 韩国=kr / 欧美=欧美组 43 键 / 日本=jp / 印度=in / 泰国=th / 其它=兜底。词条源：12 环境 PTGen 摸底全收（§59.823 dict 98 键）。
 | 发布页面 | `upload.php` |
 | 提交地址 | `takeupload.php`（POST multipart/form-data） |
 | Tracker | `https://tracker.0ff.cc/announce.php` |
