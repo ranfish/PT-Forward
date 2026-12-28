@@ -186,6 +186,17 @@ func (e *PublishExecutor) buildExecuteForm(ctx context.Context, in ExecuteInput,
 	if publishTitle == "" {
 		return nil, "failed", "重组标题列未刷新——请重新获取数据（单点刷列）后再发布", false
 	}
+	// §59.822: 馒头标题投递层特化——列恒 v1.05 归一形态（源数据真相·
+	// 跨站共享不可按单站改写），投递前按站规变换（词形族+禁用符号）。
+	// 变换值写回内存 meta：投递/预检（fallback preAuditTitle 同读列）/
+	// 落库（titleForRecord「日志=发出的」§59.653 刀3）三点自动同源。
+	// 安全性：①发布链对 torrent_metadata 零列写（定点 Update 不含此列
+	// ——DB 列恒 v1.05 形态）；②每次 Execute 独立 load meta
+	// （ResolveResource 直查无缓存）不跨站串染。
+	publishTitle = e.mteamTitleAdapt(in.TargetSite, publishTitle)
+	if publishTitle != meta.ReassembledTitle {
+		meta.ReassembledTitle = publishTitle
+	}
 	// §59.653 追记四（案 B'）发布门——BDI 铁证就绪门（B 定案：永久拦）
 	// isLocal（rv.ClientUID>0=本地资源在场）+isDisc（JSON 双源 OR 判定）
 	// +bd_info 空：

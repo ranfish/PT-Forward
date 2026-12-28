@@ -1407,6 +1407,31 @@ type hdareaPreChecker interface {
 	CheckBeforeUpload(ctx context.Context, config *model.SiteConfig, torrentData []byte) (*adapter.PreCheckResult, error)
 }
 
+// mteamTitleAdapt §59.822: 馒头标题投递层特化——列（ReassembledTitle）
+// 保持 v1.05 归一形态（跨站共享的源数据真相·不可按单站改写），投递前
+// 按站规变换（mteam.md §14 wiki 权威）：
+//   ① Blu-ray 词形族 → 驼峰 BluRay：馒头全站统一驼峰（连蓝光原盘官方
+//     示例都是 "Jason X 2001 UHD BluRay 2160p HEVC"-MTeam）——与 v1.05
+//     连字符=原盘/Remux 语义冲突（我们输出符合 v1.05 非链错，审核实证
+//     Il bidone 1955 Blu-ray Remux 被拒「標題拼法錯誤」）。ReplaceAll
+//     子串一次覆盖三词形族（UHD/3D 前缀自动跟随）。
+//   ② 删 ! ; # $ % :（§14.1 第 7 条主标题禁用符号——审核实抓 "!" 片名
+//     自带〔Fired Up!/Repo!〕；保留 "." 防误伤组名/软件名〔E.Nomad/
+//     IDM.UEStage〕；删除后空白归一防双空格〔Kill Bill: Vol→Kill Bill Vol〕）。
+//
+// 非馒头/空标题原样返回（零影响）。挂点=buildExecuteForm 读列后
+// （executor_stages.go）——变换值写回内存 meta（见挂点注释）。
+func (e *PublishExecutor) mteamTitleAdapt(targetSite, title string) string {
+	if targetSite != "馒头" || title == "" {
+		return title
+	}
+	adapted := strings.ReplaceAll(title, "Blu-ray", "BluRay")
+	for _, ch := range []string{"!", ";", "#", "$", "%", ":"} {
+		adapted = strings.ReplaceAll(adapted, ch, "")
+	}
+	return strings.Join(strings.Fields(adapted), " ")
+}
+
 // subtitleFileExts §59.758: 字幕文件扩展名常用集 29 种〔文本 22 + 图形 7〕
 // （V-1975-01 计数统一——代码注释曾漏 .sami、文档曾写 22）。
 // 收录原则「确定是字幕才收」：歧义后缀不收〔.cap=网络抓包〕；.psb/.stl/
