@@ -32,14 +32,14 @@
 
 1. **设计落盘**——改动记录到 `docs/31` 或 `docs/32`。
 2. **灵魂四问**——nil / 边界 / 回归 / 前端构建，逐条过。
-3. **先提交后部署**——`git commit + push` 之后才可编译部署。
-4. **打 tag**（如需发版）并**盯 CI 到绿**——`gh run list` 确认 ci/release/docker 终态；push ≠ 交付完成（v0.0.1785 教训）。
+3. **先提交后部署**——`git commit + push` 之后才可编译部署；commit message 注明版本号与变更内容。
+4. **打 tag**（如需发版）并**盯 CI 到绿**——用 `release-tag.sh vX.X.X`（tag 先推·main 自动补推·触发 Docker 镜像+Release）；`gh run list` 确认 ci/release/docker 终态；push ≠ 交付完成（v0.0.1785 教训）。
 5. **更新状态**——版本/任务状态变化时更新 `docs/当前任务焦点.md`。
 
 ## 当前任务焦点（新会话必读）
 
 > 版本/主线/进行中/已收官索引/活跃观察项**全部**在 `docs/当前任务焦点.md`；本文件不重复承载，避免双源漂移。
-> 每次发版或状态变化只更新该文件；回归审核以它为准。当前阶段：代码质量审计全案闭环，发布链/RSS 打磨与观察项推进中。
+> 每次发版或状态变化只更新该文件；回归审核以它为准。
 
 ## 行为铁律（约束每次开发）
 
@@ -57,7 +57,7 @@
 - **context 使用规范**：遵循 `docs/代码质量审计/附录A-Context使用规范.md`——Request=`r.Context` / Task=`serviceCtx`+超时 / Service=根 ctx 停机总闸 / Finalize=`Background`+短超时；后台任务接入停机、超时用命名常量、副作用错误不静默。
 - **转存发布禁勾「禁转」类标签**（2026-11-23 定案）：禁转=「只在本站发布、不允许转载到其它站」，是站点/原发布者专属权力，转载者在任何目标站都无权勾选。与采集侧「禁转标志」同名不同物：标志是源站输入，由拦截链消费（§59.369/§59.548），真禁转走不到发布；标签是发布动作，永不投（四层防线：拦截链六处 + `tag_inferer` 无 canonical 键 + 55 站值集 label-only + 站点特化不投；§59.560）。
 - **站点代理解析公共单点**：`site.ResolveSiteProxy(db,ctx,site)` + `httpclient.NewSiteHTTPClient`，禁止裸 client（§59.156）。
-- **测试工具镜像禁入生产**：Playwright/浏览器测试镜像只在开发环境 29 拉取运行；生产（243/249/12/22/65 等）禁止 `docker pull` 测试工具镜像（243 曾遗留 playwright 3.6GB，已清理）。
+- **测试工具镜像禁入生产**：Playwright/浏览器测试镜像只在 29 拉取运行；生产一律禁止 `docker pull` 测试工具镜像（243 曾遗留 playwright 3.6GB，已清理）。
 - **新增发布终态纪律**（§59.546）：先在 `model/publish.go` 两常量登记（List=含 `existing`；Skip=不含，用户定案）→ 改锚 `publish_status_sets_test.go` → 再 grep 消费面。禁止手写裸终态清单（`TestNoBarePublishStatusList` 会拦）。
 - **clients 表查询铁律**（§59.251）：按 UID 查下载器必须 `Where("id = ?", uid)`；`Where("name = ?")` 仅限真名字。uint 查 name=恒 miss 静默错。`clients.id` 永不复用；悬空引用由消费方失败容忍。
 - **改代码禁用 python `str.replace`**（§59.681 附二/附三）：未命中零报错、文件原样写回、假绿发版（1871/1872 两版返工）。必须用 edit 工具（未命中显式报错）；确需批量脚本时逐处 `assert s.count(old) == 1`，模板从实际代码复制。同型=工具零反馈下的假设成功。
@@ -98,8 +98,8 @@
 - **CGO**：后端编译 `CGO_ENABLED=1`。
 - **DB**：`data/pt-forward.db`（SQLite）。
 - **服务**：`systemctl --user restart pt-forward`（用户级，端口 8765）。
-- **开发环境**：`$DEV_HOST`（.env），Agent 唯一可操作机器（编译/测试/部署/DB）。
-- **生产环境**：`PROD_HOST_*`（.env），**禁止 Agent 直接操作**；243 另见 `$PROD_HOST_243`/`$SSH_KEY`，只读诊断+scp 二进制。
+- **开发环境**：`$DEV_HOST`（.env）。
+- **生产环境**：`PROD_HOST_*`（.env）——一律只读诊断+scp 二进制（规则见「通用规则·环境隔离」）；SSH 走 `~/.ssh/config`。
 - **代理**：`$PROXY`（.env；curl/docker pull 等外网访问可用）。
 - **Docker**：`sg docker -c "docker ..."`（当前用户不在 docker 组）。
 - **gitleaks**：`~/.local/bin/gitleaks` v8.24.3；新克隆需 `git config core.hooksPath .githooks`；pre-commit 自动调用，缺失 warning 放行（CI 硬门兜底）；误报只做 `.gitleaks.toml` 值级 allowlist，禁止 `--no-verify`。
@@ -111,11 +111,10 @@
 - **语言**：与用户沟通用中文。
 - **设计决策**：记录到 `docs/31`（grep `§59.X`）；适配器文档 `docs/32-站点适配器设计/<站点>.md`，站点数据原样写入不杜撰。
 - **敏感信息**：禁止保存 cookie/passkey/apikey/token。
-- **删除代码后**：跑 `go vet ./internal/... ./cmd/pt-forward/`（不用 `./...`，`cmd/verify-pieces-hash` 有已知冲突）。
 - **Git 提交**：禁止 `data/`、`PT0/`～`PT8/`、`*.torrent`、`logs/`、`*.db*`（.gitignore + pre-commit 双保险）。
 - **版本号**：编译必须 `-X main.version=$(git describe --tags --always --dirty)`。
-- **环境隔离**：开发只在 29；生产（249/242/22 等）只读诊断+scp 二进制，禁止直接改生产；生产更新由用户执行。
-- **部署铁律**：先提交后部署（commit+push 在编译部署前）；前端三步 `vite build → cp dist → go build`；完整流程见 skill `ptf-deploy`。
+- **环境隔离**：开发只在 `$DEV_HOST`（Agent 唯一可操作机器：编译/测试/部署/DB）；生产一律只读诊断+scp 二进制，禁止改生产，更新由用户执行。
+- **部署**：前端三步 `vite build → cp dist → go build` 缺一不可；systemd `Restart=always`（OTA 兼容）；完整流程/脚本见 skill `ptf-deploy`。
 - **部署脚本输出禁管道**：`| grep/tail/head` 会吞 exit 1 造成假部署绿（曾漏网三轮）。裸跑完整输出，或 `set -o pipefail` + 显式退出码检查；陌生标记（如 `suspects=N`）必查（§59.462 附七/§59.514 附八 P6）。
 - **临时诊断代码禁 commit 进 main**：用 `cmd/tmp-*/`（编译即删）或本地改动；确需部署验证的，事后 rebase squash 再 push（v0.0.1339 教训）。
 - **部署后数据级验证**：版本号/migration/端点实测，脚本退出码≠生效（§59.155）。
@@ -133,21 +132,11 @@
 
 1. **nil 安全**：指针返回值查 nil；map 查找用 ok；type assertion 用 comma-ok。
 2. **边界安全**：空输入/空 DB/context 取消/并发锁；`WithTimeout` 后 `cancel()`；锁嵌套死锁风险。
-3. **回归通过**：`go vet ./internal/... ./cmd/pt-forward/` + `go test ./internal/... -count=1` + `vue-tsc -b` + `eslint` + `vitest`。
+3. **回归通过**：`go vet ./internal/... ./cmd/pt-forward/`（不用 `./...`——`cmd/verify-pieces-hash` 有已知冲突）+ `go test ./internal/... -count=1` + `vue-tsc -b` + `eslint` + `vitest`。
    - `vue-tsc` 必须带 `-b`（裸 `--noEmit` 会静默跳过子项目，v0.0.988 教训）。
    - 前端改动必须 vitest 三跑齐（v0.0.1785 教训）。
    - 改 `dict/*.json` 后跑 `go run ./cmd/gen-dict` 并提交 `web/src/generated/dict.ts`（§59.219/§59.235）。
 4. **前端构建**：涉及 `web/` 必须 `vite build → cp -r web/dist frontend/dist → go build`；`vue-tsc`/`eslint` 不是构建，`go build` embed 的是 `frontend/dist`。
-
-## 验证与部署
-
-完整流程/脚本见 skill `ptf-deploy`（`build-backend.sh` / `build-frontend.sh` / `release-tag.sh vX.X.X`）。关键：Go/Node 全路径；`CGO_ENABLED=1`；版本 ldflags；前端三步缺一不可；systemd `Restart=always`（OTA 兼容）。
-
-## 版本管理
-
-- **编译部署前**：必须先提交并推送代码，commit message 注明版本号和变更内容。
-- **禁止先部署后提交**：代码必须在 git 历史中先于部署生效。
-- **打 tag 发版**：`git tag v0.0.x && git push origin v0.0.x`（触发 Docker 镜像 + GitHub Release 自动发布）。
 
 ## 本文件维护铁律（防回涨）
 
