@@ -665,12 +665,14 @@ func (e *PublishExecutor) regionMappingOf(cfg *model.PublishFormConfig, siteName
 			}
 		}
 	}
-	// §59.494: 兜底站自适应——"28"为 HDVideo 值集（其它站无 28 值会
-	// fallback nil→region 缺→站方"质量区域未选择"·优堡案）。miss 时按
-	// label 词形找"其它/其他"条目（各站其它桶通用形态）。
-	if m := fallbackByValue(mappings, "28"); m != nil {
-		return m
-	}
+	// §59.494: 兜底站自适应——miss 时按 label 词形找"其它/其他"条目
+	// （各站其它桶通用形态）。
+	// §59.824 回归修正：删 fallbackByValue(mappings, "28") 硬兜底——
+	// "28"是 HDVideo「其他地区」专属值，§59.471 时代「唯一 region 域站」
+	// 前提早已失效：麒麟 EU 桶 value=28（撞车实证——region 词 miss 误
+	// 兜到 EU 而非 Other）。HDVideo 的 28 桶 label「其他地区」含「其他」
+	// 由 fallbackByOtherLabel 正常兜底（现有锚 executor_region_style_test
+	// 不破）。
 	return fallbackByOtherLabel(mappings)
 }
 
