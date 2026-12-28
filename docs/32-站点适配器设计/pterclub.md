@@ -1537,3 +1537,9 @@ U2: [机动战士高达0080：口袋里的战争][Mobile Suit Gundam 0080 War In
 - 站规人工把关：0DAY 英文命名+副标题中文名+Dupe 同组同分辨率禁+
   死种重发 45 天+6 月+禁 SD 拉伸/CAM/RMVB/无 CUE 整盘/成人。
 - 遗留：首颗真实发布。
+
+## WEBRip 媒介映射修正（v0.0.2073 §59.829·2026-12-28）
+
+- **站方规则**：upload 表单 `source_sel` 无 WEBRip 独立槽（5=WEB-DL / 6=Encode；Encode 适用说明含 WEBRip/DVDRip/HDTVRip）；审核脚本质量判定 `WEBRip → Encode`，规则 #6「质量选择错误」、#29「媒介与质量不匹配」均错误级。
+- **根因**：配置 `WEB-DL(5)` 槽错挂 `[medium.webdl, medium.webrip]`，源 WEBRip 经 §59.549 源保真命中 `medium.webrip` 投 WEB-DL(5)，与站方判定 Encode(6) 冲突。
+- **修正**：migration237 摘掉 `WEB-DL(5)` 的 `medium.webrip` 键（保留 `medium.webdl`）；WEBRip 源回退 `medium.encode` → 投 Encode(6)。

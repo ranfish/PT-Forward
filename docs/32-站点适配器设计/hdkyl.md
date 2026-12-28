@@ -1338,3 +1338,9 @@ HDKylin 的 dupe 规则有 **共存原则**（与标准 NexusPHP 重要差异）
   （HDK 官种→官方+麒麟火必选/GodDramas 驻站→麒麟火必选/非官种
   禁选官方）+审核脚本 20+ 校验规则+标题规范。
 - 遗留：首颗真实发布。
+
+## WEBRip 媒介映射修正（v0.0.2073 §59.829·2026-12-28）
+
+- **站方规则**：upload 表单 `medium_sel[4]` 无 WEBRip 独立槽（29=Encode / 31=WEB-DL）；审核脚本标题解析 `webrip/web-rip → type=29 (Encode)`，规则 #6「媒介与标题不一致」错误级；公开 Wiki《上传规则》要求「请正确选择资源的类型和质量信息」。
+- **根因**：配置 `WEB-DL(31)` 槽错挂 `[medium.webdl, medium.webrip]`，源 WEBRip 经 §59.549 源保真命中 `medium.webrip` 投 WEB-DL(31)，与审核脚本判定 Encode(29) 冲突。
+- **修正**：migration237 摘掉 `WEB-DL(31)` 的 `medium.webrip` 键（保留 `medium.webdl`）；WEBRip 源回退 `medium.encode` → 投 Encode(29)。

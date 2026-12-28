@@ -96,4 +96,28 @@ func TestMediumMappingWebRipSourceFidelity(t *testing.T) {
 	if m == nil || m.Value != "10" {
 		t.Fatalf("⑦ 青蛙摘 key 后 WEBRip 应投 Encode(10)·got %v", m)
 	}
+
+	// ⑧ §59.829 猫式值集（source_sel：WEB-DL(5) 摘 webrip 键 / Encode(6)）
+	catAfter := &model.PublishFormConfig{ValueMappings: map[string][]model.FormValueMapping{
+		model.FieldDomainMedium: {
+			{Label: "WEB-DL", Value: "5", StandardKeys: []string{"medium.webdl"}},
+			{Label: "Encode", Value: "6", StandardKeys: []string{"medium.encode"}},
+		},
+	}}
+	m = e.mediumMappingOf(catAfter, "猫", nil, frogTP)
+	if m == nil || m.Value != "6" {
+		t.Fatalf("⑧ 猫摘 key 后 WEBRip 应投 Encode(6)·got %v", m)
+	}
+
+	// ⑨ §59.829 麒麟式值集（medium_sel[4]：Encode(29) / WEB-DL(31) 摘 webrip 键）
+	hdkylAfter := &model.PublishFormConfig{ValueMappings: map[string][]model.FormValueMapping{
+		model.FieldDomainMedium: {
+			{Label: "Encode", Value: "29", StandardKeys: []string{"medium.encode"}},
+			{Label: "WEB-DL", Value: "31", StandardKeys: []string{"medium.webdl"}},
+		},
+	}}
+	m = e.mediumMappingOf(hdkylAfter, "麒麟", nil, frogTP)
+	if m == nil || m.Value != "29" {
+		t.Fatalf("⑨ 麒麟摘 key 后 WEBRip 应投 Encode(29)·got %v", m)
+	}
 }
