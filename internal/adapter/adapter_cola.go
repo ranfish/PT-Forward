@@ -1,20 +1,24 @@
-// ColaAdapter §59.460 附五（刀2）: 可乐（reelcore）独立架构 adapter——
-// 与 MTeamAdapter 平级（两站各自独立架构各自演进），共享 mtorrentCore
-// 协议层（M-Team 兼容面契约的请求构造/解析）。可乐特有行为全部在本
-// adapter：Web 面详情（/api/v1/torrents/{id}——兼容面无 detail 端点）/
-// promotion 优惠结构/peer 简名端点 myPeerStatus/搜索单轮（可乐无成人
-// 区语义——M-Team 双轮对可乐=同果双倍配额浪费）。
-// 三列分层见 docs/31 §59.460 附五。
+// ColaAdapter §59.460 附五（刀2）/ §59.838 附: 可乐（reelcore）独立架构 adapter。
+//
+// 2026-12-29 获取链迁移：官方契约已切换为 www.colapt.com /api/v1/* +
+// X-API-Key（/api-docs contract 40.38.0）。搜索/详情/优惠/统计/下载均走
+// open API；旧 MoviePilot 兼容面（api.colapt.com /api/*）不再作为
+// ColaAdapter 主通道。无 API Key 时保留 Web JSON（cookie）详情/优惠
+// 回退与 GenericAdapter fallback。认证头禁止与 Cookie/Authorization/
+// Origin 混带。契约与差距见 docs/32-站点适配器设计/cola.md。
 package adapter
 
 import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/ranfish/pt-forward/internal/httpclient"
 	"github.com/ranfish/pt-forward/internal/model"
@@ -22,10 +26,9 @@ import (
 )
 
 // ColaAdapter 组合：GenericAdapter（接口默认实现+HTML fallback）+
-// mtorrentCore（协议层）+ 可乐特化方法。
+// 可乐 open API / Web 回退特化方法；不再依赖 mtorrentCore 兼容面协议层。
 type ColaAdapter struct {
 	*GenericAdapter
-	mtorrentCore
 	doer   *HTTPDoer
 	logger *zap.Logger
 }
@@ -33,7 +36,6 @@ type ColaAdapter struct {
 func NewColaAdapter(doer *HTTPDoer, logger *zap.Logger) *ColaAdapter {
 	return &ColaAdapter{
 		GenericAdapter: NewGenericAdapter("cola", doer, logger),
-		mtorrentCore:   mtorrentCore{doer: doer, logger: logger},
 		doer:           doer,
 		logger:         logger,
 	}
@@ -41,75 +43,77 @@ func NewColaAdapter(doer *HTTPDoer, logger *zap.Logger) *ColaAdapter {
 
 func (a *ColaAdapter) Framework() string { return "cola" }
 
-// SearchTorrents §59.460 附五: 可乐单轮 normal——可乐无 M-Team 式成人区
-// 语义（实测双轮返回同结果=同果双倍 Key 配额浪费）。
+// SearchTorrents 走官方 open API listMedia（www 主机·X-API-Key·read）。
+// 无 API Key 时回退 GenericAdapter（HTML 解析，保留应急通道）。
 func (a *ColaAdapter) SearchTorrents(ctx context.Context, config *model.SiteConfig, keyword string, opts *model.SearchOptions) ([]*model.SeedingSearchResult, error) {
+	if config == nil {
+		return nil, configError("可乐站点配置为空")
+	}
 	if config.APIKey != "" {
-		return a.searchViaAPI(ctx, config, keyword, []string{"normal"})
+		return a.searchViaOpenAPI(ctx, config, keyword, opts)
 	}
 	return a.GenericAdapter.SearchTorrents(ctx, config, keyword, opts)
 }
 
-// DownloadTorrent 分发壳（限流+APIKey 判定——与 mTeamAdapter 同构，
-// 下载协议两段在 mtorrentCore）。
+// DownloadTorrent 分发壳（限流+APIKey 判定）——open API createDownloadLink
+// 两步下载：POST download-links 取签名 URL → 无 Key/无 Cookie 裸 GET。
 func (a *ColaAdapter) DownloadTorrent(ctx context.Context, config *model.SiteConfig, torrentID string) ([]byte, error) {
-	domain := config.BaseURL
+	if config == nil {
+		return nil, configError("可乐站点配置为空")
+	}
+	domain := strings.TrimSpace(config.BaseURL)
 	if domain == "" {
-		domain = config.Domain
+		domain = strings.TrimSpace(config.Domain)
 	}
 	if err := httpclient.GlobalDownloadLimiter.AcquireWithLimit(domain, config.DownloadHourlyLimit); err != nil {
 		return nil, downloadError("下载限流: "+err.Error(), nil)
 	}
 	if config.APIKey != "" {
-		return a.downloadViaAPI(ctx, config, torrentID)
+		return a.downloadViaOpenAPI(ctx, config, torrentID)
 	}
 	return a.GenericAdapter.DownloadTorrent(ctx, config, torrentID)
 }
 
-// GetTorrentDetail §59.460 附五: 直连 Web 面详情（cookie 通道）——可乐
-// 兼容面无 detail 端点（scope_denied 403），Web 面是正确第一路径（非降级）。
+// GetTorrentDetail：优先 open API getTorrent（X-API-Key·read）；无 API Key
+// 时保留 Web JSON（同路径 cookie 通道）回退；两者都没有则 Generic fallback。
 func (a *ColaAdapter) GetTorrentDetail(ctx context.Context, config *model.SiteConfig, torrentID string) (*model.TorrentDetail, error) {
-	if config.Cookie == "" {
-		return a.GenericAdapter.GetTorrentDetail(ctx, config, torrentID)
+	if config == nil {
+		return nil, configError("可乐站点配置为空")
 	}
-	return a.detailViaWebJSON(ctx, config, torrentID)
+	if config.APIKey != "" {
+		return a.detailViaOpenAPI(ctx, config, torrentID)
+	}
+	if config.Cookie != "" {
+		return a.detailViaWebJSON(ctx, config, torrentID)
+	}
+	return a.GenericAdapter.GetTorrentDetail(ctx, config, torrentID)
 }
 
-// DetectDiscount §59.460 附五: 直连 Web 面 promotion 结构（可乐全站
-// 免费站——免费语义在 promotion 不在 feed/兼容面）。
+// DetectDiscount：优先 open API getTorrent.promotion；无 API Key 时保留
+// Web JSON promotion 回退。
 func (a *ColaAdapter) DetectDiscount(ctx context.Context, config *model.SiteConfig, torrentID string) (*model.DiscountResult, error) {
-	if config.Cookie == "" {
-		return a.GenericAdapter.DetectDiscount(ctx, config, torrentID)
+	if config == nil {
+		return nil, configError("可乐站点配置为空")
 	}
-	return a.discountViaWebPromotion(ctx, config, torrentID)
+	if config.APIKey != "" {
+		return a.discountViaOpenAPI(ctx, config, torrentID)
+	}
+	if config.Cookie != "" {
+		return a.discountViaWebPromotion(ctx, config, torrentID)
+	}
+	return a.GenericAdapter.DetectDiscount(ctx, config, torrentID)
 }
 
-// FetchUserStats §59.460 附五: profile（core）+ peer 两层（可乐简名
-// myPeerStatus 直连 → getUserTorrentList 翻页兜底）。
+// FetchUserStats：open API personalStats（/api/v1/me/stats）一次返回
+// 身份/流量/积分/等级/做种数/做种体积——不再走旧 compat profile/peer 链。
 func (a *ColaAdapter) FetchUserStats(ctx context.Context, config *model.SiteConfig) (*model.UserStatsResult, error) {
+	if config == nil {
+		return nil, configError("可乐站点配置为空")
+	}
 	if config.APIKey == "" {
 		return a.GenericAdapter.FetchUserStats(ctx, config)
 	}
-	prof, err := a.fetchProfile(ctx, config)
-	if err != nil {
-		return nil, err
-	}
-	stats := &model.UserStatsResult{
-		Username:      prof.Username,
-		UploadBytes:   prof.UploadBytes,
-		DownloadBytes: prof.DownloadBytes,
-		BonusPoints:   prof.Bonus,
-		Ratio:         prof.Ratio,
-	}
-	// 可乐 Role→等级名映射待挖（wiki site-levels 7 级中文等级体系）
-	if count, ok := a.seedingViaPeerStatus(ctx, config); ok {
-		stats.SeedingCount = count
-		return stats, nil
-	}
-	count, size := a.seedingViaUserTorrentList(ctx, config)
-	stats.SeedingCount = count
-	stats.SeedingSize = size
-	return stats, nil
+	return a.statsViaOpenAPI(ctx, config)
 }
 
 // colaCrossSeedMaxBatch §59.838: 可乐 open API 单请求上限（info_hashes）。
@@ -120,7 +124,6 @@ const colaCrossSeedMaxBatch = 500
 // read scope·禁 Cookie/Authorization/Origin）。只回传 via=source_info_hash
 // 的辅种目标行：client_hash→QueryHash（源站 info hash）、info_hash→
 // TargetInfoHash（可乐自己的 hash）、id→TorrentID、size_bytes→Size。
-// 引擎 L0 子通道独立消费（MatchMethod=crossseed_hash）。
 func (a *ColaAdapter) BatchCrossSeedHashes(ctx context.Context, config *model.SiteConfig, infoHashes []string) ([]*model.CrossSeedMatchResult, error) {
 	if len(infoHashes) == 0 {
 		return nil, nil
@@ -131,12 +134,6 @@ func (a *ColaAdapter) BatchCrossSeedHashes(ctx context.Context, config *model.Si
 	if config.APIKey == "" {
 		return nil, adapterError(ErrAdapterConfig, "可乐 crossseed/hashes 需要 API Key（read scope）", nil)
 	}
-
-	host := config.Domain
-	if !strings.HasPrefix(host, "http") {
-		host = "https://" + host
-	}
-	u := strings.TrimRight(host, "/") + "/api/v1/torrents/hashes"
 
 	var all []*model.CrossSeedMatchResult
 	for start := 0; start < len(infoHashes); start += colaCrossSeedMaxBatch {
@@ -150,46 +147,6 @@ func (a *ColaAdapter) BatchCrossSeedHashes(ctx context.Context, config *model.Si
 		if err != nil {
 			return nil, parseError("构造 crossseed/hashes 请求失败: "+err.Error(), err)
 		}
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(payload))
-		if err != nil {
-			return nil, networkError("构造 crossseed/hashes 请求失败", err)
-		}
-		req.Header.Set("Content-Type", "application/json")
-		a.setAPIHeaders(req, config.APIKey)
-
-		resp, err := a.doer.Client.Do(req)
-		if err != nil {
-			return nil, networkError("crossseed/hashes 请求失败", err)
-		}
-		body, readErr := readBody(resp)
-		drainBody(resp)
-		if readErr != nil {
-			return nil, networkError("读取 crossseed/hashes 响应失败", readErr)
-		}
-		if resp.StatusCode != http.StatusOK {
-			var errEnv struct {
-				Error struct {
-					Code    string `json:"code"`
-					Message string `json:"message"`
-				} `json:"error"`
-			}
-			_ = json.Unmarshal(body, &errEnv)
-			switch resp.StatusCode {
-			case http.StatusTooManyRequests:
-				retryAfter := resp.Header.Get("Retry-After")
-				return nil, adapterError(ErrAdapterRateLimit,
-					fmtES("可乐 crossseed/hashes rate limit 429（Retry-After: %ss）%s", retryAfter, errEnv.Error.Message), nil)
-			case http.StatusUnauthorized, http.StatusForbidden:
-				return nil, authError(fmtES("可乐 crossseed/hashes HTTP %d（%s: %s）",
-					resp.StatusCode, errEnv.Error.Code, errEnv.Error.Message), nil)
-			}
-			if errEnv.Error.Code != "" || errEnv.Error.Message != "" {
-				return nil, adapterError(ErrAdapterHTTP,
-					fmtES("可乐 crossseed/hashes HTTP %d（%s: %s）", resp.StatusCode, errEnv.Error.Code, errEnv.Error.Message), nil)
-			}
-			return nil, httpError(fmtES("可乐 crossseed/hashes HTTP %d", resp.StatusCode), nil)
-		}
-
 		var data struct {
 			Matched []struct {
 				ClientHash string `json:"client_hash"`
@@ -199,8 +156,8 @@ func (a *ColaAdapter) BatchCrossSeedHashes(ctx context.Context, config *model.Si
 				SizeBytes  string `json:"size_bytes"`
 			} `json:"matched"`
 		}
-		if err := json.Unmarshal(body, &data); err != nil {
-			return nil, parseError("解析 crossseed/hashes 响应失败", err)
+		if err := a.colaOpenAPIJSON(ctx, config, http.MethodPost, "/api/v1/torrents/hashes", payload, &data, "crossseed/hashes"); err != nil {
+			return nil, err
 		}
 		for _, row := range data.Matched {
 			if row.Via != "source_info_hash" {
@@ -221,10 +178,548 @@ func (a *ColaAdapter) BatchCrossSeedHashes(ctx context.Context, config *model.Si
 	return all, nil
 }
 
-// discountViaWebPromotion §59.460 附三: Web 面详情 promotion 结构优惠
-// 解析——可乐实测 {accounting_applied, upload:{num,den}, download:{num,den}}：
-// download.num==0 → FREE；否则按 num/den 比例归 PERCENT 档（不认识的
-// 比例回 NONE——站方全站免费期恒 FREE）。
+// ── 官方 open API 契约类型与请求骨架 ──
+
+type colaPromotionSide struct {
+	Num json.Number `json:"num"`
+	Den json.Number `json:"den"`
+}
+
+type colaPromotion struct {
+	AccountingApplied bool              `json:"accounting_applied"`
+	Download          colaPromotionSide `json:"download"`
+	Upload            colaPromotionSide `json:"upload"`
+	EndsAt            string            `json:"ends_at"`
+}
+
+type colaTorrentJSON struct {
+	ID           int64           `json:"id"`
+	ReleaseName  string          `json:"release_name"`
+	Subtitle     string          `json:"subtitle"`
+	Description  string          `json:"description"`
+	SizeBytes    string          `json:"size_bytes"`
+	InfoHash     string          `json:"info_hash"`
+	VideoCodec   string          `json:"video_codec"`
+	Audio        []string        `json:"audio"`
+	Resolution   string          `json:"resolution"`
+	Source       string          `json:"source"`
+	ReleaseGroup string          `json:"release_group"`
+	MediaInfo    string          `json:"media_info"`
+	Screenshots  []string        `json:"screenshots"`
+	Tags         []string        `json:"tags"`
+	PublishedAt  string          `json:"published_at"`
+	Promotion    *colaPromotion  `json:"promotion"`
+	Seeders      *int            `json:"seeders"`
+	Leechers     *int            `json:"leechers"`
+	Files        []colaFileEntry `json:"files"`
+}
+
+type colaFileEntry struct {
+	Path      string `json:"path"`
+	SizeBytes string `json:"size_bytes"`
+}
+
+type colaMediaListResponse struct {
+	Items []struct {
+		BestPromotion *colaPromotion    `json:"best_promotion"`
+		Versions      []colaTorrentJSON `json:"versions"`
+	} `json:"items"`
+	Page       int `json:"page"`
+	PageSize   int `json:"page_size"`
+	Total      int `json:"total"`
+	TotalPages int `json:"total_pages"`
+}
+
+func colaOpenAPIBase(config *model.SiteConfig) (string, error) {
+	if config == nil || strings.TrimSpace(config.Domain) == "" {
+		return "", configError("可乐 open API 需要 Domain（www 主机）")
+	}
+	host := strings.TrimSpace(config.Domain)
+	if !strings.HasPrefix(host, "http://") && !strings.HasPrefix(host, "https://") {
+		host = "https://" + host
+	}
+	return strings.TrimRight(host, "/"), nil
+}
+
+// colaOpenAPIJSON 统一 open API 请求：www 主机 + X-API-Key + JSON，
+// 不发送 Cookie/Authorization/Origin（认证禁忌）。
+func (a *ColaAdapter) colaOpenAPIJSON(ctx context.Context, config *model.SiteConfig, method, path string, payload []byte, out interface{}, op string) error {
+	base, err := colaOpenAPIBase(config)
+	if err != nil {
+		return err
+	}
+	var body io.Reader
+	if payload != nil {
+		body = bytes.NewReader(payload)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, base+path, body)
+	if err != nil {
+		return networkError("构造可乐 open API 请求失败", err)
+	}
+	req.Header.Set("User-Agent", httpclient.BrowserUserAgent())
+	req.Header.Set("Accept", "application/json")
+	setXAPIKey(req, config.APIKey)
+	if payload != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+
+	resp, err := a.doer.Client.Do(req)
+	if err != nil {
+		return networkError("可乐 open API 请求失败", err)
+	}
+	respBody, readErr := readBody(resp)
+	drainBody(resp)
+	if readErr != nil {
+		return readErr
+	}
+	if resp.StatusCode != http.StatusOK {
+		return colaOpenAPIError(resp, respBody, op)
+	}
+	if out != nil {
+		if err := json.Unmarshal(respBody, out); err != nil {
+			return parseError("解析可乐 open API 响应失败: "+err.Error(), err)
+		}
+	}
+	return nil
+}
+
+func colaAPIErrorDetails(body []byte) (string, string) {
+	var env struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(body, &env); err != nil {
+		return "", ""
+	}
+	return env.Error.Code, env.Error.Message
+}
+
+func colaAPIErrorDetail(code, message string) string {
+	switch {
+	case code != "" && message != "":
+		return code + ": " + message
+	case code != "":
+		return code
+	default:
+		return message
+	}
+}
+
+func colaOpenAPIError(resp *http.Response, body []byte, op string) *model.AppError {
+	code, message := colaAPIErrorDetails(body)
+	detail := colaAPIErrorDetail(code, message)
+	suffix := ""
+	if detail != "" {
+		suffix = "（" + detail + "）"
+	}
+	retryAfter := resp.Header.Get("Retry-After")
+
+	// 按 code 分支（契约要求），HTTP status 只作无信封兜底。
+	switch code {
+	case "rate_limited":
+		return adapterError(ErrAdapterRateLimit,
+			fmtES("可乐 %s rate limit 429（Retry-After: %ss）%s", op, retryAfter, detail), nil)
+	case "authentication_required", "invalid_credentials", "api_key_scope_denied",
+		"origin_denied", "password_change_required", "permission_denied":
+		return authError(fmtES("可乐 %s HTTP %d%s", op, resp.StatusCode, suffix), nil)
+	case "not_found":
+		return notFoundError(fmtES("可乐 %s HTTP %d%s", op, resp.StatusCode, suffix))
+	}
+
+	switch resp.StatusCode {
+	case http.StatusTooManyRequests:
+		return adapterError(ErrAdapterRateLimit,
+			fmtES("可乐 %s rate limit 429（Retry-After: %ss）%s", op, retryAfter, detail), nil)
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return authError(fmtES("可乐 %s HTTP %d%s", op, resp.StatusCode, suffix), nil)
+	case http.StatusNotFound:
+		return notFoundError(fmtES("可乐 %s HTTP %d%s", op, resp.StatusCode, suffix))
+	default:
+		return httpError(fmtES("可乐 %s HTTP %d%s", op, resp.StatusCode, suffix), nil)
+	}
+}
+
+// ── 获取链（open API）──
+
+func (a *ColaAdapter) searchViaOpenAPI(ctx context.Context, config *model.SiteConfig, keyword string, opts *model.SearchOptions) ([]*model.SeedingSearchResult, error) {
+	maxResults := 50
+	page := 1
+	if opts != nil {
+		if opts.MaxResults > 0 {
+			maxResults = opts.MaxResults
+		}
+		if opts.Page > 0 {
+			page = opts.Page
+		}
+	}
+	pageSize := maxResults
+	if pageSize > 25 {
+		pageSize = 25
+	}
+	if pageSize < 1 {
+		pageSize = 1
+	}
+
+	var results []*model.SeedingSearchResult
+	for len(results) < maxResults {
+		params := url.Values{}
+		params.Set("page", strconv.Itoa(page))
+		params.Set("page_size", strconv.Itoa(pageSize))
+		params.Set("view", "torrents")
+		if kw := strings.TrimSpace(keyword); kw != "" {
+			params.Set("q", kw)
+		}
+		if opts != nil {
+			if sort := colaSearchSort(opts.SortBy); sort != "" {
+				params.Set("sort", sort)
+			}
+			if category := colaSearchCategory(opts.Category); category != "" {
+				params.Set("category", category)
+			}
+		}
+
+		var resp colaMediaListResponse
+		if err := a.colaOpenAPIJSON(ctx, config, http.MethodGet, "/api/v1/media?"+params.Encode(), nil, &resp, "media"); err != nil {
+			return nil, err
+		}
+		for i := range resp.Items {
+			item := &resp.Items[i]
+			for j := range item.Versions {
+				v := &item.Versions[j]
+				promo := v.Promotion
+				if promo == nil {
+					promo = item.BestPromotion
+				}
+				r := colaVersionToSearchResult(v, promo)
+				if r == nil {
+					continue
+				}
+				if opts != nil && opts.FreeOnly && !r.Discount.IsFree() {
+					continue
+				}
+				results = append(results, r)
+				if len(results) >= maxResults {
+					break
+				}
+			}
+			if len(results) >= maxResults {
+				break
+			}
+		}
+		if len(results) >= maxResults || len(resp.Items) == 0 || resp.TotalPages <= page {
+			break
+		}
+		page++
+	}
+	return results, nil
+}
+
+func colaSearchSort(sortBy string) string {
+	switch strings.ToLower(strings.TrimSpace(sortBy)) {
+	case "latest", "time", "date", "published", "created":
+		return "latest"
+	case "title", "name":
+		return "title"
+	case "year":
+		return "year"
+	case "size":
+		return "size"
+	case "seeders", "seeder":
+		return "seeders"
+	case "leechers":
+		return "leechers"
+	case "completions":
+		return "completions"
+	default:
+		return ""
+	}
+}
+
+// colaSearchCategory 把跨站通用分类输入收敛到 open API 的 category 枚举；
+// 未知值直接省略（open API 对未知 category 返回 400 invalid_request）。
+func colaSearchCategory(category string) string {
+	parts := strings.FieldsFunc(category, func(r rune) bool {
+		return r == ',' || r == ';' || r == '|'
+	})
+	mapped := make([]string, 0, len(parts))
+	seen := map[string]bool{}
+	for _, part := range parts {
+		key := strings.ToLower(strings.TrimSpace(part))
+		var canonical string
+		switch key {
+		case "anime", "动画", "动漫":
+			canonical = "anime"
+		case "movie", "movies", "电影":
+			canonical = "movie"
+		case "tv", "series", "剧集", "电视剧":
+			canonical = "tv"
+		case "variety", "综艺":
+			canonical = "variety"
+		case "documentary", "纪录片":
+			canonical = "documentary"
+		case "other", "其他":
+			canonical = "other"
+		}
+		if canonical != "" && !seen[canonical] {
+			seen[canonical] = true
+			mapped = append(mapped, canonical)
+		}
+	}
+	return strings.Join(mapped, ",")
+}
+
+func colaVersionToSearchResult(v *colaTorrentJSON, promo *colaPromotion) *model.SeedingSearchResult {
+	if v == nil || v.ID == 0 {
+		return nil
+	}
+	r := &model.SeedingSearchResult{
+		TorrentID: strconv.FormatInt(v.ID, 10),
+		Title:     v.ReleaseName,
+		Size:      parseSizeString(v.SizeBytes),
+		Discount:  colaPromotionDiscountLevel(promo),
+	}
+	if v.Seeders != nil {
+		r.Seeders = *v.Seeders
+	}
+	if v.Leechers != nil {
+		r.Leechers = *v.Leechers
+	}
+	if v.PublishedAt != "" {
+		if t, err := time.Parse(time.RFC3339, v.PublishedAt); err == nil {
+			r.PublishAt = t
+		}
+	}
+	return r
+}
+
+func (a *ColaAdapter) statsViaOpenAPI(ctx context.Context, config *model.SiteConfig) (*model.UserStatsResult, error) {
+	var p struct {
+		User struct {
+			Username string `json:"username"`
+		} `json:"user"`
+		ClassName             *string `json:"class_name"`
+		BilledUploadedBytes   string  `json:"billed_uploaded_bytes"`
+		BilledDownloadedBytes string  `json:"billed_downloaded_bytes"`
+		Ratio                 *string `json:"ratio"`
+		PointsBalance         string  `json:"points_balance"`
+		Seeding               int     `json:"seeding"`
+		SeedingBytes          string  `json:"seeding_bytes"`
+	}
+	if err := a.colaOpenAPIJSON(ctx, config, http.MethodGet, "/api/v1/me/stats", nil, &p, "me/stats"); err != nil {
+		return nil, err
+	}
+	stats := &model.UserStatsResult{
+		Username:      p.User.Username,
+		UploadBytes:   parseSizeString(p.BilledUploadedBytes),
+		DownloadBytes: parseSizeString(p.BilledDownloadedBytes),
+		SeedingCount:  p.Seeding,
+		SeedingSize:   parseSizeString(p.SeedingBytes),
+	}
+	if p.ClassName != nil {
+		stats.UserClass = *p.ClassName
+	}
+	ratioParsed := false
+	if p.Ratio != nil && strings.TrimSpace(*p.Ratio) != "" {
+		if ratio, err := strconv.ParseFloat(strings.TrimSpace(*p.Ratio), 64); err == nil {
+			stats.Ratio = ratio
+			ratioParsed = true
+		}
+	}
+	if !ratioParsed && stats.DownloadBytes > 0 {
+		stats.Ratio = float64(stats.UploadBytes) / float64(stats.DownloadBytes)
+	}
+	if strings.TrimSpace(p.PointsBalance) != "" {
+		stats.BonusPoints, _ = strconv.ParseFloat(strings.TrimSpace(p.PointsBalance), 64)
+	}
+
+	// §59.838 附：做种数优先走 listMySeeding（live peer 总数）；tracker
+	// peers 不可读时端点返回 503，按契约回落到 me/stats 的投影值。
+	var seeding struct {
+		Total int `json:"total"`
+	}
+	if err := a.colaOpenAPIJSON(ctx, config, http.MethodGet, "/api/v1/me/seeding?page_size=1", nil, &seeding, "me/seeding"); err == nil {
+		stats.SeedingCount = seeding.Total
+	} else if a.logger != nil {
+		a.logger.Debug("cola me/seeding unavailable, fallback to me/stats projection",
+			zap.Error(err))
+	}
+	return stats, nil
+}
+
+func (a *ColaAdapter) detailViaOpenAPI(ctx context.Context, config *model.SiteConfig, torrentID string) (*model.TorrentDetail, error) {
+	var d colaTorrentJSON
+	path := "/api/v1/torrents/" + url.PathEscape(torrentID)
+	if err := a.colaOpenAPIJSON(ctx, config, http.MethodGet, path, nil, &d, "getTorrent"); err != nil {
+		return nil, err
+	}
+	return colaTorrentToDetail(&d), nil
+}
+
+func (a *ColaAdapter) discountViaOpenAPI(ctx context.Context, config *model.SiteConfig, torrentID string) (*model.DiscountResult, error) {
+	var d struct {
+		Promotion *colaPromotion `json:"promotion"`
+	}
+	path := "/api/v1/torrents/" + url.PathEscape(torrentID)
+	if err := a.colaOpenAPIJSON(ctx, config, http.MethodGet, path, nil, &d, "getTorrent"); err != nil {
+		return nil, err
+	}
+	return colaDiscountFromPromotion(d.Promotion), nil
+}
+
+func (a *ColaAdapter) downloadViaOpenAPI(ctx context.Context, config *model.SiteConfig, torrentID string) ([]byte, error) {
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		var link struct {
+			DownloadURL string `json:"download_url"`
+		}
+		path := "/api/v1/torrents/" + url.PathEscape(torrentID) + "/download-links"
+		if err := a.colaOpenAPIJSON(ctx, config, http.MethodPost, path, nil, &link, "download-links"); err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(link.DownloadURL) == "" {
+			return nil, downloadError("下载链接为空", nil)
+		}
+
+		// 签名下载 URL 自含授权：禁止带 X-API-Key / Cookie（契约明示无需会话）。
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, link.DownloadURL, nil)
+		if err != nil {
+			return nil, networkError("构造种子下载请求失败", err)
+		}
+		req.Header.Set("User-Agent", httpclient.BrowserUserAgent())
+		resp, err := a.doer.Client.Do(req)
+		if err != nil {
+			return nil, downloadError("下载种子失败", err)
+		}
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 50*1024*1024))
+		drainBody(resp)
+		if readErr != nil {
+			return nil, downloadError("读取种子数据失败", readErr)
+		}
+		if resp.StatusCode == http.StatusOK {
+			if len(body) == 0 {
+				return nil, &model.AppError{Code: 15001, Message: "种子数据为空"}
+			}
+			return body, nil
+		}
+		errObj := colaOpenAPIError(resp, body, "download")
+		if attempt == 0 && resp.StatusCode == http.StatusUnauthorized {
+			lastErr = errObj
+			continue
+		}
+		if resp.StatusCode == http.StatusNotFound {
+			return nil, notFoundError("种子不存在或已被删除")
+		}
+		return nil, errObj
+	}
+	if lastErr != nil {
+		return nil, lastErr
+	}
+	return nil, downloadError("下载种子失败", nil)
+}
+
+// ── promotion → 优惠档位 ──
+
+func colaPromotionRatio(side colaPromotionSide) (float64, bool) {
+	den, err := side.Den.Float64()
+	if err != nil || den <= 0 {
+		return 1, false
+	}
+	num, err := side.Num.Float64()
+	if err != nil || num < 0 {
+		return 1, false
+	}
+	return num / den, true
+}
+
+func colaNearRatio(a, b float64) bool {
+	return math.Abs(a-b) < 1e-9
+}
+
+func colaPromotionDiscountLevel(p *colaPromotion) model.DiscountLevel {
+	if p == nil {
+		return model.DiscountNone
+	}
+	down, ok := colaPromotionRatio(p.Download)
+	if !ok {
+		return model.DiscountNone
+	}
+	up, _ := colaPromotionRatio(p.Upload)
+	switch {
+	case down == 0 && up > 1+1e-9:
+		return model.Discount2xFree
+	case down == 0:
+		return model.DiscountFree
+	case colaNearRatio(down, 0.5) && up > 1+1e-9:
+		return model.Discount2x50
+	case colaNearRatio(down, 0.5):
+		return model.DiscountPercent50
+	case colaNearRatio(down, 0.25):
+		return model.DiscountPercent25
+	case colaNearRatio(down, 0.3):
+		return model.DiscountPercent30
+	case colaNearRatio(down, 0.7):
+		return model.DiscountPercent70
+	case colaNearRatio(down, 0.75):
+		return model.DiscountPercent75
+	case up > 1+1e-9:
+		return model.Discount2xUp
+	default:
+		return model.DiscountNone
+	}
+}
+
+func colaDiscountFromPromotion(p *colaPromotion) *model.DiscountResult {
+	res := &model.DiscountResult{Level: colaPromotionDiscountLevel(p), Multiplier: 1}
+	if p == nil {
+		return res
+	}
+	if down, ok := colaPromotionRatio(p.Download); ok {
+		res.Multiplier = down
+	}
+	if strings.TrimSpace(p.EndsAt) != "" {
+		if t, err := time.Parse(time.RFC3339, strings.TrimSpace(p.EndsAt)); err == nil {
+			res.FreeEndAt = &t
+		}
+	}
+	return res
+}
+
+func colaTorrentToDetail(d *colaTorrentJSON) *model.TorrentDetail {
+	detail := &model.TorrentDetail{
+		Title:        d.ReleaseName,
+		Subtitle:     d.Subtitle,
+		Description:  d.Description,
+		Size:         parseSizeString(d.SizeBytes),
+		InfoHash:     strings.ToLower(d.InfoHash),
+		Codec:        d.VideoCodec,
+		Resolution:   d.Resolution,
+		Source:       d.Source,
+		ReleaseGroup: d.ReleaseGroup,
+		MediaInfo:    d.MediaInfo,
+		Screenshots:  d.Screenshots,
+		Tags:         d.Tags,
+	}
+	if len(d.Audio) > 0 {
+		detail.AudioCodec = d.Audio[0]
+	}
+	if strings.TrimSpace(d.PublishedAt) != "" {
+		if t, err := time.Parse(time.RFC3339, strings.TrimSpace(d.PublishedAt)); err == nil {
+			detail.PublishedAt = &t
+		}
+	}
+	for _, f := range d.Files {
+		detail.FileTree = append(detail.FileTree, model.FileInfo{
+			Path: f.Path,
+			Size: parseSizeString(f.SizeBytes),
+		})
+	}
+	return detail
+}
+
+// discountViaWebPromotion §59.460 附三（无 API Key 的历史回退）: Web 面
+// 详情 promotion 结构解析——与 open API promotion 同构，复用统一映射。
 func (a *ColaAdapter) discountViaWebPromotion(ctx context.Context, config *model.SiteConfig, torrentID string) (*model.DiscountResult, error) {
 	host := config.Domain
 	if !strings.HasPrefix(host, "http") {
@@ -252,38 +747,17 @@ func (a *ColaAdapter) discountViaWebPromotion(ctx context.Context, config *model
 		return nil, err
 	}
 	var d struct {
-		Promotion struct {
-			Download struct {
-				Num json.Number `json:"num"`
-				Den json.Number `json:"den"`
-			} `json:"download"`
-		} `json:"promotion"`
+		Promotion *colaPromotion `json:"promotion"`
 	}
 	if err := json.Unmarshal(body, &d); err != nil {
 		return nil, parseError("解析 Web 面优惠失败", err)
 	}
-	num, _ := d.Promotion.Download.Num.Int64()
-	den, _ := d.Promotion.Download.Den.Int64()
-	if den <= 0 {
-		return &model.DiscountResult{Level: model.DiscountNone}, nil
-	}
-	switch {
-	case num == 0:
-		return &model.DiscountResult{Level: model.DiscountFree}, nil
-	case num*2 == den:
-		return &model.DiscountResult{Level: model.DiscountPercent50}, nil
-	case num*10 == den*7:
-		return &model.DiscountResult{Level: model.DiscountPercent70}, nil
-	default:
-		return &model.DiscountResult{Level: model.DiscountNone}, nil
-	}
+	return colaDiscountFromPromotion(d.Promotion), nil
 }
 
-// detailViaWebJSON §59.460 附五: Web 面详情端点直连——GET
-// https://<domain>/api/v1/torrents/{id}（cookie 通道；可乐实测 12KB/45+
-// 字段完整覆盖 detail 需求：release_name/subtitle/size_bytes 字符串数字/
-// info_hash+source_info_hash/技术规格全套/完整 MI/screenshots/tags）。
-// Web 面判浏览器请求：带 cookie+浏览器 UA，禁止 x-api-key 混带。
+// detailViaWebJSON §59.460 附五（无 API Key 的历史回退）: Web 面详情端点
+// 直连——GET https://<domain>/api/v1/torrents/{id}（cookie 通道）。Web 面
+// 判浏览器请求：带 cookie+浏览器 UA，禁止 x-api-key 混带。
 func (a *ColaAdapter) detailViaWebJSON(ctx context.Context, config *model.SiteConfig, torrentID string) (*model.TorrentDetail, error) {
 	host := config.Domain
 	if !strings.HasPrefix(host, "http") {
@@ -310,124 +784,9 @@ func (a *ColaAdapter) detailViaWebJSON(ctx context.Context, config *model.SiteCo
 	if err != nil {
 		return nil, err
 	}
-
-	var d struct {
-		ReleaseName  string      `json:"release_name"`
-		Subtitle     string      `json:"subtitle"`
-		SizeBytes    json.Number `json:"size_bytes"`
-		InfoHash     string      `json:"info_hash"`
-		VideoCodec   string      `json:"video_codec"`
-		Audio        []string    `json:"audio"`
-		Resolution   string      `json:"resolution"`
-		Source       string      `json:"source"`
-		ReleaseGroup string      `json:"release_group"`
-		MediaInfo    string      `json:"media_info"`
-		Screenshots  []string    `json:"screenshots"`
-		Tags         []string    `json:"tags"`
-	}
+	var d colaTorrentJSON
 	if err := json.Unmarshal(body, &d); err != nil {
 		return nil, parseError("解析 Web 面详情失败", err)
 	}
-	size, _ := d.SizeBytes.Int64()
-	audioCodec := ""
-	if len(d.Audio) > 0 {
-		audioCodec = d.Audio[0]
-	}
-	return &model.TorrentDetail{
-		Title:        d.ReleaseName,
-		Subtitle:     d.Subtitle,
-		Size:         size,
-		InfoHash:     strings.ToLower(d.InfoHash),
-		Codec:        d.VideoCodec,
-		AudioCodec:   audioCodec,
-		Resolution:   d.Resolution,
-		Source:       d.Source,
-		ReleaseGroup: d.ReleaseGroup,
-		MediaInfo:    d.MediaInfo,
-		Screenshots:  d.Screenshots,
-		Tags:         d.Tags,
-	}, nil
-}
-
-// seedingViaPeerStatus §59.460 附四: 可乐简名端点 POST /api/tracker/
-// myPeerStatus——响应 {code,data:{seeder:N}}（仅做种数无 size）。
-// 返回 ok=false 时调用方继续 getUserTorrentList 兜底。
-func (a *ColaAdapter) seedingViaPeerStatus(ctx context.Context, config *model.SiteConfig) (int, bool) {
-	u := resolveBaseURL(config) + "/api/tracker/myPeerStatus"
-	req, err := http.NewRequestWithContext(ctx, "POST", u, nil)
-	if err != nil {
-		return 0, false
-	}
-	a.setAPIHeaders(req, config.APIKey)
-	resp, err := a.doer.Client.Do(req)
-	if err != nil {
-		return 0, false
-	}
-	body, readErr := readBody(resp)
-	drainBody(resp)
-	if readErr != nil || resp.StatusCode != http.StatusOK {
-		return 0, false
-	}
-	var result struct {
-		Data struct {
-			Seeder flexInt `json:"seeder"`
-		} `json:"data"`
-	}
-	if err := json.Unmarshal(body, &result); err != nil {
-		return 0, false
-	}
-	return int(result.Data.Seeder), true
-}
-
-// seedingViaUserTorrentList §59.460: myPeerStatistics 不可用时的做种数
-// 降级通道——getUserTorrentList 翻页计数（可乐兼容面实测响应条目为
-// {torrent:{size,source}} 嵌套形态；M-Team 主端点健康不触发本函数）。
-func (a *ColaAdapter) seedingViaUserTorrentList(ctx context.Context, config *model.SiteConfig) (int, int64) {
-	total, sizeSum := 0, int64(0)
-	const pageSize = 100
-	for page := 1; page <= 20; page++ {
-		payload, _ := json.Marshal(map[string]interface{}{
-			"pageNumber": page,
-			"pageSize":   pageSize,
-		})
-		u := resolveBaseURL(config) + "/api/member/getUserTorrentList"
-		req, err := http.NewRequestWithContext(ctx, "POST", u, bytes.NewReader(payload))
-		if err != nil {
-			return total, sizeSum
-		}
-		req.Header.Set("Content-Type", "application/json")
-		a.setAPIHeaders(req, config.APIKey)
-		resp, err := a.doer.Client.Do(req)
-		if err != nil {
-			return total, sizeSum
-		}
-		body, readErr := readBody(resp)
-		drainBody(resp)
-		// §59.460 附四: 非 200 静默零值缺陷修正（错误 JSON Unmarshal
-		// 成功空结构 → rows=0 被当"翻完了"返回——真实状态码显式短路）
-		if readErr != nil || resp.StatusCode != http.StatusOK {
-			return total, sizeSum
-		}
-		var result struct {
-			Data struct {
-				Data []struct {
-					Torrent struct {
-						Size flexInt `json:"size"`
-					} `json:"torrent"`
-				} `json:"data"`
-			} `json:"data"`
-		}
-		if err := json.Unmarshal(body, &result); err != nil {
-			return total, sizeSum
-		}
-		rows := result.Data.Data
-		for _, r := range rows {
-			total++
-			sizeSum += int64(r.Torrent.Size)
-		}
-		if len(rows) < pageSize {
-			return total, sizeSum
-		}
-	}
-	return total, sizeSum
+	return colaTorrentToDetail(&d), nil
 }

@@ -1113,10 +1113,10 @@
     "cookiecloud_domain": "colapt.com",
     "download_url_template": "",
     "api_key_label": "API Key",
-    "api_key_hint": "rcapi_ 开头（API Key 页创建——搜索/下载需勾「兼容面（MoviePilot）」；上传需勾 automation 面；接口主机 api.colapt.com 由系统自动处理）",
+    "api_key_hint": "rcapi_ 开头（API Key 页创建——获取链需勾 read + download；上传需勾 torrent.upload；open API 走 www.colapt.com，由系统自动处理）",
     "show_cookie": true,
     "verification_status": "verified",
-    "special_notes": "reelcore 自研引擎+M-Team 兼容面；x-api-key 头（禁同带 Cookie/Authorization/Origin）；接口在 api.colapt.com 上传面在 www 主机 /api/v1/automation/*；tracker.colapt.com 专用 passkey 嵌 announce"
+    "special_notes": "reelcore 自研引擎·官方 open API（/api-docs 40.38.0）：www.colapt.com /api/v1/* + X-API-Key 头（禁同带 Cookie/Authorization/Origin）；旧 api.colapt.com MoviePilot 兼容面已弃用；tracker.colapt.com 专用 passkey 嵌 announce"
   },
   "pt.yinghuapt.top": {
     "domain": "pt.yinghuapt.top",

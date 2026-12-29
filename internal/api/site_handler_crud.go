@@ -821,8 +821,81 @@ func (h *SiteHandler) testAPIKeyAuth(ctx context.Context, client *http.Client, s
 		}
 		return false, fmt.Sprintf("HTTP %d", resp.StatusCode)
 	}
+	// §59.838 附: 可乐官方 open API（www 主机·X-API-Key·read scope）——
+	// 旧兼容面 /api/member/profile 对 API Key 恒 403 api_key_scope_denied，
+	// 不能再用作探活端点；这里走 /api/v1/me/stats 并按错误信封区分
+	// 「Key 无效」与「Key 有效但 scope/权限不足」。
+	if s.Framework == "cola" {
+		host := strings.TrimSpace(s.Domain)
+		if host == "" {
+			host = strings.TrimSpace(s.BaseURL)
+		}
+		if host == "" {
+			return false, "未配置站点域名"
+		}
+		if !strings.HasPrefix(host, "http://") && !strings.HasPrefix(host, "https://") {
+			host = "https://" + host
+		}
+		testURL := strings.TrimRight(host, "/") + "/api/v1/me/stats"
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, testURL, nil) //nolint:gosec // admin test endpoint, URL from site config
+		if err != nil {
+			return false, "构造请求失败: " + err.Error()
+		}
+		req.Header.Set("X-API-Key", s.APIKey)
+		req.Header.Set("Accept", "application/json")
+		req.Header.Set("User-Agent", httpclient.BrowserUserAgent())
+		resp, err := client.Do(req) //nolint:gosec // admin test endpoint
+		if err != nil {
+			return false, "连接失败: " + err.Error()
+		}
+		defer func() { httpclient.DrainBody(resp) }()
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+		var env struct {
+			Error struct {
+				Code    string `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		_ = json.Unmarshal(body, &env)
+		errSuffix := ""
+		if env.Error.Code != "" || env.Error.Message != "" {
+			errSuffix = "（" + env.Error.Code
+			if env.Error.Message != "" {
+				if env.Error.Code != "" {
+					errSuffix += ": "
+				}
+				errSuffix += env.Error.Message
+			}
+			errSuffix += "）"
+		}
+		switch resp.StatusCode {
+		case http.StatusOK:
+			return true, "API Key 认证成功（/api/v1/me/stats）"
+		case http.StatusUnauthorized:
+			return false, "API Key 无效（401" + errSuffix + "）"
+		case http.StatusForbidden:
+			switch env.Error.Code {
+			case "api_key_scope_denied":
+				return false, "API Key 有效但缺少 read scope（403 api_key_scope_denied）"
+			case "permission_denied":
+				return false, "API Key 有效但账号权限不足（403 permission_denied）"
+			case "password_change_required":
+				return false, "账号需先修改密码后才能使用 open API（403 password_change_required）"
+			default:
+				return false, "API Key 无效或权限不足（403" + errSuffix + "）"
+			}
+		case http.StatusTooManyRequests:
+			retryAfter := resp.Header.Get("Retry-After")
+			if retryAfter != "" {
+				return false, "请求被限流（429，Retry-After: " + retryAfter + "s）" + errSuffix
+			}
+			return false, "请求被限流（429）" + errSuffix
+		default:
+			return false, fmt.Sprintf("HTTP %d%s", resp.StatusCode, errSuffix)
+		}
+	}
 	testURL := s.BaseURL
-	if s.Framework == "mteam" || s.Framework == "cola" {
+	if s.Framework == "mteam" {
 		testURL = strings.TrimRight(s.BaseURL, "/") + "/api/member/profile"
 	}
 	// §59.540: 猪猪（piggo 令牌 API）——POST /v1/api/me 探活（Bearer·

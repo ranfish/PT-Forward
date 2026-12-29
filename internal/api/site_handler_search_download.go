@@ -434,7 +434,12 @@ func (h *SiteHandler) testAPIKeyAuthWithBaseURL(ctx context.Context, client *htt
 	if altURL == "" {
 		return false, "无备选域名"
 	}
-	return h.testAPIKeyAuth(ctx, client, cloneSiteWithBaseURL(s, altURL))
+	clone := cloneSiteWithBaseURL(s, altURL)
+	// 可乐 open API 走 www 主机（s.Domain），备选域名探测时同步覆盖。
+	if s.Framework == "cola" {
+		clone.Domain = altURL
+	}
+	return h.testAPIKeyAuth(ctx, client, clone)
 }
 
 func (h *SiteHandler) testPasskeyAuthWithBaseURL(ctx context.Context, client *http.Client, s *model.Site, altURL string) (bool, string) {
