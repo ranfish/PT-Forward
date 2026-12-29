@@ -258,7 +258,7 @@ tracker.colapt.com = Tracker（passkey 嵌入 announce）
 ## 待挖清单（2026-11-03 深夜二轮更新；2026-12-29 状态刷新见括号）
 
 1. ~~automation 三步字段级契约~~ ✅ 已按 40.38.0 spec 精读落盘并实施（§59.841·映射终表见「PT-Forward 实施设计」节；真实首颗与 submit 失败错误码族仍为观察项）
-2. 上传表单 Web 页（表单字段/分类值集——form 资产；官方转种脚本存在=结构稳定预期）
+2. ~~上传表单 Web 页（表单字段/分类值集——form 资产）~~ ✅ 已销案（2026-12-29 Web 探针）：`/upload` 是 Vite/rolldown SPA（裸 GET 302→login；带 cookie 200 拿 shell+入口 JS 284KB=i18n 文案+运行时·无 upload-layout 独立字典 chunk·表单值集走运行时 API）；入口 JS 内 automation 三步路径仅出现在**站方 API Key 文档文案**（step2/3/4 与 PT-Forward 实现一字不差——官方口径背书）；`GET /api/v1/media/filter-options`（Web 面 cookie）仅含 genres/countries（listMedia 筛选字典，非发布表单值集）。**结论：Web 表单与 automation API 同后端同契约渲染——40.38 spec 即值集权威源，form_config 按 spec 枚举配齐=同源，无需再挖前端字典**
 3. 官组信息（groups 收录判断——is_source 定案；Web 面详情 release_group+official 字段可做数据支撑）
 4. ~~RSS 通道存在性~~ ✅ 已接入（v0.0.1325）
 5. ~~getUserTorrentList/myPeerStatus 实测~~ ✅ 两者均已实测（旧 compat 做种数降级通道；open API 现成对应 `GET /api/v1/me/seeding`）
