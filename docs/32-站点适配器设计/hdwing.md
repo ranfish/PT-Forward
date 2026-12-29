@@ -347,26 +347,46 @@ type=「欧美剧」（13·单集类型）——§59.511 产区轴按 pack 多�
    Encode·841592 Spider-Noir WEBRip FRDS 样例）。webrip spec 已走
    medium.encode 原链→5（零改动）；非 web 族压制不受此分支影响。
 
-### 5.8 pieces-hash 辅种 API 跟随（2026-12-01 用户指令·站方已开放）
+### 5.8 pieces-hash 辅种 API 跟随（2026-12-01 站方开放·2026-12-29 批量修正）
 
-**站方 API 规范**：`POST https://api.hdwing.org/v1/comp/pieces-hash`·
-`Authorization: Bearer $PASSKEY`·body `{"pieces_hash":[PH],"return_download_url":true}`·
-响应 `{"ret":0,"msg":"torrent.querybypieceshash","data":{"DATA":{"torrent_id":N,"download_url":"..."}}}`。
+**站方 API**：`POST https://api.hdwing.org/v1/comp/pieces-hash`·
+`Authorization: Bearer $PASSKEY`·body `{"pieces_hash":["<hash>",...],"return_download_url":true}`。
+
+**响应形态（2026-12-01 实测主形态 + 2026-12-29 批量复核）**：
+`{"ret":0,"msg":"torrent.querybypieceshash","data":{"<pieces_hash>":{"torrent_id":N,"download_url":"..."}}}`——
+`data` 为 hash→对象映射，未命中 hash 不出现在 `data` 中（全 miss 时
+`data` 为空对象）；规范示例的 `data.DATA` 单对象形态未实测出现，保留
+单 hash 查询兼容解析（防站方形态演进）。
+
+**批量规格（2026-12-29 29 实测）**：`pieces_hash` 必须为数组，单次最多
+**100** 项。5 项批量请求正常返回 3 个命中；>100 项返回 `ret=-1` +
+`The pieces hash field must not have more than 100 items.`；传字符串返回
+`ret=-1` + `The pieces hash field must be an array.`。
 
 **与 NP 通用通道（§33.32/33.34·52 站标准）差异**：URL 独立 API 域
 api.hdwing.org+/v1/comp/pieces-hash（非站域 /api/pieces-hash）；认证
-Bearer header（非 body passkey）；响应 data.DATA 单对象 torrent_id
-（非 data.{hash:tid} map）。瓷器此前走通用通道打错端点 404→特征
-辅种零命中。
+Bearer header（非 body passkey）；响应 hash→对象映射（同 NP 通用
+hash→tid 映射语义但对象含 torrent_id/download_url）。瓷器此前走通用
+通道打错端点 404→特征辅种零命中。
 
 **实施（NP adapter 内站特化分支——hdwing 特判先例：§59.510 t_size/
 优惠状态）**：SearchByPiecesHash 入口按 config 域判 hdwing→
-hdwingPiecesHash 专函数（独立域+Bearer passkey+ret=0 信封+DATA 单
-对象解析·**逐 hash 单查**与引擎 QuerySingleCoverage 消费形态完全
-对齐〔引擎传单元素〕；批量响应形态站方未给——留观察·引擎当前无
-批量场景）。return_download_url 按规范恒 true（未来辅种下载通道
-可消费·当前主消费 tid 与引擎一致）。provider/factory/framework
-零牵动。
+hdwingPiecesHash 专函数（独立域+Bearer passkey+ret=0 信封）。批量
+≤100（`hdwingPiecesHashMaxBatch=100`），调用方传入超过 100 项时按
+100 切块逐块请求并合并结果；先解 `ret/msg` 信封再解 `data`（保证
+ret≠0 的站方错误信息透传），`data.<hash>` 映射逐项取 torrent_id，
+单 hash 查询兼容 `data.DATA`。`return_download_url` 按规范恒 true。
+引擎预查每批本就传 100（QuerySingleCoverage 传单元素），两端契约
+兼容。provider/factory/framework 零牵动。
+
+**2026-12-29 批量修正背景**：243 id=2 辅种任务 `reseed_feature_logs`
+瓷器 84 轮 `matched` 全 0；同期 L2 `search_verify` 命中 844793，用对应
+源种子 pieces_hash 直查瓷器 API 返回 `torrent_id=844793`，确认 API
+可用。旧实现逐 hash 单查（误判引擎仅传单元素），每轮 ~779 次串行
+HTTP（实测单次 0.3s～9s），且任一请求失败即 `return out, err` 整批
+丢弃已命中结果（feature log 仍记 `success/matched=0`）。改批量后每轮
+约 8 次请求。锚：`adapter_hdwing_pieces_hash_test.go`（Hit/DATA 兼容/
+Miss/Error 信封/BatchHit/BatchChunk100/RouteBranch）。
 
 ### 5.7 附：刀C MI 判据精确化修正（2026-12-01 第二轮·12 颗站方媒介纠错案）
 
