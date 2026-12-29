@@ -1,0 +1,28 @@
+=== date/tools ===
+2026-12-29T10:07:18+08:00
+go version go1.25.0 linux/amd64
+=== gofmt ===
+internal/download/syncer_incremental_test.go
+gofmt_done
+=== build ===
+build_rc=0
+=== vet ===
+vet_rc=0
+=== targeted 2078 2079 ===
+=== RUN   TestCollectTorrentTraffic
+--- PASS: TestCollectTorrentTraffic (0.01s)
+=== RUN   TestCollectTrafficChunkBoundary
+--- PASS: TestCollectTrafficChunkBoundary (0.10s)
+PASS
+ok  	github.com/ranfish/pt-forward/internal/seeding	0.156s
+=== RUN   TestSyncSnapshots_BatchUpsert_V05
+--- PASS: TestSyncSnapshots_BatchUpsert_V05 (0.02s)
+=== RUN   TestSyncSnapshotsIncremental_DiffZeroWrite
+--- PASS: TestSyncSnapshotsIncremental_DiffZeroWrite (0.01s)
+=== RUN   TestSyncSnapshotsIncremental_ReviveAndHeartbeat
+--- PASS: TestSyncSnapshotsIncremental_ReviveAndHeartbeat (0.01s)
+=== RUN   TestFindTaskRowsByClientHashes
+--- PASS: TestFindTaskRowsByClientHashes (0.01s)
+PASS
+ok  	github.com/ranfish/pt-forward/internal/download	0.072s
+targeted_rc=0
