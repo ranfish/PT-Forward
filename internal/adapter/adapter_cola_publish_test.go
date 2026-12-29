@@ -159,9 +159,9 @@ func TestColaUploadTorrentThreeSteps(t *testing.T) {
 			if md["anonymous"] != true {
 				t.Errorf("anonymous=%v", md["anonymous"])
 			}
-			shots, _ := md["screenshots"].([]interface{})
-			if len(shots) != 3 {
-				t.Errorf("screenshots=%v", md["screenshots"])
+			// §59.841 附二: screenshots 不投（04 步零地址——[img] 内嵌 description）
+			if _, has := md["screenshots"]; has {
+				t.Errorf("screenshots 不应投递（Web 04 步零地址）: %v", md["screenshots"])
 			}
 			_, _ = w.Write([]byte(`{"id":12345,"revision":2,"status":"pending","publication_stage":"draft"}`))
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/automation/torrents/12345/submit":

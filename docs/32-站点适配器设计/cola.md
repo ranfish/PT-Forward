@@ -230,7 +230,7 @@ tracker.colapt.com = Tracker（passkey 嵌入 announce）
 | subtitles | cola 通道 | tag.chinese_subtitle/bilingual_subtitle→zh；english_subtitle→en；MI Text 语言 ja→ja；≤4 去重 |
 | release_scope | cola 通道 | §59.424 全局拦分集后恒 complete 形态族：anime 五键（anime_type 标题词判：剧场版→movie/ova/ona/特别篇→special/默认 tv；movie→season+episodes=null；ova/special→season=null）；tv/documentary 四键；**movie/other 显式 `"release_scope":null`** |
 | release_seasons | cola 通道 | movie/other 不投（§59.424 保证无分集形态·电影无季）；scope 对象内 season 承载 |
-| subtitle / description / media_info / screenshots / anonymous | pubReq 对应字段 | description ≤65535 UTF-8 字节截断；media_info=`form[media_info 域]`（TechTextOf 三源）；screenshots=URL 直投（≥3 门·http(s)≤2048 去重≤20·**零下载**——站方自动镜像豆瓣图，资产白名单内更干净） |
+| subtitle / description / media_info / anonymous | pubReq 对应字段 | description ≤65535 UTF-8 字节截断；media_info=`form[media_info 域]`（TechTextOf 三源）；**screenshots 恒不投**（§59.841 附二·Web 04 步零地址——截图以 [img] 内嵌 description 尾部·"内容简介已包含图片时不再强制三张"）；description 四段结构=`[quote]声明[/quote]`+`[img]海报[/img]`（简介自带首行·原位）+`[quote]简介正文[/quote]`+`[img]截图×N[/img]`（`colaIntroQuote` 站点特化）；anonymous 站默认 true（migration242·06 步开关开启） |
 | release_group | meta.ReleaseGroup 列剥 `team.` 壳 | NOGROUP/other 不投→回落 tp.ReleaseGroup；≤64 |
 | effect_subtitles | tag.special_effects_subs | 有则 true |
 | media_id | colaLookupMedia 预查（§59.841 附·用户定案「API 完整复刻 Web 流程」） | 豆瓣（`?douban_id=`）/IMDb（`?imdb_id=`）预查命中→`rc<n>`（站内 ID·最精确）；TMDb-only 不预查（标识进 new_media.tmdb_url）；预查失败→failed 拦截可重试 |

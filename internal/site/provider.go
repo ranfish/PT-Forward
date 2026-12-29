@@ -606,8 +606,11 @@ func defaultPublishConfig(framework string) model.SitePublishFullConfig {
 				"team":     "team",
 			},
 		}
-	// §59.841: 可乐独立发布配置（automation 三步 REST——八域与
-	// migration241 form_config 同源；值=站方枚举直投〔metadata 契约字段名〕）
+	// §59.841: 可乐独立发布配置（automation 三步 REST——七域与
+	// migration241/242 form_config 同源〔§59.841 附二：无 screenshots 域=
+	// assembleDescription 内嵌 [img]·04 步零地址+05 步内容含图——Web
+	// 口径"内容简介已包含图片时不再强制三张截图"〕；值=站方枚举直投
+	// 〔metadata 契约字段名〕）
 	case "cola":
 		return model.SitePublishFullConfig{
 			FormFields: map[string]string{
@@ -618,7 +621,6 @@ func defaultPublishConfig(framework string) model.SitePublishFullConfig {
 				"small_descr":    "subtitle",
 				"description":    "description",
 				"technical_info": "media_info",
-				"screenshots":    "screenshots",
 			},
 		}
 	case "unit3d":

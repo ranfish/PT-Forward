@@ -443,6 +443,12 @@ func (e *PublishExecutor) buildExecuteForm(ctx context.Context, in ExecuteInput,
 			form["__piggo_screenshots"] = strings.Join(shots, "\n")
 		}
 	}
+	// §59.841 附二: 可乐内容四段结构（声明[quote]→简介海报[img] 原位→
+	// 正文[quote]→截图[img]×N——Web 05 步口径；assembleDescription 通用链
+	// 简介裸投，站点特化覆写——piggoDescrPtgen 同位先例）
+	if cfg.Framework == "cola" {
+		form[cfg.FormFields[model.FieldDomainDescription]] = colaIntroQuote(form[cfg.FormFields[model.FieldDomainDescription]])
+	}
 
 	// DryRun 检查点：组装+渲染+预检之后、上传之前（§59.156——完整表单形态验证，
 	// 预检未通过不阻断 dry_run：预检修正循环数据源）

@@ -65,12 +65,12 @@ func colaBuildPublish(cfg *model.PublishFormConfig, form map[string]string,
 	if cfg == nil || meta == nil || form == nil {
 		return "", "failed", "可乐发布注入缺少配置/元数据/表单"
 	}
-	// ① 截图门（wiki 硬规则 ≥3 张不同 http(s) 直链——/api-docs 口径差按
-	// wiki 硬门做，§59.841）
+	// ① 截图门（§59.841 附二·Web 04 步反转：零截图地址+05 步内嵌 description
+	// 〔[img] BBCode〕——"内容简介已包含图片时不再强制三张截图"Web 口径；
+	// ≥1 张可嵌即满足"内容含图"，零张时站方回到 3 张地址强制故拦）
 	shots := colaScreenshotURLs(parseScreenshotsCol(meta.Screenshots))
-	if len(shots) < 3 {
-		return "", "ineligible", fmt.Sprintf(
-			"可乐发布需要至少 3 张截图（当前有效 http(s) 直链 %d 张）——请先在种子配置页完善截图（图床直链）后再发布", len(shots))
+	if len(shots) < 1 {
+		return "", "ineligible", "可乐发布需要截图（截图以 [img] 内嵌简介——内容简介含图即免截图地址栏的 3 张强制）——请先在种子配置页完善截图（图床直链）后再发布"
 	}
 	// ② category（type 域映射产物；§59.289 fail-fast 已保证非空——此处
 	// 显式空态门〔空态三问：目标不存在必须显式选择，不静默〕）
@@ -761,4 +761,88 @@ func (e *PublishExecutor) colaLookupMedia(ctx context.Context, targetSite string
 		return nil, err
 	}
 	return &colaMediaLookup{Done: true, Found: lk.Found, MediaID: lk.MediaID, Category: lk.Category}, nil
+}
+
+// colaIntroQuote §59.841 附二: 内容四段结构（用户 Web 05 步口径·简化定案）：
+//
+//	[quote]tab2 声明[/quote]
+//	[img]海报[/img]                          ← 简介自带首行海报·原位保留
+//	[quote]tab4 简介正文[/quote]              ← 仅正文包 quote（海报行之后到简介结束）
+//	[img]截图×N[/img]                         ← 尾部（04 零地址→05 内嵌）
+//
+// meta.Description 本身即「[img]海报[/img]\n简介正文」形态——海报行原位
+// 保留（天然落在声明后），只需对海报行之后的正文包 [quote]。
+// assembleDescription 通用链=声明 quote+简介（裸投）+尾部 [img]——可乐
+// 特化重排〔piggoDescrPtgen 站点特化先例同位〕。尾部回扫连续 [img] 行
+// 定位截图块（简介海报后仍有文字不误判）。
+func colaIntroQuote(descr string) string {
+	lines := strings.Split(descr, "\n")
+	// ① 尾部回扫：连续 [img]…[/img] 行块（允许块前空行）
+	i := len(lines)
+	for i > 0 {
+		l := strings.TrimSpace(lines[i-1])
+		if l == "" {
+			j := i - 1
+			for j > 0 && strings.TrimSpace(lines[j-1]) == "" {
+				j--
+			}
+			if j == 0 || !strings.HasPrefix(strings.TrimSpace(lines[j-1]), "[img]") {
+				i = j
+				break
+			}
+			i = j
+			continue
+		}
+		if !strings.HasPrefix(l, "[img]") {
+			break
+		}
+		i--
+	}
+	head := strings.TrimRight(strings.Join(lines[:i], "\n"), "\n")
+	shots := strings.TrimLeft(strings.Join(lines[i:], "\n"), "\n")
+
+	// ② head 分离声明块（首个 [quote]…[/quote]）
+	statement, intro := "", head
+	if strings.HasPrefix(head, "[quote]") {
+		if end := strings.Index(head, "[/quote]"); end >= 0 {
+			statement = strings.TrimSpace(head[:end+len("[/quote]")])
+			intro = strings.TrimSpace(head[end+len("[/quote]"):])
+		}
+	}
+
+	// ③ 简介首行海报行原位保留（独立段）；其后正文包 quote
+	posterLine, body := "", intro
+	if intro != "" {
+		first := intro
+		if k := strings.IndexByte(intro, '\n'); k >= 0 {
+			first = intro[:k]
+		}
+		first = strings.TrimSpace(first)
+		if strings.HasPrefix(first, "[img]") && strings.HasSuffix(first, "[/img]") {
+			posterLine = first
+			body = strings.TrimSpace(intro[len(first):])
+		}
+	}
+
+	var b strings.Builder
+	if statement != "" {
+		b.WriteString(statement)
+		b.WriteString("\n\n")
+	}
+	if posterLine != "" {
+		b.WriteString(posterLine)
+		b.WriteString("\n\n")
+	}
+	if body != "" {
+		b.WriteString("[quote]")
+		b.WriteString(body)
+		b.WriteString("[/quote]")
+	}
+	if shots != "" {
+		if b.Len() > 0 {
+			b.WriteString("\n\n")
+		}
+		b.WriteString(shots)
+	}
+	return b.String()
 }

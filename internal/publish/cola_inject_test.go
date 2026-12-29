@@ -95,21 +95,28 @@ func TestColaBuildPublish_Basic(t *testing.T) {
 	}
 }
 
-// TestColaBuildPublish_ScreenshotGate 截图门（wiki ≥3 硬规则）：
-// 2 张/非 http 直链 → ineligible。
+// TestColaBuildPublish_ScreenshotGate 截图门（§59.841 附二·Web 04 步反转：
+// ≥1 张可嵌简介即"内容简介已包含图片"——零张拦；2 张过截图门）。
 func TestColaBuildPublish_ScreenshotGate(t *testing.T) {
 	cfg, form, tp := colaTestFormConfig(), colaTestForm(), titleparser.TechProfile{}
+	found := &colaMediaLookup{Found: true, MediaID: "rc1", Category: "movie"}
 
-	meta2 := colaTestMeta()
-	meta2.Screenshots = `["https://a.example/1.jpg","https://a.example/2.jpg"]`
-	if _, s, m := colaBuildPublish(cfg, form, meta2, tp, nil); s != "ineligible" || !strings.Contains(m, "3 张截图") {
-		t.Errorf("2 张应拦: %s %s", s, m)
+	meta0 := colaTestMeta()
+	meta0.Screenshots = `[]`
+	if _, s, m := colaBuildPublish(cfg, form, meta0, tp, found); s != "ineligible" || !strings.Contains(m, "截图") {
+		t.Errorf("零张应拦: %s %s", s, m)
 	}
 
 	metaLocal := colaTestMeta()
-	metaLocal.Screenshots = `["/local/1.png","/local/2.png","/local/3.png"]`
-	if _, s, m := colaBuildPublish(cfg, form, metaLocal, tp, nil); s != "ineligible" {
+	metaLocal.Screenshots = `["/local/1.png","/local/2.png"]`
+	if _, s, m := colaBuildPublish(cfg, form, metaLocal, tp, found); s != "ineligible" {
 		t.Errorf("非 http 直链应拦: %s %s", s, m)
+	}
+
+	meta1 := colaTestMeta()
+	meta1.Screenshots = `["https://a.example/1.jpg"]`
+	if _, s, _ := colaBuildPublish(cfg, form, meta1, tp, found); s != "" {
+		t.Errorf("1 张应过门（内容含图即免 3 张地址）: %s", s)
 	}
 
 	metaDup := colaTestMeta()
@@ -429,5 +436,40 @@ func TestColaBuildPublish_CategoryMismatch(t *testing.T) {
 	_ = raw
 	if form["cola_category_site"] != "movie" {
 		t.Errorf("预警键: %q", form["cola_category_site"])
+	}
+}
+
+// TestColaIntroQuote §59.841 附二: 内容四段结构（声明[quote]→简介海报
+// [img] 原位保留→正文[quote]→截图[img] 尾块——"简介本身就是
+// [img]海报[/img]\n简介正文，将简介正文 quote 就行"）。
+func TestColaIntroQuote(t *testing.T) {
+	// ① 完整形态：声明+海报行+正文+尾部截图
+	descr := "[quote]声明内容[/quote]\n\n[img]https://poster.example/p.jpg[/img]\n简介正文第一行\n简介第二行\n\n[img]https://shot.example/1.jpg[/img]\n[img]https://shot.example/2.jpg[/img]"
+	got := colaIntroQuote(descr)
+	want := "[quote]声明内容[/quote]\n\n[img]https://poster.example/p.jpg[/img]\n\n[quote]简介正文第一行\n简介第二行[/quote]\n\n[img]https://shot.example/1.jpg[/img]\n[img]https://shot.example/2.jpg[/img]"
+	if got != want {
+		t.Errorf("① 完整形态:\ngot:\n%q\nwant:\n%q", got, want)
+	}
+	// ② 无声明形态
+	got2 := colaIntroQuote("[img]https://p.example/p.jpg[/img]\n简介正文\n\n[img]https://shot.example/1.jpg[/img]")
+	want2 := "[img]https://p.example/p.jpg[/img]\n\n[quote]简介正文[/quote]\n\n[img]https://shot.example/1.jpg[/img]"
+	if got2 != want2 {
+		t.Errorf("② 无声明: got %q want %q", got2, want2)
+	}
+	// ③ 无截图形态
+	got3 := colaIntroQuote("[quote]声明[/quote]\n\n[img]https://p.example/p.jpg[/img]\n简介")
+	want3 := "[quote]声明[/quote]\n\n[img]https://p.example/p.jpg[/img]\n\n[quote]简介[/quote]"
+	if got3 != want3 {
+		t.Errorf("③ 无截图: got %q want %q", got3, want3)
+	}
+	// ④ 纯简介无海报（异常态——正文直接包 quote）
+	if got4 := colaIntroQuote("简介正文"); got4 != "[quote]简介正文[/quote]" {
+		t.Errorf("④ 纯简介: got %q", got4)
+	}
+	// ⑤ 尾部截图块前的空行分隔不误吞（回扫跨空行）
+	got5 := colaIntroQuote("[quote]声明[/quote]\n\n[img]https://p.example/p.jpg[/img]\n正文\n\n\n[img]https://s.example/1.jpg[/img]")
+	want5 := "[quote]声明[/quote]\n\n[img]https://p.example/p.jpg[/img]\n\n[quote]正文[/quote]\n\n[img]https://s.example/1.jpg[/img]"
+	if got5 != want5 {
+		t.Errorf("⑤ 空行分隔: got %q want %q", got5, want5)
 	}
 }

@@ -319,33 +319,9 @@ func colaFillRequestFields(md map[string]interface{}, req *model.PublishRequest)
 	if v := colaTruncateBytes(strings.TrimSpace(mi), 1048576); v != "" {
 		md["media_info"] = v
 	}
-	if shots := colaSubmitScreenshots(req.Screenshots); len(shots) > 0 {
-		md["screenshots"] = shots
-	}
+	// §59.841 附二: screenshots 不投（Web 04 步零地址——截图以 [img]
+	// 内嵌 description〔05 步〕；metadata.screenshots 独立字段保持空）
 	md["anonymous"] = req.Anonymous
-}
-
-// colaSubmitScreenshots 截图 URL 直投过滤（http(s) 直链 ≤2048 去重 ≤20——
-// executor ≥3 门已过，此处投递形态防御）。Cola 截图零下载（站方自动镜像
-// 豆瓣图——§59.841，资产白名单内）。
-func colaSubmitScreenshots(raw []string) []string {
-	var out []string
-	seen := map[string]bool{}
-	for _, u := range raw {
-		u = strings.TrimSpace(u)
-		if !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
-			continue
-		}
-		if len(u) > 2048 || seen[u] {
-			continue
-		}
-		seen[u] = true
-		out = append(out, u)
-		if len(out) >= 20 {
-			break
-		}
-	}
-	return out
 }
 
 // colaRecheckSubmitted submit 503 读回核对：GET automation/{id} 读
