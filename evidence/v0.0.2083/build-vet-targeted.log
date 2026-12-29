@@ -1,0 +1,32 @@
+=== date/tools ===
+2026-12-29T15:16:24+08:00
+go version go1.25.11 linux/amd64
+=== gofmt ===
+=== build ===
+build_rc=0
+=== vet ===
+vet_rc=0
+=== targeted 2083 ===
+=== RUN   TestColaBatchCrossSeedHashes_Basic
+--- PASS: TestColaBatchCrossSeedHashes_Basic (0.00s)
+=== RUN   TestColaBatchCrossSeedHashes_Chunk500
+--- PASS: TestColaBatchCrossSeedHashes_Chunk500 (0.01s)
+=== RUN   TestColaBatchCrossSeedHashes_RateLimit429
+--- PASS: TestColaBatchCrossSeedHashes_RateLimit429 (0.00s)
+=== RUN   TestColaBatchCrossSeedHashes_ScopeDenied403
+--- PASS: TestColaBatchCrossSeedHashes_ScopeDenied403 (0.00s)
+=== RUN   TestColaBatchCrossSeedHashes_EmptyAndNoKey
+--- PASS: TestColaBatchCrossSeedHashes_EmptyAndNoKey (0.00s)
+PASS
+ok  	github.com/ranfish/pt-forward/internal/adapter	0.054s
+=== RUN   TestCrossSeedHashMatcherContract
+--- PASS: TestCrossSeedHashMatcherContract (0.00s)
+=== RUN   TestPreloadCrossSeedForSite_Success
+--- PASS: TestPreloadCrossSeedForSite_Success (0.00s)
+=== RUN   TestPreloadCrossSeedForSite_Failure
+--- PASS: TestPreloadCrossSeedForSite_Failure (0.00s)
+=== RUN   TestPreloadCrossSeedForSite_NoAdapterOrNoCred
+--- PASS: TestPreloadCrossSeedForSite_NoAdapterOrNoCred (0.00s)
+PASS
+ok  	github.com/ranfish/pt-forward/internal/reseed	0.049s
+targeted_rc=0

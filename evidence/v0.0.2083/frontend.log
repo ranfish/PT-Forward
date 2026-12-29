@@ -1,0 +1,139 @@
+=== date ===
+2026-12-29T15:16:24+08:00
+=== vue-tsc ===
+vue_tsc_rc=0
+=== eslint ===
+eslint_rc=0
+=== vitest ===
+
+ RUN  v4.1.6 /home/incast/PT-Forward/web
+
+··············································································································································stderr | src/views/publish/batch-fetch-panel-unmount.test.ts > BatchFetchPanel 轮询续期竞态行为阴阳（审计 34 刀2·机制层） > B2：阳案（门闩+全路径 stop）——await 在途时卸载·决议后零续期
+[Vue warn]: Component is missing template or render function:  {
+  props: { open: { type: [Function: Boolean], default: true } },
+  setup: [Function: setup],
+  template: ''
+} 
+  at <App>
+
+stderr | src/views/publish/batch-fetch-panel-unmount.test.ts > BatchFetchPanel 轮询续期竞态行为阴阳（审计 34 刀2·机制层） > B1：阴案（只清句柄无门闩）——await 在途时卸载·决议后续期（红态自证）
+[Vue warn]: Component is missing template or render function:  {
+  props: { open: { type: [Function: Boolean], default: true } },
+  setup: [Function: setup],
+  template: ''
+} 
+  at <App>
+
+·············stderr | src/views/downloads/download-task-list-unmount-timing.test.ts > DownloadTaskList 卸载钩子时机行为阴阳（审计 36 刀2·机制层） > B2：阳案（顶层注册）——卸载后 ticks=0
+[Vue warn]: Component is missing template or render function:  { setup: [Function: setup], template: '' } 
+  at <App>
+
+stderr | src/views/downloads/download-task-list-unmount-timing.test.ts > DownloadTaskList 卸载钩子时机行为阴阳（审计 36 刀2·机制层） > B1：阴案（await 后注册）——卸载后 ticks>0（红态自证·机制对照）
+[Vue warn]: Component is missing template or render function:  { setup: [Function: setup], template: '' } 
+  at <App>
+
+stderr | src/views/downloads/download-task-list-unmount-timing.test.ts > DownloadTaskList 卸载钩子时机行为阴阳（审计 36 刀2·机制层） > B1：阴案（await 后注册）——卸载后 ticks>0（红态自证·机制对照）
+[Vue warn]: onUnmounted is called when there is no active component instance to be associated with. Lifecycle injection APIs can only be used during execution of setup(). If you are using async setup(), make sure to register lifecycle hooks before the first await statement.
+
+stderr | src/views/downloads/download-task-list-unmount-timing.test.ts > DownloadTaskList 卸载钩子时机行为阴阳（审计 36 刀2·机制层） > B3：存活期行为不变——组件在位时 interval 正常触发（回归锚）
+[Vue warn]: Component is missing template or render function:  { setup: [Function: setup], template: '' } 
+  at <App>
+
+·························································································································stderr | src/views/system/orphan-files-unmount-timer.test.ts > OrphanFiles 卸载 timer 行为阴阳（审计 33 刀2·机制层） > B2：阳案（补 onUnmounted 清理）——卸载后推进 2s 零触发
+[Vue warn]: Component is missing template or render function:  { setup: [Function: setup], template: '' } 
+  at <App>
+
+stderr | src/views/system/orphan-files-unmount-timer.test.ts > OrphanFiles 卸载 timer 行为阴阳（审计 33 刀2·机制层） > B1：阴案（未清理形态）——卸载后推进 2s 仍触发（红态自证）
+[Vue warn]: Component is missing template or render function:  { setup: [Function: setup], template: '' } 
+  at <App>
+
+stderr | src/views/system/orphan-files-unmount-timer.test.ts > OrphanFiles 卸载 timer 行为阴阳（审计 33 刀2·机制层） > B3：存活期行为不变——组件在位时到点正常触发一次（回归锚）
+[Vue warn]: Component is missing template or render function:  { setup: [Function: setup], template: '' } 
+  at <App>
+
+·················································································stderr | src/views/publish/__tests__/progress-panel-site-mode.test.ts > PublishProgressPanel site 行模式 > site 模式直显 currentTitle，不渲染「正在发布 1/N」
+[Vue warn]: Failed to resolve component: a-progress
+If this is a native custom element, make sure to exclude it from component resolution via compilerOptions.isCustomElement. 
+  at <PublishProgressPanel progress= { done: 0, total: 5, currentTitle: '并行发布 5 站·等待结果' } results= [] rowMode="site"  ... > 
+  at <VTUROOT>
+[Vue warn]: Failed to resolve component: a-spin
+If this is a native custom element, make sure to exclude it from component resolution via compilerOptions.isCustomElement. 
+  at <PublishProgressPanel progress= { done: 0, total: 5, currentTitle: '并行发布 5 站·等待结果' } results= [] rowMode="site"  ... > 
+  at <VTUROOT>
+[Vue warn]: Failed to resolve component: a-button
+If this is a native custom element, make sure to exclude it from component resolution via compilerOptions.isCustomElement. 
+  at <PublishProgressPanel progress= { done: 0, total: 5, currentTitle: '并行发布 5 站·等待结果' } results= [] rowMode="site"  ... > 
+  at <VTUROOT>
+[Vue warn]: Failed to resolve component: a-popconfirm
+If this is a native custom element, make sure to exclude it from component resolution via compilerOptions.isCustomElement. 
+  at <PublishProgressPanel progress= { done: 0, total: 5, currentTitle: '并行发布 5 站·等待结果' } results= [] rowMode="site"  ... > 
+  at <VTUROOT>
+[Vue warn]: Failed to resolve component: a-alert
+If this is a native custom element, make sure to exclude it from component resolution via compilerOptions.isCustomElement. 
+  at <PublishProgressPanel progress= { done: 0, total: 5, currentTitle: '并行发布 5 站·等待结果' } results= [] rowMode="site"  ... > 
+  at <VTUROOT>
+[Vue warn]: Failed to resolve component: a-tag
+If this is a native custom element, make sure to exclude it from component resolution via compilerOptions.isCustomElement. 
+  at <PublishProgressPanel progress= { done: 0, total: 5, currentTitle: '并行发布 5 站·等待结果' } results= [] rowMode="site"  ... > 
+  at <VTUROOT>
+
+stderr | src/views/publish/__tests__/progress-panel-site-mode.test.ts > PublishProgressPanel site 行模式 > seed 模式保留串行「正在发布 N+1/M」形态
+[Vue warn]: Failed to resolve component: a-progress
+If this is a native custom element, make sure to exclude it from component resolution via compilerOptions.isCustomElement. 
+  at <PublishProgressPanel progress= { done: 2, total: 5, currentTitle: '标题X' } results= [] rowMode="seed"  ... > 
+  at <VTUROOT>
+[Vue warn]: Failed to resolve component: a-spin
+If this is a native custom element, make sure to exclude it from component resolution via compilerOptions.isCustomElement. 
+  at <PublishProgressPanel progress= { done: 2, total: 5, currentTitle: '标题X' } results= [] rowMode="seed"  ... > 
+  at <VTUROOT>
+[Vue warn]: Failed to resolve component: a-button
+If this is a native custom element, make sure to exclude it from component resolution via compilerOptions.isCustomElement. 
+  at <PublishProgressPanel progress= { done: 2, total: 5, currentTitle: '标题X' } results= [] rowMode="seed"  ... > 
+  at <VTUROOT>
+[Vue warn]: Failed to resolve component: a-popconfirm
+If this is a native custom element, make sure to exclude it from component resolution via compilerOptions.isCustomElement. 
+  at <PublishProgressPanel progress= { done: 2, total: 5, currentTitle: '标题X' } results= [] rowMode="seed"  ... > 
+  at <VTUROOT>
+[Vue warn]: Failed to resolve component: a-alert
+If this is a native custom element, make sure to exclude it from component resolution via compilerOptions.isCustomElement. 
+  at <PublishProgressPanel progress= { done: 2, total: 5, currentTitle: '标题X' } results= [] rowMode="seed"  ... > 
+  at <VTUROOT>
+[Vue warn]: Failed to resolve component: a-tag
+If this is a native custom element, make sure to exclude it from component resolution via compilerOptions.isCustomElement. 
+  at <PublishProgressPanel progress= { done: 2, total: 5, currentTitle: '标题X' } results= [] rowMode="seed"  ... > 
+  at <VTUROOT>
+
+stderr | src/views/publish/__tests__/progress-panel-site-mode.test.ts > PublishProgressPanel site 行模式 > stopRequested 不传=停止按钮不显示（§59.513/§59.778 设计契约）
+[Vue warn]: Failed to resolve component: a-progress
+If this is a native custom element, make sure to exclude it from component resolution via compilerOptions.isCustomElement. 
+  at <PublishProgressPanel progress= { done: 0, total: 5, currentTitle: '并行发布 5 站·等待结果' } results= [] rowMode="site"  ... > 
+  at <VTUROOT>
+[Vue warn]: Failed to resolve component: a-spin
+If this is a native custom element, make sure to exclude it from component resolution via compilerOptions.isCustomElement. 
+  at <PublishProgressPanel progress= { done: 0, total: 5, currentTitle: '并行发布 5 站·等待结果' } results= [] rowMode="site"  ... > 
+  at <VTUROOT>
+[Vue warn]: Failed to resolve component: a-button
+If this is a native custom element, make sure to exclude it from component resolution via compilerOptions.isCustomElement. 
+  at <PublishProgressPanel progress= { done: 0, total: 5, currentTitle: '并行发布 5 站·等待结果' } results= [] rowMode="site"  ... > 
+  at <VTUROOT>
+[Vue warn]: Failed to resolve component: a-popconfirm
+If this is a native custom element, make sure to exclude it from component resolution via compilerOptions.isCustomElement. 
+  at <PublishProgressPanel progress= { done: 0, total: 5, currentTitle: '并行发布 5 站·等待结果' } results= [] rowMode="site"  ... > 
+  at <VTUROOT>
+[Vue warn]: Failed to resolve component: a-alert
+If this is a native custom element, make sure to exclude it from component resolution via compilerOptions.isCustomElement. 
+  at <PublishProgressPanel progress= { done: 0, total: 5, currentTitle: '并行发布 5 站·等待结果' } results= [] rowMode="site"  ... > 
+  at <VTUROOT>
+[Vue warn]: Failed to resolve component: a-tag
+If this is a native custom element, make sure to exclude it from component resolution via compilerOptions.isCustomElement. 
+  at <PublishProgressPanel progress= { done: 0, total: 5, currentTitle: '并行发布 5 站·等待结果' } results= [] rowMode="site"  ... > 
+  at <VTUROOT>
+
+·············································
+
+ Test Files  33 passed (33)
+      Tests  402 passed (402)
+   Start at  15:17:08
+   Duration  7.27s (transform 7.72s, setup 0ms, import 24.50s, tests 1.23s, environment 20.49s)
+
+vitest_rc=0
