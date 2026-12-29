@@ -111,6 +111,19 @@ tracker.colapt.com = Tracker（passkey 嵌入 announce）
 
 **待办**：用户在 Key 管理页勾 automation 面 scope 后，探测三步字段级契约（①torrent 字段 ②metadata 字段集 ③submit 的 media_id/new_media 结构）。
 
+### 自动化面重测（2026-12-29·只读/非提交探针）
+
+- 现有 API Key（DB 中 `rcapi_` 前缀 Key，仅在探针进程内解密）：**automation 面 scope 已可用**（不再返回 403 scope_denied）：
+  - `POST /api/v1/automation/torrents` 空 JSON 体 → 400 `upload.torrent_invalid`（进入文件校验；未创建记录）
+  - `PUT /api/v1/automation/torrents/999999999/metadata` `{"expected_revision":1}` → 404 `torrent.not_found`；带 `title` 字段 → 400 `request.field_not_allowed`（metadata 字段集不接受 title）
+  - `POST /api/v1/automation/torrents/999999999/submit` 空体 → 400 `common.invalid_input`：`expected_revision` 必填，body 二选一分支 `media_id`（string，匹配 `rc…`/`tt…`/豆瓣 URL/TMDB URL）或 `new_media` 对象；`media_id` 传数字被拒
+  - `GET /api/v1/automation/torrents` 与 `OPTIONS` → 403 `api_key_scope_denied`
+- 同一 Key 其它能力：`POST /api/v1/torrents/hashes` 空 `info_hashes` → 400 `openops.query_empty`（**read scope 可用**，L0 cross-seed 不受影响）；`POST api.colapt.com/api/member/profile` → 403 `api_key_scope_denied`（**缺 `mtorrent.compat`**——兼容面 profile/search/download 不可用；做源站走兼容面需补勾，或继续走 RSS/cookie 通道）
+- **发布适配回归检查**：仓库内发布链尚未实现——
+  - `ColaAdapter` 未覆写 `UploadTorrent`，会落到 `GenericAdapter.UploadTorrent`（通用 HTML multipart，默认 `/upload.php` 拼在 `base_url` 的 api 主机），与 automation 三步 REST 不符；
+  - 可乐站 `is_target=0`、无 `publish_form_config`；`supported_sites.json` 无 `publish_supported=true` → `IsPublishSupported=false`
+  - 结论：**Key 的 automation scope 已通过三步路由校验**，但 PT-Forward 侧仍缺三步 REST adapter + form_config + 完整字段契约（尤其是 metadata 字段集、submit 的 `new_media` 结构）；真实首颗前不得宣称可发布。按用户要求本次测试未做任何真实提交/草稿创建。
+
 ## 摸底时间线（2026-11-03）
 
 - profile → 200（uid=907 <用户名>，2026-10-20 注册，上传 86MB）
