@@ -263,7 +263,7 @@ tracker.colapt.com = Tracker（passkey 嵌入 announce）
 4. ~~RSS 通道存在性~~ ✅ 已接入（v0.0.1325）
 5. ~~getUserTorrentList/myPeerStatus 实测~~ ✅ 两者均已实测（旧 compat 做种数降级通道；open API 现成对应 `GET /api/v1/me/seeding`）
 6. 站规全貌（wiki 篇目已扩至 20 篇，见 2026-12-29 `GET /api/v1/wiki` 实测；禁转标记形态仅转种脚本一句带过，适配源站角色时需深挖）
-7. **（2026-12-29 新增）获取链迁移 open API**：搜索/统计/做种/下载/Key 测试仍打旧 compat `api.colapt.com`（403），按上方「与 PT-Forward 的映射及现状差距」迁移到 www `/api/v1/*` + `X-API-Key`
+7. ~~获取链迁移 open API~~ ✅ 已迁移（§59.840·搜索/详情/优惠/统计/下载/探活全走 www `/api/v1/*` + `X-API-Key`，无 Key 保留 Web 回退）
 
 ## 摸底方法论：Web 面 vs API 面分离（2026-11-03 用户定案）
 
