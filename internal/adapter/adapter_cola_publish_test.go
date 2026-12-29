@@ -433,3 +433,20 @@ func TestColaTruncateBytes(t *testing.T) {
 		t.Errorf("rune 截断")
 	}
 }
+
+// TestColaUploadTorrentDraftRevisionZero 201 响应缺 revision（契约 required
+// 的防御位）——显式 parseError 而非带 0 走 PUT 撞 400。
+func TestColaUploadTorrentDraftRevisionZero(t *testing.T) {
+	a, cfg := newColaUploadTestAdapter(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/automation/torrents" {
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"id":21,"status":"pending","publication_stage":"draft"}`))
+			return
+		}
+		t.Errorf("revision 缺失不应走到后续步骤: %s %s", r.Method, r.URL.Path)
+	})
+	_, err := a.UploadTorrent(context.Background(), cfg, colaTestUploadRequest(colaTestBridge(t, nil, "tt1234567", nil)))
+	if err == nil || !strings.Contains(err.Error(), "id/revision") {
+		t.Fatalf("want parseError（含 id/revision 提示）, got %v", err)
+	}
+}

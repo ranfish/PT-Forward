@@ -205,8 +205,8 @@ func (a *ColaAdapter) UploadTorrent(ctx context.Context, config *model.SiteConfi
 		InfoHash string `json:"info_hash"`
 		Revision int64  `json:"revision"`
 	}
-	if uerr := json.Unmarshal(uploadBody, &draft); uerr != nil || draft.ID <= 0 {
-		return nil, parseError("解析可乐上传响应失败（期望 201 Torrent）", uerr)
+	if uerr := json.Unmarshal(uploadBody, &draft); uerr != nil || draft.ID <= 0 || draft.Revision <= 0 {
+		return nil, parseError("解析可乐上传响应失败（期望 201 Torrent 含 id/revision）", uerr)
 	}
 	tid := strconv.FormatInt(draft.ID, 10)
 

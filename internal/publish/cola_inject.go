@@ -45,10 +45,10 @@ type colaPublishPayload struct {
 // 挂载教训）。返回 (payloadJSON, blockStatus, blockMsg)：blockStatus 非空
 // =本地拦截（ineligible/failed，调用方 return 拒发）。
 func colaBuildPublish(cfg *model.PublishFormConfig, form map[string]string,
-	meta *model.TorrentMetadata, tp titleparser.TechProfile, publishTitle string) (string, string, string) {
+	meta *model.TorrentMetadata, tp titleparser.TechProfile) (string, string, string) {
 
-	if cfg == nil || meta == nil {
-		return "", "failed", "可乐发布注入缺少配置/元数据"
+	if cfg == nil || meta == nil || form == nil {
+		return "", "failed", "可乐发布注入缺少配置/元数据/表单"
 	}
 	// ① 截图门（wiki 硬规则 ≥3 张不同 http(s) 直链——/api-docs 口径差按
 	// wiki 硬门做，§59.841）
@@ -155,7 +155,6 @@ func colaBuildPublish(cfg *model.PublishFormConfig, form map[string]string,
 	if _, ok := md["effect_subtitles"]; ok {
 		form["cola_effect_subtitles"] = "true"
 	}
-	_ = publishTitle // release_name 由 adapter 从 pubReq.Title 直取（不进桥接）
 
 	return string(b), "", ""
 }

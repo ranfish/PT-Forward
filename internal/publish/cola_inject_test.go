@@ -54,7 +54,7 @@ func TestColaBuildPublish_Basic(t *testing.T) {
 	tp := titleparser.TechProfile{HDR: "DoVi", BitDepth: "10bit"}
 	form := colaTestForm()
 
-	raw, blockStatus, blockMsg := colaBuildPublish(colaTestFormConfig(), form, meta, tp, meta.Title)
+	raw, blockStatus, blockMsg := colaBuildPublish(colaTestFormConfig(), form, meta, tp)
 	if blockStatus != "" {
 		t.Fatalf("block: %s %s", blockStatus, blockMsg)
 	}
@@ -97,19 +97,19 @@ func TestColaBuildPublish_ScreenshotGate(t *testing.T) {
 
 	meta2 := colaTestMeta()
 	meta2.Screenshots = `["https://a.example/1.jpg","https://a.example/2.jpg"]`
-	if _, s, m := colaBuildPublish(cfg, form, meta2, tp, meta2.Title); s != "ineligible" || !strings.Contains(m, "3 张截图") {
+	if _, s, m := colaBuildPublish(cfg, form, meta2, tp); s != "ineligible" || !strings.Contains(m, "3 张截图") {
 		t.Errorf("2 张应拦: %s %s", s, m)
 	}
 
 	metaLocal := colaTestMeta()
 	metaLocal.Screenshots = `["/local/1.png","/local/2.png","/local/3.png"]`
-	if _, s, m := colaBuildPublish(cfg, form, metaLocal, tp, metaLocal.Title); s != "ineligible" {
+	if _, s, m := colaBuildPublish(cfg, form, metaLocal, tp); s != "ineligible" {
 		t.Errorf("非 http 直链应拦: %s %s", s, m)
 	}
 
 	metaDup := colaTestMeta()
 	metaDup.Screenshots = `["https://a.example/1.jpg","https://a.example/1.jpg","https://a.example/2.jpg","https://a.example/3.jpg"]`
-	if _, s, _ := colaBuildPublish(cfg, form, metaDup, tp, metaDup.Title); s != "" {
+	if _, s, _ := colaBuildPublish(cfg, form, metaDup, tp); s != "" {
 		t.Errorf("4 张（1 重复）去重后 3 张应过门: %s", s)
 	}
 }
@@ -118,7 +118,7 @@ func TestColaBuildPublish_ScreenshotGate(t *testing.T) {
 func TestColaBuildPublish_VarietyBlocked(t *testing.T) {
 	form := colaTestForm()
 	form["category"] = "variety"
-	if _, s, m := colaBuildPublish(colaTestFormConfig(), form, colaTestMeta(), titleparser.TechProfile{}, ""); s != "ineligible" || !strings.Contains(m, "variety") {
+	if _, s, m := colaBuildPublish(colaTestFormConfig(), form, colaTestMeta(), titleparser.TechProfile{}); s != "ineligible" || !strings.Contains(m, "variety") {
 		t.Errorf("variety 应拦: %s %s", s, m)
 	}
 }
@@ -127,7 +127,7 @@ func TestColaBuildPublish_VarietyBlocked(t *testing.T) {
 func TestColaBuildPublish_CategoryEmpty(t *testing.T) {
 	form := colaTestForm()
 	delete(form, "category")
-	if _, s, m := colaBuildPublish(colaTestFormConfig(), form, colaTestMeta(), titleparser.TechProfile{}, ""); s != "failed" || !strings.Contains(m, "分类") {
+	if _, s, m := colaBuildPublish(colaTestFormConfig(), form, colaTestMeta(), titleparser.TechProfile{}); s != "failed" || !strings.Contains(m, "分类") {
 		t.Errorf("空 category 应显式报错: %s %s", s, m)
 	}
 }
@@ -137,7 +137,7 @@ func TestColaBuildPublish_TVScope(t *testing.T) {
 	form := colaTestForm()
 	form["category"] = "tv"
 	tp := titleparser.TechProfile{SeasonEpisode: "S02E01"}
-	_, s, m := colaBuildPublish(colaTestFormConfig(), form, colaTestMeta(), tp, "")
+	_, s, m := colaBuildPublish(colaTestFormConfig(), form, colaTestMeta(), tp)
 	if s != "" {
 		t.Fatalf("block: %s %s", s, m)
 	}
@@ -162,7 +162,7 @@ func TestColaBuildPublish_AnimeScope(t *testing.T) {
 	meta := colaTestMeta()
 	meta.Title = "千与千寻 剧场版 2001"
 	tp := titleparser.TechProfile{RawTitle: meta.Title, SeasonEpisode: "S01"}
-	_, s, _ := colaBuildPublish(colaTestFormConfig(), form, meta, tp, "")
+	_, s, _ := colaBuildPublish(colaTestFormConfig(), form, meta, tp)
 	if s != "" {
 		t.Fatalf("block: %s", s)
 	}
@@ -184,7 +184,7 @@ func TestColaBuildPublish_NewMedia(t *testing.T) {
 	meta.DoubanURL = ""
 	meta.ChineseTitle = "某冷门作品"
 	meta.PTGenSourceJSON = `{"chinese_title":"某冷门作品","introduction":"简介内容"}`
-	raw, s, _ := colaBuildPublish(colaTestFormConfig(), colaTestForm(), meta, titleparser.TechProfile{MainTitle: "Some.Obscure"}, "")
+	raw, s, _ := colaBuildPublish(colaTestFormConfig(), colaTestForm(), meta, titleparser.TechProfile{MainTitle: "Some.Obscure"})
 	if s != "" {
 		t.Fatalf("block: %s", s)
 	}
@@ -213,7 +213,7 @@ func TestColaBuildPublish_NewMedia(t *testing.T) {
 func TestColaBuildPublish_NewMediaNoTitle(t *testing.T) {
 	meta := colaTestMeta()
 	meta.DoubanURL = ""
-	if _, s, m := colaBuildPublish(colaTestFormConfig(), colaTestForm(), meta, titleparser.TechProfile{}, ""); s != "failed" || !strings.Contains(m, "new_media") {
+	if _, s, m := colaBuildPublish(colaTestFormConfig(), colaTestForm(), meta, titleparser.TechProfile{}); s != "failed" || !strings.Contains(m, "new_media") {
 		t.Errorf("title 缺应报错: %s %s", s, m)
 	}
 }

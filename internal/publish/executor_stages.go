@@ -377,7 +377,7 @@ func (e *PublishExecutor) buildExecuteForm(ctx context.Context, in ExecuteInput,
 	var colaPublish string
 	if cfg.Framework == "cola" {
 		var blockStatus, blockMsg string
-		colaPublish, blockStatus, blockMsg = colaBuildPublish(cfg, form, meta, tp, publishTitle)
+		colaPublish, blockStatus, blockMsg = colaBuildPublish(cfg, form, meta, tp)
 		if blockStatus != "" {
 			return nil, blockStatus, blockMsg, true
 		}
