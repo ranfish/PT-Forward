@@ -17,7 +17,7 @@ package adapter
 //
 // 引擎 L0 预查以 100/批调用本方法；本方法仍按站方上限 500 切块，兼容任意
 // 调用方并守住单请求上限。429 错误文案带 "rate limit"（引擎 preload 据此
-// 中止该站剩余批次并熔断）。
+// 中止该站剩余批次〔本任务不再查询剩余批〕，不标记该站完整查询）。
 
 import (
 	"bytes"
@@ -123,7 +123,7 @@ func (a *HxptAdapter) hxptCrossseedLookup(ctx context.Context, config *model.Sit
 	case http.StatusTooManyRequests:
 		retryAfter := resp.Header.Get("Retry-After")
 		return nil, adapterError(ErrAdapterRateLimit,
-			fmt.Sprintf("好学 crossseed/lookup rate limit 429（Retry-After: %ss·10 次/分钟、5 万指纹/日）", retryAfter), nil)
+			fmt.Sprintf("好学 crossseed/lookup rate limit 429（Retry-After: %ss·10 次/分钟、5 万指纹/日）%s", retryAfter, envDetail), nil)
 	case http.StatusForbidden:
 		return nil, authError("好学 crossseed/lookup 403：API Token 缺 crossseed scope"+envDetail, nil)
 	case http.StatusUnauthorized:

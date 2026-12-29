@@ -16,6 +16,9 @@ func TestPiecesHashSearcherContract(t *testing.T) {
 	var _ piecesHashSearcher = (&adapter.PiggoAdapter{})
 	var _ piecesHashSearcher = (&adapter.NexusPHPAdapter{})
 	var _ piecesHashSearcher = (&adapter.YemaptAdapter{})
+	// §59.837: 好学 HxptAdapter 声明 SupportsSearchByPiecesHash()=true，必须
+	// 同时满足 piecesHashSearcher（防声明与实现脱节静默排除）。
+	var _ piecesHashSearcher = (&adapter.HxptAdapter{})
 }
 
 // §59.543 项 2 锚：piggo 的 pieces-hash 端点=真指纹语义——

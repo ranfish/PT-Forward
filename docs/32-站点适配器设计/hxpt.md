@@ -109,9 +109,10 @@ GET `/api/v1/section-dict?category_id=N`（分类 8 纪录片实测）：
 **适配实施（adapter_hxpt_pieces_hash.go）**：
 
 - `SupportsSearchByPiecesHash()=true` + `SearchByPiecesHash` 调 `crossseed/lookup`，按 `hxptPiecesHashMaxBatch=500` 切块（引擎 L0 预查=100/批），解析 `results` 按 `query` 回填 `map[piecesHash]torrentID`（大小写差异回填调用方原始入参键）
-- 403 缺 `crossseed` scope 显式报错并保留站方 message；429 / 信封 1015 报 `rate limit`（引擎 preload 据此中止该站剩余批次并熔断）+ Retry-After
+- 403/2003 缺 `crossseed` scope 显式报错并保留站方 message；429 / 信封 1015 报 `rate limit` + Retry-After + 站方 message（引擎 preload 据此中止该站剩余批次〔本任务剩余批跳过〕，不标记该站完整查询）
+- 引擎侧失败可见（§59.837）：preload 仅在全部批次成功时标记该站已完整查询（`queriedSites`）并记 feature log `success`；部分批次失败保留已命中结果但不标记完整查询（未查源种仍走 L2 回退），feature log 记 `partial` / 全失败 `failed`
 - 背景：`sites.json` 好学 `supports_pieces_hash_api=true` 来自改版前批量填充，旧 `HxptAdapter.SupportsSearchByPiecesHash()=false` 导致 L0 永不进入（全走 L2 且曾超时）；原 openapi 已有 crossseed 端点但适配文档未收录。现实现与 flag 一致，好学可进 L0。
-- **锚**：`internal/adapter/adapter_hxpt_pieces_hash_test.go`（Supports / BatchHit / Chunk500 / Empty / ForbiddenScope / RateLimit429 / EnvelopeRateLimit / EnvelopeError）
+- **锚**：`internal/adapter/adapter_hxpt_pieces_hash_test.go`（Supports / BatchHit / Chunk500 / Empty / ForbiddenScope / EnvelopeForbiddenScope / RateLimit429 / EnvelopeRateLimit / EnvelopeError）+ 契约锚 `internal/reseed/pieces_hash_contract_test.go`（HxptAdapter 满足 piecesHashSearcher）+ 预加载限流语义锚 `internal/reseed/engine_preload_rate_limit_test.go`（PartialRateLimit / RateLimitFirstBatch / Complete）
 
 ---
 

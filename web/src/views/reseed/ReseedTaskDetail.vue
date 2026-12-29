@@ -112,6 +112,11 @@
             >
               <template #bodyCell="{ column, record }">
                 <template v-if="column.key === 'created_at'">{{ formatTime(record.created_at) }}</template>
+                <template v-if="column.key === 'status'">
+                  <a-tag :color="record.status === 'success' ? 'green' : record.status === 'partial' ? 'orange' : 'red'">
+                    {{ record.status === 'success' ? '成功' : record.status === 'partial' ? '部分失败' : '失败' }}
+                  </a-tag>
+                </template>
               </template>
             </a-table>
           </a-tab-pane>

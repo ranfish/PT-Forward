@@ -186,8 +186,26 @@ func TestHxptPiecesHash_ForbiddenScope(t *testing.T) {
 	}
 }
 
+// 403 / code 2003（HTTP 200 信封形态）：Token 缺 crossseed scope 同样要显式
+// 提示并保留站方 message（§59.837 补锚）。
+func TestHxptPiecesHash_EnvelopeForbiddenScope(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"code":2003,"message":"token lacks required scope: crossseed"}`))
+	}))
+	defer srv.Close()
+
+	a := newHxpt(t)
+	_, err := a.SearchByPiecesHash(context.Background(), hxptTestConfig(srv.URL, "tok"), []string{"ph"})
+	if err == nil || !strings.Contains(err.Error(), "crossseed scope") {
+		t.Fatalf("信封 2003 应提示缺 crossseed scope（got=%v）", err)
+	}
+	if !strings.Contains(err.Error(), "lacks required scope") {
+		t.Fatalf("信封 2003 应保留站方 message（got=%v）", err)
+	}
+}
+
 // 429 + Retry-After：错误文案含 "rate limit"（引擎 preload 据此中止该站剩余
-// 批次），并归 ErrAdapterRateLimit。
+// 批次）、Retry-After 与站方 message，并归 ErrAdapterRateLimit。
 func TestHxptPiecesHash_RateLimit429(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Retry-After", "60")
@@ -203,6 +221,9 @@ func TestHxptPiecesHash_RateLimit429(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "rate limit") || !strings.Contains(err.Error(), "Retry-After: 60") {
 		t.Fatalf("429 文案应含 rate limit 与 Retry-After: %v", err)
+	}
+	if !strings.Contains(err.Error(), "too many requests") {
+		t.Fatalf("429 应保留站方 message（got=%v）", err)
 	}
 	var appErr *model.AppError
 	if !errors.As(err, &appErr) || appErr.Code != ErrAdapterRateLimit {

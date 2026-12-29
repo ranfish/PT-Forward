@@ -586,6 +586,11 @@ func (e *Engine) preloadPiecesHashCache(ctx context.Context, sources []sourceTor
 		results  map[string]int
 		batchOK  int
 		queried  int
+		// complete=true 仅当全部批次均查询成功（无 rate limit 中断/批次失败）。
+		// §59.837: 部分完成时不得标记 queriedSites（否则未查批次的源种在 L0
+		// miss 后会被误判为「已查无命中」而跳过 L2 回退）；feature log 状态
+		// 也须如实区分 partial/failed（§59.835 根因「失败记 success 掩盖」）。
+		complete bool
 	}
 
 	results := make([]queryResult, len(jobs))
@@ -613,6 +618,7 @@ func (e *Engine) preloadPiecesHashCache(ctx context.Context, sources []sourceTor
 			const batchSize = 100
 			siteResults := make(map[string]int)
 			batchOK := 0
+			complete := true
 
 			for k := 0; k < len(j.hashes); k += batchSize {
 				end := k + batchSize
@@ -623,6 +629,7 @@ func (e *Engine) preloadPiecesHashCache(ctx context.Context, sources []sourceTor
 
 				matches, err := j.searcher.SearchByPiecesHash(ctx, j.config, batch)
 				if err != nil {
+					complete = false
 					errStr := err.Error()
 					if strings.Contains(errStr, "Too Many Attempts") || strings.Contains(errStr, "rate limit") {
 						e.logger.Warn("pieces_hash rate limited, skipping remaining batches",
@@ -651,6 +658,7 @@ func (e *Engine) preloadPiecesHashCache(ctx context.Context, sources []sourceTor
 				results:  siteResults,
 				batchOK:  batchOK,
 				queried:  len(j.hashes),
+				complete: complete,
 			}
 		}(i, job)
 	}
@@ -660,17 +668,28 @@ func (e *Engine) preloadPiecesHashCache(ctx context.Context, sources []sourceTor
 		if r.siteName == "" {
 			continue
 		}
-		if r.batchOK > 0 {
+		if r.complete {
 			cache.queriedSites[r.siteName] = true
 		}
 		if len(r.results) > 0 {
 			cache.bySite[r.siteName] = r.results
 		}
 
+		status := "success"
+		if !r.complete {
+			if r.batchOK > 0 {
+				status = "partial"
+			} else {
+				status = "failed"
+			}
+		}
+
 		e.logger.Info("pieces_hash batch query completed",
 			zap.String("site", r.siteName),
 			zap.Int("queried", r.queried),
-			zap.Int("matched", len(r.results)))
+			zap.Int("matched", len(r.results)),
+			zap.Bool("complete", r.complete),
+			zap.String("status", status))
 
 		if taskID > 0 {
 			e.db.WithContext(ctx).Create(&model.ReseedFeatureLog{
@@ -678,7 +697,7 @@ func (e *Engine) preloadPiecesHashCache(ctx context.Context, sources []sourceTor
 				Site:    r.siteName,
 				Queried: r.queried,
 				Matched: len(r.results),
-				Status:  "success",
+				Status:  status,
 			})
 		}
 	}
