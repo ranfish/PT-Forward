@@ -575,12 +575,14 @@ func (s *Syncer) syncSnapshots(ctx context.Context, clientUID uint, torrents []*
 func (s *Syncer) heartbeatSnapshots(ctx context.Context, clientUID uint, now time.Time) {
 	cutoff := now.Add(-snapshotHeartbeatInterval)
 	for {
+		// LIMIT 用 Sprintf 常量（sqlcheck 静态校验兼容——§59.832 刀A
+		// DeleteInBatches 同款形态；整型常量无注入面）
 		res := s.db.WithContext(ctx).Exec(
-			`UPDATE torrent_snapshots SET last_seen = ?, updated_at = ?
+			fmt.Sprintf(`UPDATE torrent_snapshots SET last_seen = ?, updated_at = ?
 			 WHERE client_uid = ? AND hash IN (SELECT hash FROM torrent_snapshots
 			 WHERE client_uid = ? AND is_hidden = ? AND last_seen < ?
-			 LIMIT ?)`,
-			now, now, clientUID, clientUID, false, cutoff, snapshotInChunk)
+			 LIMIT %d)`, snapshotInChunk),
+			now, now, clientUID, clientUID, false, cutoff)
 		if res.Error != nil {
 			s.logger.Warn("snapshot heartbeat failed",
 				zap.Uint("client_uid", clientUID), zap.Error(res.Error))
