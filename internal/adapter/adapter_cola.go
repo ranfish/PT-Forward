@@ -245,6 +245,13 @@ func colaOpenAPIBase(config *model.SiteConfig) (string, error) {
 // colaOpenAPIJSON 统一 open API 请求：www 主机 + X-API-Key + JSON，
 // 不发送 Cookie/Authorization/Origin（认证禁忌）。
 func (a *ColaAdapter) colaOpenAPIJSON(ctx context.Context, config *model.SiteConfig, method, path string, payload []byte, out interface{}, op string) error {
+	return a.colaOpenAPIJSONStatus(ctx, config, method, path, payload, out, []int{http.StatusOK}, op)
+}
+
+// colaOpenAPIJSONStatus 多期望成功码变体（§59.841 附五：download-links
+// 站方返回 201 Created——REST POST 创建语义·62940 实证；获取链 GET 恒 200
+// 保持严格单码）。
+func (a *ColaAdapter) colaOpenAPIJSONStatus(ctx context.Context, config *model.SiteConfig, method, path string, payload []byte, out interface{}, okStatuses []int, op string) error {
 	base, err := colaOpenAPIBase(config)
 	if err != nil {
 		return err
@@ -273,7 +280,14 @@ func (a *ColaAdapter) colaOpenAPIJSON(ctx context.Context, config *model.SiteCon
 	if readErr != nil {
 		return readErr
 	}
-	if resp.StatusCode != http.StatusOK {
+	ok := false
+	for _, s := range okStatuses {
+		if resp.StatusCode == s {
+			ok = true
+			break
+		}
+	}
+	if !ok {
 		return colaOpenAPIError(resp, respBody, op)
 	}
 	if out != nil {
@@ -601,7 +615,10 @@ func (a *ColaAdapter) downloadViaOpenAPI(ctx context.Context, config *model.Site
 			DownloadURL string `json:"download_url"`
 		}
 		path := "/api/v1/torrents/" + url.PathEscape(torrentID) + "/download-links"
-		if err := a.colaOpenAPIJSON(ctx, config, http.MethodPost, path, nil, &link, "download-links"); err != nil {
+		// §59.841 附五: download-links 成功码 201 Created（REST POST 创建
+		// 语义·62940 实证——旧单码 200 判定把 201 当错误→推种三连失败）
+		if err := a.colaOpenAPIJSONStatus(ctx, config, http.MethodPost, path, nil, &link,
+			[]int{http.StatusOK, http.StatusCreated}, "download-links"); err != nil {
 			return nil, err
 		}
 		if strings.TrimSpace(link.DownloadURL) == "" {

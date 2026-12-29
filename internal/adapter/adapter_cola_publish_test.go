@@ -544,3 +544,43 @@ func TestColaUploadTorrentSubmitNoFallbackScreenshot(t *testing.T) {
 		}
 	}
 }
+
+// TestColaSubmitFallback503NoRetry §59.841 附四自查 finding: #1 503
+// （outcome_unknown——站方可能已受理）不进回退链 #2（重复提交风险）——
+// 上抛主函数读回核对路径。
+func TestColaSubmitFallback503NoRetry(t *testing.T) {
+	bridge := colaTestBridge(t, nil, "https://movie.douban.com/subject/1299502/",
+		map[string]interface{}{"category": "movie", "title": "X"})
+	calls, newMediaSent := 0, false
+	a, cfg := newColaUploadTestAdapter(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/automation/torrents":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"id":62950,"revision":1}`))
+		case r.Method == http.MethodPut:
+			_, _ = w.Write([]byte(`{"id":62950,"revision":1}`))
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/submit"):
+			calls++
+			body, _ := io.ReadAll(r.Body)
+			if strings.Contains(string(body), `"new_media"`) {
+				newMediaSent = true
+			}
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"error":{"code":"outcome_unknown","message":"site write pending","reason":"service_unavailable"}}`))
+		default:
+			// recheck GET（读回核对）与 doer 传输层 503 重试均合法
+		}
+	})
+	_, err := a.UploadTorrent(context.Background(), cfg, colaTestUploadRequest(bridge))
+	if err == nil {
+		t.Fatal("503 读回失败应报错")
+	}
+	// 503 不进回退链 #2（新幂等键 new_media=重复提交风险）——判据：
+	// 全部 submit 尝试（含 doer 传输层 503 重试·同 body）均无 new_media
+	if newMediaSent {
+		t.Error("503 触发了 new_media 回退（重复提交风险——应上抛读回核对）")
+	}
+	if calls < 1 {
+		t.Errorf("submit 尝试次数=%d", calls)
+	}
+}

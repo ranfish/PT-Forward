@@ -513,3 +513,32 @@ func TestColaOpenAPIErrorEnvelope(t *testing.T) {
 		})
 	}
 }
+
+// TestColaDownloadOpenAPILinks201 §59.841 附五: download-links 成功码 201
+// Created（62940 实证——旧单码 200 判定把 201 当错误→推种三连失败）。
+func TestColaDownloadOpenAPILinks201(t *testing.T) {
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/torrents/62940/download-links":
+			assertColaOpenAPIRequest(t, r, http.MethodPost, "/api/v1/torrents/62940/download-links")
+			w.WriteHeader(http.StatusCreated) // 201 Created——站方实证成功码
+			_, _ = w.Write([]byte(`{"download_url":"` + srv.URL + `/downloads/token/62940?exp=1&sig=abc"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/downloads/token/62940":
+			_, _ = w.Write([]byte("d8:announce12:http://x/4:infod4:name1:aee"))
+		default:
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+	}))
+	defer srv.Close()
+
+	a := NewColaAdapter(NewHTTPDoer(), nil)
+	cfg := &model.SiteConfig{Domain: srv.URL, BaseURL: "http://api.colapt.invalid", APIKey: "rcapi_test", DownloadHourlyLimit: 1000}
+	data, err := a.DownloadTorrent(context.Background(), cfg, "62940")
+	if err != nil {
+		t.Fatalf("201 应判成功（62940 实证）: %v", err)
+	}
+	if !strings.HasPrefix(string(data), "d8:announce") {
+		t.Fatalf("data=%q", data)
+	}
+}

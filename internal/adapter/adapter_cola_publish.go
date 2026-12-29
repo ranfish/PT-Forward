@@ -363,12 +363,15 @@ func (a *ColaAdapter) colaSubmitWithFallback(ctx context.Context, config *model.
 	return nil, &colaSubmitError{err: configError("可乐发布 media_id 与 new_media 均缺失（executor media 分支产物异常）")}
 }
 
-// colaRetryableSubmitErr 回退判定：截图族/凭据/限流族不回退（重试同错
-// 无意义——修复数据/环境后人工重发）；其余（作品不存在/参数类）回退。
+// colaRetryableSubmitErr 回退判定：截图族/凭据/限流族/**503 outcome_unknown
+// 族**不回退（截图/凭据重试同错无意义；503=结果未知——#1 可能已被站方
+// 受理，再发 #2〔新幂等键〕=重复提交，且应上抛主函数走读回核对而非
+// 回退链）；其余（作品不存在/参数类）回退。
 func colaRetryableSubmitErr(err error) bool {
 	s := err.Error()
 	for _, kw := range []string{"screenshots", "screenshot", "invalid_credentials",
-		"api_key_scope_denied", "rate limit", "authentication"} {
+		"api_key_scope_denied", "rate limit", "authentication",
+		"HTTP 503", "outcome_unknown", "service_unavailable"} {
 		if strings.Contains(s, kw) {
 			return false
 		}
