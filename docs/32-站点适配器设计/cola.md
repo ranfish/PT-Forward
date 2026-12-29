@@ -5,8 +5,9 @@
 | 项目 | 值 |
 |------|-----|
 | 站点名称 | 可乐（ColaPT） |
-| 域名 | www.colapt.com（Web）/ api.colapt.com（API 兼容面）/ tracker.colapt.com（Tracker） |
-| 引擎 | reelcore（自研）。对外提供 **MoviePilot 兼容面**（接口协议与 MoviePilot 站点目录的 mTorrent schema 兼容——与 M-Team 站点本身无关联） |
+| 域名 | www.colapt.com（Web + **官方 open API `/api/v1/*`** + automation 上传面）/ api.colapt.com（旧 MoviePilot 兼容面）/ tracker.colapt.com（Tracker） |
+| 官方 API 文档 | **https://www.colapt.com/api-docs**（由站点内置契约生成，当前 contract **40.38.0**，2026-12-29 落盘） |
+| 引擎 | reelcore（自研）。当前权威对外契约为 **open API（`x-open-api` 操作 + `X-API-Key` scopes）**；旧 MoviePilot 兼容面（mTorrent schema）属历史通道，不在 `x-open-api` 契约内 |
 | 认证方式 | **`x-api-key` 头**（Key 前缀 `rcapi_`） |
 | ⚠ 认证禁忌 | 禁止同带 Cookie / Authorization / Origin——带了反被判浏览器请求拒绝 |
 | API Key 管理 | /account/tracker?tab=api（Web 登录态）；Key 只显示一次（仅存哈希）；按 scope 分能力 |
@@ -19,13 +20,16 @@
 ## 架构分层（三面分离——全库首见）
 
 ```
-www.colapt.com   = Web 前端外壳（SPA）+ automation 上传面（/api/v1/automation/*）
-api.colapt.com   = MoviePilot 兼容面（/api/*——搜索/下载/用户数据）
+www.colapt.com   = Web 前端外壳（SPA）+ 官方 open API（/api/v1/*，X-API-Key）
+                   + automation 上传面（/api/v1/automation/*，torrent.upload）
+                   + Web JSON（/api/v1/*，cookie 登录态）
+api.colapt.com   = 旧 MoviePilot 兼容面（/api/*——历史通道，非 x-open-api）
 tracker.colapt.com = Tracker（passkey 嵌入 announce）
 ```
 
-- 站点表单地址填 **www 主域**（MoviePilot 自动换算 api 子域）
-- PT-Forward 的 base_url 配 **api.colapt.com**（接口主机——MTeamAdapter 直连）
+- 官方 open API 与 automation 都在 **www 主机**；现有 API Key（`read`+`download`+`torrent.upload`）应使用 www 主机 + `X-API-Key`
+- 旧兼容面 `api.colapt.com` 不在 `/api-docs` 契约，任何非 `x-open-api` 端点对 API Key 返回 403 `api_key_scope_denied`
+- PT-Forward 当前 `base_url` 仍配 **api.colapt.com**（历史兼容面）；迁移到 open API 后 open API 调用须走 `config.Domain`（www），不得复用 `resolveBaseURL`（§59.838 已按此实现 crossseed）
 
 ### framework 定案：`cola`（2026-11-03 用户定案）
 
@@ -84,28 +88,78 @@ tracker.colapt.com = Tracker（passkey 嵌入 announce）
 
 ~~连续快速请求被节流——肉丝同族~~ **定性修正：非环境层，是站方限流器**（Key 维度 60/min 突发 20——见 §限流三层结构定量节）。
 
-## open API 面（`/api-docs` contract 40.38.0·www 主机·2026-12-29 重读+实测）
+## 官方 open API 契约（权威·`/api-docs` contract 40.38.0·www 主机·2026-12-29 落盘）
 
-权威入口：`https://www.colapt.com/api-docs`（由站点内置契约生成，随契约变化）。认证：仅 `X-API-Key`（禁同带 Cookie/Authorization/Origin，无需 CSRF）；每个请求按 Key 的实时权限判定。
+> 权威入口：`https://www.colapt.com/api-docs`（页面由站点内置契约生成，只收录标记 `x-open-api` 的操作，随契约自动变化）。本节为 2026-12-29 按该页落盘的完整契约摘要；下方/上方的 MoviePilot 兼容面历史节仅作旧通道参考。
 
-| scope | 可调操作 / 端点 | PT-Forward 映射 |
+### 认证与 scopes
+
+- **凭据**：`X-API-Key` 请求头（Key 在 Web `账号 → API Key` 创建；明文仅展示一次，可建多把按用途管理）。带 Key 的请求**不得**同时带 Cookie、`Authorization`、`Origin`，无需 CSRF。
+- **实时鉴权**：每个请求按 Key 所属账号的当前状态与权限判定（禁用账号/撤销权限立即生效）。
+- **scope 表**（`MachineScope`）：
+
+| scope | 可调操作 / 端点 | 说明 |
 |---|---|---|
-| `read` | `GET /api/v1/me/stats`（personalStats）、`GET /api/v1/media`（listMedia 搜索/最新）、`GET /api/v1/torrents/{id}`（getTorrent）、`POST /api/v1/torrents/hashes`（matchTorrentHashes）、`GET /api/v1/me/seeding`（listMySeeding）、`GET /api/v1/me/conversations`、`GET /api/v1/media/{media_id}/subtitles` | 用户统计=me/stats；搜索=media；详情=torrents/{id}（API 可直连，不再必须 cookie）；做种数=me/seeding；辅种 hash=torrents/hashes（已实施 §59.838） |
-| `download` | `POST /api/v1/torrents/{id}/download-links`（createDownloadLink，返回 `{origin}/downloads/{token}/{id}?exp&sig` 签名 URL，下载该 URL 时**不带** API Key）；`GET /api/v1/subtitles/{id}/download` | 下载种子=download-links；旧 compat `genDlToken` 对应物 |
-| `torrent.upload` | `/api/v1/automation/*` 三步 REST（①POST torrents 上传 .torrent ②PUT torrents/{id}/metadata ③POST torrents/{id}/submit） | 发布链——待实现 adapter/form_config |
-| `seedgroup` | `/api/v1/plugin/seed-group/*`（只服务保种组插件） | 不相关 |
-| `torrent.withdraw` | `POST /api/v1/torrents/{id}/remove`（另需 live upload automation access，Idempotency-Key 必填） | 不相关 |
+| `read` | `getTorrent`、`listConversations`、`listMedia`、`listMediaSubtitles`、`listMySeeding`、`matchTorrentHashes`、`personalStats` | open API 读取面（60 次/分） |
+| `download` | `createDownloadLink`、`downloadSubtitle` | open API 下载面（120 次/分） |
+| `torrent.upload` | `/api/v1/automation/*` | 发布三步 REST（鉴权段提及，操作未列在 `/api-docs` Operations 表） |
+| `seedgroup` | `/api/v1/plugin/seed-group/assignment`、`/api/v1/plugin/seed-group/state` | 只服务保种组插件 |
+| `torrent.withdraw` | `removeTorrent` | 撤回发布；API Key 还需 live upload automation access，且仅本人 |
 
-- **限流**：每 Key 每分钟 `read` 60 / `download` 120（UTC 自然分钟，响应头 `X-RateLimit-*`；超限 429 `rate_limited` + `Retry-After: 60`）。`q` 关键词搜索另有 30 次/分独立限制（缓存命中不计）。
-- **数字/错误形态**：`_bytes` 均为十进制整数字符串；ratio/caps 4 位小数字符串或 null；时间 RFC3339；错误统一 `{"error":{"code","message","request_id","fields"}}`，**按 code 分支而非 HTTP status**（如 403 `api_key_scope_denied` vs `permission_denied`）。
-- **现有 Key 实测（2026-12-29·只读/非提交，均仅 `X-API-Key`）**：
-  - `GET /api/v1/me/stats` → 200（read ✓）
-  - `GET /api/v1/media?page_size=1` → 200（read ✓）
-  - `GET /api/v1/torrents/999999999` → 404 `not_found`（过 scope 进入对象查找）
-  - `POST /api/v1/torrents/999999999/download-links` → 404 `not_found`（过 scope 进入对象查找）
-  - `POST /api/v1/torrents/hashes` 空 `info_hashes` → 400 `openops.query_empty`（read ✓）
-  - `POST /api/v1/automation/torrents` 空 JSON 体 → 400 `upload.torrent_invalid`（torrent.upload ✓ 进入文件校验；未创建记录）
-- **代码现状差距**：`ColaAdapter` 的搜索/统计/下载仍走 `mtorrentCore`（`base_url=api.colapt.com` 旧 MoviePilot 兼容面 `/api/*`），现有 Key 会 403；详情/优惠走 Web cookie 面（`/api/v1/torrents/{id}` cookie），open API 同路径已可用 `X-API-Key`+`read`。站点管理「测试 API Key」对 cola 仍打 `POST {BaseURL}/api/member/profile`（同为不属 x-open-api 的旧端点）→ 会误报失败。迁移到上述 open API 操作是让现有 Key 恢复获取链的前提。
+- **非 `x-open-api` 端点**（含 `api.colapt.com` 旧兼容面 `/api/member/profile` 等）对 API Key 一律 `403 api_key_scope_denied`。
+- **当前 DB 内 API Key 实配**：`read` + `download` + `torrent.upload`（用户确认；下方实测全部通过）。
+
+### 限流 / 数字 / 错误
+
+- **限流**：每 Key 每分钟 `read` 60 / `download` 120（UTC 自然分钟）；响应头 `X-RateLimit-Limit`/`X-RateLimit-Remaining`/`X-RateLimit-Reset`；超限 `429 rate_limited` + `Retry-After: 60`。`q` 关键词搜索另有 30 次/分独立限制（共享页缓存命中不计）；`matchTorrentHashes` 一次调用（无论多少 hash）计 1 个 read 配额。
+- **数字**：`*_bytes` = 十进制整数字符串；caps = 4 位小数字符串；ratio = 4 位小数字符串或 null（分母 0/无限）；时间 = RFC3339；站点读不到的计数 = null（**从不写 0**）。
+- **错误信封**：`{"error":{"code":"…","message":"…","request_id":"…","fields":{…}}}`；**按 `code` 分支，不要按 HTTP status 猜**。
+- **错误码**：400 `invalid_request`；401 `authentication_required`/`invalid_credentials`；403 `api_key_scope_denied`/`origin_denied`/`password_change_required`/`permission_denied`；404 `not_found`；409 `idempotency_conflict`/`revision_conflict`/`state_conflict`；410 `gone`；413 `payload_too_large`；415 `unsupported_media_type`；429 `rate_limited`；503 `outcome_unknown`/`service_unavailable`。
+
+### 操作清单（open API 全部 `x-open-api` 操作）
+
+| 操作 | 方法与路径 | scope | 要点 |
+|---|---|---|---|
+| `personalStats` | `GET /api/v1/me/stats` | read | 仅当前用户；返回 `user{id,username,avatar_url}`、`joined_at`、`billed_uploaded_bytes`/`billed_downloaded_bytes`、`raw_uploaded_bytes`/`raw_downloaded_bytes`、`ratio`、`points_balance`、`class_name`、`seeding`、`seeding_bytes`、`leeching`、`completions`、`unread_messages`、`projection_updated_at`、`totals_updated_at` |
+| `listMedia` | `GET /api/v1/media` | read | 搜索/最新/榜单；**按作品分组分页**（默认 25 组、每组 8 个版本），响应 `items[]` 含 `group_id`、`media`（可 null）、`versions[]`、`visible_count`、`matched_count`、`seeders_total`、`best_promotion`；顶层 `page/page_size/total/total_pages`。关键参数：`page`、`page_size`、`version_limit`、`sort`（latest/title/year/size/seeders/leechers/completions/rating/imdb_rating/popularity）、`q`（关键词）、`year`、`genre`、`resolution`、`source`、`video_codec`、`hdr`、`audio`、`subtitle`、`seeded`、`version_sort`（resolution/size/latest）、`category`（anime/movie/tv/variety/documentary/other）、`douban_id`、`imdb_id`、`direction`、`view`（media/torrents/series/works）、`since`、`shelf`、`region`、`has_versions`、`chart`、`series_id`、`season_number`、`episode`、`country`、`official`、`effect_subtitles`、`uploader`、`official_first`。未知参数/重复标量参数 400；仅含已过审且完全发布的可见种；`view=torrents&sort=latest&since=…` 为增量拉取（每项带 `info_hash`/`promotion`/`hit_and_run`）；JSON 响应预算 32 MiB |
+| `getTorrent` | `GET /api/v1/torrents/{id}` | read | 版本元数据+完整 release_name+文件列表。关键字段：`id`、`release_name`、`subtitle`、`description`、`size_bytes`、`info_hash`、`source_info_hash`、`media_id`、`release_scope`、`release_seasons`、`resolution`、`source`、`video_codec`、`audio`、`hdr`、`subtitles`、`tags`（服务端推导不可写）、`media_info`（MediaInfo 或 BDInfo 文本）、`screenshots`、`files[]`、`status`、`publication_stage`（draft/submitted/published/rejected/withdrawn）、`submitted_at`、`published_at`、`revision`、`site_revision`、`site_write_state`、`actions`、`viewer_is_owner`、`download_allowed`/`download_denied_reason`、`seeders`/`leechers`/`completions`、`promotion`、`promotion_refresh_at`、`seed_guard`、`guard_credit_ratio`、`seed_reward`、`official`、`anonymous`、`publisher`、`draft_expires_at`。不可见返回 404；`pending` 且 `submitted_at=null`=草稿（`publication_stage=draft`）；`approved` 历史行即使 `submitted_at=null` 也是已发布。`screenshots` 为旧式独立截图 URL（文档注明发布时可选、无最少张数；图片也可嵌入 description BBCode）——与 wiki 新手发种指南的截图要求存在口径差，automation 侧实际限制待字段契约探测 |
+| `matchTorrentHashes` | `POST /api/v1/torrents/hashes` | read | 请求 `{info_hashes:[], content_keys:[]}`，各 ≤500；一次计 1 read 配额；响应 `{checked, matched[], content[], unmatched}`；`matched[]` 行含 `client_hash`、`id`、`info_hash`、`source_info_hash`、`via`（`info_hash`=已有本站种 / `source_info_hash`=同内容异源源种）、`size_bytes`、`published_at`。同 frozen `GET /api/v1/plugin/match` |
+| `listMySeeding` | `GET /api/v1/me/seeding` | read | 当前正在做种列表（live peers，无剩余下载；同一种多客户端去重），按 id 升序；`page`/`page_size`；`items[]` 含 `id`、`seeders`、`size_bytes`；`total` 为做种数；tracker peers 不可读时 503（不返回空列表）；与 `personalStats.seeding`（流量投影优先）最多差一个投影周期 |
+| `listConversations` | `GET /api/v1/me/conversations` | read | `page`/`page_size`/`tab`（personal 默认、system）/`q`（≤100 字）/`with`/`unread`；响应 `items/page/page_size/total/total_pages`；站内信未读/会话 |
+| `listMediaSubtitles` | `GET /api/v1/media/{media_id}/subtitles` | read | 外部字幕列表+上传限制/奖励/今日用量：`config`+`items[]` |
+| `createDownloadLink` | `POST /api/v1/torrents/{id}/download-links` | download | 返回 `{"download_url":"{origin}/downloads/{token}/{id}?exp=<unix>&sig=<hmac>"}`；URL 为单次授权（绑定成员+种子+TTL，TTL 头 `x-download-link-ttl-seconds`）；**下载 `download_url` 时不带 API Key/不需要会话**，站点每次重新校验账号、`torrent.download` 权限与种子 gate，内容带该成员 passkey announce；未过审 404；无 `torrent.download` 403（发种人本人可下载自己的）；无 Origin/CSRF；相当于旧 `genDlToken` 的 open API 版 |
+| `downloadSubtitle` | `GET /api/v1/subtitles/{id}/download` | download | `application/octet-stream`（zip 包 `application/zip`）；免费不计流量 |
+| `removeTorrent` | `POST /api/v1/torrents/{id}/remove` | torrent.withdraw | 请求体 `{expected_revision, reason}`（reason 非空），`Idempotency-Key` 头必填；204 表示网站状态+审计+通知+发布 outbox 原子提交；仅本人（含管理员 Key）；不删记录、不扣发种积分 |
+| `getSeedGroupAssignment` / `reportSeedGroupState` | `GET /api/v1/plugin/seed-group/assignment` / `POST /api/v1/plugin/seed-group/state` | seedgroup | 保种组插件专用；非组员 403；`X-Plugin-Instance` 头上报 state 时必填 |
+
+### 现有 Key 实测（2026-12-29·只读/非提交，仅带 `X-API-Key`）
+
+| 请求 | 结果 | 判定 |
+|---|---|---|
+| `GET /api/v1/me/stats` | 200 | read ✓ |
+| `GET /api/v1/media?page_size=1` | 200 | read ✓ |
+| `GET /api/v1/torrents/999999999` | 404 `not_found` | read scope 已过（进入对象查找） |
+| `POST /api/v1/torrents/999999999/download-links` | 404 `not_found` | download scope 已过（进入对象查找） |
+| `POST /api/v1/torrents/hashes` 空 `info_hashes` | 400 `openops.query_empty` | read ✓（§59.838 已接入） |
+| `POST /api/v1/automation/torrents` 空 JSON 体 | 400 `upload.torrent_invalid` | torrent.upload ✓ 进入文件校验；未创建记录 |
+| `PUT /api/v1/automation/torrents/999999999/metadata` `{"expected_revision":1}` | 404 `torrent.not_found` | torrent.upload ✓ 路由与鉴权通过 |
+| `POST /api/v1/automation/torrents/999999999/submit` 空体 | 400 `common.invalid_input`（`expected_revision` 必填；body 二选一 `media_id` 字符串（`rc…`/`tt…`/豆瓣 URL/TMDB URL）或 `new_media` 对象） | torrent.upload ✓ 进入字段校验 |
+| `GET /api/v1/automation/torrents` / `OPTIONS` | 403 `api_key_scope_denied` | 该路由/方法不在 Key 权限内 |
+| `POST api.colapt.com/api/member/profile` | 403 `api_key_scope_denied` | 旧兼容面端点非 `x-open-api`，不能据此判断缺 scope |
+
+### 与 PT-Forward 的映射及现状差距
+
+| PT-Forward 能力 | open API 对应 | 现有实现（2026-12-29） | 迁移动作 |
+|---|---|---|---|
+| 搜索 | `GET /api/v1/media`（`q`/筛选/分页；注意按作品分组返回 versions） | `ColaAdapter.SearchTorrents` → `searchViaAPI`（旧 compat `/api/torrent/search`，api 主机会 403） | 改走 `config.Domain` + `X-API-Key`，解析 `items[].versions[]` 映射 `SeedingSearchResult` |
+| 详情 | `GET /api/v1/torrents/{id}`（read） | `detailViaWebJSON` 走 cookie（同路径 www）；API Key 也可直连 | 可用 `X-API-Key` 取代 cookie 面（注意禁止混带），字段映射当前仅取部分字段 |
+| 用户统计 | `GET /api/v1/me/stats` | `FetchUserStats` → `fetchProfile`（compat `/api/member/profile`，403） | 改 open API `me/stats`；`seeding/seeding_bytes/leeching/completions/points_balance/class_name` 可直接映射 |
+| 做种数 | `GET /api/v1/me/seeding`（live）或 `me/stats.seeding`（投影） | `seedingViaPeerStatus`（compat `myPeerStatus`）+`getUserTorrentList` 兜底（compat） | 改 `me/seeding`（注意 tracker 不可读会 503，可回落 stats 投影） |
+| 种子下载 | `POST /api/v1/torrents/{id}/download-links` → 无 Key GET `download_url` | `downloadViaAPI` → compat `genDlToken`（403）+ 403 无头重试 | 改 `download-links`；对返回的 www 签名 URL **不带 API Key** GET；保留 404/403 分支 |
+| 优惠检测 | `getTorrent.promotion`（文档未展开子字段）；Web `promotion` 结构已实测 | `discountViaWebPromotion` 走 cookie Web 详情 | 可评估改走 `getTorrent.promotion`，先确认其 JSON 子结构再切 |
+| 辅种 hash 反查 | `POST /api/v1/torrents/hashes` | `ColaAdapter.BatchCrossSeedHashes`（§59.838，已走 Domain+Key） | 已完成 |
+| 站点管理「测试 API Key」 | `GET /api/v1/me/stats`（或 `/media?page_size=1`） | `site_handler_crud.testAPIKeyAuth` 对 cola 打 `POST {BaseURL}/api/member/profile`（旧端点，会误报失败） | 改 `config.Domain`/www 的 open API 探活，并把 403 区分 `api_key_scope_denied` 与无效 Key |
+| 发布上传 | `/api/v1/automation/*` 三步 REST（torrent.upload） | `ColaAdapter` 未覆写 `UploadTorrent` → `GenericAdapter` HTML 表单（默认 `/upload.php`，错）；无 form_config；`is_target=0`；`supported_sites.json` 无 `publish_supported` | 待探三步字段级契约（① 上传 multipart 字段 ② metadata 字段集 ③ submit `new_media` 结构）后实现 `ColaAdapter.UploadTorrent` + form_config + 开闸；本轮不做真实提交 |
 
 ## automation 上传面（发布链——三步 REST，全库首见第三形态）
 
@@ -117,9 +171,9 @@ tracker.colapt.com = Tracker（passkey 嵌入 announce）
 ③ POST /api/v1/automation/torrents/{id}/submit    提交审核（media_id 或 new_media）
 ```
 
-规则（站方 API 文档页）：
+规则（站方 wiki 发种指南+历史探测；`/api-docs` 仅在认证段提及 `torrent.upload` 驱动本面，未列三步字段级契约）：
 - 只能操作自己的上传
-- **截图 ≥3 个不同有效图片地址**（URL 直投——野马同款；API 不提供图片上传）
+- **截图 ≥3 个不同有效图片地址**（wiki 新手发种指南口径——URL 直投、API 不提供图片上传；注意 `/api-docs` 的 `getTorrent.screenshots` 说明为旧式独立截图「发布可选、无最少张数、也可嵌 description BBCode」——两处口径不一致，automation metadata 的实际下限待字段契约探测确认）
 - **无 PTGen**（描述自组装）
 - 作品可使用已有编号（media_id）或自行填写资料（new_media）
 - 修改携带 **expected_revision**（乐观锁）
@@ -134,7 +188,7 @@ tracker.colapt.com = Tracker（passkey 嵌入 announce）
 | api.colapt.com/api/v1/automation/torrents | 网关 404（openresty——不在此主机） |
 | www.colapt.com/api/v1/automation/torrents | `api_key_scope_denied`（**路由存在 ✓**——Key 未勾 automation 面） |
 
-**待办**：用户在 Key 管理页勾 automation 面 scope 后，探测三步字段级契约（①torrent 字段 ②metadata 字段集 ③submit 的 media_id/new_media 结构）。
+**待办（2026-12-29 更新）**：scope 已确认（现有 Key 含 `torrent.upload`，见下重测）；仍待探三步字段级契约（①上传 .torrent 的 multipart 字段名/必填项 ②metadata 字段集 ③submit 的 `new_media` 结构）——只允许非提交参数探测/契约文档，真实上传须等适配实现与用户另行安排。
 
 ### 自动化面重测（2026-12-29·只读/非提交探针）
 
@@ -164,26 +218,27 @@ tracker.colapt.com = Tracker（passkey 嵌入 announce）
 - sites.json：base_url=**api.colapt.com**（接口主机）/ tracker_domains=[tracker.colapt.com] / groups=[]（官组未知待挖）/ enabled=false（新站铁律）
 - 凭证：用户前端填写（API Key 不落盘文档）；cookie 走 CookieCloud 自动同步
 
-## 待挖清单（2026-11-03 深夜二轮更新）
+## 待挖清单（2026-11-03 深夜二轮更新；2026-12-29 状态刷新见括号）
 
-1. automation 三步字段级契约（发布适配核心输入——**等用户申请发种机权限+勾 scope**）
+1. automation 三步字段级契约（发布适配核心输入——scope 已确认 `torrent.upload` 可用，字段契约仍待探）
 2. 上传表单 Web 页（表单字段/分类值集——form 资产；官方转种脚本存在=结构稳定预期）
 3. 官组信息（groups 收录判断——is_source 定案；Web 面详情 release_group+official 字段可做数据支撑）
 4. ~~RSS 通道存在性~~ ✅ 已接入（v0.0.1325）
-5. ~~getUserTorrentList/myPeerStatus 实测~~ ✅ 前者已实测（做种数降级通道）；后者端点名存疑待复验
-6. 站规全貌（wiki 八篇已拉：计费/等级/客户端/发种——禁转标记形态仅转种脚本一句带过，适配源站角色时需深挖）
+5. ~~getUserTorrentList/myPeerStatus 实测~~ ✅ 两者均已实测（旧 compat 做种数降级通道；open API 现成对应 `GET /api/v1/me/seeding`）
+6. 站规全貌（wiki 篇目已扩至 20 篇，见 2026-12-29 `GET /api/v1/wiki` 实测；禁转标记形态仅转种脚本一句带过，适配源站角色时需深挖）
+7. **（2026-12-29 新增）获取链迁移 open API**：搜索/统计/做种/下载/Key 测试仍打旧 compat `api.colapt.com`（403），按上方「与 PT-Forward 的映射及现状差距」迁移到 www `/api/v1/*` + `X-API-Key`
 
 ## 摸底方法论：Web 面 vs API 面分离（2026-11-03 用户定案）
 
-三面分离架构下**摸站必须区分通道**——方法/凭证/头/解析四维全不同：
+三面分离架构下**摸站必须区分通道**——方法/凭证/头/解析四维全不同（2026-12-29 更新：官方 open API 也在 www 主机 `/api/v1/*`，与 Web JSON 同主机同路径前缀、靠凭证区分：API Key 走 `X-API-Key`、禁带 Cookie；Web 登录态走 cookie、不带 Key）：
 
 | 维度 | Web 面摸底 | API 面摸底 |
 |---|---|---|
-| 主机 | www.colapt.com | api.colapt.com |
-| 凭证 | cookie（reelcore_session，经 CookieCloud 同步） | x-api-key（rcapi_ 前缀） |
+| 主机 | www.colapt.com | 官方 open API=**www.colapt.com**（`/api/v1/*`）；旧 MoviePilot 兼容面=api.colapt.com（历史） |
+| 凭证 | cookie（reelcore_session，经 CookieCloud 同步） | x-api-key（rcapi_ 前缀，scopes：read/download/torrent.upload 等） |
 | 头 | 浏览器形态（UA/Referer/常规 Accept） | **仅 x-api-key**（禁同带 Cookie/Authorization/Origin——带了反被拒） |
-| 响应 | HTML/SPA（需解析或渲染） | JSON |
-| 节流 | Cloudflare 层（reset/超时） | 站方层（scope 校验/节流） |
+| 响应 | HTML/SPA（需解析或渲染）或 Web JSON | JSON（open API 错误信封 {error:{code,message,request_id,fields}}） |
+| 节流 | Cloudflare 层（reset/超时） | 站方层（Key scope 校验 / read 60+download 120 每分钟 / q 搜索 30 每分钟） |
 
 **混合形态警觉**（本案实战）：API 返回的下载 URL 指向 **www 主机** `/downloads/<hash>/<id>?exp&sig`——这是"API 签发的 Web 通道 URL"：对它带 x-api-key 头会触发 www 路由的 scope 校验（`api_key_scope_denied` 403），**无头裸 GET 即 200**（签名参数自含鉴权）。判断通道归属看 URL 主机+路径，不看它从哪个 API 拿到的。
 
