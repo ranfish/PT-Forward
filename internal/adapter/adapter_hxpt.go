@@ -434,7 +434,10 @@ func (a *HxptAdapter) GetTorrentInfoHash(ctx context.Context, config *model.Site
 	return t.InfoHash, nil
 }
 
-func (a *HxptAdapter) SupportsSearchByPiecesHash() bool { return false }
+// SupportsSearchByPiecesHash 好学开放 API 提供 station-to-station 辅种指纹查询
+// （POST /api/v1/crossseed/lookup·pieces_sha1 批量 ≤500·需 crossseed scope）。
+// §59.836：此前 false 导致 L0 永不进入（全走 L2）；实测当前 Token 具备 scope。
+func (a *HxptAdapter) SupportsSearchByPiecesHash() bool { return true }
 
 func (a *HxptAdapter) VerifyExists(ctx context.Context, config *model.SiteConfig, torrentID string) (bool, error) {
 	u := fmt.Sprintf("%s/api/v1/open/torrents/%s", a.base(config), urlQueryEscape(torrentID))

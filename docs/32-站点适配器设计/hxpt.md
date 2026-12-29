@@ -94,6 +94,25 @@ GET `/api/v1/section-dict?category_id=N`（分类 8 纪录片实测）：
 - **促销形态未知**：DetectDiscount null→NONE 实证；非 null 宽容匹配+日志（首见修正）
 - **上传权限**：site-profile 无权限字段——DryRun/首颗 403 自然暴露
 
+## 六、pieces-hash 辅种查询（crossseed lookup·§59.836·v0.0.2081）
+
+**站方契约（openapi 1.5.0·2026-11-25 / 2026-12-29 复核）**：
+
+- **端点**：`POST /api/v1/crossseed/lookup`；`Authorization: Token fxo_...`（API Token 需 `crossseed` scope；缺→HTTP 403 / code 2003）
+- **Request**：`{"pieces_sha1":["<hex40>",...],"info_hash_v1":[...]}` 两类合计 ≤500；我方只用 `pieces_sha1`（pieces 层 SHA1 = 我方 `ContentFingerprint.PiecesHash`；**不是** Wiki 提醒的 IYUU 列表校验和 `sha1`）
+- **Response**：`{code,message,data:{results:[{match,query,torrent_id,name,size,download_url}]}}`；仅命中项（未命中不出现）；`match=pieces_sha1|info_hash_v1`，`query`=命中的小写 hex40 入参指纹
+- **约束**：限流 10 次/分钟、5 万指纹/日（429 / code 1015 + Retry-After）；只返回已审核种（approval_status=1）
+- **相关端点**：`POST /api/v1/crossseed/iyuu`（IYUU 外壳·同内核）·`GET /api/v1/crossseed/dl/{torrent_id}`（已命中种下载凭证）
+
+**文档差异**：Wiki「辅种与 IYUU 对接」（2026-11-17）写 `GET /api/v1/crossseed/lookup`，而 openapi 1.5.0 与 2026-12-29 实测均为 `POST` JSON——以 openapi/实测为准。公开 API 接入指南正文未列该端点（指向 openapi/meta），但「辅种与 IYUU 对接」页明确它是站对点辅种接口。
+
+**适配实施（adapter_hxpt_pieces_hash.go）**：
+
+- `SupportsSearchByPiecesHash()=true` + `SearchByPiecesHash` 调 `crossseed/lookup`，按 `hxptPiecesHashMaxBatch=500` 切块（引擎 L0 预查=100/批），解析 `results` 按 `query` 回填 `map[piecesHash]torrentID`（大小写差异回填调用方原始入参键）
+- 403 缺 `crossseed` scope 显式报错并保留站方 message；429 / 信封 1015 报 `rate limit`（引擎 preload 据此中止该站剩余批次并熔断）+ Retry-After
+- 背景：`sites.json` 好学 `supports_pieces_hash_api=true` 来自改版前批量填充，旧 `HxptAdapter.SupportsSearchByPiecesHash()=false` 导致 L0 永不进入（全走 L2 且曾超时）；原 openapi 已有 crossseed 端点但适配文档未收录。现实现与 flag 一致，好学可进 L0。
+- **锚**：`internal/adapter/adapter_hxpt_pieces_hash_test.go`（Supports / BatchHit / Chunk500 / Empty / ForbiddenScope / RateLimit429 / EnvelopeRateLimit / EnvelopeError）
+
 ---
 
 ## 历史存档：旧 NP 适配（v0.0.1308 §59.453·已作废）
