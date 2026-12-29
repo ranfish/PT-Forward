@@ -93,6 +93,9 @@ func (e *Engine) runSeedFeatureScan(
 		nameSites:        nameSites,
 		// §59.534 附二：预初始化（map 并发写 panic 防御——多站 worker 并发）
 		hashBatchFailures: map[string]int{},
+		// §59.838: cross-seed 独立子通道预初始化（外层 map 预建——
+		// 各站 worker 只写自己的 site 键，内层 map 在 preload 时创建）
+		crossSeedResults: map[string]map[string][]*model.CrossSeedMatchResult{},
 	}
 
 	workerCtx, workerCancel := context.WithCancel(ctx)
@@ -117,6 +120,10 @@ func (e *Engine) runSeedFeatureScan(
 			// worker 只写自己的 site 键——map 按键隔离（预查结果写入时
 			// 无并发冲突·读侧在 matchAtSite 同 worker 内）。
 			e.preloadHashBatchForSite(mc, workerCtx, siteInfo, eligible)
+			// §59.838: cross-seed 独立子通道——站级批量预查一次查完该站
+			// 全部源 hash（≤500/批）。失败静默跳过（crossseed miss 不抑制
+			// L2，回退搜索路径）。mc 并发写：各 worker 只写自己的 site 键。
+			e.preloadCrossSeedForSite(mc, workerCtx, siteInfo, eligible)
 			for _, src := range eligible {
 				if workerCtx.Err() != nil {
 					return

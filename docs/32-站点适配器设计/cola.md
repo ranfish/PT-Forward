@@ -218,6 +218,43 @@ tracker.colapt.com = Tracker（passkey 嵌入 announce）
 
 可乐发布时把 `.torrent` 的 `info.source` 盖成 `[https://www.colapt.com] ColaPT`——**同内容跨站 info_hash 必然不同**（辅种 hash 比对陷阱：可乐下载的种子 hash≠任何源站 hash，announce 嵌 tracker+passkey 同理）；官方插件做 source 替换/剥除重算 hash 归一化反查。PT-Forward 恢复链/VerifyExists 的 hash 比对需注意此语义。
 
+## 第五面：open API cross-seed（L0 子通道·2026-12-29）
+
+### 契约
+
+- **主机**：`www.colapt.com`（open API 面，非 `api.colapt.com` 兼容面）
+- **端点**：`POST /api/v1/torrents/hashes`
+- **凭证**：`X-API-Key`（`read` scope；禁同带 Cookie/Authorization/Origin）
+- **批量**：≤500 `info_hashes`/请求；一次调用计 1 个 read 配额
+- **响应**：`matched[]` 行含 `client_hash`/`id`/`info_hash`/`source_info_hash`/`via`/`size_bytes`
+- **语义**：
+  - `via=source_info_hash` = 客户端持有同内容异源种（**辅种目标**）
+  - `via=info_hash` = 客户端已持有本站种（跳过）
+- **243 实测闭环**：
+  - 用可乐站内种 `info_hash` 反查 → 响应带回 `source_info_hash`
+  - 用该 `source_info_hash` 再反查 → `via=source_info_hash` 命中同一颗种
+
+### 实施
+
+- `ColaAdapter.BatchCrossSeedHashes`（`model.CrossSeedHashMatcher`）
+  - 请求走 `config.Domain`（www），**不走 `resolveBaseURL`**（那是 api 兼容面）
+  - 只回传 `via=source_info_hash` 行
+  - `client_hash` → `QueryHash`
+  - `info_hash` → `TargetInfoHash`
+  - `id` → `TorrentID`
+  - `size_bytes`（字符串）→ `Size`
+  - 429/`rate_limited` 保留 `Retry-After`；401/403 归 `authError` 并透传站方 message
+- 引擎 L0 子通道
+  - `preloadCrossSeedForSite`（500/批一次查完）
+  - `matchLayer0CrossSeed`（缓存命中 → `MatchMethod=crossseed_hash`）
+  - miss **不抑制 L2**（独立信息源，非负缓存）
+- **锚**：`adapter_cola_crossseed_test.go` + `engine_match_l0_crossseed_test.go` + `crossseed_contract_test.go`
+
+### 边界
+
+- `getTorrent`（`GET /api/v1/torrents/{id}`）在 243/29 上不稳定（超时/连接重置），实施**不依赖**
+- 任务开关沿用 `pieces_hash` 总门（`seed_feature` 默认已含），不新增用户面开关
+
 ## wiki 八篇全量+获取链补全（2026-11-03 深夜轮）
 
 ### wiki 全目（GET /api/v1/wiki 列表 8 篇）

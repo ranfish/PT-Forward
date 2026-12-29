@@ -66,6 +66,7 @@ const reseedStatusMap: Record<string, string> = {
 
 const matchMethodMap: Record<string, string> = {
   pieces_hash: 'Pieces Hash',
+  crossseed_hash: '官方辅种反查',
   iyuu: 'IYUU',
   size_title: '大小+标题',
   search_verify: '搜索验证',

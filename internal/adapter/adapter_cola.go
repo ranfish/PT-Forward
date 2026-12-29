@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"github.com/ranfish/pt-forward/internal/httpclient"
@@ -109,6 +110,115 @@ func (a *ColaAdapter) FetchUserStats(ctx context.Context, config *model.SiteConf
 	stats.SeedingCount = count
 	stats.SeedingSize = size
 	return stats, nil
+}
+
+// colaCrossSeedMaxBatch §59.838: 可乐 open API 单请求上限（info_hashes）。
+const colaCrossSeedMaxBatch = 500
+
+// BatchCrossSeedHashes §59.838: 可乐官方 cross-seed 批量反查——
+// POST https://<domain>/api/v1/torrents/hashes（www 主机·X-API-Key·
+// read scope·禁 Cookie/Authorization/Origin）。只回传 via=source_info_hash
+// 的辅种目标行：client_hash→QueryHash（源站 info hash）、info_hash→
+// TargetInfoHash（可乐自己的 hash）、id→TorrentID、size_bytes→Size。
+// 引擎 L0 子通道独立消费（MatchMethod=crossseed_hash）。
+func (a *ColaAdapter) BatchCrossSeedHashes(ctx context.Context, config *model.SiteConfig, infoHashes []string) ([]*model.CrossSeedMatchResult, error) {
+	if len(infoHashes) == 0 {
+		return nil, nil
+	}
+	if config == nil || config.Domain == "" {
+		return nil, adapterError(ErrAdapterConfig, "可乐 crossseed/hashes 需要 Domain（www 主机）", nil)
+	}
+	if config.APIKey == "" {
+		return nil, adapterError(ErrAdapterConfig, "可乐 crossseed/hashes 需要 API Key（read scope）", nil)
+	}
+
+	host := config.Domain
+	if !strings.HasPrefix(host, "http") {
+		host = "https://" + host
+	}
+	u := strings.TrimRight(host, "/") + "/api/v1/torrents/hashes"
+
+	var all []*model.CrossSeedMatchResult
+	for start := 0; start < len(infoHashes); start += colaCrossSeedMaxBatch {
+		end := start + colaCrossSeedMaxBatch
+		if end > len(infoHashes) {
+			end = len(infoHashes)
+		}
+		batch := infoHashes[start:end]
+
+		payload, err := json.Marshal(map[string][]string{"info_hashes": batch})
+		if err != nil {
+			return nil, parseError("构造 crossseed/hashes 请求失败: "+err.Error(), err)
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(payload))
+		if err != nil {
+			return nil, networkError("构造 crossseed/hashes 请求失败", err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		a.setAPIHeaders(req, config.APIKey)
+
+		resp, err := a.doer.Client.Do(req)
+		if err != nil {
+			return nil, networkError("crossseed/hashes 请求失败", err)
+		}
+		body, readErr := readBody(resp)
+		drainBody(resp)
+		if readErr != nil {
+			return nil, networkError("读取 crossseed/hashes 响应失败", readErr)
+		}
+		if resp.StatusCode != http.StatusOK {
+			var errEnv struct {
+				Error struct {
+					Code    string `json:"code"`
+					Message string `json:"message"`
+				} `json:"error"`
+			}
+			_ = json.Unmarshal(body, &errEnv)
+			switch resp.StatusCode {
+			case http.StatusTooManyRequests:
+				retryAfter := resp.Header.Get("Retry-After")
+				return nil, adapterError(ErrAdapterRateLimit,
+					fmtES("可乐 crossseed/hashes rate limit 429（Retry-After: %ss）%s", retryAfter, errEnv.Error.Message), nil)
+			case http.StatusUnauthorized, http.StatusForbidden:
+				return nil, authError(fmtES("可乐 crossseed/hashes HTTP %d（%s: %s）",
+					resp.StatusCode, errEnv.Error.Code, errEnv.Error.Message), nil)
+			}
+			if errEnv.Error.Code != "" || errEnv.Error.Message != "" {
+				return nil, adapterError(ErrAdapterHTTP,
+					fmtES("可乐 crossseed/hashes HTTP %d（%s: %s）", resp.StatusCode, errEnv.Error.Code, errEnv.Error.Message), nil)
+			}
+			return nil, httpError(fmtES("可乐 crossseed/hashes HTTP %d", resp.StatusCode), nil)
+		}
+
+		var data struct {
+			Matched []struct {
+				ClientHash string `json:"client_hash"`
+				ID         int64  `json:"id"`
+				InfoHash   string `json:"info_hash"`
+				Via        string `json:"via"`
+				SizeBytes  string `json:"size_bytes"`
+			} `json:"matched"`
+		}
+		if err := json.Unmarshal(body, &data); err != nil {
+			return nil, parseError("解析 crossseed/hashes 响应失败", err)
+		}
+		for _, row := range data.Matched {
+			if row.Via != "source_info_hash" {
+				continue
+			}
+			size, err := strconv.ParseInt(row.SizeBytes, 10, 64)
+			if err != nil {
+				return nil, parseError("解析 crossseed/hashes size_bytes 失败: "+row.SizeBytes, err)
+			}
+			all = append(all, &model.CrossSeedMatchResult{
+				QueryHash:      strings.ToLower(row.ClientHash),
+				TargetInfoHash: strings.ToLower(row.InfoHash),
+				TorrentID:      strconv.FormatInt(row.ID, 10),
+				Size:           size,
+			})
+		}
+	}
+	return all, nil
 }
 
 // discountViaWebPromotion §59.460 附三: Web 面详情 promotion 结构优惠

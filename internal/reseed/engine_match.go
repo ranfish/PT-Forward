@@ -192,6 +192,13 @@ type matchConfig struct {
 	// 必须锁保护（Go map 并发写 panic 即使不同键）。
 	hashBatchMu      sync.Mutex
 	hashBatchResults map[string]map[string]*model.HashMatchResult
+	// §59.838: L0 cross-seed 独立子通道——站级批量预查缓存
+	// （site→query_hash→results）。与 hashBatch 语义分离：
+	// QueryHash=源站 info hash，TargetInfoHash=目标站自己的 info hash；
+	// adapter 已过滤为 via=source_info_hash 的辅种目标行。
+	// miss 不抑制 L2（独立信息源，非负缓存）。并发保护同 hashBatch。
+	crossSeedMu      sync.Mutex
+	crossSeedResults map[string]map[string][]*model.CrossSeedMatchResult
 }
 
 func (e *Engine) matchAtSite(mc *matchConfig, src sourceTorrent, siteInfo *model.SiteInfo) *model.Candidate {
@@ -259,6 +266,12 @@ func (e *Engine) matchAtSite(mc *matchConfig, src sourceTorrent, siteInfo *model
 
 	if hasMatchMethod(mc.task.MatchMethods, "pieces_hash") {
 		c := e.matchLayer0FromCache(src.InfoHash, src.SiteName, siteInfo.Name, mc.fc, mc.phCache)
+		if c == nil {
+			// §59.838: cross-seed 独立 L0 子通道——预查缓存优先（可乐
+			// open API matchTorrentHashes·source_info_hash 数学身份）。
+			// miss 不抑制后续 hash batch / L2（独立信息源）。
+			c = e.matchLayer0CrossSeed(mc, src, siteInfo)
+		}
 		if c == nil {
 			// §59.534: L0 实时通道——站方批量 hash 精确匹配（好大 API 独有·
 			// info_hash 数学身份）。pieces-hash 缓存 miss 时兜底（缓存命中

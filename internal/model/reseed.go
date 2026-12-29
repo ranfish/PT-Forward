@@ -245,6 +245,24 @@ type HashBatchMatcher interface {
 	BatchMatchHashes(ctx context.Context, config *SiteConfig, hashes []string) ([]*HashMatchResult, error)
 }
 
+// CrossSeedMatchResult §59.838: 站方官方 cross-seed 反查命中行
+// （adapter 已过滤为 via=source_info_hash 的辅种目标）。QueryHash 是
+// 查询键（源站 info hash），TargetInfoHash 是目标站自己的 info hash
+// ——两者必须分离，否则引擎会把源 hash 误当目标 hash。
+type CrossSeedMatchResult struct {
+	QueryHash      string
+	TargetInfoHash string
+	TorrentID      string
+	Size           int64
+}
+
+// CrossSeedHashMatcher §59.838: 站方官方 cross-seed 批量反查能力
+// （可乐 open API 独有·POST /api/v1/torrents/hashes ≤500/批）——辅种
+// 引擎 L0 层独立子通道（source_info_hash 数学身份·免标题验证）。
+type CrossSeedHashMatcher interface {
+	BatchCrossSeedHashes(ctx context.Context, config *SiteConfig, infoHashes []string) ([]*CrossSeedMatchResult, error)
+}
+
 // ReseedIYUULog 辅种 IYUU 查询日志
 type ReseedIYUULog struct {
 	ID              uint      `json:"id" gorm:"primaryKey;autoIncrement"`
