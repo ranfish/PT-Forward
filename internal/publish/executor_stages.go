@@ -17,7 +17,6 @@ import (
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/ranfish/pt-forward/internal/pusher"
 	"github.com/ranfish/pt-forward/internal/titleparser"
-	"go.uber.org/zap"
 )
 
 // executePushOnly §59.159 PushOnly 补推通道（原 Execute :236-280 整段抽取）：
@@ -373,29 +372,14 @@ func (e *PublishExecutor) buildExecuteForm(ctx context.Context, in ExecuteInput,
 	// §59.841: 可乐 automation 三步发布注入（cfg.Framework 门控——piggo
 	// 先例防站名漂移）。产物双通道：form["cola_*"] 展示键（DryRun 可见）
 	// + fb.colaPublish JSON（executeUploadAndDedup 搬运至 ExtraFields
-	// ["cola_publish"]——ColaAdapter 三步消费）。本地门：截图 ≥3/
-	// variety 五键无数据源/category 空态/剧组缺失——blockStatus 非空即拒发。
-	// §59.841 附: 查组预查先行（Web 流程「投豆瓣 ID 查站内」复刻——只读
-	// read scope·失败即拦可重试——预查失败=查组失败，按「完整复刻 Web
-	// 流程」原则不盲目进 submit）。
+	// ["cola_publish"]——ColaAdapter 三步消费）。本地门：截图 ≥3
+	// 〔§59.841 附三实证：API submit 硬门槛 min:3〕/variety 五键无数据源/
+	// category 空态——blockStatus 非空即拒发。media 分支=引用优先+
+	// new_media 备用双带（adapter submit 回退链——附三 62932 实证）。
 	var colaPublish string
 	if cfg.Framework == "cola" {
-		lookup, lErr := e.colaLookupMedia(ctx, in.TargetSite, meta)
-		if lErr != nil {
-			return nil, "failed", "可乐查组预查失败: " + lErr.Error() + "——网络/限流错误可直接重试", true
-		}
-		if lookup.Found && lookup.Category != "" &&
-			lookup.Category != form[cfg.FormFields[model.FieldDomainType]] {
-			if e.logger != nil {
-				e.logger.Warn("cola 预查命中组但分类与本地判定不一致（站方 scope 校验前置可见）",
-					zap.String("site", in.TargetSite),
-					zap.String("site_category", lookup.Category),
-					zap.String("local_category", form[cfg.FormFields[model.FieldDomainType]]),
-					zap.String("media_id", lookup.MediaID))
-			}
-		}
 		var blockStatus, blockMsg string
-		colaPublish, blockStatus, blockMsg = colaBuildPublish(cfg, form, meta, tp, lookup)
+		colaPublish, blockStatus, blockMsg = colaBuildPublish(cfg, form, meta, tp)
 		if blockStatus != "" {
 			return nil, blockStatus, blockMsg, true
 		}

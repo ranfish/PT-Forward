@@ -17,14 +17,12 @@ package publish
 // 自动拦（用户定案——可乐影视站，投 other 会建不可改的脏作品档）。
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
 
-	"github.com/ranfish/pt-forward/internal/adapter"
 	"github.com/ranfish/pt-forward/internal/metadata"
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/ranfish/pt-forward/internal/titleparser"
@@ -43,34 +41,25 @@ type colaPublishPayload struct {
 	NewMedia map[string]interface{} `json:"new_media,omitempty"`
 }
 
-// colaMediaLookup 查组预查结果（§59.841 附·Web 流程「投豆瓣 ID 查站内」
-// 的发布链复刻——listMedia 外部标识过滤·纯读零副作用·实测 Death Ship
-// 1980 三查恒空实证纯过滤）。TMDb/无标识场景 Done=false（new_media 分支
-// ——TMDb 无 listMedia 过滤参数，标识进 new_media.tmdb_url 同样满足
-// UploadNewMedia 非 other「标识至少一」必填）。
-type colaMediaLookup struct {
-	Done     bool // 预查已执行（豆瓣/IMDb 标识在场时）
-	Found    bool // 站内已有同标识作品 → media_id=rc 复用
-	MediaID  string
-	Category string // 站内 media.category（一致性预警）
-}
-
 // colaBuildPublish 组装可乐发布桥接 + form 展示键（DryRun 可见——§59.453
 // 挂载教训）。返回 (payloadJSON, blockStatus, blockMsg)：blockStatus 非空
 // =本地拦截（ineligible/failed，调用方 return 拒发）。
 // lookup=查组预查结果（Web 流程复刻·用户定案 §59.841 附）。
 func colaBuildPublish(cfg *model.PublishFormConfig, form map[string]string,
-	meta *model.TorrentMetadata, tp titleparser.TechProfile, lookup *colaMediaLookup) (string, string, string) {
+	meta *model.TorrentMetadata, tp titleparser.TechProfile) (string, string, string) {
 
 	if cfg == nil || meta == nil || form == nil {
 		return "", "failed", "可乐发布注入缺少配置/元数据/表单"
 	}
-	// ① 截图门（§59.841 附二·Web 04 步反转：零截图地址+05 步内嵌 description
-	// 〔[img] BBCode〕——"内容简介已包含图片时不再强制三张截图"Web 口径；
-	// ≥1 张可嵌即满足"内容含图"，零张时站方回到 3 张地址强制故拦）
+	// ① 截图门（§59.841 附三·首颗实证修正：站方 **submit** 阶段校验截图
+	// 列表〔243 Bad Blood 1986·400 "The screenshot list isn't valid"——
+	// wiki「API 提交 ≥3 张不同有效直链」的 submit 门槛真身；Web 04 步
+	// 「内容含图免 3 张」系前端自动提取行为，API 侧须显式投递〕。
+	// ≥3 张 http(s) 直链（字段投递+description 内嵌 [img] 双通道并行）
 	shots := colaScreenshotURLs(parseScreenshotsCol(meta.Screenshots))
-	if len(shots) < 1 {
-		return "", "ineligible", "可乐发布需要截图（截图以 [img] 内嵌简介——内容简介含图即免截图地址栏的 3 张强制）——请先在种子配置页完善截图（图床直链）后再发布"
+	if len(shots) < 3 {
+		return "", "ineligible", fmt.Sprintf(
+			"可乐发布需要至少 3 张截图（当前有效 http(s) 直链 %d 张）——站方提交时校验截图列表（首颗实证），请先在种子配置页完善截图（图床直链）后再发布", len(shots))
 	}
 	// ② category（type 域映射产物；§59.289 fail-fast 已保证非空——此处
 	// 显式空态门〔空态三问：目标不存在必须显式选择，不静默〕）
@@ -113,28 +102,27 @@ func colaBuildPublish(cfg *model.PublishFormConfig, form map[string]string,
 		md["effect_subtitles"] = true
 	}
 
-	// media 分支（§59.841 附·Web 流程复刻·用户定案）：	//   预查命中（Found）→ media_id=rc<n>（站内 ID·submit 最精确形态）
-	//   预查未命中/不适用（TMDb）+ 标识在场 → new_media 完整建档（非 other
-	//     分支必填〔标识/directors/actors/synopsis/poster〕PTGen 恰好全在场
-	//     ——剧组缺失时 ineligible 拦〔修正原回退 other 定案：scope 一致性
-	//     新证据下回退会造成 scope.category 与 media.category 不一致触发
-	//     站方 scope_category_mismatch 拒收·拦比错误分类好〕）
-	//   无任何标识 → new_media+other（§59.841 逻辑死锁：无标识唯一合法形态）
+	// media 分支（§59.841 附三终版·用户定案「引用优先+错误码回退」）：
+	//   有标识 → MediaID=引用（豆瓣 subject URL 归一——62932 实证 200：
+	//     站方解析到作品库已有作品复用〔title #25300·含未发布层〕）
+	//     + NewMedia=完整建档备用（adapter submit 回退链消费——引用被拒
+	//     〔作品库真无〕→ new_media 兜底；new_media 被拒〔douban_id_taken
+	//     预查盲区/竞态——库被并发建〕→ 终跳回引用）
+	//   无标识 → NewMedia+other（§59.841 逻辑死锁：无标识唯一合法形态）
+	//   listMedia 预查已删（§59.841 附三实证盲区：GET /media 仅含已发布
+	//   种子——作品库未发布层查不到〔霹雳火 title #25300 存在但 total=0〕
+	//   ——预查结果不可靠且 rc 与引用等价）
 	payload := &colaPublishPayload{Metadata: md}
 	identifiers := colaIdentifiersOf(meta)
-	if lookup != nil && lookup.Found {
-		payload.MediaID = lookup.MediaID
-		if lookup.Category != "" && lookup.Category != category {
-			// 一致性预警（非拦截——站内组 category 与本地判定的口径差异，
-			// submit 时站方 scope_category_mismatch 的前置可见）
-			form["cola_category_site"] = lookup.Category
+	if ref := colaMediaReferenceOf(meta); ref != "" {
+		payload.MediaID = ref
+		// new_media 备用（剧组缺失时无备用——adapter 回退链自然跳过，
+		// 引用失败原样报错）
+		if identifiers.doubanID != "" || identifiers.imdbID != "" || identifiers.tmdbURL != "" {
+			if nm, nmStatus, _ := colaNewMediaFull(meta, tp, category, identifiers); nmStatus == "" {
+				payload.NewMedia = nm
+			}
 		}
-	} else if identifiers.doubanID != "" || identifiers.imdbID != "" || identifiers.tmdbURL != "" {
-		nm, nmStatus, nmMsg := colaNewMediaFull(meta, tp, category, identifiers)
-		if nmStatus != "" {
-			return "", nmStatus, nmMsg
-		}
-		payload.NewMedia = nm
 	} else {
 		nm := colaNewMediaOf(meta, tp)
 		if nm != nil {
@@ -721,63 +709,22 @@ func colaNewMediaOf(meta *model.TorrentMetadata, tp titleparser.TechProfile) map
 	return nm
 }
 
-// colaMediaLookuper 查组预查能力断言（ColaAdapter 实现——hdareaPreChecker
-// 同款接口断言先例）。
-type colaMediaLookuper interface {
-	LookupMediaByID(ctx context.Context, config *model.SiteConfig, param, externalID string) (*adapter.ColaMediaLookup, error)
-}
 
-// colaLookupMedia §59.841 附: 发布前查组（Web 流程复刻·listMedia 外部标识
-// 过滤·只读 read scope）。豆瓣优先（douban_id 参数）→ IMDb（imdb_id）；
-// TMDb-only/无标识不预查（Done=false——new_media 分支，tmdb_url 同样满足
-// UploadNewMedia「标识至少一」必填）。预查失败由调用方拦截（可重试）。
-func (e *PublishExecutor) colaLookupMedia(ctx context.Context, targetSite string, meta *model.TorrentMetadata) (*colaMediaLookup, error) {
-	ids := colaIdentifiersOf(meta)
-	param, externalID := "", ""
-	if ids.doubanID != "" {
-		param, externalID = "douban_id", ids.doubanID
-	} else if ids.imdbID != "" {
-		param, externalID = "imdb_id", ids.imdbID
-	} else {
-		return &colaMediaLookup{}, nil // TMDb-only/无标识：不预查（new_media 分支承载标识）
-	}
-	if e.pipe.siteProvider == nil {
-		return nil, fmt.Errorf("siteProvider 未注入")
-	}
-	ad, err := e.pipe.siteProvider.GetAdapter(ctx, targetSite)
-	if err != nil {
-		return nil, fmt.Errorf("获取站点适配器失败: %w", err)
-	}
-	lookuper, ok := ad.(colaMediaLookuper)
-	if !ok {
-		return nil, fmt.Errorf("适配器 %T 不支持查组预查（LookupMediaByID）", ad)
-	}
-	sc, err := e.pipe.siteProvider.GetSiteConfig(ctx, targetSite)
-	if err != nil {
-		return nil, fmt.Errorf("获取站点配置失败: %w", err)
-	}
-	lk, err := lookuper.LookupMediaByID(ctx, sc, param, externalID)
-	if err != nil {
-		return nil, err
-	}
-	return &colaMediaLookup{Done: true, Found: lk.Found, MediaID: lk.MediaID, Category: lk.Category}, nil
-}
-
-// colaIntroQuote §59.841 附二: 内容四段结构（用户 Web 05 步口径·简化定案）：
+// colaIntroQuote §59.841 附三定案: 内容三段结构（用户终版口径）：
 //
 //	[quote]tab2 声明[/quote]
 //	[img]海报[/img]                          ← 简介自带首行海报·原位保留
 //	[quote]tab4 简介正文[/quote]              ← 仅正文包 quote（海报行之后到简介结束）
-//	[img]截图×N[/img]                         ← 尾部（04 零地址→05 内嵌）
 //
-// meta.Description 本身即「[img]海报[/img]\n简介正文」形态——海报行原位
-// 保留（天然落在声明后），只需对海报行之后的正文包 [quote]。
-// assembleDescription 通用链=声明 quote+简介（裸投）+尾部 [img]——可乐
-// 特化重排〔piggoDescrPtgen 站点特化先例同位〕。尾部回扫连续 [img] 行
-// 定位截图块（简介海报后仍有文字不误判）。
+// 尾部 [img] 截图块**不投递**（§59.841 附三实证：API 硬要求 04 步
+// screenshots 字段 ≥3——description 不内嵌截图；assembleDescription 的
+// 尾块被本函数剥除）。声明分离=quote 深度配平（首颗实证：tab2 声明含
+// 嵌套 quote〔Sources/字幕/官组/禁转块〕——strings.Index 首个 [/quote]
+// 是嵌套层闭合——拦腰截断产生悬挂 [quote]）。可乐特化覆写
+// 〔piggoDescrPtgen 站点特化先例同位〕。
 func colaIntroQuote(descr string) string {
 	lines := strings.Split(descr, "\n")
-	// ① 尾部回扫：连续 [img]…[/img] 行块（允许块前空行）
+	// ① 尾部回扫：连续 [img]…[/img] 行块（剥除不投——04 步字段承载）
 	i := len(lines)
 	for i > 0 {
 		l := strings.TrimSpace(lines[i-1])
@@ -799,14 +746,33 @@ func colaIntroQuote(descr string) string {
 		i--
 	}
 	head := strings.TrimRight(strings.Join(lines[:i], "\n"), "\n")
-	shots := strings.TrimLeft(strings.Join(lines[i:], "\n"), "\n")
 
-	// ② head 分离声明块（首个 [quote]…[/quote]）
+	// ② head 分离声明块（quote 深度配平——外层真闭合点；§59.841 附三
+	// 首颗实证：tab2 声明含嵌套 quote〔Sources/字幕/官组/禁转块〕，
+	// strings.Index 首个 [/quote] 是嵌套层的闭合——拦腰截断产生悬挂
+	// [quote]+声明后半混入简介+海报提取失配）
 	statement, intro := "", head
 	if strings.HasPrefix(head, "[quote]") {
-		if end := strings.Index(head, "[/quote]"); end >= 0 {
-			statement = strings.TrimSpace(head[:end+len("[/quote]")])
-			intro = strings.TrimSpace(head[end+len("[/quote]"):])
+		depth, close := 0, -1
+		for k := 0; k+len("[/quote]") <= len(head); k++ {
+			switch {
+			case strings.HasPrefix(head[k:], "[quote]"):
+				depth++
+				k += len("[quote]") - 1
+			case strings.HasPrefix(head[k:], "[/quote]"):
+				depth--
+				if depth == 0 {
+					close = k + len("[/quote]")
+				}
+				k += len("[/quote]") - 1
+			}
+			if close >= 0 {
+				break
+			}
+		}
+		if close > 0 {
+			statement = strings.TrimSpace(head[:close])
+			intro = strings.TrimSpace(head[close:])
 		}
 	}
 
@@ -837,12 +803,6 @@ func colaIntroQuote(descr string) string {
 		b.WriteString("[quote]")
 		b.WriteString(body)
 		b.WriteString("[/quote]")
-	}
-	if shots != "" {
-		if b.Len() > 0 {
-			b.WriteString("\n\n")
-		}
-		b.WriteString(shots)
 	}
 	return b.String()
 }

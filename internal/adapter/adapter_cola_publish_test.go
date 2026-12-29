@@ -159,9 +159,10 @@ func TestColaUploadTorrentThreeSteps(t *testing.T) {
 			if md["anonymous"] != true {
 				t.Errorf("anonymous=%v", md["anonymous"])
 			}
-			// §59.841 附二: screenshots 不投（04 步零地址——[img] 内嵌 description）
-			if _, has := md["screenshots"]; has {
-				t.Errorf("screenshots 不应投递（Web 04 步零地址）: %v", md["screenshots"])
+			// §59.841 附三（首颗实证）: screenshots 恢复投递（submit 校验列表）
+			shots, _ := md["screenshots"].([]interface{})
+			if len(shots) != 3 {
+				t.Errorf("screenshots=%v（3 张 URL 直投——submit 门槛）", md["screenshots"])
 			}
 			_, _ = w.Write([]byte(`{"id":12345,"revision":2,"status":"pending","publication_stage":"draft"}`))
 		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/automation/torrents/12345/submit":
@@ -451,56 +452,95 @@ func TestColaUploadTorrentDraftRevisionZero(t *testing.T) {
 	}
 }
 
-// TestColaLookupMediaByID §59.841 附: 查组预查（listMedia 外部标识过滤——
-// 纯读·Found/rc/category 三态+前置校验）。
-func TestColaLookupMediaByID(t *testing.T) {
-	cases := []struct {
-		name   string
-		param  string
-		id     string
-		body   string
-		wantF  bool
-		wantRC string
-		wantC  string
-	}{
-		{"豆瓣命中", "douban_id", "35391076",
-			`{"items":[{"media":{"media_id":"rc151722","category":"tv"},"versions":[]}],"total":1}`,
-			true, "rc151722", "tv"},
-		{"IMDb 未命中", "imdb_id", "tt0111161",
-			`{"items":[],"total":0}`, false, "", ""},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			a, cfg := newColaUploadTestAdapter(t, func(w http.ResponseWriter, r *http.Request) {
-				assertColaAutomationRequest(t, r, http.MethodGet, "/api/v1/media")
-				q := r.URL.Query()
-				if q.Get(c.param) != c.id {
-					t.Errorf("%s=%q want %q", c.param, q.Get(c.param), c.id)
-				}
-				if q.Get("page_size") != "5" {
-					t.Errorf("page_size=%q", q.Get("page_size"))
-				}
-				_, _ = w.Write([]byte(c.body))
-			})
-			lk, err := a.LookupMediaByID(context.Background(), cfg, c.param, c.id)
-			if err != nil {
-				t.Fatalf("err=%v", err)
-			}
-			if lk.Found != c.wantF || lk.MediaID != c.wantRC || lk.Category != c.wantC {
-				t.Errorf("lookup=%+v want found=%v rc=%q cat=%q", lk, c.wantF, c.wantRC, c.wantC)
-			}
-		})
-	}
-	// 前置校验：无 Key/空标识
+
+// TestColaUploadTorrentSubmitFallback §59.841 附三: submit 回退链三跳——
+// #1 引用被拒（作品库无）→ #2 new_media 被拒（douban taken·库被并发建）
+// → #3 引用终跳成功。
+func TestColaUploadTorrentSubmitFallback(t *testing.T) {
+	bridge := colaTestBridge(t, nil, "https://movie.douban.com/subject/1299502/",
+		map[string]interface{}{"category": "movie", "title": "霹雳火", "directors": []string{"陈嘉上"}})
+	calls := 0
 	a, cfg := newColaUploadTestAdapter(t, func(w http.ResponseWriter, r *http.Request) {
-		t.Errorf("不应发请求")
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/automation/torrents":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"id":62940,"revision":1,"status":"pending","publication_stage":"draft"}`))
+		case r.Method == http.MethodPut:
+			_, _ = w.Write([]byte(`{"id":62940,"revision":1}`))
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/submit"):
+			calls++
+			body, _ := io.ReadAll(r.Body)
+			var m map[string]interface{}
+			_ = json.Unmarshal(body, &m)
+			if calls == 1 {
+				// #1 引用：拒（作品不存在——非截图/凭据族→回退）
+				if m["media_id"] == nil {
+					t.Errorf("#1 应带 media_id")
+				}
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"error":{"code":"not_found","message":"title not found","reason":"media.missing"}}`))
+			} else if calls == 2 {
+				// #2 new_media：拒（douban taken——终跳引用）
+				if m["new_media"] == nil {
+					t.Errorf("#2 应带 new_media")
+				}
+				w.WriteHeader(http.StatusConflict)
+				_, _ = w.Write([]byte(`{"error":{"code":"duplicate","message":"Douban ID 1299502 is already used by title #25300","reason":"media.external_id_bound","fields":{"douban_id":[{"message":"already used","reason":"publication.douban_id_taken"}]}}}`))
+			} else {
+				// #3 引用终跳：过
+				if m["media_id"] == nil {
+					t.Errorf("#3 应回 media_id")
+				}
+				_, _ = w.Write([]byte(`{"id":62940,"status":"pending","revision":4,"submitted_at":"2026-12-29T15:00:00Z","publication_stage":"submitted","site_revision":0,"site_write_state":"idle"}`))
+			}
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
 	})
-	if _, err := a.LookupMediaByID(context.Background(), cfg, "douban_id", ""); err == nil {
-		t.Error("空标识应报错")
+	resp, err := a.UploadTorrent(context.Background(), cfg, colaTestUploadRequest(bridge))
+	if err != nil {
+		t.Fatalf("回退链应终跳成功: %v", err)
 	}
-	cfgNoKey := *cfg
-	cfgNoKey.APIKey = ""
-	if _, err := a.LookupMediaByID(context.Background(), &cfgNoKey, "douban_id", "123"); err == nil {
-		t.Error("无 Key 应报错")
+	if calls != 3 {
+		t.Errorf("submit 尝试次数=%d want 3", calls)
+	}
+	if !resp.Success || resp.TorrentID != "62940" {
+		t.Errorf("resp: %+v", resp)
+	}
+}
+
+// TestColaUploadTorrentSubmitNoFallbackScreenshot §59.841 附三: 截图族
+// 错误不回退（重试同错无意义）——原样报错（文案含站方 fields 金子）。
+func TestColaUploadTorrentSubmitNoFallbackScreenshot(t *testing.T) {
+	bridge := colaTestBridge(t, nil, "https://movie.douban.com/subject/1299502/",
+		map[string]interface{}{"category": "movie", "title": "X"})
+	calls := 0
+	a, cfg := newColaUploadTestAdapter(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/automation/torrents":
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"id":62941,"revision":1}`))
+		case r.Method == http.MethodPut:
+			_, _ = w.Write([]byte(`{"id":62941,"revision":1}`))
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/submit"):
+			calls++
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":{"code":"invalid_request","message":"The screenshot list isn't valid","reason":"publication.screenshots_invalid","fields":{"screenshots":[{"message":"API uploads need at least 3 screenshots; there are 0.","reason":"publication.screenshots_minimum","params":{"min":3,"n":0}}]}}}`))
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+	})
+	_, err := a.UploadTorrent(context.Background(), cfg, colaTestUploadRequest(bridge))
+	if err == nil {
+		t.Fatal("截图族应报错不回退")
+	}
+	if calls != 1 {
+		t.Errorf("submit 尝试次数=%d want 1（截图族不回退）", calls)
+	}
+	// 错误信封金子完整透出（fields 精确根因——§59.841 附三 62932 重放形态）
+	for _, kw := range []string{"screenshots", "at least 3", "screenshots_minimum"} {
+		if !strings.Contains(err.Error(), kw) {
+			t.Errorf("错误应含 %q（fields 透出）: %v", kw, err)
+		}
 	}
 }

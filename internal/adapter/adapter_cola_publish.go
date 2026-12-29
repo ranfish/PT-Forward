@@ -34,7 +34,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -236,34 +235,25 @@ func (a *ColaAdapter) UploadTorrent(ctx context.Context, config *model.SiteConfi
 		revision = detail.Revision // 重读最新 revision（PUT 200 响应）
 	}
 
-	// ③ submit（Idempotency-Key 必填；media_id/new_media 二选一）
-	submitBody := map[string]interface{}{"expected_revision": revision}
-	switch {
-	case bridge.MediaID != "":
-		submitBody["media_id"] = bridge.MediaID
-	case bridge.NewMedia != nil:
-		submitBody["new_media"] = bridge.NewMedia
-	default:
-		return nil, configError("可乐发布 media_id 与 new_media 均缺失（executor media 分支产物异常）")
-	}
-	submitBytes, serr := json.Marshal(submitBody)
-	if serr != nil {
-		return nil, parseError("序列化可乐 submit 请求失败", serr)
-	}
-	subResp, subStatus, subErr := a.colaAutomationRequest(ctx, config, http.MethodPost,
-		"/api/v1/automation/torrents/"+tid+"/submit", submitBytes, "application/json",
-		http.StatusOK, colaIdempotencyKey(), "automation/submit")
-	if subErr != nil {
+	// ③ submit（Idempotency-Key 必填；media 引用优先+new_media 备用+终跳
+	// 引用——§59.841 附三回退链·62932 实证）
+	//   #1 media_id=引用（站方解析到作品库复用〔含未发布层〕）
+	//   #2 new_media（引用被拒〔作品库真无〕→ 完整建档兜底）
+	//   #3 media_id=引用终跳（new_media 被 douban_id_taken 拒〔库被并发建〕
+	//      → 此时引用可命中刚建的作品）
+	//   可跳过条件：无 NewMedia 备用（无标识/剧组缺）→ 仅 #1；无 MediaID
+	//   → 仅 #2。截图/凭据类错误不回退（环境问题重试无意义——原样报错）。
+	submitResp, submitErr := a.colaSubmitWithFallback(ctx, config, tid, revision, bridge)
+	if submitErr != nil {
 		// §59.841：submit 503（outcome_unknown/service_unavailable）读回核对
 		// ——wiki「请求结果未知时读该记录核对再继续，不要重复上传」。
-		if subStatus == http.StatusServiceUnavailable {
+		if submitErr.status == http.StatusServiceUnavailable {
 			if recovered, ok := a.colaRecheckSubmitted(ctx, config, tid); ok {
-				subResp = recovered
-				subErr = nil
+				submitResp, submitErr = recovered, nil
 			}
 		}
-		if subErr != nil {
-			return nil, colaWrapDraftHint(subErr, tid, "提交")
+		if submitErr != nil {
+			return nil, colaWrapDraftHint(submitErr, tid, "提交")
 		}
 	}
 
@@ -274,7 +264,7 @@ func (a *ColaAdapter) UploadTorrent(ctx context.Context, config *model.SiteConfi
 		Status           string `json:"status"`
 		PublicationStage string `json:"publication_stage"`
 	}
-	if uerr := json.Unmarshal(subResp, &sub); uerr != nil && a.logger != nil {
+	if uerr := json.Unmarshal(submitResp, &sub); uerr != nil && a.logger != nil {
 		a.logger.Warn("cola submit 200 响应解析失败（不改判成功）",
 			zap.Int64("tid", draft.ID), zap.Error(uerr))
 	} else if a.logger != nil {
@@ -293,6 +283,108 @@ func (a *ColaAdapter) UploadTorrent(ctx context.Context, config *model.SiteConfi
 		TargetSite: config.Domain,
 		InfoHash:   strings.ToLower(draft.InfoHash),
 	}, nil
+}
+
+// colaSubmitError submit 回退链错误载体（status 供 503 读回核对判定）。
+type colaSubmitError struct {
+	err    error
+	status int
+}
+
+func (e *colaSubmitError) Error() string { return e.err.Error() }
+func (e *colaSubmitError) Unwrap() error { return e.err }
+
+// colaSubmitWithFallback §59.841 附三: submit 回退链（引用→new_media→
+// 引用终跳）。每次尝试新 Idempotency-Key；错误码驱动：
+//   - #1 失败且 NewMedia 在场 → #2（任何非截图族错误——截图 min:3 族
+//     重试无意义，凭据/限流类同理）
+//   - #2 失败且错误信封含 douban_id_taken/external_id_bound（fields 或
+//     reason）→ #3 引用终跳（库被并发建——62932 实证形态）
+//   - 终态报最后一次错误
+func (a *ColaAdapter) colaSubmitWithFallback(ctx context.Context, config *model.SiteConfig,
+	tid string, revision int64, bridge *colaPublishBridge) ([]byte, *colaSubmitError) {
+
+	trySubmit := func(body map[string]interface{}) ([]byte, int, error) {
+		payload, merr := json.Marshal(body)
+		if merr != nil {
+			return nil, 0, parseError("序列化可乐 submit 请求失败", merr)
+		}
+		resp, status, err := a.colaAutomationRequest(ctx, config, http.MethodPost,
+			"/api/v1/automation/torrents/"+tid+"/submit", payload, "application/json",
+			http.StatusOK, colaIdempotencyKey(), "automation/submit")
+		return resp, status, err
+	}
+
+	// #1 引用（MediaID 在场时）
+	if bridge.MediaID != "" {
+		resp, status, err := trySubmit(map[string]interface{}{
+			"expected_revision": revision, "media_id": bridge.MediaID})
+		if err == nil {
+			return resp, nil
+		}
+		if bridge.NewMedia == nil || !colaRetryableSubmitErr(err) {
+			return nil, &colaSubmitError{err: err, status: status}
+		}
+		if a.logger != nil {
+			a.logger.Info("cola submit #1 引用被拒→回退 new_media",
+				zap.String("tid", tid), zap.Error(err))
+		}
+		// #2 new_media
+		resp2, status2, err2 := trySubmit(map[string]interface{}{
+			"expected_revision": revision, "new_media": bridge.NewMedia})
+		if err2 == nil {
+			return resp2, nil
+		}
+		if !colaMediaTakenErr(err2) {
+			return nil, &colaSubmitError{err: err2, status: status2}
+		}
+		if a.logger != nil {
+			a.logger.Info("cola submit #2 new_media 被拒(douban taken)→终跳引用",
+				zap.String("tid", tid), zap.Error(err2))
+		}
+		// #3 引用终跳（库已被建）
+		resp3, status3, err3 := trySubmit(map[string]interface{}{
+			"expected_revision": revision, "media_id": bridge.MediaID})
+		if err3 == nil {
+			return resp3, nil
+		}
+		return nil, &colaSubmitError{err: fmt.Errorf("回退链穷尽（引用→new_media→引用）: %w", err3), status: status3}
+	}
+
+	// 无引用（无标识）→ 仅 new_media
+	if bridge.NewMedia != nil {
+		resp, status, err := trySubmit(map[string]interface{}{
+			"expected_revision": revision, "new_media": bridge.NewMedia})
+		if err == nil {
+			return resp, nil
+		}
+		return nil, &colaSubmitError{err: err, status: status}
+	}
+	return nil, &colaSubmitError{err: configError("可乐发布 media_id 与 new_media 均缺失（executor media 分支产物异常）")}
+}
+
+// colaRetryableSubmitErr 回退判定：截图族/凭据/限流族不回退（重试同错
+// 无意义——修复数据/环境后人工重发）；其余（作品不存在/参数类）回退。
+func colaRetryableSubmitErr(err error) bool {
+	s := err.Error()
+	for _, kw := range []string{"screenshots", "screenshot", "invalid_credentials",
+		"api_key_scope_denied", "rate limit", "authentication"} {
+		if strings.Contains(s, kw) {
+			return false
+		}
+	}
+	return true
+}
+
+// colaMediaTakenErr douban_id_taken/external_id_bound 判定（§59.841 附三
+// 62932 实测：reason=media.external_id_bound·fields.douban_id reason=
+// publication.douban_id_taken）。
+func colaMediaTakenErr(err error) bool {
+	s := err.Error()
+	return strings.Contains(s, "douban_id_taken") ||
+		strings.Contains(s, "external_id_bound") ||
+		strings.Contains(s, "already used by title") ||
+		strings.Contains(s, "already linked to another title")
 }
 
 // colaFillRequestFields pubReq 直取字段补充进 metadata（executor 注入时点
@@ -319,9 +411,39 @@ func colaFillRequestFields(md map[string]interface{}, req *model.PublishRequest)
 	if v := colaTruncateBytes(strings.TrimSpace(mi), 1048576); v != "" {
 		md["media_info"] = v
 	}
-	// §59.841 附二: screenshots 不投（Web 04 步零地址——截图以 [img]
-	// 内嵌 description〔05 步〕；metadata.screenshots 独立字段保持空）
+	// §59.841 附三（首颗实证 243·Bad Blood 1986·草稿 id=62926）：submit
+	// 阶段站方校验截图列表（400 invalid_request "The screenshot list isn't
+	// valid"——wiki「API 提交 ≥3 张不同有效直链」的 submit 门槛真身；
+	// Web 04 步「内容含图免 3 张」系前端自动提取 description [img] 的
+	// 行为，API 侧须显式投递）。screenshots 字段恢复投递（与 05 步
+	// description 内嵌 [img] 双通道并行——复刻 Web 前端双形态）。
+	if shots := colaSubmitScreenshots(req.Screenshots); len(shots) > 0 {
+		md["screenshots"] = shots
+	}
 	md["anonymous"] = req.Anonymous
+}
+
+// colaSubmitScreenshots 截图 URL 直投过滤（http(s) 直链 ≤2048 去重 ≤20
+// ——executor ≥3 门已保证数量；Cola 截图零下载〔URL 直投——站方自动
+// 镜像豆瓣图·资产白名单内〕）。
+func colaSubmitScreenshots(raw []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, u := range raw {
+		u = strings.TrimSpace(u)
+		if !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
+			continue
+		}
+		if len(u) > 2048 || seen[u] {
+			continue
+		}
+		seen[u] = true
+		out = append(out, u)
+		if len(out) >= 20 {
+			break
+		}
+	}
+	return out
 }
 
 // colaRecheckSubmitted submit 503 读回核对：GET automation/{id} 读
@@ -389,48 +511,4 @@ func colaTruncateBytes(s string, limit int) string {
 
 func utf8ValidTail(s string) bool {
 	return strings.ToValidUTF8(s, "") == s
-}
-
-// ColaMediaLookup §59.841 附: 查组预查结果（listMedia 外部标识过滤——
-// 纯读零副作用·实测 Death Ship 1980 三查恒空实证）。
-type ColaMediaLookup struct {
-	Found    bool
-	MediaID  string // rc<n>（站内作品编号——submit media_id 直投最精确形态）
-	Category string // 站内 media.category（与本地 category 一致性预警用）
-}
-
-// LookupMediaByID §59.841 附: 外部标识查组（Web 流程「投豆瓣 ID 查站内」
-// 的 API 复刻·read scope）。param 只接受 "douban_id" / "imdb_id"（listMedia
-// 支持的两个外部标识过滤参数·TMDb 无对应参数——TMDb-only 标识走
-// new_media 分支不预查）。需要 API Key；空 Key/空标识返回 not done 语义
-// 由调用方显式处理（error=nil+Found=false 仅代表站内无此作品）。
-func (a *ColaAdapter) LookupMediaByID(ctx context.Context, config *model.SiteConfig, param, externalID string) (*ColaMediaLookup, error) {
-	if config == nil || config.APIKey == "" {
-		return nil, configError("可乐查组预查需要 API Key（read scope）")
-	}
-	if externalID == "" {
-		return nil, configError("可乐查组预查需要外部标识（" + param + "）")
-	}
-	var data colaMediaListResponse
-	path := "/api/v1/media?" + param + "=" + url.QueryEscape(externalID) + "&page_size=5"
-	if err := a.colaOpenAPIJSON(ctx, config, http.MethodGet, path, nil, &data, "media/lookup"); err != nil {
-		return nil, err
-	}
-	out := &ColaMediaLookup{}
-	for _, it := range data.Items {
-		if m := it.Media; m != nil {
-			out.Found = true
-			out.MediaID = m.MediaID
-			out.Category = m.Category
-			break
-		}
-	}
-	return out, nil
-}
-
-// colaMediaItem listMedia items[].media（查组只取这两字段——平铺形态，
-// data.Items[].Media 即 *colaMediaItem）。
-type colaMediaItem struct {
-	MediaID  string `json:"media_id"`
-	Category string `json:"category"`
 }

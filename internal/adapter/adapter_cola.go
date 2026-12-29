@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"math"
 	"net/http"
@@ -222,7 +223,6 @@ type colaFileEntry struct {
 type colaMediaListResponse struct {
 	Items []struct {
 		BestPromotion *colaPromotion    `json:"best_promotion"`
-		Media         *colaMediaItem    `json:"media"` // §59.841 附: 查组预查消费（搜索链不读）
 		Versions      []colaTorrentJSON `json:"versions"`
 	} `json:"items"`
 	Page       int `json:"page"`
@@ -289,12 +289,37 @@ func colaAPIErrorDetails(body []byte) (string, string) {
 		Error struct {
 			Code    string `json:"code"`
 			Message string `json:"message"`
+			Reason  string `json:"reason"`
+			Fields  map[string][]struct {
+				Reason  string `json:"reason"`
+				Message string `json:"message"`
+			} `json:"fields"`
 		} `json:"error"`
 	}
 	if err := json.Unmarshal(body, &env); err != nil {
 		return "", ""
 	}
-	return env.Error.Code, env.Error.Message
+	// §59.841 附三（62932 重放实证）：fields/reason 是站方结构化错误金子
+	// （"API uploads need at least 3 screenshots; there are 0" 精确根因/
+	// douban_id_taken 的 title #id）——拼进 detail 供错误文案与回退判定消费。
+	detail := env.Error.Message
+	if env.Error.Reason != "" {
+		detail = env.Error.Reason + ": " + detail
+	}
+	for field, reasons := range env.Error.Fields {
+		for _, r := range reasons {
+			fr := r.Reason
+			if fr == "" {
+				fr = "invalid"
+			}
+			msg := r.Message
+			if msg == "" {
+				msg = detail
+			}
+			detail += fmt.Sprintf(" | %s[%s]: %s", field, fr, msg)
+		}
+	}
+	return env.Error.Code, detail
 }
 
 func colaAPIErrorDetail(code, message string) string {
