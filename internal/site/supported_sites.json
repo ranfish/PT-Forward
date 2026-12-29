@@ -380,6 +380,7 @@
     "auth_type": "cookie",
     "cookiecloud_domain": "mua.xloli.cc",
     "download_url_template": "download.php?id={id}&passkey={passkey}",
+    "supports_pieces_hash_api": true,
     "verification_status": "verified",
     "publish_supported": true
   },
@@ -1031,6 +1032,7 @@
     "api_key_label": "API Auth Key",
     "api_key_hint": "请从 个人面板-安全设定 页面创建，默认有效期 180 天",
     "show_cookie": true,
+    "supports_pieces_hash_api": true,
     "verification_status": "verified",
     "special_notes": "CookieCloud 域名 yemapt.org；上传走 /api/torrent/add JSON API",
     "publish_supported": true
@@ -1123,6 +1125,7 @@
     "auth_type": "cookie",
     "cookiecloud_domain": "pt.yinghuapt.top",
     "download_url_template": "download.php?id={id}&passkey={passkey}",
+    "supports_pieces_hash_api": true,
     "verification_status": "verified",
     "publish_supported": true
   }

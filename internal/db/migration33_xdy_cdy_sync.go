@@ -30,8 +30,9 @@ func syncXdyAndCdySites(gormDB *gorm.DB) error {
 			Enabled: false, IsTarget: true,
 			CookieCloudSync: true, CookieCloudDomain: "xdypt.vip",
 			HRStrategy: "protect", DownloadMode: "template",
-			DownloadURLTemplate: "download.php?id={id}&passkey={passkey}",
-			HashStrategy:        "guid", SizeStrategy: "enclosure",
+			DownloadURLTemplate:   "download.php?id={id}&passkey={passkey}",
+			SupportsPiecesHashAPI: true,
+			HashStrategy:          "guid", SizeStrategy: "enclosure",
 			IDStrategy: "query_param", IDPattern: "id",
 		}
 		site.PublishFormConfig = xdyFormConfigBaseline
