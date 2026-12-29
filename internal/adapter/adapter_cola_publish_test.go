@@ -450,3 +450,57 @@ func TestColaUploadTorrentDraftRevisionZero(t *testing.T) {
 		t.Fatalf("want parseError（含 id/revision 提示）, got %v", err)
 	}
 }
+
+// TestColaLookupMediaByID §59.841 附: 查组预查（listMedia 外部标识过滤——
+// 纯读·Found/rc/category 三态+前置校验）。
+func TestColaLookupMediaByID(t *testing.T) {
+	cases := []struct {
+		name   string
+		param  string
+		id     string
+		body   string
+		wantF  bool
+		wantRC string
+		wantC  string
+	}{
+		{"豆瓣命中", "douban_id", "35391076",
+			`{"items":[{"media":{"media_id":"rc151722","category":"tv"},"versions":[]}],"total":1}`,
+			true, "rc151722", "tv"},
+		{"IMDb 未命中", "imdb_id", "tt0111161",
+			`{"items":[],"total":0}`, false, "", ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			a, cfg := newColaUploadTestAdapter(t, func(w http.ResponseWriter, r *http.Request) {
+				assertColaAutomationRequest(t, r, http.MethodGet, "/api/v1/media")
+				q := r.URL.Query()
+				if q.Get(c.param) != c.id {
+					t.Errorf("%s=%q want %q", c.param, q.Get(c.param), c.id)
+				}
+				if q.Get("page_size") != "5" {
+					t.Errorf("page_size=%q", q.Get("page_size"))
+				}
+				_, _ = w.Write([]byte(c.body))
+			})
+			lk, err := a.LookupMediaByID(context.Background(), cfg, c.param, c.id)
+			if err != nil {
+				t.Fatalf("err=%v", err)
+			}
+			if lk.Found != c.wantF || lk.MediaID != c.wantRC || lk.Category != c.wantC {
+				t.Errorf("lookup=%+v want found=%v rc=%q cat=%q", lk, c.wantF, c.wantRC, c.wantC)
+			}
+		})
+	}
+	// 前置校验：无 Key/空标识
+	a, cfg := newColaUploadTestAdapter(t, func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("不应发请求")
+	})
+	if _, err := a.LookupMediaByID(context.Background(), cfg, "douban_id", ""); err == nil {
+		t.Error("空标识应报错")
+	}
+	cfgNoKey := *cfg
+	cfgNoKey.APIKey = ""
+	if _, err := a.LookupMediaByID(context.Background(), &cfgNoKey, "douban_id", "123"); err == nil {
+		t.Error("无 Key 应报错")
+	}
+}

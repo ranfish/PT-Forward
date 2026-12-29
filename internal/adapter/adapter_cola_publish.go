@@ -34,6 +34,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -412,4 +413,48 @@ func colaTruncateBytes(s string, limit int) string {
 
 func utf8ValidTail(s string) bool {
 	return strings.ToValidUTF8(s, "") == s
+}
+
+// ColaMediaLookup §59.841 附: 查组预查结果（listMedia 外部标识过滤——
+// 纯读零副作用·实测 Death Ship 1980 三查恒空实证）。
+type ColaMediaLookup struct {
+	Found    bool
+	MediaID  string // rc<n>（站内作品编号——submit media_id 直投最精确形态）
+	Category string // 站内 media.category（与本地 category 一致性预警用）
+}
+
+// LookupMediaByID §59.841 附: 外部标识查组（Web 流程「投豆瓣 ID 查站内」
+// 的 API 复刻·read scope）。param 只接受 "douban_id" / "imdb_id"（listMedia
+// 支持的两个外部标识过滤参数·TMDb 无对应参数——TMDb-only 标识走
+// new_media 分支不预查）。需要 API Key；空 Key/空标识返回 not done 语义
+// 由调用方显式处理（error=nil+Found=false 仅代表站内无此作品）。
+func (a *ColaAdapter) LookupMediaByID(ctx context.Context, config *model.SiteConfig, param, externalID string) (*ColaMediaLookup, error) {
+	if config == nil || config.APIKey == "" {
+		return nil, configError("可乐查组预查需要 API Key（read scope）")
+	}
+	if externalID == "" {
+		return nil, configError("可乐查组预查需要外部标识（" + param + "）")
+	}
+	var data colaMediaListResponse
+	path := "/api/v1/media?" + param + "=" + url.QueryEscape(externalID) + "&page_size=5"
+	if err := a.colaOpenAPIJSON(ctx, config, http.MethodGet, path, nil, &data, "media/lookup"); err != nil {
+		return nil, err
+	}
+	out := &ColaMediaLookup{}
+	for _, it := range data.Items {
+		if m := it.Media; m != nil {
+			out.Found = true
+			out.MediaID = m.MediaID
+			out.Category = m.Category
+			break
+		}
+	}
+	return out, nil
+}
+
+// colaMediaItem listMedia items[].media（查组只取这两字段——平铺形态，
+// data.Items[].Media 即 *colaMediaItem）。
+type colaMediaItem struct {
+	MediaID  string `json:"media_id"`
+	Category string `json:"category"`
 }

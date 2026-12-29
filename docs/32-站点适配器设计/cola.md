@@ -233,8 +233,8 @@ tracker.colapt.com = Tracker（passkey 嵌入 announce）
 | subtitle / description / media_info / screenshots / anonymous | pubReq 对应字段 | description ≤65535 UTF-8 字节截断；media_info=`form[media_info 域]`（TechTextOf 三源）；screenshots=URL 直投（≥3 门·http(s)≤2048 去重≤20·**零下载**——站方自动镜像豆瓣图，资产白名单内更干净） |
 | release_group | meta.ReleaseGroup 列剥 `team.` 壳 | NOGROUP/other 不投→回落 tp.ReleaseGroup；≤64 |
 | effect_subtitles | tag.special_effects_subs | 有则 true |
-| media_id | meta.DoubanURL>IMDbURL>TMDbURL（applyPTGenLinkFallback 前置） | 豆瓣归一 subject URL / IMDb tt 号 / TMDb URL |
-| new_media | 无标识时 | **category=other+title**（UploadNewMedia 逻辑死锁：非 other 必填标识，而走 new_media 前提=标识全缺——无标识内容唯一合法形态是 other） |
+| media_id | colaLookupMedia 预查（§59.841 附·用户定案「API 完整复刻 Web 流程」） | 豆瓣（`?douban_id=`）/IMDb（`?imdb_id=`）预查命中→`rc<n>`（站内 ID·最精确）；TMDb-only 不预查（标识进 new_media.tmdb_url）；预查失败→failed 拦截可重试 |
+| new_media | 预查未命中+标识在场（或 TMDb-only/无标识） | 完整建档：category=本地判定+标识（douban_id/imdb_id/tmdb_url）+PTGen 剧组（directors≥1/actors/synopsis/poster https/year/metadata_source 成对）——**剧组缺失→ineligible 拦**（scope 一致性·修正原回退 other 定案）；无标识→category=other+title（UploadNewMedia 逻辑死锁：非 other 必填标识，无标识内容唯一合法形态 other） |
 
 **四用户定案**：裸 HDR→HDR10；variety（category.tv_shows）五键无数据源→本地 ineligible 拦；music/sports/mv 影视外类别不配 type 键→§59.289 fail-fast 自动拦；submit 失败**不自动回退**（错误码族未实测·404 在 submit 语境=torrent 不存在·原样报错人工重试幂等）。
 

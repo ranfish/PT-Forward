@@ -17,12 +17,14 @@ package publish
 // 自动拦（用户定案——可乐影视站，投 other 会建不可改的脏作品档）。
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
 
+	"github.com/ranfish/pt-forward/internal/adapter"
 	"github.com/ranfish/pt-forward/internal/metadata"
 	"github.com/ranfish/pt-forward/internal/model"
 	"github.com/ranfish/pt-forward/internal/titleparser"
@@ -41,11 +43,24 @@ type colaPublishPayload struct {
 	NewMedia map[string]interface{} `json:"new_media,omitempty"`
 }
 
+// colaMediaLookup 查组预查结果（§59.841 附·Web 流程「投豆瓣 ID 查站内」
+// 的发布链复刻——listMedia 外部标识过滤·纯读零副作用·实测 Death Ship
+// 1980 三查恒空实证纯过滤）。TMDb/无标识场景 Done=false（new_media 分支
+// ——TMDb 无 listMedia 过滤参数，标识进 new_media.tmdb_url 同样满足
+// UploadNewMedia 非 other「标识至少一」必填）。
+type colaMediaLookup struct {
+	Done     bool // 预查已执行（豆瓣/IMDb 标识在场时）
+	Found    bool // 站内已有同标识作品 → media_id=rc 复用
+	MediaID  string
+	Category string // 站内 media.category（一致性预警）
+}
+
 // colaBuildPublish 组装可乐发布桥接 + form 展示键（DryRun 可见——§59.453
 // 挂载教训）。返回 (payloadJSON, blockStatus, blockMsg)：blockStatus 非空
 // =本地拦截（ineligible/failed，调用方 return 拒发）。
+// lookup=查组预查结果（Web 流程复刻·用户定案 §59.841 附）。
 func colaBuildPublish(cfg *model.PublishFormConfig, form map[string]string,
-	meta *model.TorrentMetadata, tp titleparser.TechProfile) (string, string, string) {
+	meta *model.TorrentMetadata, tp titleparser.TechProfile, lookup *colaMediaLookup) (string, string, string) {
 
 	if cfg == nil || meta == nil || form == nil {
 		return "", "failed", "可乐发布注入缺少配置/元数据/表单"
@@ -98,12 +113,28 @@ func colaBuildPublish(cfg *model.PublishFormConfig, form map[string]string,
 		md["effect_subtitles"] = true
 	}
 
-	// media 分支（§59.841 逻辑死锁定案：有标识→media_id；无标识→
-	// new_media+category=other——非 other 必填标识，无标识内容唯一合法形态）
+	// media 分支（§59.841 附·Web 流程复刻·用户定案）：	//   预查命中（Found）→ media_id=rc<n>（站内 ID·submit 最精确形态）
+	//   预查未命中/不适用（TMDb）+ 标识在场 → new_media 完整建档（非 other
+	//     分支必填〔标识/directors/actors/synopsis/poster〕PTGen 恰好全在场
+	//     ——剧组缺失时 ineligible 拦〔修正原回退 other 定案：scope 一致性
+	//     新证据下回退会造成 scope.category 与 media.category 不一致触发
+	//     站方 scope_category_mismatch 拒收·拦比错误分类好〕）
+	//   无任何标识 → new_media+other（§59.841 逻辑死锁：无标识唯一合法形态）
 	payload := &colaPublishPayload{Metadata: md}
-	mediaRef := colaMediaReferenceOf(meta)
-	if mediaRef != "" {
-		payload.MediaID = mediaRef
+	identifiers := colaIdentifiersOf(meta)
+	if lookup != nil && lookup.Found {
+		payload.MediaID = lookup.MediaID
+		if lookup.Category != "" && lookup.Category != category {
+			// 一致性预警（非拦截——站内组 category 与本地判定的口径差异，
+			// submit 时站方 scope_category_mismatch 的前置可见）
+			form["cola_category_site"] = lookup.Category
+		}
+	} else if identifiers.doubanID != "" || identifiers.imdbID != "" || identifiers.tmdbURL != "" {
+		nm, nmStatus, nmMsg := colaNewMediaFull(meta, tp, category, identifiers)
+		if nmStatus != "" {
+			return "", nmStatus, nmMsg
+		}
+		payload.NewMedia = nm
 	} else {
 		nm := colaNewMediaOf(meta, tp)
 		if nm != nil {
@@ -119,8 +150,9 @@ func colaBuildPublish(cfg *model.PublishFormConfig, form map[string]string,
 
 	// form 展示键（DryRun 可见）
 	form["cola_category"] = category
-	form["cola_media_ref"] = mediaRef
-	if mediaRef == "" && payload.NewMedia != nil {
+	if payload.MediaID != "" {
+		form["cola_media_ref"] = payload.MediaID // rc<n>（预查命中的站内组）
+	} else if payload.NewMedia != nil {
 		form["cola_media_ref"] = "new_media:" + categoryOfNewMedia(payload.NewMedia)
 	}
 	form["cola_screenshots_n"] = strconv.Itoa(len(shots))
@@ -380,7 +412,7 @@ func colaReleaseScopeOf(category string, tp titleparser.TechProfile) (interface{
 		case "ova", "special":
 			// allOf 硬约束：season 恒 null（已是 nil）
 		default: // tv/ona：可带季
-			if season := colaSeasonNumberOf(tp.SeasonEpisode); season != "" {
+			if season := colaSeasonRangeOf(tp.SeasonEpisode); season != "" {
 				scope["season"] = season
 			}
 		}
@@ -392,7 +424,7 @@ func colaReleaseScopeOf(category string, tp titleparser.TechProfile) (interface{
 			"scope":    "complete",
 			"episodes": nil,
 		}
-		if season := colaSeasonNumberOf(tp.SeasonEpisode); season != "" {
+		if season := colaSeasonRangeOf(tp.SeasonEpisode); season != "" {
 			scope["season"] = season
 		}
 		return scope, true
@@ -418,20 +450,35 @@ func colaAnimeTypeOf(tp titleparser.TechProfile) string {
 	}
 }
 
-// colaSeasonNumberOf "S01"/"S01E03"/"S01-S02"→"1"（TrimLeft 前导零；≤0/miss
-// 空串）。注意 Go regexp 无 \b（RE2）——用 E/-/结尾 三锚定。
-var reColaSeason = regexp.MustCompile(`(?i)S(\d{1,3})(?:E|-|$)`)
+// colaSeasonRangeOf 季范围（§59.841 附·Web 表单原文 "a number (1), a range
+// (1-3) or a comma-separated list (1,3-5)"——ReleaseScope.season string(1..64)
+// 契约同形）：单季 "S01E03"/"S01"→"1"；多季合集 "S01-S02"→"1-2"（§59.424
+// 放行的全系列形态投范围）；miss 空串。注意 Go regexp 无 \b（RE2）。
+var reColaSeasons = regexp.MustCompile(`(?i)S(\d{1,3})`)
 
-func colaSeasonNumberOf(se string) string {
-	m := reColaSeason.FindStringSubmatch(strings.TrimSpace(se))
-	if m == nil {
+func colaSeasonRangeOf(se string) string {
+	matches := reColaSeasons.FindAllStringSubmatch(strings.TrimSpace(se), -1)
+	if len(matches) == 0 {
 		return ""
 	}
-	n, err := strconv.Atoi(strings.TrimLeft(m[1], "0"))
-	if err != nil || n <= 0 {
+	first, err1 := strconv.Atoi(strings.TrimLeft(matches[0][1], "0"))
+	if err1 != nil || first <= 0 {
 		return ""
 	}
-	return strconv.Itoa(n)
+	if len(matches) == 1 {
+		return strconv.Itoa(first)
+	}
+	last, err2 := strconv.Atoi(strings.TrimLeft(matches[len(matches)-1][1], "0"))
+	if err2 != nil || last <= 0 {
+		return strconv.Itoa(first) // 尾季解析失败退化单季
+	}
+	if first > last {
+		first, last = last, first
+	}
+	if first == last {
+		return strconv.Itoa(first)
+	}
+	return strconv.Itoa(first) + "-" + strconv.Itoa(last)
 }
 
 // colaReleaseGroupOf 制作组（≤64 自由文本）：meta.ReleaseGroup 列（§59.577
@@ -456,7 +503,138 @@ func colaReleaseGroupOf(meta *model.TorrentMetadata, tp titleparser.TechProfile)
 	return ""
 }
 
-// ── media 分支（§59.841 逻辑死锁定案）──
+// ── media 分支（§59.841 附·Web 流程复刻）──
+
+// colaIdentifiers 外部标识三元组（各归一形态）。
+type colaIdentifiers struct {
+	doubanID string // 裸数字（subject/ 尾提取或纯数字）
+	imdbID   string // tt<digits>
+	tmdbURL  string // https://www.themoviedb.org/... 归一
+}
+
+// colaIdentifiersOf meta 三列归一（applyPTGenLinkFallback 前置已兜底 PTGen 缓存）。
+func colaIdentifiersOf(meta *model.TorrentMetadata) colaIdentifiers {
+	var out colaIdentifiers
+	if meta == nil {
+		return out
+	}
+	if d := strings.TrimSpace(meta.DoubanURL); d != "" {
+		if m := reColaDoubanID.FindStringSubmatch(d); len(m) > 1 {
+			out.doubanID = m[1]
+		} else if colaAllDigits(d) {
+			out.doubanID = d
+		}
+	}
+	if im := strings.TrimSpace(meta.IMDbURL); im != "" {
+		if m := reColaIMDbID.FindStringSubmatch(strings.ToLower(im)); len(m) > 1 {
+			out.imdbID = "tt" + m[1]
+		}
+	}
+	if tm := strings.TrimSpace(meta.TMDbURL); tm != "" {
+		if m := reColaTMDb.FindStringSubmatch(tm); len(m) > 1 {
+			out.tmdbURL = "https://www.themoviedb.org/" + m[1]
+		}
+	}
+	return out
+}
+
+// colaNewMediaFull 完整建档 new_media（预查未命中+标识在场——非 other 分支：
+// UploadNewMedia allOf 必填=标识至少一/title 或 original_title/poster_url(https)/
+// synopsis/actors(键在可空)/directors(≥1)/metadata_source 成对——PTGen 数据
+// 恰好全在场〔有标识=PTGen 在〕）。剧组缺失→ineligible 拦（修正原「回退
+// other」定案：scope.category 与 new_media.category 不一致会触发站方
+// scope_category_mismatch 拒收——拦比错误分类诚实，行动指引走站内建组后
+// 预查命中 rc）。
+func colaNewMediaFull(meta *model.TorrentMetadata, tp titleparser.TechProfile,
+	category string, ids colaIdentifiers) (map[string]interface{}, string, string) {
+
+	src, _ := metadata.UnmarshalPTGenSource(meta.PTGenSourceJSON)
+	// directors ≥1 硬必填（缺失拦截）
+	var directors []string
+	if src != nil {
+		for _, d := range src.Director {
+			if d = strings.TrimSpace(d); d != "" && len([]rune(d)) <= 255 {
+				directors = append(directors, d)
+			}
+		}
+	}
+	if len(directors) == 0 {
+		return nil, "ineligible", "可乐作品未建档且元数据缺少导演（UploadNewMedia 非 other 分支 directors 必填 ≥1）——请在站内 Web 先建组（发种页投豆瓣链接自动建档）后重发，或在种子配置页完善 PTGen 元数据"
+	}
+
+	title := strings.TrimSpace(meta.ChineseTitle)
+	if title == "" && src != nil {
+		title = strings.TrimSpace(src.ChineseTitle)
+	}
+	if title == "" {
+		title = strings.TrimSpace(tp.MainTitle)
+	}
+	if title == "" {
+		return nil, "ineligible", "可乐作品未建档且标题缺失（new_media title 必填）——请完善元数据后重发"
+	}
+	if r := []rune(title); len(r) > 255 {
+		title = string(r[:255])
+	}
+
+	nm := map[string]interface{}{"category": category, "title": title, "directors": directors}
+	if ids.doubanID != "" {
+		nm["douban_id"] = ids.doubanID
+	}
+	if ids.imdbID != "" {
+		nm["imdb_id"] = ids.imdbID
+	}
+	if ids.tmdbURL != "" {
+		nm["tmdb_url"] = ids.tmdbURL
+	}
+	if poster := strings.TrimSpace(meta.Poster); strings.HasPrefix(poster, "https://") && len(poster) <= 2048 {
+		nm["poster_url"] = poster
+	}
+	if src != nil {
+		if synopsis := strings.TrimSpace(src.Introduction); synopsis != "" {
+			if r := []rune(synopsis); len(r) > 16000 {
+				synopsis = string(r[:16000])
+			}
+			nm["synopsis"] = synopsis
+		}
+		// actors（键必须在·可空数组——PersonInfo{Name,Character}→Actor）
+		actors := make([]map[string]interface{}, 0, len(src.Cast))
+		for _, p := range src.Cast {
+			name := strings.TrimSpace(p.Name)
+			if name == "" || len([]rune(name)) > 255 {
+				continue
+			}
+			actor := map[string]interface{}{"name": name, "character": nil}
+			if ch := strings.TrimSpace(p.Character); ch != "" && len([]rune(ch)) <= 255 {
+				actor["character"] = ch
+			}
+			actors = append(actors, actor)
+			if len(actors) >= 100 {
+				break
+			}
+		}
+		nm["actors"] = actors
+	}
+	if y, err := strconv.Atoi(strings.TrimSpace(tp.Year)); err == nil && y >= 1800 && y <= 2200 {
+		nm["year"] = y
+	} else if src != nil {
+		if y, err := strconv.Atoi(strings.TrimSpace(src.Year)); err == nil && y >= 1800 && y <= 2200 {
+			nm["year"] = y
+		}
+	}
+	// metadata_source 成对（标识同源——豆瓣>IMDb>TMDb）
+	switch {
+	case ids.doubanID != "":
+		nm["metadata_source"] = "douban"
+		nm["metadata_source_id"] = ids.doubanID
+	case ids.imdbID != "":
+		nm["metadata_source"] = "imdb"
+		nm["metadata_source_id"] = ids.imdbID
+	case ids.tmdbURL != "":
+		nm["metadata_source"] = "tmdb"
+		nm["metadata_source_id"] = ids.tmdbURL
+	}
+	return nm, "", ""
+}
 
 var (
 	reColaDoubanID = regexp.MustCompile(`subject/([0-9]{1,20})`)
@@ -541,4 +719,46 @@ func colaNewMediaOf(meta *model.TorrentMetadata, tp titleparser.TechProfile) map
 		nm["year"] = y
 	}
 	return nm
+}
+
+// colaMediaLookuper 查组预查能力断言（ColaAdapter 实现——hdareaPreChecker
+// 同款接口断言先例）。
+type colaMediaLookuper interface {
+	LookupMediaByID(ctx context.Context, config *model.SiteConfig, param, externalID string) (*adapter.ColaMediaLookup, error)
+}
+
+// colaLookupMedia §59.841 附: 发布前查组（Web 流程复刻·listMedia 外部标识
+// 过滤·只读 read scope）。豆瓣优先（douban_id 参数）→ IMDb（imdb_id）；
+// TMDb-only/无标识不预查（Done=false——new_media 分支，tmdb_url 同样满足
+// UploadNewMedia「标识至少一」必填）。预查失败由调用方拦截（可重试）。
+func (e *PublishExecutor) colaLookupMedia(ctx context.Context, targetSite string, meta *model.TorrentMetadata) (*colaMediaLookup, error) {
+	ids := colaIdentifiersOf(meta)
+	param, externalID := "", ""
+	if ids.doubanID != "" {
+		param, externalID = "douban_id", ids.doubanID
+	} else if ids.imdbID != "" {
+		param, externalID = "imdb_id", ids.imdbID
+	} else {
+		return &colaMediaLookup{}, nil // TMDb-only/无标识：不预查（new_media 分支承载标识）
+	}
+	if e.pipe.siteProvider == nil {
+		return nil, fmt.Errorf("siteProvider 未注入")
+	}
+	ad, err := e.pipe.siteProvider.GetAdapter(ctx, targetSite)
+	if err != nil {
+		return nil, fmt.Errorf("获取站点适配器失败: %w", err)
+	}
+	lookuper, ok := ad.(colaMediaLookuper)
+	if !ok {
+		return nil, fmt.Errorf("适配器 %T 不支持查组预查（LookupMediaByID）", ad)
+	}
+	sc, err := e.pipe.siteProvider.GetSiteConfig(ctx, targetSite)
+	if err != nil {
+		return nil, fmt.Errorf("获取站点配置失败: %w", err)
+	}
+	lk, err := lookuper.LookupMediaByID(ctx, sc, param, externalID)
+	if err != nil {
+		return nil, err
+	}
+	return &colaMediaLookup{Done: true, Found: lk.Found, MediaID: lk.MediaID, Category: lk.Category}, nil
 }

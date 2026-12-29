@@ -54,7 +54,8 @@ func TestColaBuildPublish_Basic(t *testing.T) {
 	tp := titleparser.TechProfile{HDR: "DoVi", BitDepth: "10bit"}
 	form := colaTestForm()
 
-	raw, blockStatus, blockMsg := colaBuildPublish(colaTestFormConfig(), form, meta, tp)
+	raw, blockStatus, blockMsg := colaBuildPublish(colaTestFormConfig(), form, meta, tp,
+		&colaMediaLookup{Done: true, Found: true, MediaID: "rc151722", Category: "movie"})
 	if blockStatus != "" {
 		t.Fatalf("block: %s %s", blockStatus, blockMsg)
 	}
@@ -62,11 +63,15 @@ func TestColaBuildPublish_Basic(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &p); err != nil {
 		t.Fatalf("parse bridge: %v", err)
 	}
-	if p.MediaID != "https://movie.douban.com/subject/1292052/" {
-		t.Errorf("media_id=%q", p.MediaID)
+	// §59.841 附: 预查命中 → media_id=rc（站内 ID·非外部引用直投）
+	if p.MediaID != "rc151722" {
+		t.Errorf("media_id=%q（预查命中应投 rc）", p.MediaID)
 	}
 	if p.NewMedia != nil {
-		t.Errorf("有标识不应带 new_media: %v", p.NewMedia)
+		t.Errorf("预查命中不应带 new_media: %v", p.NewMedia)
+	}
+	if form["cola_category_site"] != "" {
+		t.Errorf("category 一致（movie=movie）不应预警: %q", form["cola_category_site"])
 	}
 	if p.Metadata["source"] != "Remux" || p.Metadata["resolution"] != "2160p" {
 		t.Errorf("jobs 产物: %v %v", p.Metadata["source"], p.Metadata["resolution"])
@@ -82,7 +87,7 @@ func TestColaBuildPublish_Basic(t *testing.T) {
 		t.Errorf("release_scope 应显式 null: %v ok=%v", v, ok)
 	}
 	// 展示键（DryRun 可见）
-	if form["cola_category"] != "movie" || form["cola_media_ref"] != p.MediaID {
+	if form["cola_category"] != "movie" || form["cola_media_ref"] != "rc151722" {
 		t.Errorf("展示键: %q %q", form["cola_category"], form["cola_media_ref"])
 	}
 	if form["cola_screenshots_n"] != "3" {
@@ -97,19 +102,21 @@ func TestColaBuildPublish_ScreenshotGate(t *testing.T) {
 
 	meta2 := colaTestMeta()
 	meta2.Screenshots = `["https://a.example/1.jpg","https://a.example/2.jpg"]`
-	if _, s, m := colaBuildPublish(cfg, form, meta2, tp); s != "ineligible" || !strings.Contains(m, "3 张截图") {
+	if _, s, m := colaBuildPublish(cfg, form, meta2, tp, nil); s != "ineligible" || !strings.Contains(m, "3 张截图") {
 		t.Errorf("2 张应拦: %s %s", s, m)
 	}
 
 	metaLocal := colaTestMeta()
 	metaLocal.Screenshots = `["/local/1.png","/local/2.png","/local/3.png"]`
-	if _, s, m := colaBuildPublish(cfg, form, metaLocal, tp); s != "ineligible" {
+	if _, s, m := colaBuildPublish(cfg, form, metaLocal, tp, nil); s != "ineligible" {
 		t.Errorf("非 http 直链应拦: %s %s", s, m)
 	}
 
 	metaDup := colaTestMeta()
 	metaDup.Screenshots = `["https://a.example/1.jpg","https://a.example/1.jpg","https://a.example/2.jpg","https://a.example/3.jpg"]`
-	if _, s, _ := colaBuildPublish(cfg, form, metaDup, tp); s != "" {
+	// 预查命中（防 identifiers→new_media 剧组拦截——本测试聚焦截图门）
+	if _, s, _ := colaBuildPublish(cfg, form, metaDup, tp,
+		&colaMediaLookup{Found: true, MediaID: "rc1", Category: "movie"}); s != "" {
 		t.Errorf("4 张（1 重复）去重后 3 张应过门: %s", s)
 	}
 }
@@ -118,7 +125,7 @@ func TestColaBuildPublish_ScreenshotGate(t *testing.T) {
 func TestColaBuildPublish_VarietyBlocked(t *testing.T) {
 	form := colaTestForm()
 	form["category"] = "variety"
-	if _, s, m := colaBuildPublish(colaTestFormConfig(), form, colaTestMeta(), titleparser.TechProfile{}); s != "ineligible" || !strings.Contains(m, "variety") {
+	if _, s, m := colaBuildPublish(colaTestFormConfig(), form, colaTestMeta(), titleparser.TechProfile{}, nil); s != "ineligible" || !strings.Contains(m, "variety") {
 		t.Errorf("variety 应拦: %s %s", s, m)
 	}
 }
@@ -127,7 +134,7 @@ func TestColaBuildPublish_VarietyBlocked(t *testing.T) {
 func TestColaBuildPublish_CategoryEmpty(t *testing.T) {
 	form := colaTestForm()
 	delete(form, "category")
-	if _, s, m := colaBuildPublish(colaTestFormConfig(), form, colaTestMeta(), titleparser.TechProfile{}); s != "failed" || !strings.Contains(m, "分类") {
+	if _, s, m := colaBuildPublish(colaTestFormConfig(), form, colaTestMeta(), titleparser.TechProfile{}, nil); s != "failed" || !strings.Contains(m, "分类") {
 		t.Errorf("空 category 应显式报错: %s %s", s, m)
 	}
 }
@@ -137,7 +144,8 @@ func TestColaBuildPublish_TVScope(t *testing.T) {
 	form := colaTestForm()
 	form["category"] = "tv"
 	tp := titleparser.TechProfile{SeasonEpisode: "S02E01"}
-	_, s, m := colaBuildPublish(colaTestFormConfig(), form, colaTestMeta(), tp)
+	_, s, m := colaBuildPublish(colaTestFormConfig(), form, colaTestMeta(), tp,
+		&colaMediaLookup{Done: true, Found: true, MediaID: "rc100", Category: "tv"})
 	if s != "" {
 		t.Fatalf("block: %s %s", s, m)
 	}
@@ -162,7 +170,8 @@ func TestColaBuildPublish_AnimeScope(t *testing.T) {
 	meta := colaTestMeta()
 	meta.Title = "千与千寻 剧场版 2001"
 	tp := titleparser.TechProfile{RawTitle: meta.Title, SeasonEpisode: "S01"}
-	_, s, _ := colaBuildPublish(colaTestFormConfig(), form, meta, tp)
+	_, s, _ := colaBuildPublish(colaTestFormConfig(), form, meta, tp,
+		&colaMediaLookup{Found: true, MediaID: "rc9", Category: "anime"})
 	if s != "" {
 		t.Fatalf("block: %s", s)
 	}
@@ -184,7 +193,7 @@ func TestColaBuildPublish_NewMedia(t *testing.T) {
 	meta.DoubanURL = ""
 	meta.ChineseTitle = "某冷门作品"
 	meta.PTGenSourceJSON = `{"chinese_title":"某冷门作品","introduction":"简介内容"}`
-	raw, s, _ := colaBuildPublish(colaTestFormConfig(), colaTestForm(), meta, titleparser.TechProfile{MainTitle: "Some.Obscure"})
+	raw, s, _ := colaBuildPublish(colaTestFormConfig(), colaTestForm(), meta, titleparser.TechProfile{MainTitle: "Some.Obscure"}, nil)
 	if s != "" {
 		t.Fatalf("block: %s", s)
 	}
@@ -213,7 +222,7 @@ func TestColaBuildPublish_NewMedia(t *testing.T) {
 func TestColaBuildPublish_NewMediaNoTitle(t *testing.T) {
 	meta := colaTestMeta()
 	meta.DoubanURL = ""
-	if _, s, m := colaBuildPublish(colaTestFormConfig(), colaTestForm(), meta, titleparser.TechProfile{}); s != "failed" || !strings.Contains(m, "new_media") {
+	if _, s, m := colaBuildPublish(colaTestFormConfig(), colaTestForm(), meta, titleparser.TechProfile{}, nil); s != "failed" || !strings.Contains(m, "new_media") {
 		t.Errorf("title 缺应报错: %s %s", s, m)
 	}
 }
@@ -308,14 +317,117 @@ func TestColaMediaReferenceOf(t *testing.T) {
 	}
 }
 
-// TestColaSeasonNumberOf 季归一（S01E03→1/S2→2/miss 空）。
-func TestColaSeasonNumberOf(t *testing.T) {
+// TestColaSeasonRangeOf 季范围（§59.841 附·Web 表单范围语法——
+// 单季/多季合集/miss）。
+func TestColaSeasonRangeOf(t *testing.T) {
 	cases := []struct{ in, want string }{
 		{"S01E03", "1"}, {"S02", "2"}, {"S2E5", "2"}, {"S00", ""}, {"E03", ""}, {"", ""},
+		{"S01-S02", "1-2"},  // 多季合集（§59.424 全系列形态→范围）
+		{"S01-S03", "1-3"},
+		{"S02-S01", "1-2"},  // 逆序归一
+		{"S01E03-E05", "1"}, // E 无 S 前缀不计
 	}
 	for _, c := range cases {
-		if got := colaSeasonNumberOf(c.in); got != c.want {
-			t.Errorf("colaSeasonNumberOf(%q)=%q want %q", c.in, got, c.want)
+		if got := colaSeasonRangeOf(c.in); got != c.want {
+			t.Errorf("colaSeasonRangeOf(%q)=%q want %q", c.in, got, c.want)
 		}
+	}
+}
+
+// TestColaBuildPublish_LookupMissFullBuild §59.841 附: 预查未命中+标识在场
+// → new_media 完整建档（非 other 分支必填全在场：标识/directors/actors/
+// synopsis/poster/metadata_source 成对）。
+func TestColaBuildPublish_LookupMissFullBuild(t *testing.T) {
+	meta := &model.TorrentMetadata{
+		Title:      "Some.Show.S02.2024.1080p.WEB-DL.x264-GROUP",
+		Category:   "category.tv_series",
+		ChineseTitle: "某剧集",
+		Screenshots: `["https://img.example/1.jpg","https://img.example/2.jpg","https://img.example/3.jpg"]`,
+		DoubanURL:  "https://movie.douban.com/subject/36749573/",
+		Poster:     "https://img9.doubanio.com/p.jpg",
+		PTGenSourceJSON: `{"chinese_title":"某剧集","introduction":"剧集简介","director":["导演甲","导演乙"],` +
+			`"cast":[{"name":"演员A","character":"角色A"},{"name":"演员B","character":""}],"year":"2024"}`,
+	}
+	form := map[string]string{"category": "tv"}
+	tp := titleparser.TechProfile{Year: "2024", SeasonEpisode: "S02"}
+
+	raw, s, m := colaBuildPublish(colaTestFormConfig(), form, meta, tp,
+		&colaMediaLookup{Done: true, Found: false})
+	if s != "" {
+		t.Fatalf("block: %s %s", s, m)
+	}
+	var p colaPublishPayload
+	if err := json.Unmarshal([]byte(raw), &p); err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if p.MediaID != "" {
+		t.Errorf("预查未命中不应投 media_id: %q", p.MediaID)
+	}
+	nm := p.NewMedia
+	if nm == nil {
+		t.Fatal("new_media 应在场")
+	}
+	if nm["category"] != "tv" {
+		t.Errorf("category=%v（本地判定）", nm["category"])
+	}
+	if nm["douban_id"] != "36749573" {
+		t.Errorf("douban_id=%v", nm["douban_id"])
+	}
+	if nm["metadata_source"] != "douban" || nm["metadata_source_id"] != "36749573" {
+		t.Errorf("metadata_source 成对: %v/%v", nm["metadata_source"], nm["metadata_source_id"])
+	}
+	dirs, _ := nm["directors"].([]interface{})
+	if len(dirs) != 2 || dirs[0] != "导演甲" {
+		t.Errorf("directors=%v", nm["directors"])
+	}
+	actors, _ := nm["actors"].([]interface{})
+	if len(actors) != 2 {
+		t.Fatalf("actors=%v（键在·可空数组）", nm["actors"])
+	}
+	a0 := actors[0].(map[string]interface{})
+	if a0["name"] != "演员A" || a0["character"] != "角色A" {
+		t.Errorf("actor[0]=%v", a0)
+	}
+	a1 := actors[1].(map[string]interface{})
+	if a1["character"] != nil {
+		t.Errorf("空 character 应 null: %v", a1)
+	}
+	if nm["synopsis"] != "剧集简介" || nm["poster_url"] != "https://img9.doubanio.com/p.jpg" {
+		t.Errorf("synopsis/poster: %v/%v", nm["synopsis"], nm["poster_url"])
+	}
+	if nm["year"].(float64) != 2024 {
+		t.Errorf("year=%v", nm["year"])
+	}
+	if form["cola_media_ref"] != "new_media:tv" {
+		t.Errorf("展示键: %q", form["cola_media_ref"])
+	}
+}
+
+// TestColaBuildPublish_LookupMissNoDirectors §59.841 附: 预查未命中+剧组
+// 缺失 → ineligible 拦（修正原「回退 other」定案：scope 一致性——
+// scope.category 与 new_media.category 不一致触发站方 mismatch 拒收）。
+func TestColaBuildPublish_LookupMissNoDirectors(t *testing.T) {
+	meta := colaTestMeta() // 有豆瓣 URL·无 PTGenSourceJSON（剧组缺）
+	raw, s, m := colaBuildPublish(colaTestFormConfig(), colaTestForm(), meta, titleparser.TechProfile{}, &colaMediaLookup{Done: true})
+	_ = raw
+	if s != "ineligible" || !strings.Contains(m, "导演") {
+		t.Errorf("剧组缺失应拦: %s %s", s, m)
+	}
+}
+
+// TestColaBuildPublish_CategoryMismatch §59.841 附: 预查命中但站内
+// category 与本地判定不一致 → cola_category_site 预警键（DryRun 可见·
+// 站方 scope_category_mismatch 前置）。
+func TestColaBuildPublish_CategoryMismatch(t *testing.T) {
+	form := colaTestForm()
+	form["category"] = "tv"
+	raw, s, _ := colaBuildPublish(colaTestFormConfig(), form, colaTestMeta(),
+		titleparser.TechProfile{}, &colaMediaLookup{Found: true, MediaID: "rc7", Category: "movie"})
+	if s != "" {
+		t.Fatalf("预警非拦截: %s", s)
+	}
+	_ = raw
+	if form["cola_category_site"] != "movie" {
+		t.Errorf("预警键: %q", form["cola_category_site"])
 	}
 }
