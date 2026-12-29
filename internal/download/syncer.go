@@ -44,6 +44,46 @@ type Syncer struct {
 	// client】的键——多 client 误清缺陷修复（刀2 回归抓出：live 集只含
 	// 本 client 任务·双 download 客户端环境 B 的 cron 被 A 每轮清掉）
 	taskScheds map[uint]taskEvalMark
+	// §59.832 刀D: snapshot 增量同步状态（Run 单 goroutine 串行访问——
+	// 免锁〔§59.631 刀2 同款先例〕；nil/零值=首轮全量〔冷启动/新 Syncer
+	// 测试构造零感知〕）。
+	snapCache      map[uint]map[string]snapshotCacheEntry
+	lastFullSyncAt map[uint]time.Time
+	lastHeartbeat  map[uint]time.Time
+	nowFunc        func() time.Time
+}
+
+// snapshotCacheEntry §59.832 刀D: snapshot 上轮写入面缓存（DoUpdates 11 列
+// 的可比对子集——9 数据列+isHidden；updated_at 自动列与 LastSeen 不入
+// 〔心跳走 DB 行级时间窗〕）。全字段可比对——struct == 语义。
+type snapshotCacheEntry struct {
+	name, savePath, state, comment, trackerDomain string
+	size                                          int64
+	progress                                      float64
+	uploaded                                      int64
+	isHidden                                      bool
+}
+
+// §59.832 刀D 常量：心跳/基线重建/分块。
+const (
+	// snapshotHeartbeatInterval: present 未变化行 last_seen 心跳（6h——
+	// last_seen 三消费方四轮审计：present 行时间戳无人消费〔7 天清理与
+	// 观察期视图按「全 hidden 簇」过滤·hidden 化改 presence 判定〕——
+	// 心跳纯保数据新鲜度语义）。
+	snapshotHeartbeatInterval = 6 * time.Hour
+	// snapshotFullRebuildInterval: 强制全量基线重建（三合一：缓存重建
+	// 〔幽灵条目=观察期物理删除的 inert 遗留·重建即回收〕+心跳+全量写）。
+	snapshotFullRebuildInterval = 24 * time.Hour
+	// snapshotInChunk: hidden 化/心跳 hash IN 分块（SQLite 999 变量上限）。
+	snapshotInChunk = 500
+)
+
+// now §59.832 刀D: 可测时钟（§59.759 注入先例同款）。
+func (s *Syncer) now() time.Time {
+	if s.nowFunc != nil {
+		return s.nowFunc()
+	}
+	return time.Now()
 }
 
 // taskEvalMark §59.655 刀2 回归补丁：任务评估水位（client 归属+lastEval
@@ -175,7 +215,10 @@ func (s *Syncer) runOnce(ctx context.Context) {
 		var cfg model.SeedingClientConfig
 		hasCfg := s.db.WithContext(ctx).Where("client_uid = ? AND role = ?", clientUID, "download").First(&cfg).Error == nil
 
-		syncInterval := 20 * time.Second
+		// §59.832 刀D γ2: 20s→60s——增量后轮时长秒级，20s 全频=读反噬 9 倍
+		//（4.6 万点查/分钟）；60s=3 倍可承受（F1 实证：242 零 MainDataCron
+		// 配置行——5min 周期系执行顶出非配置）。
+		syncInterval := 60 * time.Second
 		transferInterval := 20 * time.Second
 
 		if hasCfg {
@@ -327,9 +370,24 @@ func (s *Syncer) syncClient(ctx context.Context, c model.DownloaderClient) error
 		return err
 	}
 
+	// §59.832 刀D D2: 批量取 task 行（原逐行 First=4.6 万点查/轮——
+	// 29 慢 SQL 榜一真身·读反噬大头；500/批 IN≈92 条·Select 只取变化
+	// 门三列+id/info_hash——updateTaskProgress 变化门逻辑不动）。
+	presentExisting := make([]string, 0, len(torrentMap))
+	for hash := range torrentMap {
+		if existingHashes[hash] {
+			presentExisting = append(presentExisting, hash)
+		}
+	}
+	taskRows, terr := s.repo.FindTaskRowsByClientHashes(ctx, clientUID, presentExisting)
+	if terr != nil {
+		s.logger.Warn("batch fetch task rows failed",
+			zap.Uint("client_uid", clientUID), zap.Error(terr))
+		// 部分结果可用（best effort·缺失行 task=nil 下轮自愈）
+	}
 	for hash, ti := range torrentMap {
 		if existingHashes[hash] {
-			s.updateTaskProgress(ctx, clientUID, ti)
+			s.updateTaskProgress(ctx, clientUID, ti, taskRows[hash])
 		} else {
 			s.importTask(ctx, clientUID, ti)
 		}
@@ -352,41 +410,85 @@ func (s *Syncer) syncClient(ctx context.Context, c model.DownloaderClient) error
 	return nil
 }
 
-// syncSnapshots 将下载器全量种子同步到 torrent_snapshots 表（含 save_path）。
-// UPSERT by (hash, client_id)，消失的种子标记 is_hidden=true。
+// syncSnapshots 将下载器种子同步到 torrent_snapshots 表（含 save_path）。
+// UPSERT by (hash, client_uid)，消失的种子标记 is_hidden=true。
+//
+// §59.832 刀D 增量化（四轮回归定稿）：原每轮全量重写 45.8k×11 列（实测
+// 变化率≈0——242 采样 5.4min 零变化·下载中全库仅 1 颗）改为内存 diff
+// 只写变化行；写量 9,200 行/分钟→~128 行/分钟（72 倍：变化行降千倍+
+// 6h 心跳占底盘）。语义保持：全量轮（冷启动/24h 基线重建）走现状路径
+// 〔含时间戳版 hidden 化——present 行刚刷 last_seen=now·跨重启语义
+// §59.144 保持〕；增量轮 hidden 化改 present 差集〔内存判定——
+// seenHashes 死变量复位·四轮回归 F3 实锤的历史 presence 化遗骸〕；
+// 心跳 6h 行级时间窗保 last_seen 新鲜度〔三消费方审计：present 行时间
+// 戳无人消费——纯保数据语义〕。缓存不变式：增量轮缓存可见集==DB 可见
+// 集（全量轮收敛后由本函数独占维护——is_hidden 外部零写者实证；观察期
+// 物理删除产生 inert 幽灵条目〔is_hidden=true 不写不隐藏〕·24h 重建回收）。
 func (s *Syncer) syncSnapshots(ctx context.Context, clientUID uint, torrents []*model.TorrentInfo) {
-	now := time.Now()
-	seenHashes := make(map[string]bool, len(torrents))
+	// 懒初始化（测试字面构造 &Syncer{db,...} 零值容错——§59.144 先例）
+	if s.snapCache == nil {
+		s.snapCache = make(map[uint]map[string]snapshotCacheEntry)
+	}
+	if s.lastFullSyncAt == nil {
+		s.lastFullSyncAt = make(map[uint]time.Time)
+	}
+	if s.lastHeartbeat == nil {
+		s.lastHeartbeat = make(map[uint]time.Time)
+	}
+	now := s.now()
+	cached := s.snapCache[clientUID]
+	fullRebuild := cached == nil || now.Sub(s.lastFullSyncAt[clientUID]) >= snapshotFullRebuildInterval
 
 	// §59.144: 空≠跳过——下载器清空（0 种子）恰恰意味着全部消失，必须走到
 	// 尾部 hidden 标记（原早退致 QB0 清空后残留快照永冻 is_hidden=0，
 	// 真人快打2 残留簇混入 ready 计数实锤）。UPSERT 循环对空列表天然无操作。
+	// seenHashes §59.832 刀D 复位: present 集。
+	seenHashes := make(map[string]bool, len(torrents))
 	records := make([]model.TorrentSnapshot, 0, len(torrents))
+	wantEntries := make(map[string]snapshotCacheEntry, len(torrents))
 	for _, t := range torrents {
 		seenHashes[t.Hash] = true
 		// §59.44: 路径规范化——TR 上报可能带尾斜杠（"PT6/SSD/" vs "PT6/SSD"），
 		// 字符串差异会劈裂三元组资源键，Clean 统一形态
-		records = append(records, model.TorrentSnapshot{
-			Hash:          t.Hash,
-			ClientUID:     clientUID,
-			Name:          t.Name,
-			SavePath:      filepath.Clean(t.SavePath),
-			Size:          t.TotalSize,
-			State:         t.State,
-			Progress:      t.Progress,
-			Uploaded:      t.Uploaded,
-			IsHidden:      false,
-			LastSeen:      now,
-			Comment:       t.Comment,                                     // §59.61: 簇直达判据凭证
-			TrackerDomain: firstTrackerHost(t.TrackerURL, t.TrackerURLs), // §59.296: 下载来源站首域
-		})
+		entry := snapshotCacheEntry{
+			name:          t.Name,
+			savePath:      filepath.Clean(t.SavePath),
+			size:          t.TotalSize,
+			state:         t.State,
+			progress:      t.Progress,
+			uploaded:      t.Uploaded,
+			comment:       t.Comment,                                     // §59.61: 簇直达判据凭证
+			trackerDomain: firstTrackerHost(t.TrackerURL, t.TrackerURLs), // §59.296: 下载来源站首域
+		}
+		wantEntries[t.Hash] = entry
+		needWrite := fullRebuild
+		if !fullRebuild {
+			prev, ok := cached[t.Hash]
+			// 新行 / 数据变化行 / hidden 复活行（DB hidden 而 present——
+			// ON CONFLICT 置 is_hidden=false 复活）
+			needWrite = !ok || prev != entry || prev.isHidden
+		}
+		if needWrite {
+			records = append(records, model.TorrentSnapshot{
+				Hash:          t.Hash,
+				ClientUID:     clientUID,
+				Name:          t.Name,
+				SavePath:      entry.savePath,
+				Size:          t.TotalSize,
+				State:         t.State,
+				Progress:      t.Progress,
+				Uploaded:      t.Uploaded,
+				IsHidden:      false,
+				LastSeen:      now,
+				Comment:       t.Comment,
+				TrackerDomain: entry.trackerDomain,
+			})
+		}
 	}
 
-	// §59.657 审计65 V-05: 批量 upsert——原逐条 Create（45.6k 种下载器=
-	// 每轮 45.6k 条单行 INSERT·242 CPU 轮询墙的 DB 侧分量）+ .Error
-	// 静默丢弃（附录A「副作用错误不静默」违规）。批 50：SQLite 999
-	// 变量限制内（50 行×14 列=700）。批间失败自愈=下一轮全量重同步
-	// （既有设计语义·不引入整轮事务——45k 行锁全表反伤并发）。
+	// §59.657 审计65 V-05: 批量 upsert——批 50（SQLite 999 变量内·50×14）。
+	// 批间失败自愈=下一轮重同步（既有设计语义·不引入整轮事务——45k 行
+	// 锁全表反伤并发）。
 	if len(records) > 0 {
 		if err := s.db.WithContext(ctx).Clauses(clause.OnConflict{
 			Columns: []clause.Column{
@@ -404,20 +506,89 @@ func (s *Syncer) syncSnapshots(ctx context.Context, clientUID uint, torrents []*
 		}
 	}
 
-	// §59.603 刀3: hidden 化触发物化重算（判定输入变化：幸存行选择/簇 metas
-	// hash 集变化）——hidden 化行做种子行（扩簇子查询经 hash→三元组·判定
-	// 重新选幸存行）。防陈旧值残留（GTR 案根族：hidden 化无钩）。
-	hiddenQ := s.db.WithContext(ctx).Model(&model.TorrentSnapshot{}).
-		Where("client_uid = ? AND last_seen < ? AND is_hidden = ?", clientUID, now, false)
+	// hidden 化（§59.603 刀3 钩子保留——hiding 集来源换·钩子不变）。
+	// 全量轮：时间戳判定（present 行刚刷 last_seen=now——判定精确；跨重启
+	// 冷启动时缓存空，DB 可见行靠此判定隐藏——§59.144 语义保持）。
+	// 增量轮：present 差集（缓存不变式〔见函数头〕+hash IN 分块 UPDATE）。
 	var hiding []string
-	hiddenQ.Pluck("hash", &hiding)
-
-	s.db.WithContext(ctx).Model(&model.TorrentSnapshot{}).
-		Where("client_uid = ? AND last_seen < ? AND is_hidden = ?", clientUID, now, false).
-		Update("is_hidden", true)
-
+	if fullRebuild {
+		s.db.WithContext(ctx).Model(&model.TorrentSnapshot{}).
+			Where("client_uid = ? AND last_seen < ? AND is_hidden = ?", clientUID, now, false).
+			Pluck("hash", &hiding)
+		if len(hiding) > 0 {
+			s.db.WithContext(ctx).Model(&model.TorrentSnapshot{}).
+				Where("client_uid = ? AND last_seen < ? AND is_hidden = ?", clientUID, now, false).
+				Update("is_hidden", true)
+		}
+	} else {
+		for hash, prev := range cached {
+			if !prev.isHidden && !seenHashes[hash] {
+				hiding = append(hiding, hash)
+			}
+		}
+		for i := 0; i < len(hiding); i += snapshotInChunk {
+			end := i + snapshotInChunk
+			if end > len(hiding) {
+				end = len(hiding)
+			}
+			s.db.WithContext(ctx).Model(&model.TorrentSnapshot{}).
+				Where("client_uid = ? AND hash IN ? AND is_hidden = ?", clientUID, hiding[i:end], false).
+				Update("is_hidden", true)
+		}
+	}
 	if s.onHiddenReclassify != nil && len(hiding) > 0 {
 		s.onHiddenReclassify(ctx, hiding)
+	}
+
+	// 心跳 §59.832 刀D: 6h 时间驱动——未变化行（last_seen 停走）批量盖章
+	// 保数据新鲜度语义。全量轮天然心跳（全量写已刷全部 present 行）。
+	if fullRebuild {
+		s.lastHeartbeat[clientUID] = now
+	} else if now.Sub(s.lastHeartbeat[clientUID]) >= snapshotHeartbeatInterval {
+		s.heartbeatSnapshots(ctx, clientUID, now)
+		s.lastHeartbeat[clientUID] = now
+	}
+
+	// 缓存收尾：全量轮=present 全集重建；增量轮=合并（present 行新值
+	// is_hidden=false〔含复活〕+ hiding 置 hidden）。
+	if fullRebuild {
+		s.snapCache[clientUID] = wantEntries
+		s.lastFullSyncAt[clientUID] = now
+	} else {
+		for hash, entry := range wantEntries {
+			cached[hash] = entry
+		}
+		for _, hash := range hiding {
+			if e, ok := cached[hash]; ok {
+				e.isHidden = true
+				cached[hash] = e
+			}
+		}
+	}
+}
+
+// heartbeatSnapshots §59.832 刀D: 未变化行 last_seen 心跳——子查询 LIMIT
+// 分块循环（§59.832 刀A DeleteInBatches 同族形态；外层 client_uid 过滤
+// 防 hash 跨客户端误刷〔(client_uid,hash) 唯一索引直达〕）。不含变化行
+// 〔upsert 已刷〕与 hidden 行〔时间戳=消失时刻·语义保持〕。块失败 Warn
+// 可见（下轮重试）。
+func (s *Syncer) heartbeatSnapshots(ctx context.Context, clientUID uint, now time.Time) {
+	cutoff := now.Add(-snapshotHeartbeatInterval)
+	for {
+		res := s.db.WithContext(ctx).Exec(
+			`UPDATE torrent_snapshots SET last_seen = ?, updated_at = ?
+			 WHERE client_uid = ? AND hash IN (SELECT hash FROM torrent_snapshots
+			 WHERE client_uid = ? AND is_hidden = ? AND last_seen < ?
+			 LIMIT ?)`,
+			now, now, clientUID, clientUID, false, cutoff, snapshotInChunk)
+		if res.Error != nil {
+			s.logger.Warn("snapshot heartbeat failed",
+				zap.Uint("client_uid", clientUID), zap.Error(res.Error))
+			return
+		}
+		if res.RowsAffected < snapshotInChunk {
+			return
+		}
 	}
 }
 
@@ -439,9 +610,10 @@ func torrentStatusOf(ti *model.TorrentInfo) (string, float64) {
 	}
 }
 
-func (s *Syncer) updateTaskProgress(ctx context.Context, clientUID uint, ti *model.TorrentInfo) {
-	task, err := s.repo.FindByClientAndHash(ctx, clientUID, ti.Hash)
-	if err != nil || task == nil {
+// updateTaskProgress §59.832 刀D D2: task 行改批量预取传入（原逐行
+// First——nil 容忍〔批取与执行间行消失·下轮自愈〕）。
+func (s *Syncer) updateTaskProgress(ctx context.Context, clientUID uint, ti *model.TorrentInfo, task *model.DownloadTask) {
+	if task == nil {
 		return
 	}
 

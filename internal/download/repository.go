@@ -140,3 +140,32 @@ func (r *Repository) UpdateClientAndHash(ctx context.Context, id uint, clientUID
 			"updated_at": time.Now(),
 		}).Error
 }
+
+// FindTaskRowsByClientHashes §59.832 刀D D2: 批量取 task 行（updateTaskProgress
+// 变化门对比用——Select 只取门三列+id/info_hash；500/批 IN〔SQLite 999 变量
+// 内〕；status != Deleted 与 FindExistingHashes 同过滤——行集一致）。部分批
+// 失败返回 error+已取部分（调用方 best effort·缺失行 nil 下轮自愈）。
+func (r *Repository) FindTaskRowsByClientHashes(ctx context.Context, clientUID uint, hashes []string) (map[string]*model.DownloadTask, error) {
+	out := make(map[string]*model.DownloadTask, len(hashes))
+	var firstErr error
+	for i := 0; i < len(hashes); i += 500 {
+		end := i + 500
+		if end > len(hashes) {
+			end = len(hashes)
+		}
+		var rows []*model.DownloadTask
+		if err := r.db.WithContext(ctx).Model(&model.DownloadTask{}).
+			Select("id", "info_hash", "status", "progress", "upload_speed").
+			Where("client_uid = ? AND info_hash IN ? AND status != ?", clientUID, hashes[i:end], model.DownloadStatusDeleted).
+			Find(&rows).Error; err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		for _, row := range rows {
+			out[row.InfoHash] = row
+		}
+	}
+	return out, firstErr
+}
