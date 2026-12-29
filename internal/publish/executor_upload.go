@@ -124,6 +124,14 @@ func (e *PublishExecutor) executeUploadAndDedup(ctx context.Context, uc *execute
 			}
 		}
 	}
+	// §59.841: 可乐 cola_publish 桥接搬运（ColaAdapter.UploadTorrent 三步
+	// 消费——cfg.Framework 门控与 buildExecuteForm 注入同源，防站名漂移）
+	if cfg.Framework == "cola" && fb.colaPublish != "" {
+		if pubReq.ExtraFields == nil {
+			pubReq.ExtraFields = map[string]string{}
+		}
+		pubReq.ExtraFields["cola_publish"] = fb.colaPublish
+	}
 
 	adapter, aErr := e.pipe.siteProvider.GetAdapter(ctx, in.TargetSite)
 	if aErr != nil {

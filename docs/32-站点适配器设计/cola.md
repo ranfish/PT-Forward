@@ -38,7 +38,7 @@ tracker.colapt.com = Tracker（passkey 嵌入 announce）
 - `framework: "cola"`（资产+migration142 存量刷正）
 - **v0.0.1329 起：独立 `ColaAdapter`**（与 MTeamAdapter 平级；2026-12-29 获取链已迁 open API，不再调用 `mtorrentCore` 兼容面方法；三列分层见 docs/31 §59.460 附五、§59.840）
 - ~~Factory：`case "cola"` → MTeamAdapter（实现层同构复用）~~（历史形态，v0.0.1329 前）
-- 默认路径/发布配置仍沿用 mteam 值（发布链待 automation 迁移）；**API Key 测试端点已改 open API `GET https://<Domain>/api/v1/me/stats`**（§59.840）；**RSS 策略表独立**（guid_regex+RequiresSideLoading——见 §RSS 通道契约，v0.0.1325 修正）
+- ~~默认路径/发布配置仍沿用 mteam 值（发布链待 automation 迁移）~~ **v0.0.2084 起独立**：`defaultPaths("cola")` 走 open API 路径（Upload=`/api/v1/automation/torrents`、Detail=`/api/v1/torrents/{id}`、Browse=`/api/v1/media`、RSS=`/rss`），`defaultPublishConfig("cola")` 独立八域（§59.841）；**API Key 测试端点已改 open API `GET https://<Domain>/api/v1/me/stats`**（§59.840）；**RSS 策略表独立**（guid_regex+RequiresSideLoading——见 §RSS 通道契约，v0.0.1325 修正）
 - detect 特征判定：`reelcore` 字样 → cola（探测完备）
 - 前端架构标签：`Cola (ReelCore)`
 
@@ -159,7 +159,7 @@ tracker.colapt.com = Tracker（passkey 嵌入 announce）
 | 优惠检测 | `getTorrent.promotion` | 实测 `getTorrent.promotion` 与 Web 结构同构 `{accounting_applied,download:{num,den},upload:{num,den},ends_at}`；`discountViaOpenAPI` 走 open API，统一映射 FREE/2XFREE/50%/2X50/25%/30%/70%/75%/2XUP，未知比例或缺失/非法 num/den 回 NONE；无 Key 保留 Web cookie 回退 | 已完成 |
 | 辅种 hash 反查 | `POST /api/v1/torrents/hashes` | `ColaAdapter.BatchCrossSeedHashes`（§59.838，已走 Domain+Key） | 已完成 |
 | 站点管理「测试 API Key」 | `GET /api/v1/me/stats`（或 `/media?page_size=1`） | `site_handler_crud.testAPIKeyAuth` cola 分支改走 `config.Domain`（www）`GET /api/v1/me/stats` + `X-API-Key`；解析 `{"error":{"code","message"}}`，401 报 Key 无效，403 `api_key_scope_denied` 报「Key 有效但缺 read scope」、`permission_denied` 报账号权限不足、`password_change_required` 报需改密，429 带 `Retry-After`；备选域名探测同步覆盖 Domain；`supported_sites.json` 提示文案已更新为 open API reads/download/torrent.upload | 已完成 |
-| 发布上传 | `/api/v1/automation/*` 三步 REST（torrent.upload） | `ColaAdapter` 未覆写 `UploadTorrent` → `GenericAdapter` HTML 表单（默认 `/upload.php`，错）；无 form_config；`is_target=0`；`supported_sites.json` 无 `publish_supported` | **待 automation 三步字段级契约探测**（① 上传 multipart 字段 ② metadata 字段集 ③ submit `new_media` 结构）后实现 `ColaAdapter.UploadTorrent` + form_config + 开闸；本轮不做真实提交 |
+| 发布上传 | `/api/v1/automation/*` 三步 REST（torrent.upload） | `ColaAdapter.UploadTorrent` 三步（§59.841）：①POST 二进制 .torrent（`application/x-bittorrent`）→201 取 id/revision ②PUT metadata（JSON+`expected_revision`·movie/other 显式 `release_scope:null`）→200 重读 revision ③POST submit（`Idempotency-Key`+`{media_id}` 或 `{new_media}`）→200（submitted 审核中/published 均=成功）；409 `duplicate`/`torrent_conflict`→AppError 15002→现有 executor duplicate 终态；executor `colaPublishInject`（`cfg.Framework=="cola"` 门控）产出 cola 通道字段经 `ExtraFields["cola_publish"]` 桥接；form_config 八域+ValueMappings 走通用 jobs 链；migration241 开闸+双 JSON `publish_supported:true` | **已实施（v0.0.2084·§59.841）**——离线 httptest 锚全绿；真实首颗待用户安排（submit 失败错误码族与 `media/ensure` 均为观察项） |
 
 **获取链迁移测试锚（2026-12-29）**：
 - `internal/adapter/adapter_cola_test.go`：promotion 全档位/缺失防御/Web 回退；open API 详情字段与 Web 回退；搜索请求参数（`view=torrents`/`q`/`page`/`sort`/`category` 收敛）/`versions[]`+`best_promotion` 回落/`FreeOnly`/跨页；`me/stats`+`me/seeding` 映射与 503 回落；`download-links` 两步及签名 URL 禁带 Key/Cookie；401/403/404/429/400 错误信封。所有用例以 `Domain=httptest`、`BaseURL=不可达 api 主机` 防误走 `resolveBaseURL`，并断言只带 `X-API-Key`、不带 Cookie/Authorization/Origin。
@@ -208,6 +208,38 @@ tracker.colapt.com = Tracker（passkey 嵌入 announce）
   - 可乐站 `is_target=0`、无 `publish_form_config`；`supported_sites.json` 无 `publish_supported=true` → `IsPublishSupported=false`
   - 结论：**Key 的 automation scope 已通过三步路由校验**，但 PT-Forward 侧仍缺三步 REST adapter + form_config + 完整字段契约（尤其是 metadata 字段集、submit 的 `new_media` 结构）；真实首颗前不得宣称可发布。按用户要求本次测试未做任何真实提交/草稿创建。
 
+### PT-Forward 实施设计（2026-12-29 落盘·§59.841 权威）
+
+> 完整决策链见 docs/31 §59.841；本节是站点侧字段映射的权威定义。
+
+**契约补充事实（40.38.0 spec 精读，checkpoint 前未记录）**：
+- `POST /api/v1/automation/media/ensure`（`EnsureMediaRequest{media_id(rc…)/douban_id/imdb_id(tm{7,8})/tmdb_ref/new_media/season}`→`{media_id, created}`）——官方媒体解析/建档前置端点，**v1 不用**（副作用语义未实测）；`GET /automation/me/torrents`（status/stage 过滤）与 `POST .../site-recovery`（site_write_state 恢复）存在，读回核对用 `automationGetTorrent` 即可。
+- `TorrentSubmitInput.new_media` 的 `$ref` 带 `"directors": ["Synthetic Director"]` 契约渲染怪癖=合成必填标记（与 UploadNewMedia allOf 条件一致）。
+- `PublicationDescription` 上限 65535 **UTF-8 字节**（非 rune 数）；`MediaInfo` ≤1MiB；错误信封实测码与契约 enum 不一致（`upload.torrent_invalid`/`torrent.not_found`/`common.invalid_input`/`request.field_not_allowed` 不在 enum——按 code+HTTP 双判）。
+
+**字段映射终表**：
+
+| Cola 字段 | 源 | 规则 |
+|---|---|---|
+| release_name | pubReq.Title（重组标题列） | ≤1024 |
+| source | form[medium 域]（jobs 通用链） | bluray/uhd_bluray/bluray_disc→Blu-ray Disc；remux/uhd_remux/bluray_remux→Remux；encode/bluray_encode→Encode；bdrip/bd25/minibd→BDRip；webdl→WEB-DL；webrip/feed→WEBRip；hdtv/uhdtv/tv→HDTV；tvrip→TVRip；dvd/dvdr→DVD；dvdrip→DVDRip；**hddvd/cd/other→不投**（PTNexus 旧字典虚标值不照搬） |
+| resolution | form[standard 域] | 8 枚举直配；**r4320p/r1440p/sd/other→不投**（契约 optional 合法） |
+| video_codec | form[codec 域] | h265/x265→HEVC / H.265；h264/x264→AVC / H.264；av1→AV1；vp9→VP9；vc1→VC-1；mpeg2→MPEG-2；miss 不投 |
+| hdr | cola 通道（tp.HDR+BitDepth） | dv+hdr10+→Dolby Vision + HDR10+；dv+hdr10→Dolby Vision + HDR10；dv→Dolby Vision；hdr10+→HDR10+；hdr10/**hdr.hdr（裸 HDR，用户定案）→HDR10**；vivid→HDR Vivid；hlg→HLG；无 HDR 且 10bit→10bit；sdr→SDR；miss 不投 |
+| audio | cola 通道（MI 音轨级新函数） | `ParseMISections().Audios` Format+Channel(s)→"DTS-HD MA 5.1"≤20 去重；MI 缺退化 tp.AudioCodec+Channels+Tech 单值 |
+| subtitles | cola 通道 | tag.chinese_subtitle/bilingual_subtitle→zh；english_subtitle→en；MI Text 语言 ja→ja；≤4 去重 |
+| release_scope | cola 通道 | §59.424 全局拦分集后恒 complete 形态族：anime 五键（anime_type 标题词判：剧场版→movie/ova/ona/特别篇→special/默认 tv；movie→season+episodes=null；ova/special→season=null）；tv/documentary 四键；**movie/other 显式 `"release_scope":null`** |
+| release_seasons | cola 通道 | movie/other 不投（§59.424 保证无分集形态·电影无季）；scope 对象内 season 承载 |
+| subtitle / description / media_info / screenshots / anonymous | pubReq 对应字段 | description ≤65535 UTF-8 字节截断；media_info=`form[media_info 域]`（TechTextOf 三源）；screenshots=URL 直投（≥3 门·http(s)≤2048 去重≤20·**零下载**——站方自动镜像豆瓣图，资产白名单内更干净） |
+| release_group | meta.ReleaseGroup 列剥 `team.` 壳 | NOGROUP/other 不投→回落 tp.ReleaseGroup；≤64 |
+| effect_subtitles | tag.special_effects_subs | 有则 true |
+| media_id | meta.DoubanURL>IMDbURL>TMDbURL（applyPTGenLinkFallback 前置） | 豆瓣归一 subject URL / IMDb tt 号 / TMDb URL |
+| new_media | 无标识时 | **category=other+title**（UploadNewMedia 逻辑死锁：非 other 必填标识，而走 new_media 前提=标识全缺——无标识内容唯一合法形态是 other） |
+
+**四用户定案**：裸 HDR→HDR10；variety（category.tv_shows）五键无数据源→本地 ineligible 拦；music/sports/mv 影视外类别不配 type 键→§59.289 fail-fast 自动拦；submit 失败**不自动回退**（错误码族未实测·404 在 submit 语境=torrent 不存在·原样报错人工重试幂等）。
+
+**submit 失败错误码观察项**（契约 enum，待真实首颗实测）：`media_reference_required`/`media_reuse_required`/`category_required`/`category_scope_conflict`/`scope_category_mismatch`——实测后再决定回退/`media/ensure` 接线。
+
 ## 摸底时间线（2026-11-03）
 
 - profile → 200（uid=907 <用户名>，2026-10-20 注册，上传 86MB）
@@ -225,7 +257,7 @@ tracker.colapt.com = Tracker（passkey 嵌入 announce）
 
 ## 待挖清单（2026-11-03 深夜二轮更新；2026-12-29 状态刷新见括号）
 
-1. automation 三步字段级契约（发布适配核心输入——scope 已确认 `torrent.upload` 可用，字段契约仍待探）
+1. ~~automation 三步字段级契约~~ ✅ 已按 40.38.0 spec 精读落盘并实施（§59.841·映射终表见「PT-Forward 实施设计」节；真实首颗与 submit 失败错误码族仍为观察项）
 2. 上传表单 Web 页（表单字段/分类值集——form 资产；官方转种脚本存在=结构稳定预期）
 3. 官组信息（groups 收录判断——is_source 定案；Web 面详情 release_group+official 字段可做数据支撑）
 4. ~~RSS 通道存在性~~ ✅ 已接入（v0.0.1325）

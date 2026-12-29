@@ -1115,6 +1115,7 @@
     "api_key_label": "API Key",
     "api_key_hint": "rcapi_ 开头（API Key 页创建——获取链需勾 read + download；上传需勾 torrent.upload；open API 走 www.colapt.com，由系统自动处理）",
     "show_cookie": true,
+    "publish_supported": true,
     "verification_status": "verified",
     "special_notes": "reelcore 自研引擎·官方 open API（/api-docs 40.38.0）：www.colapt.com /api/v1/* + X-API-Key 头（禁同带 Cookie/Authorization/Origin）；旧 api.colapt.com MoviePilot 兼容面已弃用；tracker.colapt.com 专用 passkey 嵌 announce"
   },

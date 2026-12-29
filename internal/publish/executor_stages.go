@@ -94,6 +94,9 @@ type executeFormBuild struct {
 	gpwExtra       map[string]string
 	gpwArtists     []model.PublishArtist
 	gpwSubs        []string
+	// §59.841: 可乐发布桥接 JSON（colaBuildPublish 产物——executeUploadAndDedup
+	// 搬运至 pubReq.ExtraFields["cola_publish"]，ColaAdapter 三步消费）
+	colaPublish string
 }
 
 // buildExecuteForm §59.558 PR-5: 表单段（原 Execute :329-601 抽取）——
@@ -366,6 +369,19 @@ func (e *PublishExecutor) buildExecuteForm(ctx context.Context, in ExecuteInput,
 			}
 		}
 	}
+	// §59.841: 可乐 automation 三步发布注入（cfg.Framework 门控——piggo
+	// 先例防站名漂移）。产物双通道：form["cola_*"] 展示键（DryRun 可见）
+	// + fb.colaPublish JSON（executeUploadAndDedup 搬运至 ExtraFields
+	// ["cola_publish"]——ColaAdapter 三步消费）。本地门：截图 ≥3/
+	// variety 五键无数据源/category 空态——blockStatus 非空即拒发。
+	var colaPublish string
+	if cfg.Framework == "cola" {
+		var blockStatus, blockMsg string
+		colaPublish, blockStatus, blockMsg = colaBuildPublish(cfg, form, meta, tp, publishTitle)
+		if blockStatus != "" {
+			return nil, blockStatus, blockMsg, true
+		}
+	}
 
 	// ⑤ tags（判据引擎 → 站点调整层 → form_config 反查 → auto:false 过滤 + 人工 overrides）
 	// §59.531: 段提取为 AssembleTagArrayForSite——发布链与修复工具（tools/fix-site-tags）
@@ -414,7 +430,7 @@ func (e *PublishExecutor) buildExecuteForm(ctx context.Context, in ExecuteInput,
 	// 预检未通过不阻断 dry_run：预检修正循环数据源）
 	return &executeFormBuild{form: form, tp: tp, publishTitle: publishTitle, arbNotes: ArbNotesFromColumn(meta),
 		jobs: jobs, tags: tags, tagArrayFields: tagArrayFields, applied: applied,
-		gpwExtra: gpwExtra, gpwArtists: gpwArtists, gpwSubs: gpwSubs}, "", "", false
+		gpwExtra: gpwExtra, gpwArtists: gpwArtists, gpwSubs: gpwSubs, colaPublish: colaPublish}, "", "", false
 }
 
 // dryRunCheckpoint §59.156/§59.515 刀2 E4（原 Execute :602-637 抽取）：

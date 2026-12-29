@@ -551,13 +551,23 @@ func defaultPaths(framework string) model.SitePathsConfig {
 			Upload: "/api/torrent/upload",
 			RSS:    "/rss",
 		}
-	case "mteam", "cola":
+	case "mteam":
 		return model.SitePathsConfig{
 			Browse:     "/browse",
 			Detail:     "/detail/{id}",
 			Upload:     "/upload.php",
 			TakeUpload: "/upload_music.php",
 			RSS:        "/api/rss",
+		}
+	// §59.841: 可乐独立路径（automation 三步 REST——原与 mteam 共用值
+	// 是迁移期占位，发布链迁官方 open API 后拆分；获取链 adapter 恒走
+	// config.Domain 直拼，此表供站点管理展示/兜底）
+	case "cola":
+		return model.SitePathsConfig{
+			Browse: "/api/v1/media",
+			Detail: "/api/v1/torrents/{id}",
+			Upload: "/api/v1/automation/torrents",
+			RSS:    "/rss",
 		}
 	case "rousi":
 		return model.SitePathsConfig{
@@ -585,7 +595,7 @@ func defaultPaths(framework string) model.SitePathsConfig {
 
 func defaultPublishConfig(framework string) model.SitePublishFullConfig {
 	switch framework {
-	case "mteam", "cola":
+	case "mteam":
 		return model.SitePublishFullConfig{
 			FormFields: map[string]string{
 				"category": "category",
@@ -594,6 +604,21 @@ func defaultPublishConfig(framework string) model.SitePublishFullConfig {
 				"standard": "standard",
 				"codec":    "videoCodec",
 				"team":     "team",
+			},
+		}
+	// §59.841: 可乐独立发布配置（automation 三步 REST——八域与
+	// migration241 form_config 同源；值=站方枚举直投〔metadata 契约字段名〕）
+	case "cola":
+		return model.SitePublishFullConfig{
+			FormFields: map[string]string{
+				"type":           "category",
+				"medium":         "source",
+				"standard":       "resolution",
+				"codec":          "video_codec",
+				"small_descr":    "subtitle",
+				"description":    "description",
+				"technical_info": "media_info",
+				"screenshots":    "screenshots",
 			},
 		}
 	case "unit3d":
