@@ -462,6 +462,17 @@ func (p *Pipeline) dedupByPiecesHashFull(ctx context.Context, adapter model.Site
 		return false, "", 0
 	}
 
+	// §59.846: 站点级 pieces_hash 能力门——adapter 层（NexusPHP 恒 true）
+	// 不区分站点是否实际部署了该 API；DB sites.supports_pieces_hash_api
+	// 是站点真实能力标记（0=无此端点）。不加此门：对 18 个 flag=0 的
+	// NP 站每次发布白等 HTTP 超时（不可说实测 30s·SSD 无 /api/pieces-hash
+	// 端点）。先例：reseed engine_match_l0.go:82 同款检查。
+	if !config.SupportsPiecesHashAPI {
+		p.logger.Debug("dedup skip: pieces_hash API unsupported (site flag off)",
+			zap.String("site", config.Domain))
+		return false, "", 0
+	}
+
 	searcher, ok := adapter.(piecesHashSearcher)
 	if !ok {
 		p.logger.Debug("dedup skip: adapter lacks searcher",
