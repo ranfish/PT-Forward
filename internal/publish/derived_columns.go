@@ -52,8 +52,12 @@ func (e *PublishExecutor) RefreshDerivedColumns(ctx context.Context, meta *model
 	}
 	// E1a 读时最新守卫：计算前重读（调用方快照可能是 BDI 就绪前的
 	// 旧态——重读拿最新列值·输入收敛防倒序覆盖）。
+	// §fix: 补 site_name 条件——info_hash+site_name 才是唯一键（uniqueIndex
+	// idx_hash_site），单键 First() 多站点同 hash 时读到别站行（War Machine
+	// 65 实证：不可羊行无组名覆盖不可说行→重组标题缺 CMCTV）
 	var fresh model.TorrentMetadata
-	if err := e.db.WithContext(ctx).Where("info_hash = ?", meta.InfoHash).First(&fresh).Error; err == nil {
+	if err := e.db.WithContext(ctx).Where("info_hash = ? AND site_name = ?",
+		meta.InfoHash, meta.SiteName).First(&fresh).Error; err == nil {
 		// 重读成功——用最新（保留调用方可能带的未落库字段语义：
 		// 仅覆盖「输入素材列」〔bd_info/media_info/title/detail_source〕
 		// ——计算输入以最新为准；调用方编辑中的内存修改已落库则天然一致）
