@@ -257,7 +257,9 @@ func TestMainTitleYearBoundary(t *testing.T) {
 		{"时空奇旅.Arco.2025.BluRay.1080p.x265.10bit.DDP7.1.REPACK2.MNHD-FRDS", "Arco", "FRDS"},
 		{"赎梦.Peg.O'My.Heart.2024.BluRay.1080p.x265.10bit.DDP7.1.MNHD-FRDS", "Peg O'My Heart", "FRDS"},
 		// 无年份标题: fallback 逐词法(组段剥除后 MNHD 不残留)
-		{"Saki.S01-S03.BluRay.1080p.Hi10P.x264.FLAC.2.0-VCB-Studio", "Saki", "Studio"},
+		// §59.843: VCB-Studio 经提取器特例 token 完整提取（原 "Studio"
+		// 为内部连字符切分缺口的截断形态——特例升级后完整）
+		{"Saki.S01-S03.BluRay.1080p.Hi10P.x264.FLAC.2.0-VCB-Studio", "Saki", "VCB-Studio"},
 		// 中文名前缀保留
 		{"电影名.Movie.2024.1080p.BluRay.x264-GROUP", "Movie", "GROUP"},
 	}

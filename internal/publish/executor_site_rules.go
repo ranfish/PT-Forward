@@ -1543,3 +1543,74 @@ func csptCategoryBlocked(site *model.Site, meta *model.TorrentMetadata) (bool, s
 		"财神非管理组（%s）只能发布动漫和儿童资源——当前分类 %s 不在允许范围。请先提交候选（累计满 10 分后可跳过候选），或升级为管理组后再发布",
 		site.UserClass, meta.Category)
 }
+
+// ssdGroupBlocked §59.843: 不可说站规小组禁发门（v9·用户九轮收敛定案）。
+// 统一语义模型：组名级/互斥级本质都是拦源站（组名→站点→种子出生地·
+// v0.0.2098 后缀=源站归属信号）——不管来源站是哪里，组名命中清单/名单即拦。
+//
+// 两层判定（特化静态快路径先于源站单向 DB 查表）：
+//   ① 特化 13 组：站规黑名单不在全局黑名单（compliance 110 组）的特有组
+//     EqualFold 整词直拦（官组不能全局禁发——13city=13城官组·全局禁=该站
+//     官组资源全站误伤·超出不可说辖域）
+//   ② 源站单向 4 站：「禁发格式小组所在站点所有版本」（用户升级定案）——
+//     组名→release_group_mappings(is_official=1)→站名∈{家园,天空,不可杜,
+//     劳改所}→拦（镜像 §59.511 规则⑥查询形态——覆盖官组族变体
+//     HDHTV/HDHWEB/YingWEB/DYZ-WEB 全族·跨站采集也拦）
+//
+// 挂载=preflightNoTransfer 规则⑥后（targetSite=="不可说" 门控·拦即
+// ineligible·补推同拦〔用户定案「推送也属转载行为。拦截行为统一」〕）。
+// 全局 39 组交集+HiveWeb 已由 compliance 规则⑤覆盖（§59.692 三层）。
+func (e *PublishExecutor) ssdGroupBlocked(ctx context.Context, meta *model.TorrentMetadata) (bool, string) {
+	if meta == nil || meta.Title == "" {
+		return false, ""
+	}
+	group := util.ExtractGroupName(meta.Title)
+	if group == "" {
+		return false, ""
+	}
+	// ① 特化清单（站规权威直拦·独立于 DB 行状态）
+	for _, banned := range ssdBannedGroupNames {
+		if strings.EqualFold(group, banned) {
+			return true, fmt.Sprintf("不可说站规禁止发布小组 %s（禁止/不受信小组清单·wiki 上传规则），跳过发布", group)
+		}
+	}
+	// ② 源站单向（组名→官组站∈名单——族变体自动覆盖）
+	var m model.ReleaseGroupMapping
+	if err := e.db.WithContext(ctx).
+		Where("LOWER(group_name) = LOWER(?) AND is_official = 1", group).
+		First(&m).Error; err == nil {
+		for _, s := range ssdSourceSiteBans {
+			if m.SiteName == s {
+				return true, fmt.Sprintf("不可说站规禁止发布 %s 官组（小组 %s）资源——单向禁转名单，跳过发布", s, group)
+			}
+		}
+	}
+	return false, ""
+}
+
+// ssdBannedGroupNames §59.843 ①: 不可说特化小组清单（站规黑名单不在
+// 全局黑名单的特有 13 组·wiki+种审脚本 v1.1.73 并集）。
+// EqualFold 整词（组名=标题后缀段天然锚定——规避 Dream vs DreamRu、
+// HDS vs HDSky 子串误伤）。VCB-Studio/YTS.MX 经提取器特例 token
+// 激活（util/ptname.go specialGroupTokens——常规通道提取 miss 的形态）。
+var ssdBannedGroupNames = []string{
+	// 劣质资源（1·全局黑名单无）
+	"13city",
+	// 内容不受欢迎（1·全局无·短剧PT 官组）
+	"GodDramas",
+	// 站点方向（4·不可说偏好「建议前往源站」）
+	"FRDS", "BeiTai", "VCB", "VCB-Studio",
+	// 其他（3·Ying→影/52pt→五二官组·YTS.MX 公网源）
+	"Ying", "52pt", "YTS.MX",
+	// 不受信站点小组（2·组名级=源站优堡证据·与互斥同维纵深）
+	"UBits", "UBWEB",
+	// 禁发格式小组升级全量——无站组（2·找不到所在站点只能组名级）
+	"Eleph", "BMDru",
+}
+
+// ssdSourceSiteBans §59.843 ②: 源站单向名单 4 站（「禁发部分格式小组」
+// 有官组站映射的 6 组所在站——用户升级定案「特定小组所在站点的所有
+// 版本」）。组名→映射→站名∈本名单→拦（不按来源站 meta.SiteName 判——
+// 源站语义·深度机制 HardcodedOneWayExclusions 是来源站语义另一层·不动）。
+// 映射表 builtin 行=SeedGroupMappings 启动幂等对账（生产一致）。
+var ssdSourceSiteBans = []string{"家园", "天空", "不可杜", "劳改所"}

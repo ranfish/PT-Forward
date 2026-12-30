@@ -208,6 +208,15 @@ func (e *PublishExecutor) preflightNoTransfer(ctx context.Context, meta *model.T
 	if blocked, reason := e.checkOfficialGroupBackflow(ctx, meta, targetSite); blocked {
 		return true, reason
 	}
+	// ⑦ §59.843 不可说站规小组禁发门（特化 13 组+源站单向 4 站·
+	// targetSite=="不可说" 门控——站点特化规则必须门控〔碟粉回归教训：
+	// 漏门控拦所有站〕）。拦即 ineligible·补推同拦（本函数在
+	// executePushOnly 之前——「推送也属转载行为」用户定案）。
+	if targetSite == "不可说" {
+		if blocked, reason := e.ssdGroupBlocked(ctx, meta); blocked {
+			return true, reason
+		}
+	}
 	return false, ""
 }
 

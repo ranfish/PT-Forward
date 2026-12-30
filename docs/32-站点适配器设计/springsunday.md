@@ -1352,3 +1352,91 @@ CMCTA(group=8) 豁免分辨率/地区/豆瓣链接必选检查
 - DTS-HD MA 须带空格分隔（DTS-HDMA 连写报标点）。
 - 港版原盘区号用 HKG（非 HK）。
 - 编码词法：x265/h265/h.265/hevc 同组；x264/h264/h.264/avc 同组。
+
+---
+## 目标站发布适配·拦截三件套（§59.843·2026-12-30 定案 v9 终版）
+
+> 站规权威源：wiki.hdcmct.org「禁止和不受信的小组」章 + 种审脚本 v1.1.73 禁发名单（并集·HiveWeb 为脚本补）。
+> **用户升级定案**：「禁发部分格式的小组」升级为**全量禁发**（防意外）。
+> **统一语义模型（用户九轮收敛·v9）**：全局黑名单=任意站；**组名级/互斥级本质都是拦源站**（组名→站点→种子出生地·v0.0.2098 后缀=源站归属信号）——不管来源站（采集回退链终点）是哪里，组名命中清单/名单即拦。
+
+### 防线归置（逐类对账）
+
+| 站规类 | 组数 | 处理 |
+|---|---|---|
+| 1 偷盗/修改后缀 | 29 | 28 组全局已有 + **HiveWeb 加入全局黑名单**（PT 圈公敌·§59.692 同构） |
+| 2 劣质资源 | 10 | 9 组全局已有 + 13city 特化（官组不能全局·13城） |
+| 3 内容不受欢迎 | 3 | 2 组全局已有 + GodDramas 特化（短剧PT 官组） |
+| 4 站点方向 | 4 | FRDS/BeiTai/VCB/VCB-Studio 特化（不可说偏好·「建议前往源站」） |
+| 5 其他 | 3 | Ying/52pt/YTS.MX 特化（Ying→影/52pt→五二官组） |
+| 6 不受信站点小组 | 2 | UBits/UBWEB 特化（组名级=源站优堡证据·与互斥同维——见语义模型） |
+| 7 禁发格式（升级全量） | 8 | 6 组有站→**源站单向 4 站**；Eleph/BMDru 无站→特化 |
+| 8 禁转站点 | — | **已有**（HardcodedExclusionPairs 不可说↔优堡双向·§59.409 附对账过） |
+
+### 实现（~55 行产品代码·零公用机制改动）
+
+```
+① 全局黑名单 +HiveWeb（default_rules.json forbidden_group 数据行）
+   → §59.692 三层自动吸收：embed banSet 111 + SyncComplianceRulesToDB
+     幂等同步 + classify 物化 group_banned + auto worker skip + checker 兜底
+   （builtin 复活语义=§56.21 版本权威设计：用户删 builtin 行重启复活——记录在案）
+
+② 不可说特化 13 组（组名级 EqualFold·preflight 拦）：
+   13city、GodDramas、FRDS、BeiTai、VCB、VCB-Studio、Ying、52pt、
+   YTS.MX、UBits、UBWEB、Eleph、BMDru
+   （站规黑名单不在全局名单的特有组——官组不能全局禁发〔13city=13城
+    官组·全局禁=该站官组资源全站误伤·超出不可说辖域〕）
+
+③ 源站单向 4 站（组名→release_group_mappings(is_official=1)→站名∈
+   {家园,天空,不可杜,劳改所}→拦·镜像 §59.511 规则⑥查询形态）：
+   覆盖官组族变体（HDHTV/HDHPad/HDHWEB/YingWEB/DYZ-WEB 等全族——
+   「所在站点所有版本」=源站语义·族变体自动覆盖·跨站采集也拦）
+   （映射表 builtin 行=sites.json groups→SeedGroupMappings 启动幂等对账·
+    生产一致性 ✓）
+
+④ YTS.MX/VCB-Studio 提取器特例 token（util.ExtractGroupName 尾部+
+   前置分隔符锚定——激活②死条目〔isValidGroupName 拒点+dash 切内部
+   连字符的提取缺口〕·一处生效全通道）
+```
+
+**不动**：全局黑名单 39 组覆盖（已有）✓ 不可说↔优堡互斥（已有）✓ 规则⑥回流（checkOfficialGroupBackflow 已有·CMCTV 回流拦）✓ 深度机制（HardcodedOneWayExclusions 来源站语义·与源站模型不同语义层·保持原样）✓
+
+### 挂载位与补推语义（用户定案）
+
+- ②③挂 `preflightNoTransfer`（规则⑥回流后·`targetSite=="不可说"` 门控）：
+  preflight 拦即 `failRec("ineligible", reason)`——与碟粉/财神/瓷器 ineligible 同终态
+- **补推同拦**（用户定案：「推送也属转载行为。拦截行为统一」）——executePushOnly 在 preflight 之后 ✓
+- DryRun 同拦可见 ✓ 手动链+自动链统一覆盖（preflight 公共必经点）✓
+- **分界线**：站间归属规则（互斥/单向/小组禁发）补推同拦；站点内容规则（碟粉/财神/瓷器·buildExecuteForm）豁免补推——补推不投表单
+
+### 已否决方案（讨论存档·防复发）
+
+| 方案 | 否决理由 |
+|---|---|
+| compliance 加站点级 forbidden_group（SiteCode） | 站点级过滤逻辑不存在（checkSite 仅 site_blacklist_category）+preflight 传 sourceSite 非 targetSite 语义错位+动公用链——「破坏成熟设计」用户定案 |
+| 组黑名单→unsupported 列表自然拦 | ①状态桶非审核门（handleBatchReview 只查 9 字段·group_banned 误审靠重算纠错）②手动链建候选不查状态③站点禁发=种子×目标站关系·classify 无目标站上下文 |
+| HardcodedOneWayExclusions 加 9 站（v8·来源站语义） | 用户语义模型=源站（组名映射）非来源站（meta.SiteName）——深度机制语义层不同·不加条目（handler_test 8 条断言也无需改） |
+| L1/L2/L3 三层新设计（v3-v7） | 用户新框架归置：全局黑名单补漏+特化清单+源站单向——全部落现有基建 |
+| 特化组加全局黑名单 | 语义错误：全局=全站禁发——13city/GodDramas/FRDS 等是官组·其它站合法流转 |
+
+### 已知漏拦（记录在案·非阻塞）
+
+- **VCB-Studio 前缀形态** `[VCB-Studio] Name`（动漫组惯例）：词表尾部约束（reTailSuffix）要求命中词右侧仅剩分隔/括号——前缀形态右侧有内容不命中；组名通道本质=尾部语义·前缀=提取器新能力不在本次范围。尾部 `-VCB-Studio` 形态由特例 token 覆盖。
+- **跨场景对账**：从家园采集的无组名/未知组种（源站不可判）放行——源站语义自洽（非家园官组资源本不该按家园拦）。
+
+### 用户定案记录（九轮）
+
+1. 三层拦截扩展 →（收敛）全局+特化+源站单向
+2. ineligible 终态
+3. 分两版：v0.0.2099 拦截先行（开闸前就位=开闸即受保护）；v0.0.2100+ 目标站开闸
+4. VCB+VCB-Studio 双写法同收
+5. 补推语义 a：同拦（「推送也属转载行为。拦截行为统一」）
+6. 提取器特例 token（YTS.MX/VCB-Studio 整体识别）
+7. 语义模型：组名级/互斥级本质拦源站（组名→站点→出生地·不管来源站）
+8. HiveWeb 加全局黑名单（偷盗组·PT 圈公敌）
+9. 禁转站点=已有双向互斥·无需动作
+
+### 拦截文案
+
+- ②：`不可说站规禁止发布小组 X（禁止/不受信小组清单·wiki 上传规则），跳过发布`
+- ③：`不可说站规禁止发布 X 官组（小组 Y）资源——单向禁转名单，跳过发布`

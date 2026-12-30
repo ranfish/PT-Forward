@@ -342,6 +342,11 @@
     },
     {
       "rule_type": "forbidden_group",
+      "pattern": "HiveWeb",
+      "scope": "share"
+    },
+    {
+      "rule_type": "forbidden_group",
       "pattern": "HotWEB",
       "scope": "share"
     },

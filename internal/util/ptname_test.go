@@ -53,3 +53,30 @@ func TestExtractGroupName_PromoSuffix(t *testing.T) {
 		}
 	}
 }
+
+// TestExtractGroupNameSpecialTokens §59.843 锚: 特例 token 整体识别——
+// YTS.MX（带点）/VCB-Studio（内部连字符）常规通道提取 miss 的形态激活；
+// 前置分隔符锚定防误命中；常规组名通道不受影响。
+func TestExtractGroupNameSpecialTokens(t *testing.T) {
+	cases := []struct {
+		name  string
+		title string
+		want  string
+	}{
+		{"YTS.MX 尾部提取", "Movie 2024 1080p WEB-DL x264-YTS.MX", "YTS.MX"},
+		{"VCB-Studio 尾部提取", "Anime 2024 1080p BDRip x264-VCB-Studio", "VCB-Studio"},
+		{"VCB-Studio 带扩展名", "Anime-VCB-Studio.mkv", "VCB-Studio"},
+		{"大小写不敏感", "Movie 2024 x264-yts.mx", "yts.mx"},
+		{"误命中防护：前置无分隔符", "Movie 2024 x264-XXYTS.MX", ""},
+		{"非尾部形态走现状 dash 通道", "Show MyVCB-Studio 2024", "Studio 2024"},
+		{"常规 dash 通道不受影响", "Movie 2024 1080p BluRay x264-CMCTV", "CMCTV"},
+		{"词表层映射组不受影响", "Show S01 1080p BluRay DTS-HD-HDCTV", "HDCTV"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := ExtractGroupName(c.title); got != c.want {
+				t.Errorf("ExtractGroupName(%q)=%q want %q", c.title, got, c.want)
+			}
+		})
+	}
+}

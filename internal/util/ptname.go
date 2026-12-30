@@ -21,6 +21,13 @@ import (
 // atomic.Pointer 编译缓存（§59.186 懒编译并发首写 fatal 教训——重建全量替换）。
 var groupLexicon atomic.Pointer[regexp.Regexp]
 
+// specialGroupTokens §59.843: 特例整体 token——合法组名含点/内部连字符
+// 的形态（提取器 isValidGroupName 拒点+dash 层切内部连字符的缺口）。
+// 站规黑名单点名但常规通道提取 miss 的组（YTS.MX 带点·VCB-Studio
+// 带内部连字符且无映射行——DYZ-Movie 带连字符但在映射表·词表层先中
+// 无需特例）。白名单收紧语义：不放开所有特殊字符（点号防误判保留）。
+var specialGroupTokens = []string{"YTS.MX", "VCB-Studio"}
+
 // SetGroupLexicon §59.233: 注入组名词表（重建 alternation 编译正则——
 // 词长降序防短词先中；(?i) 扫描返回标题原词）。
 func SetGroupLexicon(words []string) {
@@ -128,6 +135,22 @@ func extractGroupName(title string, full bool) string {
 			continue
 		}
 		break
+	}
+
+	// §59.843: 特例 token 整体识别——合法组名含点/内部连字符的形态
+	// （isValidGroupName 拒点+dash 层切内部连字符的提取缺口）。白名单
+	// token 尾部匹配（前置分隔符锚定防 "XXYTS.MX" 误命中）——不放开
+	// 所有特殊字符（保留点号防误判语义）。一处生效全通道（compliance
+	// forbidden_group/发布链源站拦截/gate/teamMapping）。
+	for _, tok := range specialGroupTokens {
+		tokLower := strings.ToLower(tok)
+		if !strings.HasSuffix(strings.ToLower(clean), tokLower) {
+			continue
+		}
+		head := clean[:len(clean)-len(tok)]
+		if head == "" || strings.ContainsAny(head[len(head)-1:], "-._ ") {
+			return clean[len(clean)-len(tok):] // 原词大小写忠实
+		}
 	}
 
 	// §59.343: £ 优先于 dash——titleparser.extractGroup 的 §59.211 补
