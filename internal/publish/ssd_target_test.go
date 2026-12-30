@@ -122,7 +122,7 @@ func TestSsdTagInject(t *testing.T) {
 	}{
 		{
 			name:     "11 直映射全勾",
-			tags:     tagJSON("tag.chinese_subtitle", "tag.special_effects_subs", "tag.dolby_vision", "tag.hdr10", "tag.hdr10_plus", "tag.hdr_vivid", "tag.hlg", "tag.3d", "tag.collection", "tag.original_disc"),
+			tags:     tagJSON("chinese_subtitle", "special_effects_subs", "dolby_vision", "hdr10", "hdr10_plus", "hdr_vivid", "hlg", "3d", "collection", "original_disc"),
 			category: "category.movie",
 			want: map[string]string{
 				"subtitlezh": "1", "subtitlesp": "1", "dovi": "1", "hdr10": "1",
@@ -131,34 +131,34 @@ func TestSsdTagInject(t *testing.T) {
 			},
 		},
 		{
-			name:     "cc 双键（tag.criterion）",
-			tags:     tagJSON("tag.criterion"),
+			name:     "cc 双键（criterion）",
+			tags:     tagJSON("criterion"),
 			category: "category.movie",
 			want:     map[string]string{"cc": "1"},
 		},
 		{
-			name:     "cc 双键（tag.the_criterion_collection）",
-			tags:     tagJSON("tag.the_criterion_collection"),
+			name:     "cc 双键（the_criterion_collection）",
+			tags:     tagJSON("the_criterion_collection"),
 			category: "category.movie",
 			want:     map[string]string{"cc": "1"},
 		},
 		{
 			name:     "mandarin 勾（外语片+chinese_audio，PTGen 空）",
-			tags:     tagJSON("tag.chinese_audio"),
+			tags:     tagJSON("chinese_audio"),
 			category: "category.movie",
 			ptgen:    ptgenJSON([]string{"英语"}, []string{"动作"}),
 			want:     map[string]string{"mandarin": "1"},
 		},
 		{
 			name:     "mandarin 不勾（原始语言普通话）",
-			tags:     tagJSON("tag.chinese_audio"),
+			tags:     tagJSON("chinese_audio"),
 			category: "category.movie",
 			ptgen:    ptgenJSON([]string{"普通话"}, []string{"剧情"}),
 			want:     map[string]string{},
 		},
 		{
 			name:     "mandarin 不勾（普通话+粤语——粤语片不拦）",
-			tags:     tagJSON("tag.chinese_audio"),
+			tags:     tagJSON("chinese_audio"),
 			category: "category.movie",
 			ptgen:    ptgenJSON([]string{"普通话, 粤语"}, []string{}),
 			want:     map[string]string{"mandarin": "1"},

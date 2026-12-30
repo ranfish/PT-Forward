@@ -1556,31 +1556,32 @@ func ssdTagInject(form map[string]string, meta *model.TorrentMetadata, tp titlep
 			}
 		}
 	}
-	// 11 项直接映射
+	// 11 项直接映射（meta.Tags 存 canonical 键无 tag. 前缀——
+	// 实测 ["dolby_vision","10_bit",...] 非 ["tag.dolby_vision",...]）
 	ssdDirectTagMap := [][2]string{
-		{"subtitlezh", "tag.chinese_subtitle"},
-		{"subtitlesp", "tag.special_effects_subs"},
-		{"dovi", "tag.dolby_vision"},
-		{"hdr10", "tag.hdr10"},
-		{"hdr10plus", "tag.hdr10_plus"},
-		{"hdrvivid", "tag.hdr_vivid"},
-		{"hlg", "tag.hlg"},
-		{"3d", "tag.3d"},
-		{"pack", "tag.collection"},
-		{"untouched", "tag.original_disc"},
+		{"subtitlezh", "chinese_subtitle"},
+		{"subtitlesp", "special_effects_subs"},
+		{"dovi", "dolby_vision"},
+		{"hdr10", "hdr10"},
+		{"hdr10plus", "hdr10_plus"},
+		{"hdrvivid", "hdr_vivid"},
+		{"hlg", "hlg"},
+		{"3d", "3d"},
+		{"pack", "collection"},
+		{"untouched", "original_disc"},
 	}
 	for _, pair := range ssdDirectTagMap {
 		if tagSet[pair[1]] {
 			form[pair[0]] = "1"
 		}
 	}
-	// cc 双键（Criterion / Criterion Collection 同义）
-	if tagSet["tag.criterion"] || tagSet["tag.the_criterion_collection"] {
+	// cc 双键（criterion / criterion_collection 同义）
+	if tagSet["criterion"] || tagSet["the_criterion_collection"] {
 		form["cc"] = "1"
 	}
 	// mandarin 守卫：原始语言已是普通话的国配无意义（站规审计 E46/
 	// 豆瓣语言交叉验证 #1——「含普通话且不含粤语→不允许使用国配标签」）
-	if tagSet["tag.chinese_audio"] && !ssdOriginalMandarin(meta) {
+	if tagSet["chinese_audio"] && !ssdOriginalMandarin(meta) {
 		form["mandarin"] = "1"
 	}
 	// animation 双通道（Category ∨ PTGen genre 含「动画」）
