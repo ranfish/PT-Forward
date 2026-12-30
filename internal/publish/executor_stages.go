@@ -419,6 +419,12 @@ func (e *PublishExecutor) buildExecuteForm(ctx context.Context, in ExecuteInput,
 	// §59.844 刀C: 不可说 18 独立 checkbox 标签注入（value=1——独立通道
 	// 非 tags[] 数组；11 直映射+mandarin 守卫+animation 双通道+永不投 5 项）。
 	if in.TargetSite == "不可说" {
+		// §59.845: 截图质量门（数量≥3+PNG 后缀+图床白名单——v0.0.2100
+		// 缺口修复：开闸时零代码方案只覆盖投递未覆盖校验·用户预检实测
+		// 抓出存量 JPEG 直投问题。DryRun 同拦 §59.409 附二）。
+		if blocked, reason := ssdScreenshotGate(parseScreenshotsCol(meta.Screenshots)); blocked {
+			return nil, "ineligible", reason, true
+		}
 		ssdTagInject(form, meta, tp)
 	}
 

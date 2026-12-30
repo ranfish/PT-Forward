@@ -1527,6 +1527,26 @@ CMCTA(group=8) 豁免分辨率/地区/豆瓣链接必选检查
 
 - **远程下载器**：无本地截图→SSD 发不了（接受）
 - **PTGen 失败**：资产完备门拦（Description 空→拒发）
-- **`pixho.st` 域**：cc/to 双故障时 fallback st→不在白名单（概率极低已接受）
-- **存量 JPEG 截图**：切 png 后老种子需 Tab3 重截
+- **`pixho.st` 域**：cc/to 双故障时 fallback st→不在白名单（概率极低已接受·§59.845 截图门也会拦）
+- **存量 JPEG 截图**：切 png 后老种子需 Tab3 重截（**§59.845 截图门会拦**——v0.0.2100 缺口·v0.0.2101 修复）
 - **无豆瓣种子**：descr 只有声明+站方要求填简介→罕见（PTGen 几乎必有豆瓣）v1 不处理
+
+### §59.845 截图质量门（v0.0.2101 缺口修复·2026-12-30 用户预检实测抓出）
+
+v0.0.2100 开闸时截图「零代码方案」只覆盖投递（form_fields 映射），未覆盖投递前校验。`ssdScreenshotGate` 三判据：
+
+| 判据 | 站方依据 | 实现 |
+|---|---|---|
+| 数量 ≥3 | 审计 #49 | `len(shots) < 3` |
+| PNG 后缀 | 审计 #48 + 页面原文「至少需要3张PNG原始截图」 | 剥 query/fragment 后路径尾 4 字节判 |
+| 图床 ∈ 白名单 | 审计 #50 + 在线页 JS `pichost_list` | host 等值或子域后缀匹配 |
+
+白名单（在线页 JS 实证 8 域）：
+```
+cmct.xyz, static.hdcmct.org, gifyu.com, imgbox.com,
+pixhost.to, pixhost.cc, ptpimg.me, static.ssdforum.org
+```
+
+**注意**：`pixho.st` 不在在线页白名单（与 wiki 版差异：在线页有 `pixhost.cc` 无 `ssdforum.org` 裸域）——截图落在 `pixho.st` 域会被门拦。
+
+挂载位：`buildExecuteForm` 不可说分支（`ssdTagInject` 之前）。DryRun 同拦。

@@ -256,3 +256,82 @@ func TestSsdCategoryValueWired(t *testing.T) {
 		t.Error("接线锚: executor_mapping.go 缺 ssdCategoryValue 调用（§59.844 SSD 动画路由被删/移位？）")
 	}
 }
+
+// ── ssdScreenshotGate §59.845 ──
+
+func TestSsdScreenshotGate(t *testing.T) {
+	cases := []struct {
+		name   string
+		shots  []string
+		blocked bool
+		msgContains string
+	}{
+		{"空列表拦", []string{}, true, "至少 3 张"},
+		{"仅 2 张拦", []string{
+			"https://img1.pixhost.to/shot1.png",
+			"https://img2.pixhost.to/shot2.png",
+		}, true, "至少 3 张"},
+		{"3 张 PNG pixhost.to 全过", []string{
+			"https://img1.pixhost.to/shot1.png",
+			"https://img2.pixhost.to/shot2.png",
+			"https://img3.pixhost.to/shot3.png",
+		}, false, ""},
+		{"3 张 PNG pixhost.cc 过", []string{
+			"https://img1.pixhost.cc/shot1.png",
+			"https://img2.pixhost.cc/shot2.png",
+			"https://img3.pixhost.cc/shot3.png",
+		}, false, ""},
+		{"JPEG 后缀拦", []string{
+			"https://img1.pixhost.to/shot1.png",
+			"https://img2.pixhost.to/shot2.png",
+			"https://img3.pixhost.to/shot3.jpg",
+		}, true, "PNG 截图"},
+		{"非白名单域拦", []string{
+			"https://img1.pixhost.to/shot1.png",
+			"https://img2.pixhost.to/shot2.png",
+			"https://example.com/shot3.png",
+		}, true, "白名单"},
+		{"pixho.st 不在白名单（在线页 JS 实证）", []string{
+			"https://img1.pixhost.to/shot1.png",
+			"https://img2.pixhost.to/shot2.png",
+			"https://img3.pixho.st/shot3.png",
+		}, true, "白名单"},
+		{"ptpimg.me 白名单过", []string{
+			"https://ptpimg.me/1.png",
+			"https://ptpimg.me/2.png",
+			"https://ptpimg.me/3.png",
+		}, false, ""},
+		{"URL 带 query 后缀剥判", []string{
+			"https://img1.pixhost.to/shot1.png?x=1",
+			"https://img2.pixhost.to/shot2.png#frag",
+			"https://img3.pixhost.to/shot3.png",
+		}, false, ""},
+		{"URL 无法解析拦", []string{
+			"https://img1.pixhost.to/shot1.png",
+			"https://img2.pixhost.to/shot2.png",
+			"://invalid",
+		}, true, "无法解析"},
+	}
+	for _, c := range cases {
+		blocked, msg := ssdScreenshotGate(c.shots)
+		if blocked != c.blocked {
+			t.Errorf("%s: got blocked=%v want %v (msg=%q)", c.name, blocked, c.blocked, msg)
+			continue
+		}
+		if blocked && !strings.Contains(msg, c.msgContains) {
+			t.Errorf("%s: msg %q not contains %q", c.name, msg, c.msgContains)
+		}
+	}
+}
+
+// TestSsdScreenshotGateWired 接线锚——截图门必须挂在不可说分支内。
+func TestSsdScreenshotGateWired(t *testing.T) {
+	data, err := os.ReadFile("executor_stages.go")
+	if err != nil {
+		t.Fatalf("read executor_stages.go: %v", err)
+	}
+	body := string(data)
+	if !strings.Contains(body, "ssdScreenshotGate(") {
+		t.Error("接线锚: executor_stages.go 缺 ssdScreenshotGate 调用（§59.845 SSD 截图门被删/移位？）")
+	}
+}

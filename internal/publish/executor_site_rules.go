@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"regexp"
 	"sort"
 	"strconv"
@@ -1448,6 +1449,58 @@ func (e *PublishExecutor) ssdTitleAdapt(targetSite, title string) string {
 		adapted = strings.ReplaceAll(adapted, "..", ".")
 	}
 	return adapted
+}
+
+// ssdImageHostWhitelist §59.845: 不可说截图图床白名单（在线 upload.php
+// JS pichost_list 实证 8 域——与 docs/32 记录的 wiki 版本略有出入：在线
+// 页有 pixhost.cc 无 ssdforum.org 裸域·wiki 版反之。以在线页为准〔更新
+// 更及时〕）。匹配=host 等值或子域（gpwHostAllowed 同款）。
+var ssdImageHostWhitelist = []string{
+	"cmct.xyz", "static.hdcmct.org", "gifyu.com", "imgbox.com",
+	"pixhost.to", "pixhost.cc", "ptpimg.me", "static.ssdforum.org",
+}
+
+// ssdScreenshotGate §59.845: 不可说截图质量门（gpwScreenshotGate 同型
+// 镜像——拦截语义·DryRun 同拦 §59.409 附二）：
+//  1. 数量 ≥3 张（站方审计 #49「总截图<3 张」）
+//  2. 格式 PNG（URL 后缀判——剥 query/fragment；审计 #48「PNG 截图<3 张」
+//     + 页面原文「至少需要3张PNG原始截图」）
+//  3. 图床 ∈ 白名单（审计 #50「截图不在白名单图床」——在线页 JS
+//     pichost_list 8 域）
+//
+// v0.0.2100 缺口修复：开闸时截图「零代码方案」只覆盖投递（form_fields
+// 映射），未覆盖投递前校验——存量 JPEG 截图/远程种源站截图直接投递→
+// 站方审计驳回。用户预检实测抓出。
+func ssdScreenshotGate(shots []string) (bool, string) {
+	if len(shots) < 3 {
+		return true, fmt.Sprintf("不可说站规：截图至少 3 张（当前 %d 张）——请先在 Tab3 生成截图", len(shots))
+	}
+	for _, raw := range shots {
+		u, err := url.Parse(strings.TrimSpace(raw))
+		if err != nil || u.Host == "" {
+			return true, "不可说站规：截图 URL 无法解析（" + raw + "）"
+		}
+		host := strings.ToLower(u.Hostname())
+		ok := false
+		for _, d := range ssdImageHostWhitelist {
+			if host == d || strings.HasSuffix(host, "."+d) {
+				ok = true
+				break
+			}
+		}
+		if !ok {
+			return true, fmt.Sprintf("不可说站规图床白名单：%s 不在白名单内（%d 个允许域）——请更换图床配置后重截", host, len(ssdImageHostWhitelist))
+		}
+		// 后缀判（剥 query/fragment·路径长度守卫同 gpw §59.752）
+		path := u.Path
+		if i := strings.IndexAny(path, "?#"); i >= 0 {
+			path = path[:i]
+		}
+		if len(path) < 4 || !strings.EqualFold(strings.ToLower(path[len(path)-4:]), ".png") {
+			return true, "不可说站规要求 PNG 截图（" + path + " 为非 png）——设置→截图格式切 png→Tab3 重截→重发（重截后缓存自动写穿覆盖）"
+		}
+	}
+	return false, ""
 }
 
 // ssdCategoryValue §59.844 刀C: 不可说 type 域动画路由——SSD type 501-510
