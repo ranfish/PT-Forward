@@ -17,6 +17,7 @@ package publish
 // 自动拦（用户定案——可乐影视站，投 other 会建不可改的脏作品档）。
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -46,7 +47,7 @@ type colaPublishPayload struct {
 // =本地拦截（ineligible/failed，调用方 return 拒发）。
 // lookup=查组预查结果（Web 流程复刻·用户定案 §59.841 附）。
 func colaBuildPublish(cfg *model.PublishFormConfig, form map[string]string,
-	meta *model.TorrentMetadata, tp titleparser.TechProfile) (string, string, string) {
+	meta *model.TorrentMetadata, tp titleparser.TechProfile, siteCategory string) (string, string, string) {
 
 	if cfg == nil || meta == nil || form == nil {
 		return "", "failed", "可乐发布注入缺少配置/元数据/表单"
@@ -66,6 +67,13 @@ func colaBuildPublish(cfg *model.PublishFormConfig, form map[string]string,
 	category := form[cfg.FormFields[model.FieldDomainType]]
 	if category == "" {
 		return "", "failed", "可乐分类缺失（type 域映射产物为空——检查 form_config value_mappings.type 覆盖度）"
+	}
+	// §59.841 附十: 站内 category 覆盖（scope 校验对齐——本地 animation
+	// 无法区分动画电影〔站内 movie〕vs 动画剧集〔站内 anime〕——预查
+	// 命中时用站内权威覆盖，release_scope/new_media 全按覆盖后重构）
+	if siteCategory != "" && siteCategory != category {
+		form["cola_category_site"] = siteCategory // DryRun 预警
+		category = siteCategory
 	}
 	if category == "variety" {
 		return "", "ineligible", "可乐综艺（variety）发布需要 show_year/issue/air_date/show_part（issue/air_date 至少一项）——当前无数据源，暂不支持自动发布（§59.841 定案）"
@@ -821,4 +829,43 @@ func colaIntroQuote(descr string) string {
 		b.WriteString("[/quote]")
 	}
 	return b.String()
+}
+
+// colaSiteCategoryer §59.841 附十: 站内 category 预查能力断言。
+type colaSiteCategoryer interface {
+	LookupSiteCategory(ctx context.Context, config *model.SiteConfig, doubanID string) (string, error)
+}
+
+// colaSiteCategoryOf 预查站内作品 category（identifier 提取→adapter 断言
+// →listMedia；失败/未命中返回空——本地判定兜底）。非阻塞（预查失败
+// 走本地——submit 引用的 scope_category_mismatch 报错可见兜底）。
+func (e *PublishExecutor) colaSiteCategoryOf(ctx context.Context, targetSite string, meta *model.TorrentMetadata) string {
+	if e.pipe.siteProvider == nil || meta == nil {
+		return ""
+	}
+	ids := colaIdentifiersOf(meta)
+	if ids.doubanID == "" && ids.imdbID == "" {
+		return ""
+	}
+	id := ids.doubanID
+	if id == "" {
+		id = ids.imdbID
+	}
+	ad, err := e.pipe.siteProvider.GetAdapter(ctx, targetSite)
+	if err != nil {
+		return ""
+	}
+	lookuper, ok := ad.(colaSiteCategoryer)
+	if !ok {
+		return ""
+	}
+	sc, err2 := e.pipe.siteProvider.GetSiteConfig(ctx, targetSite)
+	if err2 != nil {
+		return ""
+	}
+	cat, err3 := lookuper.LookupSiteCategory(ctx, sc, id)
+	if err3 != nil || cat == "" {
+		return ""
+	}
+	return cat
 }

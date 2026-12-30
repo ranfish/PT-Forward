@@ -378,8 +378,12 @@ func (e *PublishExecutor) buildExecuteForm(ctx context.Context, in ExecuteInput,
 	// new_media 备用双带（adapter submit 回退链——附三 62932 实证）。
 	var colaPublish string
 	if cfg.Framework == "cola" {
+		// §59.841 附十: 预查站内 category（引用 submit 的 scope 校验对齐
+		// ——本地 category.animation 无法区分动画电影/动画剧集，站内权威
+		// 覆盖；查不到/失败走本地判定〔submit 引用兜底 mismatch 报错可见〕）
+		siteCategory := e.colaSiteCategoryOf(ctx, in.TargetSite, meta)
 		var blockStatus, blockMsg string
-		colaPublish, blockStatus, blockMsg = colaBuildPublish(cfg, form, meta, tp)
+		colaPublish, blockStatus, blockMsg = colaBuildPublish(cfg, form, meta, tp, siteCategory)
 		if blockStatus != "" {
 			return nil, blockStatus, blockMsg, true
 		}

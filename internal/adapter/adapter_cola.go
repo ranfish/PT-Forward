@@ -223,6 +223,7 @@ type colaFileEntry struct {
 type colaMediaListResponse struct {
 	Items []struct {
 		BestPromotion *colaPromotion    `json:"best_promotion"`
+		Media         *colaMediaItem    `json:"media"` // §59.841 附十: category 对齐预查消费
 		Versions      []colaTorrentJSON `json:"versions"`
 	} `json:"items"`
 	Page       int `json:"page"`

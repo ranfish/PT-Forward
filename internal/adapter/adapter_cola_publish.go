@@ -34,6 +34,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -514,4 +515,34 @@ func colaTruncateBytes(s string, limit int) string {
 
 func utf8ValidTail(s string) bool {
 	return strings.ToValidUTF8(s, "") == s
+}
+
+// colaMediaItem listMedia items[].media（category 对齐预查消费）。
+type colaMediaItem struct {
+	MediaID  string `json:"media_id"`
+	Category string `json:"category"`
+}
+
+// LookupSiteCategory §59.841 附十: 预查站内作品 category（scope_category
+// mismatch 根修——本地 category.animation 无法区分动画电影（站内 movie）
+// vs 动画剧集（站内 anime）——引用 submit 时站方校验 scope.category
+// ≡ media.category，本地判定与站内分叉即拒）。
+func (a *ColaAdapter) LookupSiteCategory(ctx context.Context, config *model.SiteConfig, doubanID string) (string, error) {
+	if config == nil || config.APIKey == "" {
+		return "", nil // 无 Key 静默跳过（本地判定兜底）
+	}
+	if doubanID == "" {
+		return "", nil
+	}
+	var data colaMediaListResponse
+	path := "/api/v1/media?douban_id=" + url.QueryEscape(doubanID) + "&page_size=1"
+	if err := a.colaOpenAPIJSON(ctx, config, http.MethodGet, path, nil, &data, "media/category"); err != nil {
+		return "", err
+	}
+	for _, it := range data.Items {
+		if m := it.Media; m != nil && m.Category != "" {
+			return m.Category, nil
+		}
+	}
+	return "", nil // 未命中
 }
