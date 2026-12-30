@@ -794,7 +794,8 @@
         "13City"
       ],
       "prefixes": []
-    }
+    },
+    "publish_supported": true
   },
   "star-space.net": {
     "domain": "star-space.net",

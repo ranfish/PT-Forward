@@ -1440,3 +1440,93 @@ CMCTA(group=8) 豁免分辨率/地区/豆瓣链接必选检查
 
 - ②：`不可说站规禁止发布小组 X（禁止/不受信小组清单·wiki 上传规则），跳过发布`
 - ③：`不可说站规禁止发布 X 官组（小组 Y）资源——单向禁转名单，跳过发布`
+
+---
+
+## §59.844 不可说目标站开闸（v0.0.2100·2026-12-30·用户逐点讨论定案）
+
+> 前半程 §59.843（拦截三件套）已 v0.0.2099 上线。本章=后半程——表单适配+目标站开闸。
+> 实证源：在线 `upload.php`（登录态 cookie 直读·`/tmp/opencode/ssd_upload_direct.html`）+ 站方 `upload.js`（春天种子检查脚本页面端）。
+
+### 一、全字段消费定案（18 项逐个讨论）
+
+| 表单字段 | 消费源 | 代码 | 配置 |
+|---|---|---|---|
+| `file` 种子文件 | adapter multipart 硬编码 | — | — |
+| `type` 类型 | meta.Category→value_mappings（animation 特化路由） | `ssdCategoryValue` ~30 行 | type 值映射（**不含** category.animation） |
+| `source_sel` 地区 | PTGen Region→region dict→桶映射 | 零 | `"region": "source_sel"` + region 值映射（欧美 54 键） |
+| `medium_sel` 格式 | TechProfile→mediumMappingOf（encode 自动分流） | 零 | medium 值映射（encode→BDRip 6） |
+| `standard_sel` 分辨率 | meta.Resolution→lookupByStdKey | 零 | standard 值映射 |
+| `codec_sel` 视频编码 | TechProfile→codecMappingOf（x264→H.264 折叠） | 零 | codec 值映射 |
+| `audiocodec_sel` 音频编码 | TechProfile→audioMappingOf（DTS 三合一） | 零 | audiocodec 值映射（DTS-HD MA/HR/X→1） |
+| 18 个 checkbox | meta.Tags→ssdTagInject | `ssdTagInject` ~50 行 | — |
+| `name` 标题 | V105 空格→`ssdTitleAdapt` 点号 | `ssdTitleAdapt` ~10 行 | — |
+| `small_descr` 副标题 | meta.Subtitle 直通 | 零 | `"small_descr": "small_descr"` |
+| `url` 豆瓣/IMDb | setForm 顺序（IMDb 先→豆瓣覆盖） | adapter url 一行守卫 | `"imdb_url": "url"` + `"dburl": "url"` |
+| `url_poster` 海报 | **不投**（站方从豆瓣解析·审计 #52-54 实锤） | 零 | 不映射 |
+| `url_vimages` 截图 | 系统本地截图（pixhost 域天然在白名单） | 零 | `"screenshots": "url_vimages"` |
+| `Media_BDInfo` 媒体信息 | TechTextOf 三级链（BDInfo→本地 MI→源站 BDI） | 零 | `"technical_info": "Media_BDInfo"` |
+| `descr` 附加信息 | **只投声明**（DescrQuoteOnly=true·劳改所 §59.541 附十二同型先例） | 零 | `"descr_quote_only": true` + `"description": "descr"` |
+| `offer` 候选 | 不勾 | 零 | 不设（默认 false） |
+| `uplver` 匿名发布 | adapter Anonymous 通道 | 零 | `"anonymous": true` |
+
+### 二、18 checkbox 映射表
+
+**A. 直接映射 11 项**：
+
+| SSD checkbox | 我们 canonical | 语义 |
+|---|---|---|
+| `subtitlezh` | `tag.chinese_subtitle` | 中字 |
+| `subtitlesp` | `tag.special_effects_subs` | 特效字幕 |
+| `dovi` | `tag.dolby_vision` | DoVi |
+| `hdr10` | `tag.hdr10` | HDR10 |
+| `hdr10plus` | `tag.hdr10_plus` | HDR10+ |
+| `hdrvivid` | `tag.hdr_vivid` | 菁彩HDR |
+| `hlg` | `tag.hlg` | HLG |
+| `cc` | `tag.criterion` / `tag.the_criterion_collection` 双键 | CC |
+| `3d` | `tag.3d` | 3D |
+| `pack` | `tag.collection` | 合集 |
+| `untouched` | `tag.original_disc` | 原生原盘 |
+
+**B. 守卫 1 项**：`mandarin`←`tag.chinese_audio`（PTGen Language 含普通话∧不含粤语→**不勾**——站规「原始语言已是普通话的国配无意义」审计 E46/豆瓣语言交叉验证 #1）
+
+**C. 推导 1 项**：`animation`←`category.animation` **∨** PTGen Genre 含「动画」（双通道——站方审计 #54 豆瓣动画标签交叉验证·动画电影 Category 可能标 movie 而豆瓣类型含动画）
+
+**D. 永不投 5 项**：`exclusive`(禁转·§59.560 四层防线)、`selfcraft`(自制)、`selfpurchase`(自购)、`selfcompile`(自译)、`request`(应求)——发布者行为无法从数据推导
+
+### 三、关键设计决策
+
+**1. `ssdTitleAdapt`**：V105 空格分隔→SSD 点号分隔（站规原文+getname() JS+审计脚本三重印证）。连字符（Blu-ray/DTS-HD）和组名连接符（-CMCT）保持原样。挂载=mteamTitleAdapt 相邻（变换值写回内存 meta·DB 列恒 V105 形态）。
+
+**2. `ssdCategoryValue`**：SSD type 501-510 无 Animation 分类。`category.animation` 按 Form/SeasonEpisode 分发：TV 形态（S/E 标记∨season_pack/partial_pack/single_episode）→502 TV Series；其余→501 Movies。value_mappings 不挂 `category.animation`（避免 lookupByStdKey 直查命中错误桶）——本函数按 Value 字段查找绕过 standard_keys。
+
+**3. `ssdTagInject`**：value=1（独立 checkbox 通道·非猫站 value=yes/tags[] 数组形态）。mandarin 守卫读 `ptgen_source_json.Language`；animation 双通道读 `ptgen_source_json.Genre`。PTGen 失败时守卫不拦（tag.chinese_audio 推断信号已足够·站方审核兜底）。
+
+**4. adapter 三守卫**（刀A·§59.844）：`url`/`descr`/`small_descr` 硬编码写加「form 已有同名字段→跳过」守卫。现有站 form 值恒等于硬编码值（同源 meta 列）——行为零变化（推演详表见 docs/31 §59.844）。SSD `dburl+imdb_url` 双键同投 `url`：setForm 顺序豆瓣后写覆盖 IMDb→form 值=豆瓣→守卫跳过硬编码 IMDb→form 值唯一写入。未映射字段名的站守卫不触发（硬编码照常）。
+
+**5. `DescrQuoteOnly=true`**（劳改所 §59.541 附十二同型先例）：SSD 从投递的豆瓣链接自渲染简介（站方有豆瓣解析基建·审计 #52-54 交叉验证实锤），descr 只投 `[quote]声明[/quote]`。techinfo 域已配→descr 不嵌 MI；screenshots 域已配→descr 不嵌截图。
+
+**6. `url_poster` 不投**：站方原文「留空则使用豆瓣或IMDb的海报」——站方服务端有豆瓣解析能力（分类/产地/动画标签/海报同一解析链）。
+
+**7. 截图格式**：`screenshot_format` 需切 `png`（部署配置·全局）。pixhost 域天然在站方白名单（cc/to 均在·`pixho.st` 不在——auto 域序 st 是第三顺位·概率极低已接受）。远程下载器种子无本地 mpv 截图→SSD 发不了（接受）。
+
+**8. region 27 国补齐**（刀B）：SSD wiki 欧美桶 78 国·我们 dict 缺 27 国（阿尔巴尼亚/安道尔/波黑/梵蒂冈/黑山/摩尔多瓦/圣马力诺+加勒比中美 16+南美 4）。不补→小国产子投 Other 审计误拒。补齐后 SSD West 桶挂 54 键（含补齐 27 键）。
+
+### 四、form_config 完整 JSON
+
+见 `internal/db/migration243_ssd_target.go`（enabled/anonymous/descr_quote_only/framework/form_fields 13 域/value_mappings 6 域）。
+
+### 五、部署步骤
+
+1. 部署代码（前端三步+Go 编译+systemd restart）
+2. DB setting：`screenshot_format` 切 `png`
+3. DryRun 验证
+4. 真实发布测试
+
+### 六、边界与观察项
+
+- **远程下载器**：无本地截图→SSD 发不了（接受）
+- **PTGen 失败**：资产完备门拦（Description 空→拒发）
+- **`pixho.st` 域**：cc/to 双故障时 fallback st→不在白名单（概率极低已接受）
+- **存量 JPEG 截图**：切 png 后老种子需 Tab3 重截
+- **无豆瓣种子**：descr 只有声明+站方要求填简介→罕见（PTGen 几乎必有豆瓣）v1 不处理

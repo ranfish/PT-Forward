@@ -553,6 +553,12 @@ func (e *PublishExecutor) typeMappingOf(cfg *model.PublishFormConfig, siteName s
 	if v := e.hdwingCategoryValue(cfg, siteName, meta, tp); v != nil {
 		return v
 	}
+	// §59.844 刀C: 不可说动画路由（category.animation→Movies/TV Series
+	// 按形态分发——SSD type 无 Animation 分类，animation checkbox 由
+	// ssdTagInject 独立标记）。
+	if v := e.ssdCategoryValue(cfg, siteName, meta, tp); v != nil {
+		return v
+	}
 	return e.lookupByStdKey(cfg, model.FieldDomainType, meta.Category)
 }
 

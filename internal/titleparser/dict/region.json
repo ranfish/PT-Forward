@@ -105,8 +105,7 @@
    "display": "印度",
    "variants": [
     "印度",
-    "IND"
-,
+    "IND",
     "印度 india",
     "印度 Indian"
    ],
@@ -131,8 +130,7 @@
    "variants": [
     "俄罗斯",
     "俄国",
-    "RU"
-,
+    "RU",
     "苏联"
    ],
    "origin": "wiki",
@@ -144,8 +142,7 @@
    "display": "德国",
    "variants": [
     "德国",
-    "DE"
-,
+    "DE",
     "西德",
     "东德"
    ],
@@ -158,8 +155,7 @@
    "display": "法国",
    "variants": [
     "法国",
-    "FR"
-,
+    "FR",
     "法国 France"
    ],
    "origin": "wiki",
@@ -193,8 +189,7 @@
    "display": "加拿大",
    "variants": [
     "加拿大",
-    "CA"
-,
+    "CA",
     "加拿大 Canada"
    ],
    "origin": "wiki",
@@ -207,8 +202,7 @@
    "variants": [
     "澳大利亚",
     "澳洲",
-    "AU"
-,
+    "AU",
     "澳大利亚 Australia"
    ],
    "origin": "wiki",
@@ -231,8 +225,7 @@
    "display": "新加坡",
    "variants": [
     "新加坡",
-    "SG"
-,
+    "SG",
     "新加坡 Singapore"
    ],
    "origin": "wiki",
@@ -311,8 +304,7 @@
    "variants": [
     "印度尼西亚",
     "印尼",
-    "ID"
-,
+    "ID",
     "印度尼西亚 Indonesia",
     "Indonesia"
    ],
@@ -1107,6 +1099,304 @@
    ],
    "origin": "wiki",
    "note": "§59.823 12 环境 PTGen 产区摸底收录（数据驱动——豆瓣自由文本实测产出）"
+  },
+  {
+   "canonical": "region.al",
+   "standard_key": "region.al",
+   "display": "阿尔巴尼亚",
+   "variants": [
+    "阿尔巴尼亚",
+    "AL"
+   ],
+   "origin": "wiki",
+   "note": "§59.844 刀B: SSD 欧美桶 28 国补齐（wiki 地区划分 diff——小国产子投 Other 审计误拒修复）"
+  },
+  {
+   "canonical": "region.ad",
+   "standard_key": "region.ad",
+   "display": "安道尔",
+   "variants": [
+    "安道尔",
+    "AD"
+   ],
+   "origin": "wiki",
+   "note": "§59.844 刀B: SSD 欧美桶 28 国补齐（wiki 地区划分 diff——小国产子投 Other 审计误拒修复）"
+  },
+  {
+   "canonical": "region.ba",
+   "standard_key": "region.ba",
+   "display": "波黑",
+   "variants": [
+    "波黑",
+    "波斯尼亚和黑塞哥维那",
+    "BA"
+   ],
+   "origin": "wiki",
+   "note": "§59.844 刀B: SSD 欧美桶 28 国补齐（wiki 地区划分 diff——小国产子投 Other 审计误拒修复）"
+  },
+  {
+   "canonical": "region.va",
+   "standard_key": "region.va",
+   "display": "梵蒂冈",
+   "variants": [
+    "梵蒂冈",
+    "VA"
+   ],
+   "origin": "wiki",
+   "note": "§59.844 刀B: SSD 欧美桶 28 国补齐（wiki 地区划分 diff——小国产子投 Other 审计误拒修复）"
+  },
+  {
+   "canonical": "region.me",
+   "standard_key": "region.me",
+   "display": "黑山",
+   "variants": [
+    "黑山",
+    "ME"
+   ],
+   "origin": "wiki",
+   "note": "§59.844 刀B: SSD 欧美桶 28 国补齐（wiki 地区划分 diff——小国产子投 Other 审计误拒修复）"
+  },
+  {
+   "canonical": "region.md",
+   "standard_key": "region.md",
+   "display": "摩尔多瓦",
+   "variants": [
+    "摩尔多瓦",
+    "MD"
+   ],
+   "origin": "wiki",
+   "note": "§59.844 刀B: SSD 欧美桶 28 国补齐（wiki 地区划分 diff——小国产子投 Other 审计误拒修复）"
+  },
+  {
+   "canonical": "region.sm",
+   "standard_key": "region.sm",
+   "display": "圣马力诺",
+   "variants": [
+    "圣马力诺",
+    "SM"
+   ],
+   "origin": "wiki",
+   "note": "§59.844 刀B: SSD 欧美桶 28 国补齐（wiki 地区划分 diff——小国产子投 Other 审计误拒修复）"
+  },
+  {
+   "canonical": "region.ag",
+   "standard_key": "region.ag",
+   "display": "安提瓜和巴布达",
+   "variants": [
+    "安提瓜和巴布达",
+    "AG"
+   ],
+   "origin": "wiki",
+   "note": "§59.844 刀B: SSD 欧美桶 28 国补齐（wiki 地区划分 diff——小国产子投 Other 审计误拒修复）"
+  },
+  {
+   "canonical": "region.bb",
+   "standard_key": "region.bb",
+   "display": "巴巴多斯",
+   "variants": [
+    "巴巴多斯",
+    "BB"
+   ],
+   "origin": "wiki",
+   "note": "§59.844 刀B: SSD 欧美桶 28 国补齐（wiki 地区划分 diff——小国产子投 Other 审计误拒修复）"
+  },
+  {
+   "canonical": "region.bs",
+   "standard_key": "region.bs",
+   "display": "巴哈马",
+   "variants": [
+    "巴哈马",
+    "BS"
+   ],
+   "origin": "wiki",
+   "note": "§59.844 刀B: SSD 欧美桶 28 国补齐（wiki 地区划分 diff——小国产子投 Other 审计误拒修复）"
+  },
+  {
+   "canonical": "region.pa",
+   "standard_key": "region.pa",
+   "display": "巴拿马",
+   "variants": [
+    "巴拿马",
+    "PA"
+   ],
+   "origin": "wiki",
+   "note": "§59.844 刀B: SSD 欧美桶 28 国补齐（wiki 地区划分 diff——小国产子投 Other 审计误拒修复）"
+  },
+  {
+   "canonical": "region.bz",
+   "standard_key": "region.bz",
+   "display": "伯利兹",
+   "variants": [
+    "伯利兹",
+    "BZ"
+   ],
+   "origin": "wiki",
+   "note": "§59.844 刀B: SSD 欧美桶 28 国补齐（wiki 地区划分 diff——小国产子投 Other 审计误拒修复）"
+  },
+  {
+   "canonical": "region.dm",
+   "standard_key": "region.dm",
+   "display": "多米尼克",
+   "variants": [
+    "多米尼克",
+    "DM"
+   ],
+   "origin": "wiki",
+   "note": "§59.844 刀B: SSD 欧美桶 28 国补齐（wiki 地区划分 diff——小国产子投 Other 审计误拒修复）"
+  },
+  {
+   "canonical": "region.gd",
+   "standard_key": "region.gd",
+   "display": "格林纳达",
+   "variants": [
+    "格林纳达",
+    "GD"
+   ],
+   "origin": "wiki",
+   "note": "§59.844 刀B: SSD 欧美桶 28 国补齐（wiki 地区划分 diff——小国产子投 Other 审计误拒修复）"
+  },
+  {
+   "canonical": "region.ht",
+   "standard_key": "region.ht",
+   "display": "海地",
+   "variants": [
+    "海地",
+    "HT"
+   ],
+   "origin": "wiki",
+   "note": "§59.844 刀B: SSD 欧美桶 28 国补齐（wiki 地区划分 diff——小国产子投 Other 审计误拒修复）"
+  },
+  {
+   "canonical": "region.hn",
+   "standard_key": "region.hn",
+   "display": "洪都拉斯",
+   "variants": [
+    "洪都拉斯",
+    "HN"
+   ],
+   "origin": "wiki",
+   "note": "§59.844 刀B: SSD 欧美桶 28 国补齐（wiki 地区划分 diff——小国产子投 Other 审计误拒修复）"
+  },
+  {
+   "canonical": "region.ni",
+   "standard_key": "region.ni",
+   "display": "尼加拉瓜",
+   "variants": [
+    "尼加拉瓜",
+    "NI"
+   ],
+   "origin": "wiki",
+   "note": "§59.844 刀B: SSD 欧美桶 28 国补齐（wiki 地区划分 diff——小国产子投 Other 审计误拒修复）"
+  },
+  {
+   "canonical": "region.sv",
+   "standard_key": "region.sv",
+   "display": "萨尔瓦多",
+   "variants": [
+    "萨尔瓦多",
+    "SV"
+   ],
+   "origin": "wiki",
+   "note": "§59.844 刀B: SSD 欧美桶 28 国补齐（wiki 地区划分 diff——小国产子投 Other 审计误拒修复）"
+  },
+  {
+   "canonical": "region.kn",
+   "standard_key": "region.kn",
+   "display": "圣基茨和尼维斯",
+   "variants": [
+    "圣基茨和尼维斯",
+    "KN"
+   ],
+   "origin": "wiki",
+   "note": "§59.844 刀B: SSD 欧美桶 28 国补齐（wiki 地区划分 diff——小国产子投 Other 审计误拒修复）"
+  },
+  {
+   "canonical": "region.lc",
+   "standard_key": "region.lc",
+   "display": "圣卢西亚",
+   "variants": [
+    "圣卢西亚",
+    "LC"
+   ],
+   "origin": "wiki",
+   "note": "§59.844 刀B: SSD 欧美桶 28 国补齐（wiki 地区划分 diff——小国产子投 Other 审计误拒修复）"
+  },
+  {
+   "canonical": "region.vc",
+   "standard_key": "region.vc",
+   "display": "圣文森特和格林纳丁斯",
+   "variants": [
+    "圣文森特和格林纳丁斯",
+    "VC"
+   ],
+   "origin": "wiki",
+   "note": "§59.844 刀B: SSD 欧美桶 28 国补齐（wiki 地区划分 diff——小国产子投 Other 审计误拒修复）"
+  },
+  {
+   "canonical": "region.tt",
+   "standard_key": "region.tt",
+   "display": "特立尼达和多巴哥",
+   "variants": [
+    "特立尼达和多巴哥",
+    "TT"
+   ],
+   "origin": "wiki",
+   "note": "§59.844 刀B: SSD 欧美桶 28 国补齐（wiki 地区划分 diff——小国产子投 Other 审计误拒修复）"
+  },
+  {
+   "canonical": "region.gt",
+   "standard_key": "region.gt",
+   "display": "危地马拉",
+   "variants": [
+    "危地马拉",
+    "GT"
+   ],
+   "origin": "wiki",
+   "note": "§59.844 刀B: SSD 欧美桶 28 国补齐（wiki 地区划分 diff——小国产子投 Other 审计误拒修复）"
+  },
+  {
+   "canonical": "region.py",
+   "standard_key": "region.py",
+   "display": "巴拉圭",
+   "variants": [
+    "巴拉圭",
+    "PY"
+   ],
+   "origin": "wiki",
+   "note": "§59.844 刀B: SSD 欧美桶 28 国补齐（wiki 地区划分 diff——小国产子投 Other 审计误拒修复）"
+  },
+  {
+   "canonical": "region.ec",
+   "standard_key": "region.ec",
+   "display": "厄瓜多尔",
+   "variants": [
+    "厄瓜多尔",
+    "EC"
+   ],
+   "origin": "wiki",
+   "note": "§59.844 刀B: SSD 欧美桶 28 国补齐（wiki 地区划分 diff——小国产子投 Other 审计误拒修复）"
+  },
+  {
+   "canonical": "region.gy",
+   "standard_key": "region.gy",
+   "display": "圭亚那",
+   "variants": [
+    "圭亚那",
+    "GY"
+   ],
+   "origin": "wiki",
+   "note": "§59.844 刀B: SSD 欧美桶 28 国补齐（wiki 地区划分 diff——小国产子投 Other 审计误拒修复）"
+  },
+  {
+   "canonical": "region.sr",
+   "standard_key": "region.sr",
+   "display": "苏里南",
+   "variants": [
+    "苏里南",
+    "SR"
+   ],
+   "origin": "wiki",
+   "note": "§59.844 刀B: SSD 欧美桶 28 国补齐（wiki 地区划分 diff——小国产子投 Other 审计误拒修复）"
   },
   {
    "canonical": "region.other",

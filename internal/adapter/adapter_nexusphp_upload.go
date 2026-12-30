@@ -280,14 +280,25 @@ func (a *NexusPHPAdapter) UploadTorrent(ctx context.Context, config *model.SiteC
 	if req.Title != "" {
 		fw.writeField("name", req.Title)
 	}
+	// §59.844 刀A: 三守卫——form 已映射同名字段时跳过硬编码（消除 multipart
+	// 双写同名字段）。现有站 form 值恒等于硬编码值（同源 meta 列·推演零行为
+	// 变化）；SSD「dburl+imdb_url 双键同投 url」豆瓣覆盖 IMDb 后 form 值与
+	// 硬编码 IMDb 不同——守卫确保 form 值（豆瓣）唯一写入不再依赖 PHP
+	// last-write-wins。未映射该字段名的站守卫不触发（硬编码照常）。
 	if req.Subtitle != "" {
-		fw.writeField("small_descr", req.Subtitle)
+		if _, has := req.FormFields["small_descr"]; !has {
+			fw.writeField("small_descr", req.Subtitle)
+		}
 	}
 	if req.Description != "" {
-		fw.writeField("descr", req.Description)
+		if _, has := req.FormFields["descr"]; !has {
+			fw.writeField("descr", req.Description)
+		}
 	}
 	if req.IMDbLink != "" {
-		fw.writeField("url", req.IMDbLink)
+		if _, has := req.FormFields["url"]; !has {
+			fw.writeField("url", req.IMDbLink)
+		}
 	}
 	// §59.640 件④ CSRF 对称：_token 无条件带（csrf 非空才写）——原只在
 	// anonymous 块内（实名不带）的不对称顺手修正：CSRF 站实名发布也会被拒。

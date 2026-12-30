@@ -1432,6 +1432,147 @@ func (e *PublishExecutor) mteamTitleAdapt(targetSite, title string) string {
 	return strings.Join(strings.Fields(adapted), " ")
 }
 
+// ssdTitleAdapt §59.844 刀C: 不可说标题投递层特化——V105 空格分隔→SSD
+// 点号分隔（站规「标题必须全部英文，不要有空格，空格以半角的点(.)代替」·
+// 在线页 getname() JS 与 wiki 审计双重印证）。连字符（Blu-ray/DTS-HD）
+// 和组名连接符（-CMCT）保持原样——只替换空格。连续点归一（防御——V105
+// 正常不产出但空槽边缘可能）。非SSD/空标题原样返回（零影响）。挂点=
+// buildExecuteForm 读列后（mteamTitleAdapt 相邻——变换值写回内存 meta，
+// DB 列恒 V105 形态，跨站共享不改）。
+func (e *PublishExecutor) ssdTitleAdapt(targetSite, title string) string {
+	if targetSite != "不可说" || title == "" {
+		return title
+	}
+	adapted := strings.ReplaceAll(title, " ", ".")
+	for strings.Contains(adapted, "..") {
+		adapted = strings.ReplaceAll(adapted, "..", ".")
+	}
+	return adapted
+}
+
+// ssdCategoryValue §59.844 刀C: 不可说 type 域动画路由——SSD type 501-510
+// 无 Animation 分类，category.animation 需按形态分发 Movies(501)/TV
+// Series(502)，animation checkbox 由 ssdTagInject 独立标记。判据：
+// tp.SeasonEpisode 非空（S/E 标记）∨ Form 含 season_pack/partial_pack/
+// single_episode → TV；其余 → Movies。value_mappings 不挂
+// category.animation（避免 lookupByStdKey 直查命中错误桶）——本函数绕过
+// standard_keys 按 Value 字段查找。
+func (e *PublishExecutor) ssdCategoryValue(cfg *model.PublishFormConfig, siteName string, meta *model.TorrentMetadata, tp titleparser.TechProfile) *model.FormValueMapping {
+	if siteName != "不可说" || meta.Category != "category.animation" {
+		return nil
+	}
+	targetValue := "501" // Movies（默认）
+	if tp.SeasonEpisode != "" ||
+		meta.Form == "season_pack" || meta.Form == "partial_pack" || meta.Form == "single_episode" {
+		targetValue = "502" // TV Series
+	}
+	for i := range cfg.ValueMappings[model.FieldDomainType] {
+		if cfg.ValueMappings[model.FieldDomainType][i].Value == targetValue {
+			return &cfg.ValueMappings[model.FieldDomainType][i]
+		}
+	}
+	return nil
+}
+
+// ssdTagInject §59.844 刀C: 不可说 18 独立 checkbox 标签注入（value=1——
+// 与猫站 value=yes / tags[] 数组通道不同形态）。数据源=meta.Tags canonical
+// 键 + meta.Category（animation）+ PTGen Language/Genre（守卫/推导）。
+//
+// 映射表（11 直接映射 + 1 守卫 + 1 推导 + 5 永不投）：
+//   直接：subtitlezh←tag.chinese_subtitle, subtitlesp←tag.special_effects_subs,
+//         dovi←tag.dolby_vision, hdr10←tag.hdr10, hdr10plus←tag.hdr10_plus,
+//         hdrvivid←tag.hdr_vivid, hlg←tag.hlg,
+//         cc←tag.criterion/tag.the_criterion_collection, 3d←tag.3d,
+//         pack←tag.collection, untouched←tag.original_disc
+//   守卫：mandarin←tag.chinese_audio（PTGen Language 含普通话∧不含粤语→不勾
+//         ——站规「原始语言已是普通话的国配无意义」·外语/粤语片含普通话
+//         配音→勾）
+//   推导：animation←category.animation ∨ PTGen genre 含「动画」（双通道
+//         ——站方审计 #54 豆瓣动画标签交叉验证·动画电影 Category 可能标
+//         movie 而豆瓣类型含动画）
+//   永不投：exclusive(禁转§59.560 四层防线), selfcraft(自制),
+//           selfpurchase(自购), selfcompile(自译), request(应求)
+//           ——发布者行为无法从数据推导，站方「强制候选」语义=发布者主动决定
+func ssdTagInject(form map[string]string, meta *model.TorrentMetadata, tp titleparser.TechProfile) {
+	tagSet := map[string]bool{}
+	if meta.Tags != "" {
+		var tags []string
+		if json.Unmarshal([]byte(meta.Tags), &tags) == nil {
+			for _, t := range tags {
+				tagSet[t] = true
+			}
+		}
+	}
+	// 11 项直接映射
+	ssdDirectTagMap := [][2]string{
+		{"subtitlezh", "tag.chinese_subtitle"},
+		{"subtitlesp", "tag.special_effects_subs"},
+		{"dovi", "tag.dolby_vision"},
+		{"hdr10", "tag.hdr10"},
+		{"hdr10plus", "tag.hdr10_plus"},
+		{"hdrvivid", "tag.hdr_vivid"},
+		{"hlg", "tag.hlg"},
+		{"3d", "tag.3d"},
+		{"pack", "tag.collection"},
+		{"untouched", "tag.original_disc"},
+	}
+	for _, pair := range ssdDirectTagMap {
+		if tagSet[pair[1]] {
+			form[pair[0]] = "1"
+		}
+	}
+	// cc 双键（Criterion / Criterion Collection 同义）
+	if tagSet["tag.criterion"] || tagSet["tag.the_criterion_collection"] {
+		form["cc"] = "1"
+	}
+	// mandarin 守卫：原始语言已是普通话的国配无意义（站规审计 E46/
+	// 豆瓣语言交叉验证 #1——「含普通话且不含粤语→不允许使用国配标签」）
+	if tagSet["tag.chinese_audio"] && !ssdOriginalMandarin(meta) {
+		form["mandarin"] = "1"
+	}
+	// animation 双通道（Category ∨ PTGen genre 含「动画」）
+	if meta.Category == "category.animation" || ssdGenreHasAnimation(meta) {
+		form["animation"] = "1"
+	}
+}
+
+// ssdOriginalMandarin §59.844 刀C: PTGen Language 含普通话且不含粤语
+// （站规国配守卫——普通话原始对白的国配标签无意义·粤语片含普通话配音
+// 属需勾场景不拦）。PTGen 失败/Language 空时 false（守卫不拦——
+// tag.chinese_audio 推断信号已足够·站方审核兜底）。
+func ssdOriginalMandarin(meta *model.TorrentMetadata) bool {
+	src, err := metadata.UnmarshalPTGenSource(meta.PTGenSourceJSON)
+	if err != nil || src == nil {
+		return false
+	}
+	hasMandarin, hasCantonese := false, false
+	for _, lang := range src.Language {
+		if strings.Contains(lang, "普通话") {
+			hasMandarin = true
+		}
+		if strings.Contains(lang, "粤语") {
+			hasCantonese = true
+		}
+	}
+	return hasMandarin && !hasCantonese
+}
+
+// ssdGenreHasAnimation §59.844 刀C: PTGen Genre 含「动画」（站方审计 #54
+// 豆瓣动画标签交叉验证——Category 列可能标 movie 而豆瓣 ◎类　型 含动画
+// ·吉卜力电影场景）。PTGen 失败/Genre 空时 false。
+func ssdGenreHasAnimation(meta *model.TorrentMetadata) bool {
+	src, err := metadata.UnmarshalPTGenSource(meta.PTGenSourceJSON)
+	if err != nil || src == nil {
+		return false
+	}
+	for _, g := range src.Genre {
+		if strings.Contains(g, "动画") {
+			return true
+		}
+	}
+	return false
+}
+
 // subtitleFileExts §59.758: 字幕文件扩展名常用集 29 种〔文本 22 + 图形 7〕
 // （V-1975-01 计数统一——代码注释曾漏 .sami、文档曾写 22）。
 // 收录原则「确定是字幕才收」：歧义后缀不收〔.cap=网络抓包〕；.psb/.stl/

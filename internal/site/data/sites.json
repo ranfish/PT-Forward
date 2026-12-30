@@ -14311,7 +14311,7 @@
    "auth_type": "",
    "download_mode": "",
    "is_source": true,
-   "is_target": false,
+   "is_target": true,
    "cookiecloud_domain": "",
    "alternative_domains": "",
    "form": {

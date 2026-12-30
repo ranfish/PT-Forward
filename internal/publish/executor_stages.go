@@ -204,6 +204,9 @@ func (e *PublishExecutor) buildExecuteForm(ctx context.Context, in ExecuteInput,
 	// ——DB 列恒 v1.05 形态）；②每次 Execute 独立 load meta
 	// （ResolveResource 直查无缓存）不跨站串染。
 	publishTitle = e.mteamTitleAdapt(in.TargetSite, publishTitle)
+	// §59.844 刀C: 不可说标题投递层特化（空格→点——站规 0day 命名法）。
+	// 变换值写回内存 meta（同 mteamTitleAdapt 相邻——DB 列恒 V105 形态）。
+	publishTitle = e.ssdTitleAdapt(in.TargetSite, publishTitle)
 	if publishTitle != meta.ReassembledTitle {
 		meta.ReassembledTitle = publishTitle
 	}
@@ -411,6 +414,12 @@ func (e *PublishExecutor) buildExecuteForm(ctx context.Context, in ExecuteInput,
 	// 挂 DryRun 检查点前——§59.453 挂载教训）。
 	if in.TargetSite == "城市" {
 		hdcityTagDependentFill(form, meta.Tags)
+	}
+
+	// §59.844 刀C: 不可说 18 独立 checkbox 标签注入（value=1——独立通道
+	// 非 tags[] 数组；11 直映射+mandarin 守卫+animation 双通道+永不投 5 项）。
+	if in.TargetSite == "不可说" {
+		ssdTagInject(form, meta, tp)
 	}
 
 	// ⑥ 描述组装——纯本地资产消费（§59.159 白名单：替代 renderDescription
