@@ -451,3 +451,38 @@ func TestColaIntroQuote(t *testing.T) {
 }
 
 
+
+// TestColaIntroQuote_PeerQuoteBlocks §59.841 附八: 声明区=连续平级 quote
+// 块序列全保留（源站引用块+致谢两句块各自独立——单块配平后继续推进；
+// 附三的单块版在源站引用闭合即止→致谢误入简介区二次包 quote 错位）。
+func TestColaIntroQuote_PeerQuoteBlocks(t *testing.T) {
+	// 用户实证形态：源站引用+致谢1+致谢2（平级）+封面+简介
+	descr := "[quote]源站引用[/quote]\n" +
+		"[quote][b][color=blue][size=5]FRDS官组作品，感谢原制作者发布。[/size][/color][/b][/quote]\n" +
+		"[quote][b][color=red][size=5]互珍互重，禁转PTT。[/size][/color][/b][/quote]\n\n" +
+		"[img]https://p.example/cover.jpg[/img]\n简介正文\n\n[img]https://s.example/1.jpg[/img]"
+	got := colaIntroQuote(descr)
+	want := "[quote]源站引用[/quote]\n" +
+		"[quote][b][color=blue][size=5]FRDS官组作品，感谢原制作者发布。[/size][/color][/b][/quote]\n" +
+		"[quote][b][color=red][size=5]互珍互重，禁转PTT。[/size][/color][/b][/quote]\n\n" +
+		"[img]https://p.example/cover.jpg[/img]\n\n[quote]简介正文[/quote]"
+	if got != want {
+		t.Errorf("平级块序列:\\ngot:\\n%q\\nwant:\\n%q", got, want)
+	}
+
+	// 嵌套块内平级续（嵌套块+平级块混布——深度配平块内+块间推进）
+	descr2 := "[quote]外[quote]嵌套[/quote]尾[/quote]\n[quote]第二块[/quote]\n\n[img]https://p.example/c.jpg[/img]\n正文"
+	got2 := colaIntroQuote(descr2)
+	want2 := "[quote]外[quote]嵌套[/quote]尾[/quote]\n[quote]第二块[/quote]\n\n[img]https://p.example/c.jpg[/img]\n\n[quote]正文[/quote]"
+	if got2 != want2 {
+		t.Errorf("嵌套+平级:\\ngot:\\n%q\\nwant:\\n%q", got2, want2)
+	}
+
+	// 单块（既有形态回归——附三嵌套配平保持）
+	descr3 := "[quote]外层声明[quote]嵌套声明[/quote]声明后半[/quote]\n\n[img]https://p.example/p.jpg[/img]\n正文\n\n[img]https://s.example/1.jpg[/img]"
+	got3 := colaIntroQuote(descr3)
+	want3 := "[quote]外层声明[quote]嵌套声明[/quote]声明后半[/quote]\n\n[img]https://p.example/p.jpg[/img]\n\n[quote]正文[/quote]"
+	if got3 != want3 {
+		t.Errorf("单嵌套块回归:\\ngot:\\n%q\\nwant:\\n%q", got3, want3)
+	}
+}

@@ -747,32 +747,48 @@ func colaIntroQuote(descr string) string {
 	}
 	head := strings.TrimRight(strings.Join(lines[:i], "\n"), "\n")
 
-	// ② head 分离声明块（quote 深度配平——外层真闭合点；§59.841 附三
-	// 首颗实证：tab2 声明含嵌套 quote〔Sources/字幕/官组/禁转块〕，
-	// strings.Index 首个 [/quote] 是嵌套层的闭合——拦腰截断产生悬挂
-	// [quote]+声明后半混入简介+海报提取失配）
+	// ② head 分离声明区（§59.841 附八：声明区=**连续平级 quote 块序列**
+	// 全保留——源站引用块〔如有〕+致谢两句块各自独立平级；单块深度配平
+	// 后**继续推进下一块**——附三的单块配平在源站引用闭合即止→致谢被误
+	// 入简介区二次包 quote〔双开+尾闭错位〕；首个非 [quote] 开头=简介区
+	// 起点〔封面 [img]/正文〕；块内嵌套仍深度配平〔附三根因〕）
 	statement, intro := "", head
 	if strings.HasPrefix(head, "[quote]") {
-		depth, close := 0, -1
-		for k := 0; k+len("[/quote]") <= len(head); k++ {
-			switch {
-			case strings.HasPrefix(head[k:], "[quote]"):
-				depth++
-				k += len("[quote]") - 1
-			case strings.HasPrefix(head[k:], "[/quote]"):
-				depth--
-				if depth == 0 {
-					close = k + len("[/quote]")
+		pos := 0
+		for pos < len(head) {
+			// 跳过块间空白（\n/空格）
+			for pos < len(head) && (head[pos] == '\n' || head[pos] == ' ') {
+				pos++
+			}
+			if pos >= len(head) || !strings.HasPrefix(head[pos:], "[quote]") {
+				break // 非块开头——声明区结束
+			}
+			// 单块深度配平找闭合
+			depth, close := 0, -1
+			for k := pos; k+len("[/quote]") <= len(head); k++ {
+				switch {
+				case strings.HasPrefix(head[k:], "[quote]"):
+					depth++
+					k += len("[quote]") - 1
+				case strings.HasPrefix(head[k:], "[/quote]"):
+					depth--
+					if depth == 0 {
+						close = k + len("[/quote]")
+					}
+					k += len("[/quote]") - 1
 				}
-				k += len("[/quote]") - 1
+				if close >= 0 {
+					break
+				}
 			}
-			if close >= 0 {
-				break
+			if close < 0 {
+				break // 未闭合块（防御）——声明区到此
 			}
+			pos = close
 		}
-		if close > 0 {
-			statement = strings.TrimSpace(head[:close])
-			intro = strings.TrimSpace(head[close:])
+		if pos > 0 {
+			statement = strings.TrimSpace(head[:pos])
+			intro = strings.TrimSpace(head[pos:])
 		}
 	}
 
