@@ -5,6 +5,7 @@ package publish
 // DB sites.supports_pieces_hash_api=0 的站（18 个 NP 目标站）不加此门
 // 每次发布白等 HTTP 超时。先例：reseed engine_match_l0.go:82 同款。
 import (
+	"context"
 	"os"
 	"strings"
 	"testing"
@@ -41,7 +42,7 @@ func TestDedupPiecesHashFlagOnNotBlocked(t *testing.T) {
 		Domain:                "hdsky.me",
 		SupportsPiecesHashAPI: true,
 	}
-	dup, _, _ := p.dedupByPiecesHashFull(nil, nil, cfg, nil)
+	dup, _, _ := p.dedupByPiecesHashFull(context.Background(), nil, cfg, nil)
 	if dup {
 		t.Error("flag=1 + 空 torrentData + nil adapter：期望早退 false")
 	}
