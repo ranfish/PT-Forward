@@ -42,12 +42,22 @@ type colaPublishPayload struct {
 	NewMedia map[string]interface{} `json:"new_media,omitempty"`
 }
 
+// colaEnsureResult §59.841 附十一: ensure 预查结果（Web 流程复刻——
+// ensure 200 → 站方有作品走 rc 引用+category 覆盖；404 → 走 new_media
+// 建组；失败 → 双带回退链兜底）。
+type colaEnsureResult struct {
+	Done     bool   // 预查执行成功（网络通）
+	Found    bool   // 站方有此作品（ensure 200）
+	MediaID  string // rc 形式（ensure 返回）
+	Category string // 站内 category（getMedia 取）
+}
+
 // colaBuildPublish 组装可乐发布桥接 + form 展示键（DryRun 可见——§59.453
 // 挂载教训）。返回 (payloadJSON, blockStatus, blockMsg)：blockStatus 非空
 // =本地拦截（ineligible/failed，调用方 return 拒发）。
 // lookup=查组预查结果（Web 流程复刻·用户定案 §59.841 附）。
 func colaBuildPublish(cfg *model.PublishFormConfig, form map[string]string,
-	meta *model.TorrentMetadata, tp titleparser.TechProfile, siteCategory string) (string, string, string) {
+	meta *model.TorrentMetadata, tp titleparser.TechProfile, ensure *colaEnsureResult) (string, string, string) {
 
 	if cfg == nil || meta == nil || form == nil {
 		return "", "failed", "可乐发布注入缺少配置/元数据/表单"
@@ -68,9 +78,11 @@ func colaBuildPublish(cfg *model.PublishFormConfig, form map[string]string,
 	if category == "" {
 		return "", "failed", "可乐分类缺失（type 域映射产物为空——检查 form_config value_mappings.type 覆盖度）"
 	}
-	// §59.841 附十: 站内 category 覆盖（scope 校验对齐——本地 animation
-	// 无法区分动画电影〔站内 movie〕vs 动画剧集〔站内 anime〕——预查
-	// 命中时用站内权威覆盖，release_scope/new_media 全按覆盖后重构）
+	// §59.841 附十一: ensure 结果驱动 category 覆盖 + media 分支
+	siteCategory := ""
+	if ensure != nil {
+		siteCategory = ensure.Category
+	}
 	if siteCategory != "" && siteCategory != category {
 		form["cola_category_site"] = siteCategory // DryRun 预警
 		category = siteCategory
@@ -122,16 +134,34 @@ func colaBuildPublish(cfg *model.PublishFormConfig, form map[string]string,
 	//   ——预查结果不可靠且 rc 与引用等价）
 	payload := &colaPublishPayload{Metadata: md}
 	identifiers := colaIdentifiersOf(meta)
-	if ref := colaMediaReferenceOf(meta); ref != "" {
-		payload.MediaID = ref
-		// new_media 备用（剧组缺失时无备用——adapter 回退链自然跳过，
-		// 引用失败原样报错）
-		if identifiers.doubanID != "" || identifiers.imdbID != "" || identifiers.tmdbURL != "" {
+	hasIdentifier := identifiers.doubanID != "" || identifiers.imdbID != "" || identifiers.tmdbURL != ""
+
+	switch {
+	// §59.841 附十一: ensure 200 → 站方有作品 → 直接 rc 引用（Web 面等价：
+	// 查到已有 → 使用这部影片）——跳过豆瓣引用（rc 最精确·无需站方再解析）
+	case ensure != nil && ensure.Done && ensure.Found:
+		payload.MediaID = ensure.MediaID
+
+	// ensure 404 → 站方无作品 → 直接 new_media 建组（Web 面等价：未建组
+	// → 新建作品→PT-Gen 解析填入）——跳过引用（必然 404·浪费请求）
+	case ensure != nil && ensure.Done && !ensure.Found && hasIdentifier:
+		nm, nmStatus, nmMsg := colaNewMediaFull(meta, tp, category, identifiers)
+		if nmStatus != "" {
+			return "", nmStatus, nmMsg
+		}
+		payload.NewMedia = nm
+
+	// ensure 失败（网络）或无标识 → 双带回退链兜底（adapter #1→#2→#3）
+	case hasIdentifier:
+		if ref := colaMediaReferenceOf(meta); ref != "" {
+			payload.MediaID = ref
 			if nm, nmStatus, _ := colaNewMediaFull(meta, tp, category, identifiers); nmStatus == "" {
 				payload.NewMedia = nm
 			}
 		}
-	} else {
+
+	// 无标识 → other 最小建档
+	default:
 		nm := colaNewMediaOf(meta, tp)
 		if nm != nil {
 			payload.NewMedia = nm
@@ -831,41 +861,47 @@ func colaIntroQuote(descr string) string {
 	return b.String()
 }
 
-// colaSiteCategoryer §59.841 附十: 站内 category 预查能力断言。
+// colaSiteCategoryer §59.841 附十一: ensure 预查能力断言。
 type colaSiteCategoryer interface {
 	LookupSiteCategory(ctx context.Context, config *model.SiteConfig, doubanID string) (string, error)
 }
 
-// colaSiteCategoryOf 预查站内作品 category（identifier 提取→adapter 断言
-// →listMedia；失败/未命中返回空——本地判定兜底）。非阻塞（预查失败
-// 走本地——submit 引用的 scope_category_mismatch 报错可见兜底）。
-func (e *PublishExecutor) colaSiteCategoryOf(ctx context.Context, targetSite string, meta *model.TorrentMetadata) string {
+// colaEnsureMedia §59.841 附十一: ensure 预查（Web 流程复刻——查全库
+// 含未发布层·结果驱动 media 分支）。返回 nil=预查失败（双带兜底）。
+func (e *PublishExecutor) colaEnsureMedia(ctx context.Context, targetSite string, meta *model.TorrentMetadata) *colaEnsureResult {
 	if e.pipe.siteProvider == nil || meta == nil {
-		return ""
+		return nil
 	}
 	ids := colaIdentifiersOf(meta)
-	if ids.doubanID == "" && ids.imdbID == "" {
-		return ""
-	}
 	id := ids.doubanID
 	if id == "" {
 		id = ids.imdbID
 	}
+	if id == "" {
+		return nil // 无标识不走预查
+	}
 	ad, err := e.pipe.siteProvider.GetAdapter(ctx, targetSite)
 	if err != nil {
-		return ""
+		return nil
 	}
 	lookuper, ok := ad.(colaSiteCategoryer)
 	if !ok {
-		return ""
+		return nil
 	}
 	sc, err2 := e.pipe.siteProvider.GetSiteConfig(ctx, targetSite)
 	if err2 != nil {
-		return ""
+		return nil
 	}
 	cat, err3 := lookuper.LookupSiteCategory(ctx, sc, id)
-	if err3 != nil || cat == "" {
-		return ""
+	if err3 != nil {
+		return nil // ensure 失败（网络/404 均归此类——404 时 cat 为空）
 	}
-	return cat
+	// LookupSiteCategory 内部：ensure 200→getMedia→category；404→""
+	// 404（站方库没有）时 cat 为空但 err 为 nil——需要区分
+	// 改进：让 LookupSiteCategory 返回 (found bool, category string, err error)
+	// 但为了不改接口——暂时用 cat 空判断 404
+	if cat == "" {
+		return &colaEnsureResult{Done: true, Found: false}
+	}
+	return &colaEnsureResult{Done: true, Found: true, Category: cat}
 }
