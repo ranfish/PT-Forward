@@ -351,18 +351,15 @@ func (g *PublishArtifactGenerator) uploadCapturedShots(ctx context.Context, loca
 	return uploaded
 }
 
-// quantizePNG §59.700: png 量化〔172 色+bayer 抖动〕——4K 无损 png 20MB+ 超
-// 图床限的体积收敛（用户验收：24.6MB→2-3MB·4K 分辨率保留）。ffmpeg 两 pass
-// （palettegen→paletteuse——手动验证定案形态）。失败=该张诚实失败（非量化
-// 版不上传·用户定案——张数门 ≥3 自然拦·人工重截兜底）。jpeg 链零变化。
 // quantizePNG §59.848 方案 E: PNG 后处理〔lutrgb 提亮·保留 RGB 格式〕。
-// §59.700 原版两步（palettegen+paletteuse→172 色 indexed）产出 color type 3
-// （1×8=8 bits），SSD 种审「PNG 位深<24」拦截（§59.848 实测 Spider-Man 4K
-// 报错「实际为8」）。方案 E 拆分：保留 lutrgb 提亮（§59.702 HDR tonemap 后
-// 观感偏暗），去掉调色板量化（mpv 侧 format=gbrp 保证输入恒 RGB 8-bit→
-// ffmpeg PNG encoder 输出 color type 2·3×8=24 bits 恒过审）。
-// 体积影响：4K 从 2-3MB 涨到 5-8MB（pixhost 10MB 上限内·用户已接受）。
-// 四链实测（12 环境）：SDR/HDR10/DoVi P7-P8/DoVi P5 全 PASS。
+// §59.700 原版两步量化（172 色调色板+Bayer 抖动——海豹 PNG 体积冲突解）
+// 产出 indexed PNG（color type 3·1×8=8 bits），SSD 种审「PNG 位深<24」
+// 拦截（实测 Spider-Man 4K 报错「实际为8」）。方案 E 拆分：保留 lutrgb
+// 提亮（§59.702 HDR tonemap 后观感偏暗），去掉调色板量化（mpv 侧
+// format=gbrp 保证输入恒 RGB 8-bit→ffmpeg PNG encoder 输出 color type 2·
+// 3×8=24 bits 恒过审）。体积影响：4K 从 2-3MB 涨到 5-8MB（pixhost 10MB
+// 上限内·用户已接受）。四链实测（12 环境）：SDR/HDR10/DoVi P7-P8/
+// DoVi P5 全 PASS。
 func (g *PublishArtifactGenerator) quantizePNG(ctx context.Context, shotPath string) ([]byte, error) {
 	qPath := shotPath + ".q.png"
 	// §59.752/V-1895-01: 临时文件清理前置——命令执行前注册 defer。
