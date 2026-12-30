@@ -447,3 +447,22 @@ RSS feed 无优惠字段 → 走 adapter DetectDiscount → `/api/torrent/detail
 ### 冷启动复验收口（2026-11-04——四发全绿）
 
 ①Download 端到端 ✓（1.7s/32894B/真 bencode）②DetectDiscount ✓（promotion→FREE 降级链实测）③RSS 侧载真 hash ✓（生产 bencode 边界解析=站方 Web detail 权威值 4a4a1f49…——前次"不一致"系探针手写边界 bug：字符串内 'e' 字符干扰 depth 计数，生产递归实现正确）④myPeerStatus 端点名定案 ✓（简名 200——三层降级实施+getUserTorrentList fallback 补 StatusCode 检查修非 200 静默零值缺陷）。**可乐获取链全通收官。**
+
+### 站方 BBCode 支持清单（05 · 内容简介·用户实证 2026-12-30）
+
+> 来源：站方上传页工具栏说明（用户从 Web 表单提取）。
+
+| BBCode 标签 | 支持形态 | 备注 |
+|---|---|---|
+| `[b]` / `[i]` / `[u]` | 粗体/斜体/下划线 | |
+| `[quote]` | 引用块 | 标签紧贴渲染干净（§59.841 附七） |
+| `[color=blue]` | 命名色 | **hex 色不支持**——§59.841 附六 hex→命名色转换的根因 |
+| `[url]` | 链接 | |
+| `[img]` | 图片 | 地址包裹形态 `[img]地址[/img]` |
+| `[list][*]项目[/list]` | 列表 | |
+| `[font=宋体]` | 字体 | |
+| `[size=3]` | 字号 | 1-6 对应 12/14/16/18/24/32 像素 |
+| 换行 | 直接换行 | |
+| `[code]` | 代码块 | **按原文显示**（不解析内部 BBCode） |
+
+**注意**：`[code]` 内按原文显示——MediaInfo/BDInfo 引用块 `[quote]` 内含 MI 文本不受影响（不是 `[code]`）。声明中如含 `[code]` 块需注意内部标签不会被解析。
