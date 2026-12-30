@@ -1499,3 +1499,47 @@ func (e *PublishExecutor) mteamEmbeddedSubtitleGuard(targetSite string, torrentD
 	}
 	return true, msg
 }
+
+// ── 财神分类门槛（§财神通知 2026-12-30）──
+
+// csptStaffClasses 财神管理组等级（通知定案：管理组不受分类限制——
+// 非管理组只能发动漫+儿童）。UserClass 由 stats 定期同步到
+// sites.user_class 列（发布链直接读·无额外请求）。
+var csptStaffClasses = map[string]bool{
+	"retiree": true, "uploader": true, "moderator": true,
+	"administrator": true, "sysop": true, "staff leader": true,
+}
+
+// csptIsStaffClass 判定是否管理组资格（大小写不敏感）。
+func csptIsStaffClass(userClass string) bool {
+	return csptStaffClasses[strings.ToLower(strings.TrimSpace(userClass))]
+}
+
+// csptCategoryBlocked §财神通知: 非管理组用户分类拦截——只能发动漫+
+// 儿童。动漫=category.animation；儿童=◎类别行含"儿童"词（csptGenreTagValues
+// 同源判据）。其他类型 ineligible 拦+候选流程行动指引。
+func csptCategoryBlocked(site *model.Site, meta *model.TorrentMetadata) (bool, string) {
+	if site == nil || site.Domain != "cspt.top" || meta == nil {
+		return false, ""
+	}
+	// 管理组资格 → 不拦截（通知：管理组原有权限不变）
+	if csptIsStaffClass(site.UserClass) {
+		return false, ""
+	}
+	// 动漫 → 放行
+	if meta.Category == "category.animation" {
+		return false, ""
+	}
+	// 儿童（◎类别行含"儿童"词——csptGenreTagValues 同源）→ 放行
+	if meta.Description != "" {
+		if m := reGenreLine.FindStringSubmatch(meta.Description); len(m) >= 2 {
+			if strings.Contains(m[1], "儿童") {
+				return false, ""
+			}
+		}
+	}
+	// 非动漫非儿童 → 拦截
+	return true, fmt.Sprintf(
+		"财神非管理组（%s）只能发布动漫和儿童资源——当前分类 %s 不在允许范围。请先提交候选（累计满 10 分后可跳过候选），或升级为管理组后再发布",
+		site.UserClass, meta.Category)
+}

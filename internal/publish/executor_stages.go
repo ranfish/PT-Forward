@@ -172,6 +172,13 @@ func (e *PublishExecutor) buildExecuteForm(ctx context.Context, in ExecuteInput,
 			return nil, "ineligible", reason, true
 		}
 	}
+	// §财神通知 2026-12-30: 非管理组分类门槛（只能发动漫+儿童——
+	// 管理组〔Retiree/Uploader/Moderator/Admin/Sysop/Staff Leader〕不受限。
+	// UserClass 从 site 行读（stats 定期同步·发布链零额外请求）。
+	if blocked, reason := csptCategoryBlocked(site, meta); blocked {
+		return nil, "ineligible", reason, true
+	}
+
 	// §59.513 5.7 刀A: 瓷器站点级跨季拦截（用户定案 2026-12-01——剧集
 	// 以整季为最小单位·跨季/全系列打包禁发）。碟粉门控同型·DryRun 同拦
 	// 可见；动画跨季站规未明不拦（观察项）。
