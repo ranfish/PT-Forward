@@ -414,15 +414,16 @@ func TestColaBuildPublish_NoDirectorsNoBackup(t *testing.T) {
 
 
 // TestColaIntroQuote §59.841 附三定案: 内容三段结构（声明[quote]→简介
-// 海报[img] 原位保留→正文[quote]）——**尾部 [img] 截图块剥除不投**
-// （API 硬要求 04 步 screenshots 字段 ≥3·description 不内嵌截图）。
+// 海报[img] 原位保留→正文[quote]）——尾部 [img] 截图块剥除不投（API 硬
+// 要求 04 步 screenshots 字段 ≥3·description 不内嵌）；§59.841 附七：
+// quote 标签换行形态（[quote]⏎内容⏎[/quote]——可乐渲染带顶部空行）。
 func TestColaIntroQuote(t *testing.T) {
 	// ① 完整形态：声明+海报行+正文+尾部截图（剥除）
 	descr := "[quote]声明内容[/quote]\n\n[img]https://poster.example/p.jpg[/img]\n简介正文第一行\n简介第二行\n\n[img]https://shot.example/1.jpg[/img]\n[img]https://shot.example/2.jpg[/img]"
 	got := colaIntroQuote(descr)
 	want := "[quote]声明内容[/quote]\n\n[img]https://poster.example/p.jpg[/img]\n\n[quote]简介正文第一行\n简介第二行[/quote]"
 	if got != want {
-		t.Errorf("① 完整形态（尾部截图剥除）:\ngot:\n%q\nwant:\n%q", got, want)
+		t.Errorf("① 完整形态（尾部截图剥除+quote 换行）:\ngot:\n%q\nwant:\n%q", got, want)
 	}
 	// ② 无声明形态
 	got2 := colaIntroQuote("[img]https://p.example/p.jpg[/img]\n简介正文\n\n[img]https://shot.example/1.jpg[/img]")
@@ -445,7 +446,8 @@ func TestColaIntroQuote(t *testing.T) {
 	got5 := colaIntroQuote(descr5)
 	want5 := "[quote]外层声明[quote]嵌套声明[/quote]声明后半[/quote]\n\n[img]https://p.example/p.jpg[/img]\n\n[quote]正文[/quote]"
 	if got5 != want5 {
-		t.Errorf("⑤ 嵌套声明（深度配平）: got %q want %q", got5, want5)
+		t.Errorf("⑤ 嵌套声明（深度配平+换行）: got %q want %q", got5, want5)
 	}
 }
+
 

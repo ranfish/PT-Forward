@@ -48,3 +48,35 @@ func TestComposeStatementHexColor(t *testing.T) {
 		t.Errorf("hex→red 转换缺失: %q", got)
 	}
 }
+
+// TestTightenQuoteTags §59.841 附七锚: quote 标签紧贴化（系统级·tab2
+// 引用内容统一渲染不转行；嵌套同转；内容中间换行保留；幂等）。
+func TestTightenQuoteTags(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"[quote]\n内容\n[/quote]", "[quote]内容[/quote]"},
+		{"[quote]\n行1\n行2\n[/quote]", "[quote]行1\n行2[/quote]"},
+		{"[quote]内容[/quote]", "[quote]内容[/quote]"},
+		{"[quote]\n[b]粗[/b]\n[/quote]", "[quote][b]粗[/b][/quote]"},
+		{"[quote]\nA\n[/quote]\n\n[quote]B[/quote]", "[quote]A[/quote]\n\n[quote]B[/quote]"},
+		{"[quote]\n\n内容\n\n[/quote]", "[quote]内容[/quote]"},
+		{"无引用文本", "无引用文本"},
+	}
+	for _, c := range cases {
+		if got := TightenQuoteTags(c.in); got != c.want {
+			t.Errorf("TightenQuoteTags(%q)=%q want %q", c.in, got, c.want)
+		}
+	}
+	// ComposeStatement 集成：声明换行形态→紧贴
+	got := ComposeStatement("[quote]\n[color=#0000ff]声明[/color]\n[/quote]", "朋友", "Title@FRDS")
+	if got == "" || got != "[quote][color=blue]声明[/color][/quote]"+func() string {
+		thanks := ""
+		for _, l := range strings.Split(got, "\n\n") {
+			if strings.Contains(l, "[quote][b][color=blue][size=5]") {
+				thanks = "\n\n" + l
+			}
+		}
+		return thanks
+	}() {
+		t.Errorf("声明紧贴+hex 转换: %q", got)
+	}
+}

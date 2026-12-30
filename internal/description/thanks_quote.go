@@ -149,8 +149,9 @@ func BuildExternalGroupThanks(siteName, group string) string {
 // 兼容·无需存量再清洗）；非官组/无组名 → 原样。
 func ComposeStatement(statement, siteName, title string) string {
 	// §59.841 附六: hex 色→命名色（声明单点——入口统一转换覆盖全部分支
-	// ·获取/发布双消费）
-	statement = NormalizeHexColor(statement)
+	// ·获取/发布双消费）；附七: quote 标签紧贴化（tab2 引用内容统一
+	// 渲染后不转行——嵌套层同转·§59.178 剥壳 Trim 未覆盖的根因补）
+	statement = TightenQuoteTags(NormalizeHexColor(statement))
 	group := util.ExtractGroupName(title)
 	// Other=站方兜底槽语义（无真实组名）——同 NOGROUP 不合成致谢。
 	if group == "" || group == "NOGROUP" || group == "Other" {
