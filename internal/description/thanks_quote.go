@@ -148,6 +148,9 @@ func BuildExternalGroupThanks(siteName, group string) string {
 // 且无致谢 → base + 致谢；已有致谢（历史 backfill 行）原样返回（两态
 // 兼容·无需存量再清洗）；非官组/无组名 → 原样。
 func ComposeStatement(statement, siteName, title string) string {
+	// §59.841 附六: hex 色→命名色（声明单点——入口统一转换覆盖全部分支
+	// ·获取/发布双消费）
+	statement = NormalizeHexColor(statement)
 	group := util.ExtractGroupName(title)
 	// Other=站方兜底槽语义（无真实组名）——同 NOGROUP 不合成致谢。
 	if group == "" || group == "NOGROUP" || group == "Other" {

@@ -91,6 +91,9 @@ func (r *Renderer) Render(data *model.DescriptionData, config model.SiteDescConf
 	}
 
 	result := strings.Join(sections, "\n\n")
+	// §59.841 附六: hex 色→命名色统一转换（获取链渲染出口——用户定案
+	// 系统级：种子信息一律不用十六进制色，`[color=blue]` 通用形态）
+	result = NormalizeHexColor(result)
 	// §56.20: html 格式整体转换
 	if format == "html" {
 		result = BBCodeToHTML(result)

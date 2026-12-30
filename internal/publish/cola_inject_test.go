@@ -448,3 +448,4 @@ func TestColaIntroQuote(t *testing.T) {
 		t.Errorf("⑤ 嵌套声明（深度配平）: got %q want %q", got5, want5)
 	}
 }
+

@@ -9,6 +9,9 @@ import (
 func TestComposeStatement(t *testing.T) {
 	title := "Hatfields & McCoys S01 2012 1080p Blu-ray x265 10bit DTSHD￡cXcY@FRDS"
 	siteDecl := "[quote][b][color=#0000ff]SUP中英编译声明[/color][/b][/quote]"
+	// §59.841 附六: hex→命名色转换生效（获取链统一）——「原样」语义
+	// = 不追加致谢，hex 色按新规则转 blue
+	siteDeclNorm := "[quote][b][color=blue]SUP中英编译声明[/color][/b][/quote]"
 
 	t.Run("官组+无致谢=站方声明+致谢", func(t *testing.T) {
 		got := ComposeStatement(siteDecl, "朋友", title)
@@ -37,9 +40,9 @@ func TestComposeStatement(t *testing.T) {
 		}
 	})
 
-	t.Run("非官组=原样", func(t *testing.T) {
-		if got := ComposeStatement(siteDecl, "朋友", "Some Movie 2020 1080p BluRay x264-Other"); got != siteDecl {
-			t.Errorf("非官组不应追加: %q", got)
+	t.Run("非官组=原样（hex→blue 转换后）", func(t *testing.T) {
+		if got := ComposeStatement(siteDecl, "朋友", "Some Movie 2020 1080p BluRay x264-Other"); got != siteDeclNorm {
+			t.Errorf("非官组不应追加（hex 已转 blue）: %q", got)
 		}
 	})
 
@@ -51,12 +54,16 @@ func TestComposeStatement(t *testing.T) {
 
 	t.Run("形态与历史 append 一致（Hatfields 现场复刻）", func(t *testing.T) {
 		// 243 现场：站方声明（#0000ff 形态）+ title 带 £cXcY@FRDS
-		// 合成后 = 声明 \n\n 致谢两句（blue+red）
+		// 合成后 = 声明 \n\n 致谢两句（blue+red）——§59.841 附六：声明
+		// #0000ff→blue（转换后与致谢色一致——idxThanks 判据改用声明自身色）
 		got := ComposeStatement(siteDecl, "朋友", title)
-		idxDecl := strings.Index(got, "SUP中英")
-		idxThanks := strings.Index(got, "[color=blue]")
+		idxDecl := strings.Index(got, "[color=blue]SUP中英")
+		idxThanks := strings.Index(got, "[color=blue][size=5]")
 		if idxDecl == -1 || idxThanks == -1 || idxDecl > idxThanks {
 			t.Errorf("声明应在致谢之前: %q", got)
+		}
+		if HasHexColorTag(got) {
+			t.Errorf("合成产物不应残留 hex: %q", got)
 		}
 	})
 }
