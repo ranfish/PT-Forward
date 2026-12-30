@@ -304,25 +304,38 @@ func TestQuantizePNG(t *testing.T) {
 
 	data, err := g.quantizePNG(context.Background(), src)
 	if err != nil {
-		t.Fatalf("§59.700: 量化失败: %v", err)
+		t.Fatalf("§59.848: 后处理失败: %v", err)
 	}
 	if len(data) >= 10*1024*1024 {
-		t.Errorf("§59.700: 量化产物应 <10MB〔图床限〕·got %d bytes", len(data))
+		t.Errorf("§59.848: 产物应 <10MB〔图床限〕·got %d bytes", len(data))
 	}
 	if len(data) == 0 {
-		t.Fatal("§59.700: 量化产物空")
+		t.Fatal("§59.848: 产物空")
 	}
-	// PNG 头解析：颜色类型 3〔调色板〕
-	if len(data) > 26 && data[25] != 3 {
-		t.Errorf("§59.700: 量化产物应为调色板色型 3·got %d", data[25])
+	// §59.848 PNG 头解析：颜色类型 2〔RGB〕——方案 E 去量化后恒 RGB
+	// （§59.700 原版是 type 3 indexed·SSD 审计「位深<24」拦截已修）
+	if len(data) > 26 && data[25] != 2 {
+		t.Errorf("§59.848: 产物应为 RGB 色型 2·got %d", data[25])
 	}
-	// §59.702/§59.752 V-1897-01: 提亮链锚——按实际滤镜链三段断言（原
-	// 断言引用不存在子串 `lutrgb=r=val*1.1,palettegen`——源码是
-	// r:g:b 全形态——假锚永远 Error）。
+	// §59.848: RGB 8-bit 通道×位深=3×8=24 bits（站方审计门槛）
+	if len(data) > 26 {
+		bitDepth := data[24]
+		if bitDepth != 8 {
+			t.Errorf("§59.848: 产物应为 8-bit per sample·got %d", bitDepth)
+		}
+	}
+	// §59.702/§59.848: 提亮链锚——方案 E 只保留 lutrgb（palettegen/paletteuse
+	// 已移除·§59.700 量化是 indexed 根因）。
 	srcData := readSource(t)
-	for _, seg := range []string{"r=val*1.1", ":g=val*1.1", ":b=val*1.1", "palettegen", "paletteuse"} {
+	for _, seg := range []string{"r=val*1.1", ":g=val*1.1", ":b=val*1.1"} {
 		if !strings.Contains(srcData, seg) {
 			t.Errorf("§59.702: quantizePNG 滤镜链缺 %q——提亮回归", seg)
+		}
+	}
+	// §59.848: 方案 E 源码锚——palettegen/paletteuse 不应再出现
+	for _, gone := range []string{"palettegen", "paletteuse"} {
+		if strings.Contains(srcData, gone) {
+			t.Errorf("§59.848: quantizePNG 不应含 %q——量化已移除（indexed 根因）", gone)
 		}
 	}
 	// jpeg 链零变化锚：shotUploadData 对非 png 直读

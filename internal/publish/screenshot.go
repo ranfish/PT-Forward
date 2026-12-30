@@ -433,6 +433,15 @@ func (e *ScreenshotEngine) captureFrameMPVEx(ctx context.Context, videoPath stri
 	} else if isHDR {
 		vfParts = append(vfParts, "lavfi=[tonemap=mobius]")
 	}
+	// §59.848: PNG 强制 gbrp 输出——mpv encoder 可能选 indexed（调色板）
+	// 模式（color_type=3, 1×8=8 bits），站方审计「PNG 位深<24（通道×位深）」
+	// 拦截。gbrp=FFmpeg planar RGB 8-bit（实测恒 color_type=2, 3×8=24 bits）。
+	// 仅 PNG 格式加（JPEG 无位深审计要求·避免 RGB↔YUV 往返损失）。
+	// 注意：rgb24 不可用——mpv 对 10-bit 源自动升 16-bit（实测 48bits/25.9MB）。
+	// gbrp 实测四链全过：SDR/HDR10/DoVi P7-P8/DoVi P5（§59.848 测试矩阵）。
+	if e.format == "png" {
+		vfParts = append(vfParts, "format=gbrp")
+	}
 	if len(vfParts) > 0 {
 		args = append(args, "--vf="+strings.Join(vfParts, ","))
 	}

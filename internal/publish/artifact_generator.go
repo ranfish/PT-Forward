@@ -355,29 +355,25 @@ func (g *PublishArtifactGenerator) uploadCapturedShots(ctx context.Context, loca
 // 图床限的体积收敛（用户验收：24.6MB→2-3MB·4K 分辨率保留）。ffmpeg 两 pass
 // （palettegen→paletteuse——手动验证定案形态）。失败=该张诚实失败（非量化
 // 版不上传·用户定案——张数门 ≥3 自然拦·人工重截兜底）。jpeg 链零变化。
+// quantizePNG §59.848 方案 E: PNG 后处理〔lutrgb 提亮·保留 RGB 格式〕。
+// §59.700 原版两步（palettegen+paletteuse→172 色 indexed）产出 color type 3
+// （1×8=8 bits），SSD 种审「PNG 位深<24」拦截（§59.848 实测 Spider-Man 4K
+// 报错「实际为8」）。方案 E 拆分：保留 lutrgb 提亮（§59.702 HDR tonemap 后
+// 观感偏暗），去掉调色板量化（mpv 侧 format=gbrp 保证输入恒 RGB 8-bit→
+// ffmpeg PNG encoder 输出 color type 2·3×8=24 bits 恒过审）。
+// 体积影响：4K 从 2-3MB 涨到 5-8MB（pixhost 10MB 上限内·用户已接受）。
+// 四链实测（12 环境）：SDR/HDR10/DoVi P7-P8/DoVi P5 全 PASS。
 func (g *PublishArtifactGenerator) quantizePNG(ctx context.Context, shotPath string) ([]byte, error) {
-	palPath := shotPath + ".pal.png"
-	// §59.752/V-1895-01: 临时文件清理前置——命令执行前注册 defer（原在
-	// 成功后注册：ffmpeg 已创建输出后失败〔磁盘满/kill〕时残留）。
-	// os.Remove 对不存在文件返回错误可忽略。
-	defer func() { _ = os.Remove(palPath) }() //nolint:gosec // 截图临时目录内部路径
-	// §59.702: 提亮 10% 前置（用户画质定案——HDR tonemap 后观感偏暗·lutrgb
-	// 非 GPL）。val*1.1 乘法形式（无逗号/冒号——ffmpeg filter chain 语法
-	// 兼容。§59.752/V-1897-03: 乘法非加法——低值少提/高值多提〔1.1x
-	// 比例缩放〕·HDR 暗部场景观感差异微——与 additive 10% 语义不同）。
-	cmd1 := exec.CommandContext(ctx, "ffmpeg", "-hide_banner", "-loglevel", "error",
-		"-y", "-i", shotPath, "-vf", "lutrgb=r=val*1.1:g=val*1.1:b=val*1.1,palettegen=max_colors=172", palPath) //nolint:gosec // 截图临时目录内部路径
-	if out, err := cmd1.CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("palettegen: %w (%s)", err, strings.TrimSpace(string(out)))
-	}
 	qPath := shotPath + ".q.png"
-	// §59.752/V-1895-01: 同款前置清理。
+	// §59.752/V-1895-01: 临时文件清理前置——命令执行前注册 defer。
 	defer func() { _ = os.Remove(qPath) }() //nolint:gosec // 截图临时目录内部路径
-	cmd2 := exec.CommandContext(ctx, "ffmpeg", "-hide_banner", "-loglevel", "error",
-		"-y", "-i", shotPath, "-i", palPath, "-lavfi",
-		"lutrgb=r=val*1.1:g=val*1.1:b=val*1.1,paletteuse=dither=bayer:bayer_scale=4", qPath) //nolint:gosec // 截图临时目录内部路径
-	if out, err := cmd2.CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("paletteuse: %w (%s)", err, strings.TrimSpace(string(out)))
+	// §59.702: 提亮 10%（用户画质定案——HDR tonemap 后观感偏暗·lutrgb
+	// 非 GPL）。val*1.1 乘法形式（无逗号/冒号——ffmpeg filter chain 语法
+	// 兼容。乘法非加法——低值少提/高值多提〔1.1x 比例缩放〕）。
+	cmd := exec.CommandContext(ctx, "ffmpeg", "-hide_banner", "-loglevel", "error",
+		"-y", "-i", shotPath, "-vf", "lutrgb=r=val*1.1:g=val*1.1:b=val*1.1", qPath) //nolint:gosec // 截图临时目录内部路径
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("lutrgb: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
 	return os.ReadFile(qPath) //nolint:gosec // 截图临时目录内部路径
 }
