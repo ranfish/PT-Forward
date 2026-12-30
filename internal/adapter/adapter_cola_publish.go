@@ -522,19 +522,16 @@ type colaMediaItem struct {
 	Category string `json:"category"`
 }
 
-// LookupSiteCategory §59.841 附十一: ensure 双步预查站内作品 category
-// （scope_category mismatch 根修——**listMedia 盲区**：GET /media 仅含
-// 已发布种所在作品，已建组未发布（仙履奇缘 #6142/霹雳火 #25300 同族）
-// 查不到→预查空→本地 category 兜底→mismatch。**ensure{douban_id}**：
-// 已有→200{media_id, created:false}·未建组→404 不自动建——不带 new_media
-// 时为**只读**（用户验证实证）→GET /automation/media/{media_id} 取
-// category 覆盖本地（用户定案：已有作品跟随站方，未建组我们建））。
-func (a *ColaAdapter) LookupSiteCategory(ctx context.Context, config *model.SiteConfig, doubanID string) (string, error) {
+// LookupSiteCategory §59.841 附十一修订: ensure 双步——返回 media_id +
+// category（**分步不绑定**：ensure 200 拿到 media_id 后 getMedia 失败时
+// 仍返回 media_id·category 空串——调用方据 media_id 判定 Found·category
+// 空走本地兜底〔不再误判 Found=false 走 new_media→douban_id_taken〕）。
+func (a *ColaAdapter) LookupSiteCategory(ctx context.Context, config *model.SiteConfig, doubanID string) (string, string, error) {
 	if config == nil || config.APIKey == "" {
-		return "", nil // 无 Key 静默跳过（本地判定兜底）
+		return "", "", nil
 	}
 	if doubanID == "" {
-		return "", nil
+		return "", "", nil
 	}
 	// ① ensure（只读——不带 new_media 对未建组返回 404 不创建）
 	var ensure struct {
@@ -543,22 +540,27 @@ func (a *ColaAdapter) LookupSiteCategory(ctx context.Context, config *model.Site
 	}
 	ensureBody := map[string]interface{}{"douban_id": doubanID}
 	payload, _ := json.Marshal(ensureBody)
-	_, _, err := a.colaAutomationRequest(ctx, config, http.MethodPost,
+	ensureResp, _, err := a.colaAutomationRequest(ctx, config, http.MethodPost,
 		"/api/v1/automation/media/ensure", payload, "application/json",
 		http.StatusOK, "", "media/ensure")
 	if err != nil {
-		return "", nil // 404/失败 → 本地兜底（未建组场景）
+		return "", "", nil // 404/失败 → 未建组
+	}
+	if uerr := json.Unmarshal(ensureResp, &ensure); uerr != nil || ensure.MediaID == "" {
+		return "", "", nil
 	}
 	if ensure.MediaID == "" {
-		return "", nil
+		return "", "", nil
 	}
-	// ② GET media 取 category
+	// ② GET media 取 category（失败不绑定——media_id 在手即 Found）
 	var media struct {
 		Category string `json:"category"`
 	}
 	if err := a.colaOpenAPIJSON(ctx, config, http.MethodGet,
 		"/api/v1/automation/media/"+ensure.MediaID, nil, &media, "media/category"); err != nil {
-		return "", nil // 查询失败 → 本地兜底
+		// getMedia 失败但 ensure 200——返回 media_id·category 空（调用方
+		// 据 media_id 判定 Found·category 空走本地兜底）
+		return ensure.MediaID, "", nil
 	}
-	return media.Category, nil
+	return ensure.MediaID, media.Category, nil
 }

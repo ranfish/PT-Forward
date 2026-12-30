@@ -863,7 +863,7 @@ func colaIntroQuote(descr string) string {
 
 // colaSiteCategoryer §59.841 附十一: ensure 预查能力断言。
 type colaSiteCategoryer interface {
-	LookupSiteCategory(ctx context.Context, config *model.SiteConfig, doubanID string) (string, error)
+	LookupSiteCategory(ctx context.Context, config *model.SiteConfig, doubanID string) (string, string, error)
 }
 
 // colaEnsureMedia §59.841 附十一: ensure 预查（Web 流程复刻——查全库
@@ -878,7 +878,7 @@ func (e *PublishExecutor) colaEnsureMedia(ctx context.Context, targetSite string
 		id = ids.imdbID
 	}
 	if id == "" {
-		return nil // 无标识不走预查
+		return nil
 	}
 	ad, err := e.pipe.siteProvider.GetAdapter(ctx, targetSite)
 	if err != nil {
@@ -892,16 +892,14 @@ func (e *PublishExecutor) colaEnsureMedia(ctx context.Context, targetSite string
 	if err2 != nil {
 		return nil
 	}
-	cat, err3 := lookuper.LookupSiteCategory(ctx, sc, id)
+	mediaID, category, err3 := lookuper.LookupSiteCategory(ctx, sc, id)
 	if err3 != nil {
-		return nil // ensure 失败（网络/404 均归此类——404 时 cat 为空）
+		return nil
 	}
-	// LookupSiteCategory 内部：ensure 200→getMedia→category；404→""
-	// 404（站方库没有）时 cat 为空但 err 为 nil——需要区分
-	// 改进：让 LookupSiteCategory 返回 (found bool, category string, err error)
-	// 但为了不改接口——暂时用 cat 空判断 404
-	if cat == "" {
-		return &colaEnsureResult{Done: true, Found: false}
+	// §59.841 附十一修订: mediaID 非空即 Found（ensure 200）——
+	// category 空走本地兜底（getMedia 失败不丢 Found 信息）
+	if mediaID != "" {
+		return &colaEnsureResult{Done: true, Found: true, MediaID: mediaID, Category: category}
 	}
-	return &colaEnsureResult{Done: true, Found: true, Category: cat}
+	return &colaEnsureResult{Done: true, Found: false}
 }

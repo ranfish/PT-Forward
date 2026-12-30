@@ -584,3 +584,33 @@ func TestColaSubmitFallback503NoRetry(t *testing.T) {
 		t.Errorf("submit 尝试次数=%d", calls)
 	}
 }
+
+// TestColaLookupSiteCategoryGetMediaFail §59.841 附十一修订锚:
+// ensure 200 但 getMedia 失败 → 仍返回 media_id（category 空）——
+// 不丢失 Found 信息（哆啦A梦 63080 实证 bug：旧版绑在一起返回空串
+// →误判 Found=false→走 new_media→douban_id_taken→duplicate）。
+func TestColaLookupSiteCategoryGetMediaFail(t *testing.T) {
+	a, cfg := newColaUploadTestAdapter(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodPost && r.URL.Path == "/api/v1/automation/media/ensure":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"created":false,"media_id":"rc72256"}`))
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v1/automation/media/rc72256":
+			// getMedia 失败（500）
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"error":{"code":"internal_error","message":"db timeout"}}`))
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+	})
+	mediaID, category, err := a.LookupSiteCategory(context.Background(), cfg, "30249161")
+	if err != nil {
+		t.Fatalf("err=%v", err)
+	}
+	if mediaID != "rc72256" {
+		t.Errorf("mediaID=%q（ensure 200 信息不丢失）", mediaID)
+	}
+	if category != "" {
+		t.Errorf("category=%q（getMedia 失败→空·本地兜底）", category)
+	}
+}
