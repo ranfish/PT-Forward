@@ -80,3 +80,23 @@ func TestTightenQuoteTags(t *testing.T) {
 		t.Errorf("声明紧贴+hex 转换: %q", got)
 	}
 }
+
+// TestTightenAllTags §59.841 附九: 全 BBCode 标签边界紧贴（用户终态
+// 实证——color/b 标签换行同剥；多行内容中间换行保留）。
+func TestTightenAllTags(t *testing.T) {
+	// 用户人工修正的终态对照（tid=63014 源形态→产物）
+	in := "[quote]\n[b][color=#ff0000]\n原盘来自 Aces\n\n素材说明\n[/color][/b][/quote]"
+	out := TightenQuoteTags(NormalizeHexColor(in))
+	want := "[quote][b][color=red]原盘来自 Aces\n\n素材说明[/color][/b][/quote]"
+	if out != want {
+		t.Errorf("全标签紧贴:\ngot:  %q\nwant: %q", out, want)
+	}
+	// [img]/[url] 等单值标签边界
+	if got := TightenQuoteTags("[img]\nhttps://x/1.jpg\n[/img]"); got != "[img]https://x/1.jpg[/img]" {
+		t.Errorf("img 边界: %q", got)
+	}
+	// 内容中间换行保留
+	if got := TightenQuoteTags("[quote]\n行1\n行2\n[/quote]"); got != "[quote]行1\n行2[/quote]" {
+		t.Errorf("内容中间保留: %q", got)
+	}
+}

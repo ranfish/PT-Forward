@@ -11,16 +11,23 @@ import (
 	"strings"
 )
 
-var reQuoteOpenNL = regexp.MustCompile(`\[quote\]\n+`)
-var reQuoteCloseNL = regexp.MustCompile(`\n+\[/quote\]`)
+var reBBCodeOpenNL = regexp.MustCompile(`\[[a-zA-Z][^\]\n]*\]\n+`)
+var reBBCodeCloseNL = regexp.MustCompile(`\n+\[/[a-zA-Z]+\]`)
 
-// TightenQuoteTags quote 标签紧贴化（[quote]内容[/quote]——开标签后/
-// 闭标签前的换行剥离·多行内容中间换行保留；嵌套层同转；已紧贴幂等）。
+// TightenQuoteTags BBCode 标签边界紧贴化（§59.841 附七→附九扩展：**全标签**
+// 开标签后/闭标签前的边界换行剥离——用户终态实证〔人工修正 tid=63014〕
+// `[quote][b][color=red]原盘来自...` 全链紧贴；附七的仅 quote 版残留
+// `[color=red]⏎`〔离线模拟实证〕）；内容中间换行保留；已紧贴幂等。
+// [img] 等单值标签无多行语义——边界剥无损。
 func TightenQuoteTags(s string) string {
-	if !strings.Contains(s, "[quote]") {
+	if !strings.Contains(s, "[") {
 		return s
 	}
-	s = reQuoteOpenNL.ReplaceAllString(s, "[quote]")
-	s = reQuoteCloseNL.ReplaceAllString(s, "[/quote]")
+	s = reBBCodeOpenNL.ReplaceAllStringFunc(s, func(m string) string {
+		return strings.TrimRight(m, "\n")
+	})
+	s = reBBCodeCloseNL.ReplaceAllStringFunc(s, func(m string) string {
+		return strings.TrimLeft(m, "\n")
+	})
 	return s
 }

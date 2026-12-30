@@ -191,6 +191,14 @@ func (h *PublishTorrentsHandler) declBackfillRow(ctx context.Context, row model.
 			if final := description.ComposeStatement(stripAppendedThanks(fs.CleanedText), row.SiteName, row.Title); final != row.Statement {
 				updates["statement"] = final
 			}
+		} else {
+			// §59.841 附九（清洗格式盲区修复）：Filter 未命中（内容不变）
+			// 的行仍需格式清洗——hex 色→命名色+标签紧贴化（ComposeStatement
+			// 入口内建；无追加致谢的行直接走〔三辨门内建——非官组不合成
+			// 原样返回·官组已有致谢不重复追加〕·幂等无害）
+			if final := description.ComposeStatement(row.Statement, row.SiteName, row.Title); final != row.Statement {
+				updates["statement"] = final
+			}
 		}
 	} else {
 		// §59.542 追记五 bug 修复：空 statement + 官组 → 直接 append——
