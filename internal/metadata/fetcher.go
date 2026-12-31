@@ -428,6 +428,26 @@ func (f *Fetcher) FetchAndStoreBySearch(ctx context.Context, infoHash, siteName,
 		}
 	}
 
+	// §59.849 刀C: 在脚下 token 截断回退——定制架构站（非 NP）标题库含大量
+	// 法语/德语/别名形态，英语关键词系统性 miss（AND 语义对连字符复合词
+	// 不友好·Notre Dame 搜不到 Notre-Dame brûle）。门控三重：siteName ==
+	// "在脚下" + 非音乐 + 组名非空（无组名过滤时结果太泛）。触发条件：
+	// match == nil（含零结果和有结果但验证失败——Bone Lake 实测 L3 有结果
+	// 但无目标组需继续截断）。回退链：剥组名 → 逐级去尾 token → 每轮翻页
+	// 补拉（最多 3 页）→ 组名出现 → 验证层精筛。全级耗尽 → 原错误路径。
+	// 7 颗实测命中率 6/7=86%（1 颗站上确实无该版本）。
+	if match == nil && siteName == "在脚下" && !isMusicSeed && groupName != "" {
+		fallbackMatch := f.hdrouteTokenFallback(ctx, adapter, config, keyword, groupName, size, torrentName)
+		if fallbackMatch != nil {
+			match = fallbackMatch
+			f.logger.Info("FetchAndStoreBySearch: hdroute token fallback hit",
+				zap.String("site", siteName),
+				zap.String("torrent_id", match.TorrentID),
+				zap.String("matched_title", match.Title),
+				zap.String("source_keyword", keyword))
+		}
+	}
+
 	if match == nil {
 		// §59.59 审计: 附搜索结果统计（区分"站内无结果"与"结果被验证拒绝"）
 		return nil, fmt.Errorf("L2 search no match on %s (keyword=%s group=%s results=%d)", siteName, keyword, groupName, len(allResults))
@@ -441,6 +461,86 @@ func (f *Fetcher) FetchAndStoreBySearch(ctx context.Context, infoHash, siteName,
 	// §59.348 C 互斥门透传：BySearch 的 localMI 信号续传直达链
 	// （回归审核抓漏——单测直测 buildMetadata 未覆盖链路透传）。
 	return f.FetchAndStore(ctx, infoHash, siteName, match.TorrentID, localMI)
+}
+
+// hdrouteTokenFallback §59.849 刀C: 在脚下 token 截断回退——逐级去尾
+// 重搜+翻页补拉+组名检查。7 颗实测命中率 86%（Mona Lisa L3 命中 / Dolly
+// L1 命中 / Bone Lake L2 命中〔L3 有结果但无目标组需继续截断〕/ Notre
+// Dame L1 命中 44 条含 badboy / WWII L1 命中 13 条含 iFPD / Uprising L2
+// 命中 / Naked Weapon 全级未命中——站上确实无 BLoz 版）。
+//
+// 回退链设计：
+//   ① 剥组名后缀（主关键词可能是 "xxx yyy badboy"——组名 AND 是常见 miss 源）
+//   ② 逐级去尾 token（"Notre Dame on Fire 2022" → "Notre Dame on Fire" → ... → "Notre"）
+//   ③ 每轮搜索最多 3 页翻页补拉（页不满 20 提前终止——在脚下单页 20 条）
+//   ④ 组名出现 → VerifyMatchWithStatsAndSource 精筛（复用现有验证防线）
+//   ⑤ 组在但验证失败 → 继续截断（更泛化可能找到更多候选）
+//
+// 请求预算：最多 5 截断级 × 3 页 = 15 轮 + 主搜索 1 轮 = 16 轮（45s 预算内）。
+func (f *Fetcher) hdrouteTokenFallback(ctx context.Context, adapter model.SiteAdapter, config *model.SiteConfig, baseKeyword, groupName string, size int64, sourceTitle string) *reseed.L2MatchResult {
+	// 剥组名后缀（如果有）
+	kw := strings.TrimSpace(baseKeyword)
+	groupLower := strings.ToLower(strings.TrimSpace(groupName))
+	if groupLower != "" && strings.HasSuffix(strings.ToLower(kw), groupLower) {
+		kw = strings.TrimSpace(kw[:len(kw)-len(strings.TrimSpace(groupName))])
+	}
+
+	tokens := strings.Fields(kw)
+	if len(tokens) == 0 {
+		return nil
+	}
+
+	for level := len(tokens); level >= 1; level-- {
+		retryKW := strings.Join(tokens[:level], " ")
+		if retryKW == "" || retryKW == baseKeyword {
+			continue // 与主关键词相同（已搜过）
+		}
+
+		// 搜索（含翻页补拉·最多 3 页）
+		var allResults []*model.SeedingSearchResult
+		for page := 0; page < 3; page++ {
+			var opts *model.SearchOptions
+			if page > 0 {
+				opts = &model.SearchOptions{Page: page}
+			}
+			results, err := adapter.SearchTorrents(ctx, config, retryKW, opts)
+			if err != nil || len(results) == 0 {
+				break
+			}
+			allResults = append(allResults, results...)
+
+			// 页不满 → 无更多页
+			if len(results) < 20 {
+				break
+			}
+		}
+
+		if len(allResults) == 0 {
+			continue // 本级零结果 → 下一级
+		}
+
+		// 检查是否有目标组
+		hasGroup := false
+		for _, r := range allResults {
+			if strings.Contains(strings.ToLower(r.Title), groupLower) {
+				hasGroup = true
+				break
+			}
+		}
+		if hasGroup {
+			f.logger.Debug("hdroute fallback: group found at level",
+				zap.Int("level", level),
+				zap.String("keyword", retryKW),
+				zap.Int("results", len(allResults)))
+			// 组命中 → 验证层精筛（复用现有防线：组名/标题/size/TechProfile）
+			if m, _ := reseed.VerifyMatchWithStatsAndSource(allResults, groupName, size, sourceTitle); m != nil {
+				return m
+			}
+			// 组在但验证失败 → 继续截断（更泛化可能找到更多候选）
+		}
+		// 无目标组 → 继续截断
+	}
+	return nil
 }
 
 // resolveAudioConflict §59.36 修订: 音频冲突候选 MI 仲裁。

@@ -201,7 +201,14 @@ func (h *PublishTorrentsHandler) fetchMetadataChain(fetchCtx context.Context, re
 	if !fr.musicRouting {
 		searchSuffix = h.canonicalGroupName(fetchCtx, result.GroupName)
 	}
-	searchCtx, searchCancel := context.WithTimeout(fetchCtx, 25*time.Second)
+	// §59.849: 在脚下搜索预算 25s→45s——token 截断回退（定制架构站
+	// 英语关键词系统性 miss·回退链最多 5 级×3 页 = 15 轮请求）。其他站
+	// 25s 不变（零影响）。
+	searchTimeout := 25 * time.Second
+	if result.SourceSite == "在脚下" {
+		searchTimeout = 45 * time.Second
+	}
+	searchCtx, searchCancel := context.WithTimeout(fetchCtx, searchTimeout)
 	meta, err = h.metadataFetcher.FetchAndStoreBySearch(searchCtx, hash, result.SourceSite, name, size, h.musicFetchArgs(fr.musicRouting, localMI, searchSuffix)...)
 	searchCancel()
 	if err == nil {

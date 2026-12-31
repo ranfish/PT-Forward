@@ -485,6 +485,11 @@ func (a *GenericAdapter) SearchTorrents(ctx context.Context, config *model.SiteC
 	if opts != nil && opts.Category != "" {
 		u += "&cat=" + opts.Category
 	}
+	// §59.849: 翻页参数（在脚下 browse.php?page=N 实测零重叠·先例
+	// NP §59.486 / Cola / HDArea 三处同格式）。opts.Page>0 时追加。
+	if opts != nil && opts.Page > 0 {
+		u += "&page=" + fmt.Sprintf("%d", opts.Page)
+	}
 
 	req, err := http.NewRequestWithContext(ctx, "GET", u, nil)
 	if err != nil {
