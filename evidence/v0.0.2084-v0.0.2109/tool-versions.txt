@@ -1,0 +1,5 @@
+date=2026-12-31T15:04:16+08:00
+go version go1.25.0 linux/amd64
+v22.23.5
+10.9.9
+version is set by build process

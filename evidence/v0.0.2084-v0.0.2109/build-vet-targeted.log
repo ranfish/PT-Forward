@@ -1,0 +1,287 @@
+=== date/tools ===
+2026-12-31T14:49:50+08:00
+go version go1.25.0 linux/amd64
+=== gofmt ===
+internal/adapter/adapter_cola_publish_test.go
+internal/api/hdroute_subtitle_test.go
+internal/api/publish_torrents_handler_fetch_postprocess.go
+internal/metadata/fetcher.go
+internal/metadata/hdroute_fallback_test.go
+internal/publish/cola_inject.go
+internal/publish/cola_inject_test.go
+internal/publish/executor_site_rules.go
+internal/publish/executor_site_rules_test.go
+internal/publish/region_mapping_e2e_test.go
+internal/publish/region_split_test.go
+internal/publish/ssd_target_test.go
+internal/titleparser/dict_consistency_test.go
+internal/db/migration220_blayer_test.go
+=== build ===
+build_rc=0
+=== vet ===
+vet_rc=0
+=== targeted 2084-2109 ===
+=== RUN   TestColaBatchCrossSeedHashes_Basic
+--- PASS: TestColaBatchCrossSeedHashes_Basic (0.00s)
+=== RUN   TestColaBatchCrossSeedHashes_Chunk500
+--- PASS: TestColaBatchCrossSeedHashes_Chunk500 (0.01s)
+=== RUN   TestColaBatchCrossSeedHashes_RateLimit429
+--- PASS: TestColaBatchCrossSeedHashes_RateLimit429 (0.00s)
+=== RUN   TestColaBatchCrossSeedHashes_ScopeDenied403
+--- PASS: TestColaBatchCrossSeedHashes_ScopeDenied403 (0.00s)
+=== RUN   TestColaBatchCrossSeedHashes_EmptyAndNoKey
+--- PASS: TestColaBatchCrossSeedHashes_EmptyAndNoKey (0.00s)
+=== RUN   TestColaUploadTorrentThreeSteps
+--- PASS: TestColaUploadTorrentThreeSteps (0.00s)
+=== RUN   TestColaUploadTorrentNewMediaBranch
+--- PASS: TestColaUploadTorrentNewMediaBranch (0.00s)
+=== RUN   TestColaUploadTorrentConflict409
+=== RUN   TestColaUploadTorrentConflict409/duplicate
+=== RUN   TestColaUploadTorrentConflict409/torrent_conflict
+--- PASS: TestColaUploadTorrentConflict409 (0.00s)
+    --- PASS: TestColaUploadTorrentConflict409/duplicate (0.00s)
+    --- PASS: TestColaUploadTorrentConflict409/torrent_conflict (0.00s)
+=== RUN   TestColaUploadTorrentSubmit503Recheck
+--- PASS: TestColaUploadTorrentSubmit503Recheck (4.28s)
+=== RUN   TestColaUploadTorrentSubmit503Draft
+--- PASS: TestColaUploadTorrentSubmit503Draft (3.73s)
+=== RUN   TestColaUploadTorrentSubmit2xxBadJSON
+--- PASS: TestColaUploadTorrentSubmit2xxBadJSON (0.00s)
+=== RUN   TestColaUploadTorrentMissingInputs
+--- PASS: TestColaUploadTorrentMissingInputs (0.00s)
+=== RUN   TestColaUploadTorrentErrorEnvelope
+=== RUN   TestColaUploadTorrentErrorEnvelope/429_限流
+=== RUN   TestColaUploadTorrentErrorEnvelope/401_无效凭据
+=== RUN   TestColaUploadTorrentErrorEnvelope/403_发布额度（httpError_非凭据）
+--- PASS: TestColaUploadTorrentErrorEnvelope (0.00s)
+    --- PASS: TestColaUploadTorrentErrorEnvelope/429_限流 (0.00s)
+    --- PASS: TestColaUploadTorrentErrorEnvelope/401_无效凭据 (0.00s)
+    --- PASS: TestColaUploadTorrentErrorEnvelope/403_发布额度（httpError_非凭据） (0.00s)
+=== RUN   TestColaTruncateBytes
+--- PASS: TestColaTruncateBytes (0.00s)
+=== RUN   TestColaUploadTorrentDraftRevisionZero
+--- PASS: TestColaUploadTorrentDraftRevisionZero (0.00s)
+=== RUN   TestColaUploadTorrentSubmitFallback
+--- PASS: TestColaUploadTorrentSubmitFallback (0.00s)
+=== RUN   TestColaUploadTorrentSubmitNoFallbackScreenshot
+--- PASS: TestColaUploadTorrentSubmitNoFallbackScreenshot (0.00s)
+=== RUN   TestColaSubmitFallback503NoRetry
+--- PASS: TestColaSubmitFallback503NoRetry (4.11s)
+=== RUN   TestColaLookupSiteCategoryGetMediaFail
+--- PASS: TestColaLookupSiteCategoryGetMediaFail (4.57s)
+=== RUN   TestColaDiscountPromotionMapping
+=== RUN   TestColaDiscountPromotionMapping/免费_num=0
+=== RUN   TestColaDiscountPromotionMapping/2x_免费
+=== RUN   TestColaDiscountPromotionMapping/50%_比例
+=== RUN   TestColaDiscountPromotionMapping/70%_比例
+=== RUN   TestColaDiscountPromotionMapping/75%_比例
+=== RUN   TestColaDiscountPromotionMapping/未知比例回_NONE
+=== RUN   TestColaDiscountPromotionMapping/den=0_防御
+=== RUN   TestColaDiscountPromotionMapping/num_缺失不误判免费
+--- PASS: TestColaDiscountPromotionMapping (0.01s)
+    --- PASS: TestColaDiscountPromotionMapping/免费_num=0 (0.00s)
+    --- PASS: TestColaDiscountPromotionMapping/2x_免费 (0.00s)
+    --- PASS: TestColaDiscountPromotionMapping/50%_比例 (0.00s)
+    --- PASS: TestColaDiscountPromotionMapping/70%_比例 (0.00s)
+    --- PASS: TestColaDiscountPromotionMapping/75%_比例 (0.00s)
+    --- PASS: TestColaDiscountPromotionMapping/未知比例回_NONE (0.00s)
+    --- PASS: TestColaDiscountPromotionMapping/den=0_防御 (0.00s)
+    --- PASS: TestColaDiscountPromotionMapping/num_缺失不误判免费 (0.00s)
+=== RUN   TestColaDiscountWebFallbackWithoutAPIKey
+--- PASS: TestColaDiscountWebFallbackWithoutAPIKey (0.00s)
+=== RUN   TestColaDetailOpenAPIFields
+--- PASS: TestColaDetailOpenAPIFields (0.00s)
+=== RUN   TestColaDetailWebFallbackWithoutAPIKey
+--- PASS: TestColaDetailWebFallbackWithoutAPIKey (0.00s)
+=== RUN   TestColaSearchOpenAPI
+--- PASS: TestColaSearchOpenAPI (0.00s)
+=== RUN   TestColaSearchOpenAPIPagination
+--- PASS: TestColaSearchOpenAPIPagination (0.00s)
+=== RUN   TestColaFetchUserStatsOpenAPI
+--- PASS: TestColaFetchUserStatsOpenAPI (0.00s)
+=== RUN   TestColaFetchUserStatsSeeding503Fallback
+--- PASS: TestColaFetchUserStatsSeeding503Fallback (3.85s)
+=== RUN   TestColaDownloadOpenAPI
+--- PASS: TestColaDownloadOpenAPI (0.00s)
+=== RUN   TestColaOpenAPIErrorEnvelope
+=== RUN   TestColaOpenAPIErrorEnvelope/401_无效凭据
+=== RUN   TestColaOpenAPIErrorEnvelope/403_key_scope_不足
+=== RUN   TestColaOpenAPIErrorEnvelope/404_不存在
+=== RUN   TestColaOpenAPIErrorEnvelope/429_限流
+=== RUN   TestColaOpenAPIErrorEnvelope/400_invalid_request
+--- PASS: TestColaOpenAPIErrorEnvelope (0.00s)
+    --- PASS: TestColaOpenAPIErrorEnvelope/401_无效凭据 (0.00s)
+    --- PASS: TestColaOpenAPIErrorEnvelope/403_key_scope_不足 (0.00s)
+    --- PASS: TestColaOpenAPIErrorEnvelope/404_不存在 (0.00s)
+    --- PASS: TestColaOpenAPIErrorEnvelope/429_限流 (0.00s)
+    --- PASS: TestColaOpenAPIErrorEnvelope/400_invalid_request (0.00s)
+=== RUN   TestColaDownloadOpenAPILinks201
+--- PASS: TestColaDownloadOpenAPILinks201 (2.00s)
+=== RUN   TestGenericAdapter_GetTorrentDetail_DivLayout
+--- PASS: TestGenericAdapter_GetTorrentDetail_DivLayout (0.00s)
+=== RUN   TestParseHdrouteDetail
+--- PASS: TestParseHdrouteDetail (0.00s)
+=== RUN   TestParseHdrouteDetailWired
+--- PASS: TestParseHdrouteDetailWired (0.00s)
+PASS
+ok  	github.com/ranfish/pt-forward/internal/adapter	22.624s
+=== RUN   TestInferFinalTags_GateAndInfer
+--- PASS: TestInferFinalTags_GateAndInfer (0.05s)
+=== RUN   TestHdrouteFilterCJKTitles
+--- PASS: TestHdrouteFilterCJKTitles (0.00s)
+=== RUN   TestHdrouteBuildVersionLabel
+--- PASS: TestHdrouteBuildVersionLabel (0.00s)
+=== RUN   TestHdrouteHasChineseSub
+--- PASS: TestHdrouteHasChineseSub (0.00s)
+=== RUN   TestHdrouteRegionCodeTranslation
+--- PASS: TestHdrouteRegionCodeTranslation (0.00s)
+=== RUN   TestScreenshotCache_HitSkipsStrategy
+--- PASS: TestScreenshotCache_HitSkipsStrategy (0.05s)
+=== RUN   TestScreenshotCache_ExpiredMissRunsStrategy
+--- PASS: TestScreenshotCache_ExpiredMissRunsStrategy (0.05s)
+=== RUN   TestScreenshotCache_SameExitNoWrite
+--- PASS: TestScreenshotCache_SameExitNoWrite (0.05s)
+PASS
+ok  	github.com/ranfish/pt-forward/internal/api	0.342s
+=== RUN   TestNormalizeHexColor
+--- PASS: TestNormalizeHexColor (0.00s)
+=== RUN   TestTightenQuoteTags
+--- PASS: TestTightenQuoteTags (0.00s)
+=== RUN   TestTightenAllTags
+--- PASS: TestTightenAllTags (0.00s)
+PASS
+ok  	github.com/ranfish/pt-forward/internal/description	0.011s
+=== RUN   TestHdrouteTokenFallback
+--- PASS: TestHdrouteTokenFallback (0.01s)
+=== RUN   TestHdrouteFallbackWired
+--- PASS: TestHdrouteFallbackWired (0.00s)
+=== RUN   TestSubtitleFilter_GroupTailCase
+--- PASS: TestSubtitleFilter_GroupTailCase (0.00s)
+=== RUN   TestSubtitleFilter_PureWatermarkGuard
+--- PASS: TestSubtitleFilter_PureWatermarkGuard (0.00s)
+=== RUN   TestSubtitleFilter_NumericAnchorNotStripped
+--- PASS: TestSubtitleFilter_NumericAnchorNotStripped (0.00s)
+=== RUN   TestSubtitleFilter_ChinesePrefixNotStripped
+--- PASS: TestSubtitleFilter_ChinesePrefixNotStripped (0.00s)
+=== RUN   TestSubtitleFilter_NotInWordlistNotStripped
+--- PASS: TestSubtitleFilter_NotInWordlistNotStripped (0.00s)
+=== RUN   TestSubtitleFilter_CustomSubstringDelete
+--- PASS: TestSubtitleFilter_CustomSubstringDelete (0.00s)
+=== RUN   TestSubtitleFilter_CustomDeleteEmptyGuard
+--- PASS: TestSubtitleFilter_CustomDeleteEmptyGuard (0.00s)
+=== RUN   TestSubtitleFilter_EmptyShellCleanup
+--- PASS: TestSubtitleFilter_EmptyShellCleanup (0.00s)
+=== RUN   TestSubtitleFilter_FullWidthSpaceShell
+--- PASS: TestSubtitleFilter_FullWidthSpaceShell (0.00s)
+=== RUN   TestSubtitleFilter_TailDanglingCleanup
+--- PASS: TestSubtitleFilter_TailDanglingCleanup (0.00s)
+=== RUN   TestSubtitleFilter_ZeroChangeVerbatim
+--- PASS: TestSubtitleFilter_ZeroChangeVerbatim (0.00s)
+=== RUN   TestSubtitleFilter_EmptyInput
+--- PASS: TestSubtitleFilter_EmptyInput (0.00s)
+=== RUN   TestSubtitleFilter_LayerAtomicity
+--- PASS: TestSubtitleFilter_LayerAtomicity (0.00s)
+=== RUN   TestSubtitleFilter_NilReceiver
+--- PASS: TestSubtitleFilter_NilReceiver (0.00s)
+=== RUN   TestSubtitleTail_QHstudIo
+--- PASS: TestSubtitleTail_QHstudIo (0.00s)
+=== RUN   TestSubtitleTail_WCLKept
+--- PASS: TestSubtitleTail_WCLKept (0.00s)
+=== RUN   TestSubtitleTail_OpenCDKept
+--- PASS: TestSubtitleTail_OpenCDKept (0.00s)
+=== RUN   TestSubtitleTail_SimpleWorks
+--- PASS: TestSubtitleTail_SimpleWorks (0.00s)
+=== RUN   TestSubtitleTail_ContentTailsKept
+--- PASS: TestSubtitleTail_ContentTailsKept (0.00s)
+=== RUN   TestSubtitleTail_GuardNotEmpty
+--- PASS: TestSubtitleTail_GuardNotEmpty (0.00s)
+PASS
+ok  	github.com/ranfish/pt-forward/internal/metadata	0.048s
+=== RUN   TestScreenshotEngineNotAvailable
+--- PASS: TestScreenshotEngineNotAvailable (0.00s)
+=== RUN   TestSubtitleDetectorNotAvailable
+--- PASS: TestSubtitleDetectorNotAvailable (0.00s)
+=== RUN   TestColaBuildPublish_Basic
+--- PASS: TestColaBuildPublish_Basic (0.00s)
+=== RUN   TestColaBuildPublish_ScreenshotGate
+--- PASS: TestColaBuildPublish_ScreenshotGate (0.00s)
+=== RUN   TestColaBuildPublish_VarietyBlocked
+--- PASS: TestColaBuildPublish_VarietyBlocked (0.00s)
+=== RUN   TestColaBuildPublish_CategoryEmpty
+--- PASS: TestColaBuildPublish_CategoryEmpty (0.00s)
+=== RUN   TestColaBuildPublish_TVScope
+--- PASS: TestColaBuildPublish_TVScope (0.00s)
+=== RUN   TestColaBuildPublish_AnimeScope
+--- PASS: TestColaBuildPublish_AnimeScope (0.00s)
+=== RUN   TestColaBuildPublish_NewMedia
+--- PASS: TestColaBuildPublish_NewMedia (0.00s)
+=== RUN   TestColaBuildPublish_NewMediaNoTitle
+--- PASS: TestColaBuildPublish_NewMediaNoTitle (0.00s)
+=== RUN   TestColaHDRValue
+--- PASS: TestColaHDRValue (0.00s)
+=== RUN   TestColaAudioTracks
+--- PASS: TestColaAudioTracks (0.00s)
+=== RUN   TestColaSubtitleCodes
+--- PASS: TestColaSubtitleCodes (0.00s)
+=== RUN   TestColaReleaseGroupOf
+--- PASS: TestColaReleaseGroupOf (0.00s)
+=== RUN   TestColaMediaReferenceOf
+--- PASS: TestColaMediaReferenceOf (0.00s)
+=== RUN   TestColaSeasonRangeOf
+--- PASS: TestColaSeasonRangeOf (0.00s)
+=== RUN   TestColaBuildPublish_MediaRefWithBackup
+--- PASS: TestColaBuildPublish_MediaRefWithBackup (0.00s)
+=== RUN   TestColaBuildPublish_NoDirectorsNoBackup
+--- PASS: TestColaBuildPublish_NoDirectorsNoBackup (0.00s)
+=== RUN   TestColaIntroQuote
+--- PASS: TestColaIntroQuote (0.00s)
+=== RUN   TestColaIntroQuote_PeerQuoteBlocks
+--- PASS: TestColaIntroQuote_PeerQuoteBlocks (0.00s)
+=== RUN   TestColaBuildPublish_SiteCategoryOverride
+--- PASS: TestColaBuildPublish_SiteCategoryOverride (0.00s)
+=== RUN   TestColaBuildPublish_EnsureNotFound
+--- PASS: TestColaBuildPublish_EnsureNotFound (0.00s)
+=== RUN   TestColaBuildPublish_EnsureFoundRcID
+--- PASS: TestColaBuildPublish_EnsureFoundRcID (0.00s)
+=== RUN   TestDedupStatusSets
+--- PASS: TestDedupStatusSets (0.00s)
+=== RUN   TestSubtitleFromSubtitleKeywords
+--- PASS: TestSubtitleFromSubtitleKeywords (0.00s)
+=== RUN   TestDedupPiecesHashSiteFlagWired
+--- PASS: TestDedupPiecesHashSiteFlagWired (0.00s)
+=== RUN   TestDedupPiecesHashFlagOnNotBlocked
+--- PASS: TestDedupPiecesHashFlagOnNotBlocked (0.00s)
+=== RUN   TestScreenshotGbrpWired
+--- PASS: TestScreenshotGbrpWired (0.00s)
+=== RUN   TestSsdTitleAdapt
+--- PASS: TestSsdTitleAdapt (0.00s)
+=== RUN   TestSsdCategoryValue
+--- PASS: TestSsdCategoryValue (0.00s)
+=== RUN   TestSsdTagInject
+--- PASS: TestSsdTagInject (0.00s)
+=== RUN   TestSsdTitleAdaptWired
+--- PASS: TestSsdTitleAdaptWired (0.00s)
+=== RUN   TestSsdTagInjectWired
+--- PASS: TestSsdTagInjectWired (0.00s)
+=== RUN   TestSsdCategoryValueWired
+--- PASS: TestSsdCategoryValueWired (0.00s)
+=== RUN   TestSsdScreenshotGate
+--- PASS: TestSsdScreenshotGate (0.00s)
+=== RUN   TestSsdScreenshotGateWired
+--- PASS: TestSsdScreenshotGateWired (0.00s)
+PASS
+ok  	github.com/ranfish/pt-forward/internal/publish	0.044s
+testing: warning: no tests to run
+PASS
+ok  	github.com/ranfish/pt-forward/internal/site	0.035s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/ranfish/pt-forward/internal/titleparser	0.020s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/ranfish/pt-forward/internal/util	0.011s [no tests to run]
+=== RUN   TestPiecesHashFlagFourSitesMigration240
+--- PASS: TestPiecesHashFlagFourSitesMigration240 (0.01s)
+PASS
+ok  	github.com/ranfish/pt-forward/internal/db	0.053s
+targeted_rc=0

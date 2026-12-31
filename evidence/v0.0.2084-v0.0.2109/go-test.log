@@ -1,0 +1,84 @@
+=== date ===
+2026-12-31T14:54:22+08:00
+ok  	github.com/ranfish/pt-forward/internal/adapter	77.647s
+ok  	github.com/ranfish/pt-forward/internal/api	228.526s
+ok  	github.com/ranfish/pt-forward/internal/audit	0.022s
+ok  	github.com/ranfish/pt-forward/internal/auth	18.355s
+ok  	github.com/ranfish/pt-forward/internal/bdinfo	0.841s
+ok  	github.com/ranfish/pt-forward/internal/bdinfo/bdrom	1.300s
+ok  	github.com/ranfish/pt-forward/internal/bdinfo/buffer	0.005s
+ok  	github.com/ranfish/pt-forward/internal/bdinfo/codec	0.022s
+?   	github.com/ranfish/pt-forward/internal/bdinfo/fs	[no test files]
+ok  	github.com/ranfish/pt-forward/internal/bdinfo/fs/udf	0.006s
+?   	github.com/ranfish/pt-forward/internal/bdinfo/lang	[no test files]
+ok  	github.com/ranfish/pt-forward/internal/bdinfo/parity	0.006s
+ok  	github.com/ranfish/pt-forward/internal/bdinfo/report	0.063s
+?   	github.com/ranfish/pt-forward/internal/bdinfo/settings	[no test files]
+ok  	github.com/ranfish/pt-forward/internal/bdinfo/stream	0.006s
+?   	github.com/ranfish/pt-forward/internal/bdinfo/util	[no test files]
+?   	github.com/ranfish/pt-forward/internal/bdinfo/video	[no test files]
+ok  	github.com/ranfish/pt-forward/internal/blocklist	0.033s
+?   	github.com/ranfish/pt-forward/internal/browser	[no test files]
+ok  	github.com/ranfish/pt-forward/internal/classify	0.030s
+ok  	github.com/ranfish/pt-forward/internal/client	0.325s
+ok  	github.com/ranfish/pt-forward/internal/client/qbittorrent	0.138s
+ok  	github.com/ranfish/pt-forward/internal/client/transmission	0.078s
+ok  	github.com/ranfish/pt-forward/internal/comment	0.005s
+?   	github.com/ranfish/pt-forward/internal/companion	[no test files]
+ok  	github.com/ranfish/pt-forward/internal/compliance	0.201s
+ok  	github.com/ranfish/pt-forward/internal/config	0.017s
+ok  	github.com/ranfish/pt-forward/internal/cookiecloud	0.306s
+ok  	github.com/ranfish/pt-forward/internal/coverage	0.137s
+ok  	github.com/ranfish/pt-forward/internal/cron5	0.007s
+ok  	github.com/ranfish/pt-forward/internal/crypto	6.650s
+ok  	github.com/ranfish/pt-forward/internal/db	3.975s
+ok  	github.com/ranfish/pt-forward/internal/description	0.022s
+ok  	github.com/ranfish/pt-forward/internal/dispatcher	0.145s
+ok  	github.com/ranfish/pt-forward/internal/download	0.323s
+ok  	github.com/ranfish/pt-forward/internal/event	0.014s
+ok  	github.com/ranfish/pt-forward/internal/filter	0.116s
+ok  	github.com/ranfish/pt-forward/internal/fingerprint	0.055s
+ok  	github.com/ranfish/pt-forward/internal/health	0.008s
+ok  	github.com/ranfish/pt-forward/internal/httpclient	6.006s
+ok  	github.com/ranfish/pt-forward/internal/imagehost	0.826s
+ok  	github.com/ranfish/pt-forward/internal/integration	57.590s
+ok  	github.com/ranfish/pt-forward/internal/iyuu	5.070s
+ok  	github.com/ranfish/pt-forward/internal/metadata	0.085s
+ok  	github.com/ranfish/pt-forward/internal/metadata/extract	0.234s
+ok  	github.com/ranfish/pt-forward/internal/metrics	0.009s
+ok  	github.com/ranfish/pt-forward/internal/middleware	0.051s
+?   	github.com/ranfish/pt-forward/internal/mocks	[no test files]
+ok  	github.com/ranfish/pt-forward/internal/model	0.133s
+ok  	github.com/ranfish/pt-forward/internal/notification	45.530s
+ok  	github.com/ranfish/pt-forward/internal/orphan	10.056s
+ok  	github.com/ranfish/pt-forward/internal/ota	0.010s
+ok  	github.com/ranfish/pt-forward/internal/patrol	1.157s
+ok  	github.com/ranfish/pt-forward/internal/ptgen	0.031s
+ok  	github.com/ranfish/pt-forward/internal/publish	14.399s
+ok  	github.com/ranfish/pt-forward/internal/pusher	18.331s
+ok  	github.com/ranfish/pt-forward/internal/reseed	4.089s
+ok  	github.com/ranfish/pt-forward/internal/rss	10.719s
+ok  	github.com/ranfish/pt-forward/internal/rule	0.119s
+ok  	github.com/ranfish/pt-forward/internal/scheduler	0.605s
+?   	github.com/ranfish/pt-forward/internal/screenshot	[no test files]
+ok  	github.com/ranfish/pt-forward/internal/seeding	2.579s
+ok  	github.com/ranfish/pt-forward/internal/setting	0.046s
+ok  	github.com/ranfish/pt-forward/internal/site	7.764s
+?   	github.com/ranfish/pt-forward/internal/stats	[no test files]
+ok  	github.com/ranfish/pt-forward/internal/testutil	0.087s
+ok  	github.com/ranfish/pt-forward/internal/titleparser	0.215s
+ok  	github.com/ranfish/pt-forward/internal/util	0.083s
+ok  	github.com/ranfish/pt-forward/internal/watcher	0.366s
+ok  	github.com/ranfish/pt-forward/cmd/aka-title-fix	0.027s
+?   	github.com/ranfish/pt-forward/cmd/fix-bdinfo-format	[no test files]
+?   	github.com/ranfish/pt-forward/cmd/gen-dict	[no test files]
+?   	github.com/ranfish/pt-forward/cmd/gen-manifest	[no test files]
+?   	github.com/ranfish/pt-forward/cmd/gen_seed	[no test files]
+?   	github.com/ranfish/pt-forward/cmd/integration-test	[no test files]
+?   	github.com/ranfish/pt-forward/cmd/mteam-cat-fix	[no test files]
+ok  	github.com/ranfish/pt-forward/cmd/pt-forward	1.121s
+?   	github.com/ranfish/pt-forward/cmd/searchprobe	[no test files]
+?   	github.com/ranfish/pt-forward/cmd/sqlcheck	[no test files]
+?   	github.com/ranfish/pt-forward/cmd/verify-pieces-hash	[no test files]
+?   	github.com/ranfish/pt-forward/cmd/xdy-codec-fix	[no test files]
+full_go_test_rc=0

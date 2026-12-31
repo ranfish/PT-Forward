@@ -1,0 +1,545 @@
+=== vue-tsc ===
+zsh:5: command not found: vue-tsc
+vue_tsc_rc=127
+=== eslint ===
+
+/home/incast/work/engagements/10.0.0.49/PT-Forward/web/src/api/dashboard.ts
+  2:28  warning  'ApiResponsePaginated' is defined but never used  @typescript-eslint/no-unused-vars
+
+/home/incast/work/engagements/10.0.0.49/PT-Forward/web/src/components/DurationInput.vue
+  21:3  warning  Prop 'max' requires default value to be set   vue/require-default-prop
+  22:3  warning  Prop 'step' requires default value to be set  vue/require-default-prop
+
+/home/incast/work/engagements/10.0.0.49/PT-Forward/web/src/layouts/MainLayout.vue
+  256:3  warning  'CheckCircleFilled' is defined but never used    @typescript-eslint/no-unused-vars
+  269:3  warning  'VideoCameraOutlined' is defined but never used  @typescript-eslint/no-unused-vars
+  270:3  warning  'ClusterOutlined' is defined but never used      @typescript-eslint/no-unused-vars
+
+/home/incast/work/engagements/10.0.0.49/PT-Forward/web/src/views/dashboard/Index.vue
+  118:50  warning  Attribute "v-if" should go before "size"  vue/attributes-order
+  125:50  warning  Attribute "v-if" should go before "size"  vue/attributes-order
+  131:50  warning  Attribute "v-if" should go before "size"  vue/attributes-order
+  400:74  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  401:77  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  402:72  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  432:55  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/home/incast/work/engagements/10.0.0.49/PT-Forward/web/src/views/downloaders/downloader-detail-publish-targets-race.test.ts
+   74:30  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   76:41  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   76:67  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   78:37  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   91:48  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  153:32  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  154:43  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  158:40  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  162:50  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/home/incast/work/engagements/10.0.0.49/PT-Forward/web/src/views/downloaders/downloader-detail-torrents-race.test.ts
+   71:24  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   73:41  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   73:67  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   75:41  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  149:26  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  150:43  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  154:40  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/home/incast/work/engagements/10.0.0.49/PT-Forward/web/src/views/downloads/DownloadTaskList.vue
+  767:65  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/home/incast/work/engagements/10.0.0.49/PT-Forward/web/src/views/downloads/download-task-list-race.test.ts
+   68:21  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   70:41  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   70:67  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   72:21  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   72:35  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   82:41  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  148:23  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  150:43  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  154:40  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/home/incast/work/engagements/10.0.0.49/PT-Forward/web/src/views/downloads/download-task-list-unmount-timing.test.ts
+  2:38  warning  'ref' is defined but never used  @typescript-eslint/no-unused-vars
+
+/home/incast/work/engagements/10.0.0.49/PT-Forward/web/src/views/publish/AutoPublish.vue
+  107:32  warning  Attribute "v-if" should go before ":size"  vue/attributes-order
+  243:65  warning  Unexpected any. Specify a different type   @typescript-eslint/no-explicit-any
+  257:64  warning  Unexpected any. Specify a different type   @typescript-eslint/no-explicit-any
+
+/home/incast/work/engagements/10.0.0.49/PT-Forward/web/src/views/publish/CrossSeedPanel.vue
+   22:9    warning  Require self-closing on HTML elements (<div>)                                 vue/html-self-closing
+   70:1    warning  Expected indentation of 16 spaces but found 14 spaces                         vue/html-indent
+   87:94   warning  Disallow self-closing on HTML void elements (<img/>)                          vue/html-self-closing
+   99:164  warning  'v-html' directive can lead to XSS attack                                     vue/no-v-html
+   99:193  warning  Require self-closing on HTML elements (<div>)                                 vue/html-self-closing
+  107:1    warning  Expected indentation of 16 spaces but found 14 spaces                         vue/html-indent
+  108:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  109:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  110:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  111:1    warning  Expected indentation of 16 spaces but found 14 spaces                         vue/html-indent
+  118:1    warning  Expected indentation of 12 spaces but found 10 spaces                         vue/html-indent
+  119:1    warning  Expected indentation of 14 spaces but found 12 spaces                         vue/html-indent
+  120:1    warning  Expected indentation of 14 spaces but found 12 spaces                         vue/html-indent
+  121:1    warning  Expected indentation of 16 spaces but found 14 spaces                         vue/html-indent
+  122:1    warning  Expected indentation of 16 spaces but found 14 spaces                         vue/html-indent
+  123:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  124:1    warning  Expected indentation of 20 spaces but found 18 spaces                         vue/html-indent
+  125:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  126:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  127:1    warning  Expected indentation of 20 spaces but found 18 spaces                         vue/html-indent
+  128:1    warning  Expected indentation of 20 spaces but found 18 spaces                         vue/html-indent
+  130:1    warning  Expected indentation of 20 spaces but found 18 spaces                         vue/html-indent
+  131:1    warning  Expected indentation of 22 spaces but found 20 spaces                         vue/html-indent
+  132:1    warning  Expected indentation of 24 spaces but found 22 spaces                         vue/html-indent
+  133:1    warning  Expected indentation of 22 spaces but found 20 spaces                         vue/html-indent
+  134:1    warning  Expected indentation of 20 spaces but found 18 spaces                         vue/html-indent
+  135:1    warning  Expected indentation of 20 spaces but found 18 spaces                         vue/html-indent
+  136:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  137:1    warning  Expected indentation of 16 spaces but found 14 spaces                         vue/html-indent
+  138:1    warning  Expected indentation of 16 spaces but found 14 spaces                         vue/html-indent
+  139:1    warning  Expected indentation of 16 spaces but found 14 spaces                         vue/html-indent
+  140:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  141:1    warning  Expected indentation of 20 spaces but found 18 spaces                         vue/html-indent
+  142:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  143:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  144:1    warning  Expected indentation of 16 spaces but found 14 spaces                         vue/html-indent
+  162:1    warning  Expected indentation of 14 spaces but found 12 spaces                         vue/html-indent
+  164:1    warning  Expected indentation of 14 spaces but found 12 spaces                         vue/html-indent
+  165:1    warning  Expected indentation of 14 spaces but found 12 spaces                         vue/html-indent
+  166:1    warning  Expected indentation of 16 spaces but found 14 spaces                         vue/html-indent
+  167:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  168:1    warning  Expected indentation of 20 spaces but found 18 spaces                         vue/html-indent
+  169:1    warning  Expected indentation of 22 spaces but found 20 spaces                         vue/html-indent
+  170:1    warning  Expected indentation of 22 spaces but found 20 spaces                         vue/html-indent
+  171:1    warning  Expected indentation of 20 spaces but found 18 spaces                         vue/html-indent
+  172:1    warning  Expected indentation of 20 spaces but found 18 spaces                         vue/html-indent
+  173:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  174:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  175:1    warning  Expected indentation of 20 spaces but found 18 spaces                         vue/html-indent
+  176:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  177:1    warning  Expected indentation of 16 spaces but found 14 spaces                         vue/html-indent
+  178:1    warning  Expected indentation of 14 spaces but found 12 spaces                         vue/html-indent
+  180:1    warning  Expected indentation of 14 spaces but found 12 spaces                         vue/html-indent
+  181:1    warning  Expected indentation of 14 spaces but found 12 spaces                         vue/html-indent
+  182:1    warning  Expected indentation of 16 spaces but found 14 spaces                         vue/html-indent
+  183:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  184:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  185:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  186:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  187:1    warning  Expected indentation of 20 spaces but found 18 spaces                         vue/html-indent
+  188:1    warning  Expected indentation of 20 spaces but found 18 spaces                         vue/html-indent
+  189:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  190:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  191:1    warning  Expected indentation of 16 spaces but found 14 spaces                         vue/html-indent
+  192:1    warning  Expected indentation of 16 spaces but found 14 spaces                         vue/html-indent
+  193:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  194:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  195:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  196:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  197:1    warning  Expected indentation of 16 spaces but found 14 spaces                         vue/html-indent
+  198:1    warning  Expected indentation of 14 spaces but found 12 spaces                         vue/html-indent
+  200:1    warning  Expected indentation of 14 spaces but found 12 spaces                         vue/html-indent
+  201:1    warning  Expected indentation of 14 spaces but found 12 spaces                         vue/html-indent
+  202:1    warning  Expected indentation of 16 spaces but found 14 spaces                         vue/html-indent
+  203:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  204:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  205:1    warning  Expected indentation of 16 spaces but found 14 spaces                         vue/html-indent
+  206:1    warning  Expected indentation of 16 spaces but found 14 spaces                         vue/html-indent
+  207:1    warning  Expected indentation of 16 spaces but found 14 spaces                         vue/html-indent
+  210:1    warning  Expected indentation of 16 spaces but found 14 spaces                         vue/html-indent
+  212:1    warning  Expected indentation of 16 spaces but found 14 spaces                         vue/html-indent
+  213:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  214:1    warning  Expected indentation of 20 spaces but found 18 spaces                         vue/html-indent
+  215:1    warning  Expected indentation of 20 spaces but found 18 spaces                         vue/html-indent
+  216:1    warning  Expected indentation of 20 spaces but found 18 spaces                         vue/html-indent
+  217:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  218:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  219:1    warning  Expected indentation of 20 spaces but found 18 spaces                         vue/html-indent
+  220:1    warning  Expected indentation of 20 spaces but found 18 spaces                         vue/html-indent
+  221:1    warning  Expected indentation of 20 spaces but found 18 spaces                         vue/html-indent
+  222:1    warning  Expected indentation of 20 spaces but found 18 spaces                         vue/html-indent
+  223:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  224:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  225:1    warning  Expected indentation of 20 spaces but found 18 spaces                         vue/html-indent
+  226:1    warning  Expected indentation of 20 spaces but found 18 spaces                         vue/html-indent
+  227:1    warning  Expected indentation of 20 spaces but found 18 spaces                         vue/html-indent
+  228:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  229:1    warning  Expected indentation of 16 spaces but found 14 spaces                         vue/html-indent
+  230:1    warning  Expected indentation of 14 spaces but found 12 spaces                         vue/html-indent
+  232:1    warning  Expected indentation of 14 spaces but found 12 spaces                         vue/html-indent
+  233:1    warning  Expected indentation of 14 spaces but found 12 spaces                         vue/html-indent
+  234:1    warning  Expected indentation of 16 spaces but found 14 spaces                         vue/html-indent
+  235:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  236:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  237:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  238:1    warning  Expected indentation of 16 spaces but found 14 spaces                         vue/html-indent
+  239:1    warning  Expected indentation of 16 spaces but found 14 spaces                         vue/html-indent
+  240:1    warning  Expected indentation of 16 spaces but found 14 spaces                         vue/html-indent
+  241:1    warning  Expected indentation of 16 spaces but found 14 spaces                         vue/html-indent
+  242:1    warning  Expected indentation of 14 spaces but found 12 spaces                         vue/html-indent
+  244:1    warning  Expected indentation of 14 spaces but found 12 spaces                         vue/html-indent
+  245:1    warning  Expected indentation of 14 spaces but found 12 spaces                         vue/html-indent
+  246:1    warning  Expected indentation of 16 spaces but found 14 spaces                         vue/html-indent
+  247:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  248:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  249:1    warning  Expected indentation of 16 spaces but found 14 spaces                         vue/html-indent
+  250:1    warning  Expected indentation of 16 spaces but found 14 spaces                         vue/html-indent
+  251:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  252:1    warning  Expected indentation of 20 spaces but found 18 spaces                         vue/html-indent
+  253:1    warning  Expected indentation of 20 spaces but found 18 spaces                         vue/html-indent
+  254:1    warning  Expected indentation of 18 spaces but found 16 spaces                         vue/html-indent
+  255:1    warning  Expected indentation of 16 spaces but found 14 spaces                         vue/html-indent
+  256:1    warning  Expected indentation of 16 spaces but found 14 spaces                         vue/html-indent
+  257:1    warning  Expected indentation of 14 spaces but found 12 spaces                         vue/html-indent
+  258:1    warning  Expected indentation of 12 spaces but found 11 spaces                         vue/html-indent
+  260:15   warning  Expected 1 line break before closing tag (`</div>`), but 2 line breaks found  vue/multiline-html-element-content-newline
+  266:38   warning  Require self-closing on HTML elements (<div>)                                 vue/html-self-closing
+  295:10   warning  'TAG_GROUPS' is defined but never used                                        @typescript-eslint/no-unused-vars
+  494:33   warning  Unexpected any. Specify a different type                                      @typescript-eslint/no-explicit-any
+  495:28   warning  Unexpected any. Specify a different type                                      @typescript-eslint/no-explicit-any
+  603:7    warning  'previewStatementHTML' is assigned a value but never used                     @typescript-eslint/no-unused-vars
+  825:42   warning  Unexpected any. Specify a different type                                      @typescript-eslint/no-explicit-any
+
+/home/incast/work/engagements/10.0.0.49/PT-Forward/web/src/views/publish/ExclusionList.vue
+  192:18   warning  Expected a linebreak before this attribute                              vue/first-attribute-linebreak
+  193:1    warning  Expected indentation of 17 spaces but found 10 spaces                   vue/html-indent
+  193:137  warning  Expected 1 line break before closing bracket, but no line breaks found  vue/html-closing-bracket-newline
+  227:18   warning  Expected a linebreak before this attribute                              vue/first-attribute-linebreak
+  228:1    warning  Expected indentation of 17 spaces but found 10 spaces                   vue/html-indent
+  228:56   warning  Expected 1 line break before closing bracket, but no line breaks found  vue/html-closing-bracket-newline
+
+/home/incast/work/engagements/10.0.0.49/PT-Forward/web/src/views/publish/FormConfigPanel.vue
+  199:15  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  218:15  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/home/incast/work/engagements/10.0.0.49/PT-Forward/web/src/views/publish/MetadataReviewModal.vue
+  47:58  warning  Expected to be enclosed by double quotes    vue/html-quotes
+  81:53  warning  Attribute "v-if" should go before "@click"  vue/attributes-order
+
+/home/incast/work/engagements/10.0.0.49/PT-Forward/web/src/views/publish/PublishExecuteModal.vue
+  269:7  warning  'failCount' is assigned a value but never used  @typescript-eslint/no-unused-vars
+
+/home/incast/work/engagements/10.0.0.49/PT-Forward/web/src/views/publish/PublishList.vue
+  127:11  warning  Require self-closing on HTML elements (<div>)      vue/html-self-closing
+  312:24  warning  'ReloadOutlined' is defined but never used         @typescript-eslint/no-unused-vars
+  524:7   warning  'groupColumns' is assigned a value but never used  @typescript-eslint/no-unused-vars
+
+/home/incast/work/engagements/10.0.0.49/PT-Forward/web/src/views/publish/PublishProgressPanel.vue
+  84:3  warning  Prop 'progress' requires default value to be set  vue/require-default-prop
+
+/home/incast/work/engagements/10.0.0.49/PT-Forward/web/src/views/publish/ScreenshotManager.vue
+   71:11  warning  Disallow self-closing on HTML void elements (<input/>)  vue/html-self-closing
+  165:10  warning  'snapshotBeforeRehost' is defined but never used        @typescript-eslint/no-unused-vars
+
+/home/incast/work/engagements/10.0.0.49/PT-Forward/web/src/views/publish/SeedConfig.vue
+  332:70  warning  'h' is defined but never used             @typescript-eslint/no-unused-vars
+  595:24  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  660:15  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  674:15  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  735:19  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  799:15  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/home/incast/work/engagements/10.0.0.49/PT-Forward/web/src/views/publish/TagSelector.vue
+  27:1  warning  Expected indentation of 6 spaces but found 4 spaces    vue/html-indent
+  28:1  warning  Expected indentation of 6 spaces but found 4 spaces    vue/html-indent
+  29:1  warning  Expected indentation of 8 spaces but found 6 spaces    vue/html-indent
+  30:1  warning  Expected indentation of 8 spaces but found 6 spaces    vue/html-indent
+  31:1  warning  Expected indentation of 8 spaces but found 6 spaces    vue/html-indent
+  32:1  warning  Expected indentation of 8 spaces but found 6 spaces    vue/html-indent
+  33:1  warning  Expected indentation of 6 spaces but found 4 spaces    vue/html-indent
+  34:1  warning  Expected indentation of 8 spaces but found 6 spaces    vue/html-indent
+  35:1  warning  Expected indentation of 10 spaces but found 8 spaces   vue/html-indent
+  36:1  warning  Expected indentation of 12 spaces but found 10 spaces  vue/html-indent
+  37:1  warning  Expected indentation of 10 spaces but found 8 spaces   vue/html-indent
+  38:1  warning  Expected indentation of 8 spaces but found 6 spaces    vue/html-indent
+  39:1  warning  Expected indentation of 6 spaces but found 4 spaces    vue/html-indent
+  41:1  warning  Expected indentation of 6 spaces but found 4 spaces    vue/html-indent
+  42:1  warning  Expected indentation of 6 spaces but found 4 spaces    vue/html-indent
+  43:1  warning  Expected indentation of 8 spaces but found 6 spaces    vue/html-indent
+  44:1  warning  Expected indentation of 10 spaces but found 8 spaces   vue/html-indent
+  45:1  warning  Expected indentation of 10 spaces but found 8 spaces   vue/html-indent
+  46:1  warning  Expected indentation of 10 spaces but found 8 spaces   vue/html-indent
+  47:1  warning  Expected indentation of 10 spaces but found 8 spaces   vue/html-indent
+  48:1  warning  Expected indentation of 10 spaces but found 8 spaces   vue/html-indent
+  49:1  warning  Expected indentation of 8 spaces but found 6 spaces    vue/html-indent
+  50:1  warning  Expected indentation of 10 spaces but found 8 spaces   vue/html-indent
+  51:1  warning  Expected indentation of 8 spaces but found 6 spaces    vue/html-indent
+  52:1  warning  Expected indentation of 6 spaces but found 4 spaces    vue/html-indent
+  54:1  warning  Expected indentation of 6 spaces but found 4 spaces    vue/html-indent
+  55:1  warning  Expected indentation of 6 spaces but found 4 spaces    vue/html-indent
+  56:1  warning  Expected indentation of 8 spaces but found 6 spaces    vue/html-indent
+  57:1  warning  Expected indentation of 10 spaces but found 8 spaces   vue/html-indent
+  58:1  warning  Expected indentation of 10 spaces but found 8 spaces   vue/html-indent
+  59:1  warning  Expected indentation of 10 spaces but found 8 spaces   vue/html-indent
+  60:1  warning  Expected indentation of 8 spaces but found 6 spaces    vue/html-indent
+  61:1  warning  Expected indentation of 10 spaces but found 8 spaces   vue/html-indent
+  62:1  warning  Expected indentation of 12 spaces but found 10 spaces  vue/html-indent
+  63:1  warning  Expected indentation of 14 spaces but found 12 spaces  vue/html-indent
+  64:1  warning  Expected indentation of 14 spaces but found 12 spaces  vue/html-indent
+  65:1  warning  Expected indentation of 14 spaces but found 12 spaces  vue/html-indent
+  66:1  warning  Expected indentation of 14 spaces but found 12 spaces  vue/html-indent
+  67:1  warning  Expected indentation of 14 spaces but found 12 spaces  vue/html-indent
+  68:1  warning  Expected indentation of 12 spaces but found 10 spaces  vue/html-indent
+  69:1  warning  Expected indentation of 14 spaces but found 12 spaces  vue/html-indent
+  70:1  warning  Expected indentation of 14 spaces but found 12 spaces  vue/html-indent
+  71:1  warning  Expected indentation of 14 spaces but found 12 spaces  vue/html-indent
+  72:1  warning  Expected indentation of 12 spaces but found 10 spaces  vue/html-indent
+  73:1  warning  Expected indentation of 10 spaces but found 8 spaces   vue/html-indent
+  74:1  warning  Expected indentation of 8 spaces but found 6 spaces    vue/html-indent
+  75:1  warning  Expected indentation of 6 spaces but found 4 spaces    vue/html-indent
+
+/home/incast/work/engagements/10.0.0.49/PT-Forward/web/src/views/reseed/ReseedTaskList.vue
+  383:10  warning  'selectAllSource' is defined but never used  @typescript-eslint/no-unused-vars
+
+/home/incast/work/engagements/10.0.0.49/PT-Forward/web/src/views/scheduler/scheduler-task-list-race.test.ts
+   61:21  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   63:41  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   63:67  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   65:23  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  139:23  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  140:43  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  144:40  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/home/incast/work/engagements/10.0.0.49/PT-Forward/web/src/views/seeding/ScoringLogs.vue
+  45:18  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/home/incast/work/engagements/10.0.0.49/PT-Forward/web/src/views/seeding/SeedingDashboard.vue
+  115:1  warning  Expected indentation of 8 spaces but found 0 spaces    vue/html-indent
+  116:1  warning  Expected indentation of 8 spaces but found 0 spaces    vue/html-indent
+  118:1  warning  Expected indentation of 8 spaces but found 12 spaces   vue/html-indent
+  119:1  warning  Expected indentation of 10 spaces but found 14 spaces  vue/html-indent
+  120:1  warning  Expected indentation of 10 spaces but found 14 spaces  vue/html-indent
+  121:1  warning  Expected indentation of 8 spaces but found 12 spaces   vue/html-indent
+  122:1  warning  Expected indentation of 8 spaces but found 12 spaces   vue/html-indent
+  123:1  warning  Expected indentation of 10 spaces but found 14 spaces  vue/html-indent
+  124:1  warning  Expected indentation of 12 spaces but found 16 spaces  vue/html-indent
+  125:1  warning  Expected indentation of 14 spaces but found 18 spaces  vue/html-indent
+  126:1  warning  Expected indentation of 12 spaces but found 16 spaces  vue/html-indent
+  127:1  warning  Expected indentation of 10 spaces but found 14 spaces  vue/html-indent
+  128:1  warning  Expected indentation of 10 spaces but found 14 spaces  vue/html-indent
+  129:1  warning  Expected indentation of 12 spaces but found 16 spaces  vue/html-indent
+  130:1  warning  Expected indentation of 14 spaces but found 18 spaces  vue/html-indent
+  131:1  warning  Expected indentation of 16 spaces but found 20 spaces  vue/html-indent
+  132:1  warning  Expected indentation of 16 spaces but found 20 spaces  vue/html-indent
+  133:1  warning  Expected indentation of 14 spaces but found 18 spaces  vue/html-indent
+  134:1  warning  Expected indentation of 12 spaces but found 16 spaces  vue/html-indent
+  135:1  warning  Expected indentation of 10 spaces but found 14 spaces  vue/html-indent
+  136:1  warning  Expected indentation of 8 spaces but found 12 spaces   vue/html-indent
+  137:1  warning  Expected indentation of 8 spaces but found 12 spaces   vue/html-indent
+  138:1  warning  Expected indentation of 10 spaces but found 14 spaces  vue/html-indent
+  139:1  warning  Expected indentation of 12 spaces but found 16 spaces  vue/html-indent
+  140:1  warning  Expected indentation of 14 spaces but found 18 spaces  vue/html-indent
+  141:1  warning  Expected indentation of 16 spaces but found 20 spaces  vue/html-indent
+  142:1  warning  Expected indentation of 16 spaces but found 20 spaces  vue/html-indent
+  143:1  warning  Expected indentation of 16 spaces but found 20 spaces  vue/html-indent
+  144:1  warning  Expected indentation of 14 spaces but found 18 spaces  vue/html-indent
+  145:1  warning  Expected indentation of 12 spaces but found 16 spaces  vue/html-indent
+  146:1  warning  Expected indentation of 10 spaces but found 14 spaces  vue/html-indent
+  147:1  warning  Expected indentation of 8 spaces but found 12 spaces   vue/html-indent
+  148:1  warning  Expected indentation of 8 spaces but found 12 spaces   vue/html-indent
+  149:1  warning  Expected indentation of 10 spaces but found 14 spaces  vue/html-indent
+  150:1  warning  Expected indentation of 12 spaces but found 16 spaces  vue/html-indent
+  151:1  warning  Expected indentation of 10 spaces but found 14 spaces  vue/html-indent
+  152:1  warning  Expected indentation of 10 spaces but found 14 spaces  vue/html-indent
+  153:1  warning  Expected indentation of 12 spaces but found 16 spaces  vue/html-indent
+  154:1  warning  Expected indentation of 10 spaces but found 14 spaces  vue/html-indent
+  155:1  warning  Expected indentation of 8 spaces but found 12 spaces   vue/html-indent
+  156:1  warning  Expected indentation of 8 spaces but found 12 spaces   vue/html-indent
+  157:1  warning  Expected indentation of 10 spaces but found 14 spaces  vue/html-indent
+  158:1  warning  Expected indentation of 12 spaces but found 16 spaces  vue/html-indent
+  159:1  warning  Expected indentation of 14 spaces but found 18 spaces  vue/html-indent
+  160:1  warning  Expected indentation of 12 spaces but found 16 spaces  vue/html-indent
+  161:1  warning  Expected indentation of 10 spaces but found 14 spaces  vue/html-indent
+  162:1  warning  Expected indentation of 10 spaces but found 14 spaces  vue/html-indent
+  163:1  warning  Expected indentation of 12 spaces but found 16 spaces  vue/html-indent
+  164:1  warning  Expected indentation of 10 spaces but found 14 spaces  vue/html-indent
+  165:1  warning  Expected indentation of 8 spaces but found 12 spaces   vue/html-indent
+  166:1  warning  Expected indentation of 8 spaces but found 12 spaces   vue/html-indent
+  167:1  warning  Expected indentation of 10 spaces but found 14 spaces  vue/html-indent
+  168:1  warning  Expected indentation of 12 spaces but found 16 spaces  vue/html-indent
+  169:1  warning  Expected indentation of 14 spaces but found 18 spaces  vue/html-indent
+  170:1  warning  Expected indentation of 12 spaces but found 16 spaces  vue/html-indent
+  171:1  warning  Expected indentation of 10 spaces but found 14 spaces  vue/html-indent
+  172:1  warning  Expected indentation of 10 spaces but found 14 spaces  vue/html-indent
+  173:1  warning  Expected indentation of 12 spaces but found 16 spaces  vue/html-indent
+  174:1  warning  Expected indentation of 14 spaces but found 18 spaces  vue/html-indent
+  175:1  warning  Expected indentation of 12 spaces but found 16 spaces  vue/html-indent
+  176:1  warning  Expected indentation of 10 spaces but found 14 spaces  vue/html-indent
+  177:1  warning  Expected indentation of 8 spaces but found 12 spaces   vue/html-indent
+  178:1  warning  Expected indentation of 8 spaces but found 12 spaces   vue/html-indent
+  179:1  warning  Expected indentation of 10 spaces but found 14 spaces  vue/html-indent
+  180:1  warning  Expected indentation of 12 spaces but found 16 spaces  vue/html-indent
+  181:1  warning  Expected indentation of 14 spaces but found 18 spaces  vue/html-indent
+  182:1  warning  Expected indentation of 12 spaces but found 16 spaces  vue/html-indent
+  183:1  warning  Expected indentation of 10 spaces but found 14 spaces  vue/html-indent
+  184:1  warning  Expected indentation of 10 spaces but found 14 spaces  vue/html-indent
+  185:1  warning  Expected indentation of 12 spaces but found 16 spaces  vue/html-indent
+  186:1  warning  Expected indentation of 14 spaces but found 18 spaces  vue/html-indent
+  187:1  warning  Expected indentation of 12 spaces but found 16 spaces  vue/html-indent
+  188:1  warning  Expected indentation of 10 spaces but found 14 spaces  vue/html-indent
+  189:1  warning  Expected indentation of 8 spaces but found 12 spaces   vue/html-indent
+  190:1  warning  Expected indentation of 8 spaces but found 12 spaces   vue/html-indent
+  191:1  warning  Expected indentation of 10 spaces but found 14 spaces  vue/html-indent
+  192:1  warning  Expected indentation of 12 spaces but found 16 spaces  vue/html-indent
+  193:1  warning  Expected indentation of 14 spaces but found 18 spaces  vue/html-indent
+  194:1  warning  Expected indentation of 12 spaces but found 16 spaces  vue/html-indent
+  195:1  warning  Expected indentation of 10 spaces but found 14 spaces  vue/html-indent
+  196:1  warning  Expected indentation of 10 spaces but found 14 spaces  vue/html-indent
+  197:1  warning  Expected indentation of 12 spaces but found 16 spaces  vue/html-indent
+  198:1  warning  Expected indentation of 14 spaces but found 18 spaces  vue/html-indent
+  199:1  warning  Expected indentation of 12 spaces but found 16 spaces  vue/html-indent
+  200:1  warning  Expected indentation of 10 spaces but found 14 spaces  vue/html-indent
+  201:1  warning  Expected indentation of 8 spaces but found 12 spaces   vue/html-indent
+  202:1  warning  Expected indentation of 8 spaces but found 12 spaces   vue/html-indent
+  203:1  warning  Expected indentation of 10 spaces but found 14 spaces  vue/html-indent
+  204:1  warning  Expected indentation of 12 spaces but found 16 spaces  vue/html-indent
+  205:1  warning  Expected indentation of 14 spaces but found 18 spaces  vue/html-indent
+  206:1  warning  Expected indentation of 16 spaces but found 20 spaces  vue/html-indent
+  207:1  warning  Expected indentation of 16 spaces but found 20 spaces  vue/html-indent
+  208:1  warning  Expected indentation of 16 spaces but found 20 spaces  vue/html-indent
+  209:1  warning  Expected indentation of 14 spaces but found 18 spaces  vue/html-indent
+  210:1  warning  Expected indentation of 12 spaces but found 16 spaces  vue/html-indent
+  211:1  warning  Expected indentation of 10 spaces but found 14 spaces  vue/html-indent
+  212:1  warning  Expected indentation of 8 spaces but found 12 spaces   vue/html-indent
+  213:1  warning  Expected indentation of 8 spaces but found 12 spaces   vue/html-indent
+  214:1  warning  Expected indentation of 10 spaces but found 14 spaces  vue/html-indent
+  215:1  warning  Expected indentation of 12 spaces but found 16 spaces  vue/html-indent
+  216:1  warning  Expected indentation of 14 spaces but found 18 spaces  vue/html-indent
+  217:1  warning  Expected indentation of 12 spaces but found 16 spaces  vue/html-indent
+  218:1  warning  Expected indentation of 10 spaces but found 14 spaces  vue/html-indent
+  219:1  warning  Expected indentation of 10 spaces but found 14 spaces  vue/html-indent
+  220:1  warning  Expected indentation of 12 spaces but found 16 spaces  vue/html-indent
+  221:1  warning  Expected indentation of 14 spaces but found 18 spaces  vue/html-indent
+  222:1  warning  Expected indentation of 12 spaces but found 16 spaces  vue/html-indent
+  223:1  warning  Expected indentation of 10 spaces but found 14 spaces  vue/html-indent
+  224:1  warning  Expected indentation of 10 spaces but found 14 spaces  vue/html-indent
+  225:1  warning  Expected indentation of 12 spaces but found 16 spaces  vue/html-indent
+  226:1  warning  Expected indentation of 14 spaces but found 18 spaces  vue/html-indent
+  227:1  warning  Expected indentation of 12 spaces but found 16 spaces  vue/html-indent
+  228:1  warning  Expected indentation of 10 spaces but found 14 spaces  vue/html-indent
+  229:1  warning  Expected indentation of 8 spaces but found 12 spaces   vue/html-indent
+  230:1  warning  Expected indentation of 8 spaces but found 12 spaces   vue/html-indent
+  231:1  warning  Expected indentation of 10 spaces but found 14 spaces  vue/html-indent
+  232:1  warning  Expected indentation of 8 spaces but found 12 spaces   vue/html-indent
+  462:7  warning  'deleteRuleMap' is assigned a value but never used     @typescript-eslint/no-unused-vars
+
+/home/incast/work/engagements/10.0.0.49/PT-Forward/web/src/views/seeding/SeedingHistory.vue
+   12:123  warning  Attribute "allow-clear" should go before "@search"  vue/attributes-order
+   64:21   warning  Unexpected any. Specify a different type            @typescript-eslint/no-explicit-any
+   68:21   warning  Unexpected any. Specify a different type            @typescript-eslint/no-explicit-any
+  106:10   warning  Unexpected any. Specify a different type            @typescript-eslint/no-explicit-any
+  112:31   warning  Unexpected any. Specify a different type            @typescript-eslint/no-explicit-any
+
+/home/incast/work/engagements/10.0.0.49/PT-Forward/web/src/views/seeding/SeedingRuleList.vue
+  918:32  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/home/incast/work/engagements/10.0.0.49/PT-Forward/web/src/views/seeding/scoring-logs-race.test.ts
+   56:20  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   59:41  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   59:67  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   61:32  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   61:46  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   71:56  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  140:22  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  142:43  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  146:44  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/home/incast/work/engagements/10.0.0.49/PT-Forward/web/src/views/seeding/seeding-history-race.test.ts
+   87:16  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   88:15  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   93:23  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   96:23  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  100:27  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  100:41  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  110:51  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  116:33  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  138:27  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  138:41  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  146:51  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  150:39  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  152:51  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/home/incast/work/engagements/10.0.0.49/PT-Forward/web/src/views/settings/ImageHostSettings.vue
+    7:58  warning  Attribute "v-loading" should go before "style"                          vue/attributes-order
+   22:43  warning  Attribute "v-if" should go before "label"                               vue/attributes-order
+   54:18  warning  Expected a linebreak before this attribute                              vue/first-attribute-linebreak
+   55:1   warning  Expected indentation of 17 spaces but found 12 spaces                   vue/html-indent
+   55:55  warning  Expected 1 line break before closing bracket, but no line breaks found  vue/html-closing-bracket-newline
+   87:97  warning  Attribute "style" should go before "@click"                             vue/attributes-order
+  199:15  warning  Unexpected any. Specify a different type                                @typescript-eslint/no-explicit-any
+  214:42  warning  Unexpected any. Specify a different type                                @typescript-eslint/no-explicit-any
+  215:44  warning  Unexpected any. Specify a different type                                @typescript-eslint/no-explicit-any
+
+/home/incast/work/engagements/10.0.0.49/PT-Forward/web/src/views/settings/PublishLimitSettings.vue
+   34:103  warning  Attribute ":confirm-loading" should go before "@ok"  vue/attributes-order
+   34:129  warning  Attribute "width" should go before "@ok"             vue/attributes-order
+  120:33   warning  Unexpected any. Specify a different type             @typescript-eslint/no-explicit-any
+  120:62   warning  Unexpected any. Specify a different type             @typescript-eslint/no-explicit-any
+  121:39   warning  Unexpected any. Specify a different type             @typescript-eslint/no-explicit-any
+
+/home/incast/work/engagements/10.0.0.49/PT-Forward/web/src/views/system/OrphanFiles.vue
+  157:23  warning  Attribute 'batchStats.total' must be hyphenated  vue/attribute-hyphenation
+
+/home/incast/work/engagements/10.0.0.49/PT-Forward/web/src/views/system/audit-log-list-race.test.ts
+   62:41  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   62:67  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   64:30  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   64:44  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   74:50  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  145:40  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+/home/incast/work/engagements/10.0.0.49/PT-Forward/web/src/views/system/orphan-files-unmount-timer.test.ts
+   2:38  warning  'ref' is defined but never used             @typescript-eslint/no-unused-vars
+  12:9   warning  'calls' is assigned a value but never used  @typescript-eslint/no-unused-vars
+
+/home/incast/work/engagements/10.0.0.49/PT-Forward/web/src/views/system/system-health-logs-race.test.ts
+   75:41  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   75:67  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   77:25  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   77:39  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+   87:45  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  144:43  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+  148:40  warning  Unexpected any. Specify a different type  @typescript-eslint/no-explicit-any
+
+✖ 430 problems (0 errors, 430 warnings)
+  0 errors and 314 warnings potentially fixable with the `--fix` option.
+
+npm notice
+npm notice New major version of npm available! 10.9.9 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+eslint_rc=0
+=== vitest run1 ===
+
+ RUN  v4.1.6 /home/incast/work/engagements/10.0.0.49/PT-Forward/web
+
+
+ Test Files  33 passed (33)
+      Tests  402 passed (402)
+   Start at  14:50:10
+   Duration  8.43s (transform 10.40s, setup 0ms, import 28.14s, tests 1.15s, environment 20.41s)
+
+vitest1_rc=0
+=== vitest run2 ===
+
+ RUN  v4.1.6 /home/incast/work/engagements/10.0.0.49/PT-Forward/web
+
+
+ Test Files  33 passed (33)
+      Tests  402 passed (402)
+   Start at  14:50:20
+   Duration  7.05s (transform 9.61s, setup 0ms, import 26.20s, tests 1.20s, environment 19.58s)
+
+vitest2_rc=0
+=== vitest run3 ===
+
+ RUN  v4.1.6 /home/incast/work/engagements/10.0.0.49/PT-Forward/web
+
+
+ Test Files  33 passed (33)
+      Tests  402 passed (402)
+   Start at  14:50:29
+   Duration  6.68s (transform 8.35s, setup 0ms, import 23.93s, tests 1.16s, environment 19.45s)
+
+vitest3_rc=0
