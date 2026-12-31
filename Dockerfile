@@ -71,8 +71,8 @@ COPY --from=builder /pt-forward /usr/local/bin/pt-forward
 COPY --from=builder /tools-manifest.json /tools-manifest.json
 # §59.756: 四自编译静态二进制（§59.628 三件套 + MediaInfo v26.12——识别层
 # 全开+I/O/输出层宏排除·深锚 AV1 T.35 ST 2094·确定性重建 build-tools-compile.sh）
-COPY bin/amd64/mpv bin/amd64/ffmpeg bin/amd64/ffprobe bin/amd64/mediainfo /usr/local/bin/
-RUN chmod 755 /usr/local/bin/pt-forward /usr/local/bin/mpv /usr/local/bin/ffmpeg /usr/local/bin/ffprobe /usr/local/bin/mediainfo
+COPY bin/amd64/mpv bin/amd64/ffmpeg bin/amd64/ffprobe bin/amd64/mediainfo bin/amd64/oxipng /usr/local/bin/
+RUN chmod 755 /usr/local/bin/pt-forward /usr/local/bin/mpv /usr/local/bin/ffmpeg /usr/local/bin/ffprobe /usr/local/bin/mediainfo /usr/local/bin/oxipng
 # §59.336 附四: tini 作 PID 1——reap 子进程僵尸（chromium 已随 §59.628 出清，
 # tini 保留作通用 PID1 兜底 reaper）
 ENTRYPOINT ["/usr/bin/tini", "--"]

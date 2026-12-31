@@ -351,6 +351,16 @@ func (g *PublishArtifactGenerator) uploadCapturedShots(ctx context.Context, loca
 	return uploaded
 }
 
+// §59.855 双阈值（字节常量·禁 MiB 小数——10.2MiB=10,695,315B 超真实线 2%
+// 的单位事故）。实测依据：pixhost 官方 API 文档 "maximum file size is 10 MB"
+// + z1.png（10,192,259B=10.19MB 十进制）上传 200 + shot_000（10,997,315B=
+// 10.48MiB）413 → 限制=10MiB 二进制口径钉死。判定线为真实线下 2.7% 缓冲
+// （宁慢勿错：无人值守链一次 413 烧分钟级三域轮转预算，远贵于预防压缩）。
+const (
+	pngCompressThreshold = 10_485_760 // 触发线（pixhost 官方 10MiB·产物超此才压缩）
+	pngUploadLimit       = 10_200_000 // 判定线（内部上传上限·真实线下缓冲）
+)
+
 // quantizePNG §59.848 方案 E: PNG 后处理〔lutrgb 提亮·保留 RGB 格式〕。
 // §59.700 原版两步量化（172 色调色板+Bayer 抖动——海豹 PNG 体积冲突解）
 // 产出 indexed PNG（color type 3·1×8=8 bits），SSD 种审「PNG 位深<24」
@@ -360,6 +370,15 @@ func (g *PublishArtifactGenerator) uploadCapturedShots(ctx context.Context, loca
 // 3×8=24 bits 恒过审）。体积影响：4K 从 2-3MB 涨到 5-8MB（pixhost 10MB
 // 上限内·用户已接受）。四链实测（12 环境）：SDR/HDR10/DoVi P7-P8/
 // DoVi P5 全 PASS。
+//
+// §59.855: 4K 体积治理条件两级链——真实 DoVi UHD 盘颗粒帧 mixed 后
+// 10.5-11.3MB 恒超 pixhost 线（22 Uprising 案三域轮转 413）。链路：
+// ①ffmpeg pred=mixed+level9 基线（实测 -5~10%）→ ②产物≤触发线直通
+// （绝大多数盘零开销）→ ③超线 OxiPNG 快档（12s/4K·rayon 多线程）→
+// ④快档后仍超判定线升 -Z（zopfli 128s 极端颗粒兜底）→ ⑤仍超诚实跳过
+// （现状语义·上传层 413 兜底）。SHOT1 最差帧数值走查：10,695,183→
+// 10,209,697→10,181,420 全链恰好过。oxipng 缺失（CI/旧环境）降级直返
+// ffmpeg 产物——撤二进制即回滚现状行为（分刀不必要）。
 func (g *PublishArtifactGenerator) quantizePNG(ctx context.Context, shotPath string) ([]byte, error) {
 	qPath := shotPath + ".q.png"
 	// §59.752/V-1895-01: 临时文件清理前置——命令执行前注册 defer。
@@ -367,12 +386,56 @@ func (g *PublishArtifactGenerator) quantizePNG(ctx context.Context, shotPath str
 	// §59.702: 提亮 10%（用户画质定案——HDR tonemap 后观感偏暗·lutrgb
 	// 非 GPL）。val*1.1 乘法形式（无逗号/冒号——ffmpeg filter chain 语法
 	// 兼容。乘法非加法——低值少提/高值多提〔1.1x 比例缩放〕）。
+	// §59.855: pred=mixed（filter 逐行自适应·实测最优）+ zlib-9。
 	cmd := exec.CommandContext(ctx, "ffmpeg", "-hide_banner", "-loglevel", "error", //nolint:gosec // G204: shotPath 截图临时目录内部路径
-		"-y", "-i", shotPath, "-vf", "lutrgb=r=val*1.1:g=val*1.1:b=val*1.1", qPath)
+		"-y", "-i", shotPath, "-vf", "lutrgb=r=val*1.1:g=val*1.1:b=val*1.1",
+		"-pred", "mixed", "-compression_level", "9", qPath)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("lutrgb: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
+	// §59.855 ②直通：产物 ≤触发线（pixhost 10MiB）——绝大多数盘零开销
+	if fi, err := os.Stat(qPath); err == nil && fi.Size() <= pngCompressThreshold {
+		return os.ReadFile(qPath) //nolint:gosec // 截图临时目录内部路径
+	}
+	// §59.855 ③快档：--nc/--nb/--np/--ng 四锁（color type/bit depth/palette/
+	// grayscale 全禁变换——位深 24 结构确定性·MANUAL.txt 准确缩写名）。
+	if err := g.oxipngOptimize(ctx, qPath, false); err != nil {
+		// 空态降级（oxipng 缺失=CI/旧环境）——失败可见
+		g.logger.Info("oxipng unavailable, fallback to ffmpeg output", zap.Error(err))
+		return os.ReadFile(qPath) //nolint:gosec // 截图临时目录内部路径
+	}
+	g.logger.Info("oxipng fast pass applied", zap.String("shot", filepath.Base(shotPath)))
+	// §59.855 ④升级：快档后仍超判定线 → -Z（zopfli 128s 极端颗粒兜底）
+	if fi, err := os.Stat(qPath); err == nil && fi.Size() > pngUploadLimit {
+		if zerr := g.oxipngOptimize(ctx, qPath, true); zerr != nil {
+			g.logger.Warn("oxipng zopfli escalation failed", zap.Error(zerr))
+		} else {
+			g.logger.Info("oxipng zopfli escalation applied", zap.String("shot", filepath.Base(shotPath)))
+		}
+		// §59.855 ⑤终检预告：仍超判定线（上传将 413——诚实跳过前的可见）
+		if fi2, err2 := os.Stat(qPath); err2 == nil && fi2.Size() > pngUploadLimit {
+			g.logger.Warn("png exceeds upload limit after optimization, expect upload skip",
+				zap.Int64("size", fi2.Size()))
+		}
+	}
 	return os.ReadFile(qPath) //nolint:gosec // 截图临时目录内部路径
+}
+
+// oxipngOptimize §59.855: OxiPNG 原地优化（快档/升级档共用）。
+// -o max=最高预设（filter 试探+压缩）·--strip safe=剥非关键 chunk（保
+// gAMA/cHRM 颜色标记）·四锁参数保位深/色型结构。失败（缺失/执行错误）
+// 返回 error 由调用方降级（空态三问：失败可见不静默）。
+func (g *PublishArtifactGenerator) oxipngOptimize(ctx context.Context, path string, zopfli bool) error {
+	args := []string{"-o", "max", "--strip", "safe", "--nc", "--nb", "--np", "--ng"}
+	if zopfli {
+		args = append(args, "-Z")
+	}
+	args = append(args, path)
+	cmd := exec.CommandContext(ctx, "oxipng", args...) //nolint:gosec // G204: 截图临时目录内部路径
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("oxipng: %w (%s)", err, strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 // shotUploadData §59.700: 产物上传数据〔png→量化/jpeg→直读〕——主循环与

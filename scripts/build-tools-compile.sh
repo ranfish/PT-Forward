@@ -6,7 +6,10 @@
 # ③ mpv master 静态链（含 patches/mpv vf_dovi_reshape）
 # ④ MediaInfo v26.12 静态（CMake 识别层全开+I/O/输出层裁剪·§59.756
 #    MediaInfoLib/MediaInfo/ZenLib/brotli 四树 pin，CLI 壳 g++ 直链）
-# 产物 → /out/{ffmpeg,ffprobe,mpv,mediainfo}；mpv 全量构建日志 → /out/mpv-build.log
+# ⑤ OxiPNG v9.1.5 静态（§59.855 五件套·rustc cargo 直编·PNG 无损压缩
+#    4K 截图体积治理条件两级链——cargo build --release --locked·crates
+#    直连失败自动 ustc sparse fallback）
+# 产物 → /out/{ffmpeg,ffprobe,mpv,mediainfo,oxipng}；mpv 全量构建日志 → /out/mpv-build.log
 #
 # 确定性重建：examples 树=构建输入非工作产物——checkout 锚定 commit →
 # reset-clean → 干净应用 patches → 编译。
@@ -38,6 +41,10 @@ MEDIAINFOLIB_PIN=063ffc875
 MEDIAINFO_CLI_PIN=ca59afe6e
 ZENLIB_PIN=33c466e
 BROTLI_PIN=ed738e8
+
+# §59.855: OxiPNG 五件套 pin（v9.1.5 tag commit·trixie rustc 1.85 兼容；
+# master 10.2.x MSRV 1.88 不可用——升级需评估构建容器 rustc 版本）
+OXIPNG_PIN=c7d462f9
 
 echo "=========================================================="
 echo "① FFmpeg 9.1 静态（pin $FFMPEG_PIN + patches/ffmpeg）"
@@ -258,6 +265,34 @@ else
   echo "$STAMP" > "$MI_PREFIX/.stamp"
 fi
 ls -la "$OUT/mediainfo"
+
+echo ""
+echo "=========================================================="
+echo "⑤ OxiPNG v9.1.5 静态（§59.855 五件套·PNG 无损压缩工具）"
+echo "=========================================================="
+# §59.855: 4K 截图体积治理——quantizePNG 条件两级链的第五件套。
+# rustc 1.85（trixie）满足 v9.1.5 MSRV（10.2.x 要 1.88 不用 master）。
+# crates 索引：直连失败自动 ustc sparse fallback（29 网络实测）。
+OXI_PREFIX=$CACHE/oxi
+mkdir -p "$OXI_PREFIX"
+if [ -f "$OUT/oxipng" ] && [ -f "$OXI_PREFIX/.stamp" ] && [ "$(cat "$OXI_PREFIX/.stamp" 2>/dev/null)" = "$STAMP" ]; then
+  echo "cache hit——跳过 OxiPNG 全量重建"
+else
+  cd "$REPO/examples/oxipng"
+  git checkout -f "$OXIPNG_PIN"
+  git checkout -- . 2>/dev/null || true
+  # 直连 crates.io（配 CA）→ 失败 ustc sparse 镜像
+  if ! cargo build --release --locked 2>&1 | tail -2; then
+    echo "crates.io 直连失败，切换 ustc sparse 镜像"
+    mkdir -p ~/.cargo
+    printf '[source.crates-io]\nreplace-with = "ustc"\n[source.ustc]\nregistry = "sparse+https://mirrors.ustc.edu.cn/crates.io-index/"\n' > ~/.cargo/config.toml
+    cargo build --release --locked 2>&1 | tail -3
+  fi
+  strip target/release/oxipng
+  cp target/release/oxipng "$OUT/oxipng"
+  echo "$STAMP" > "$OXI_PREFIX/.stamp"
+fi
+ls -la "$OUT/oxipng"
 
 echo ""
 echo "=========================================================="
