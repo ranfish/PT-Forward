@@ -285,6 +285,13 @@ func (h *PublishTorrentsHandler) onBDInfoScanDone(task publish.BDInfoScanTask, r
 		h.logger.Warn("reclassify after bdinfo scan failed",
 			zap.String("name", task.Name), zap.Error(err))
 	}
+	// §59.852: BDInfo 完成=完整性最后到达者（PTGen/截图先到但被门拦）——
+	// 补调 inferFinalTags 触发副标题组装+终局推理。原缺失：BDInfo 回调
+	// 链有标签重推（reinferTagsForCluster）但无 inferFinalTags——组装
+	// 永不触发（Notre Dame 实证）。
+	if rep.SiteName != "" {
+		h.inferFinalTags(ctx, task.ClientUID, rep.InfoHash, rep.SiteName)
+	}
 }
 
 // reinferTagsForCluster §59.319 附十七: 簇级标签重推（onDone 后置）。
