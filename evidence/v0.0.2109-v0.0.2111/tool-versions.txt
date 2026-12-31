@@ -1,0 +1,7 @@
+=== Go ===
+go version go1.25.0 linux/amd64
+=== Node ===
+v22.23.5
+=== npm ===
+=== gitleaks ===
+version is set by build process
