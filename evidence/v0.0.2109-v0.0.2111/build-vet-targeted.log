@@ -1,0 +1,36 @@
+=== date/tools ===
+2026-12-31T18:47:46+08:00
+go version go1.25.0 linux/amd64
+v22.23.5
+10.9.9
+version is set by build process
+=== build/vet/gofmt ===
+internal/publish/cola_inject.go
+internal/publish/cola_inject_test.go
+internal/publish/executor_site_rules.go
+internal/publish/executor_site_rules_test.go
+internal/publish/region_mapping_e2e_test.go
+internal/publish/region_split_test.go
+internal/publish/ssd_target_test.go
+internal/titleparser/dict_consistency_test.go
+internal/titleparser/group_suffix_pollution_test.go
+internal/titleparser/parser.go
+gofmt_rc=0
+build_rc=0
+vet_rc=0
+=== targeted 2110-2111 ===
+=== RUN   TestScreenshotPngFastCompression
+--- PASS: TestScreenshotPngFastCompression (0.00s)
+PASS
+ok  	github.com/ranfish/pt-forward/internal/publish	0.054s
+=== RUN   TestGroupSuffixPollutionMatrix
+--- PASS: TestGroupSuffixPollutionMatrix (0.01s)
+=== RUN   TestGroupSuffixTechPrefixProtection
+--- PASS: TestGroupSuffixTechPrefixProtection (0.00s)
+PASS
+ok  	github.com/ranfish/pt-forward/internal/titleparser	0.032s
+=== RUN   TestUprising4KDVSVerifyMatch
+--- PASS: TestUprising4KDVSVerifyMatch (0.01s)
+PASS
+ok  	github.com/ranfish/pt-forward/internal/reseed	0.061s
+targeted_rc=0

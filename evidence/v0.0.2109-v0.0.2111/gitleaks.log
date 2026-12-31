@@ -1,0 +1,12 @@
+=== gitleaks single-dir 2109-2111 evidence ===
+6:47PM INF scanned ~229 bytes (229 bytes) in 4.28ms
+6:47PM INF no leaks found
+gitleaks_evidence_rc=0
+=== gitleaks repository ===
+6:48PM INF 4491 commits scanned.
+6:48PM INF scanned ~113373046 bytes (113.37 MB) in 1m11.1s
+6:48PM INF no leaks found
+gitleaks_git_rc=0
+=== final rerun after report/evidence update ===
+gitleaks_evidence_final_rc=0
+gitleaks_git_final_rc=0
