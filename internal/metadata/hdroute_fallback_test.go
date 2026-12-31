@@ -126,7 +126,7 @@ func TestHdrouteTokenFallback(t *testing.T) {
 
 	for _, c := range cases {
 		adapter := &mockSearchAdapter{results: c.mock}
-		got := f.hdrouteTokenFallback(nil, adapter, config, c.keyword, c.group, c.size, c.title)
+		got := f.hdrouteTokenFallback(context.Background(), adapter, config, c.keyword, c.group, c.size, c.title)
 		if c.wantHit {
 			if got == nil {
 				t.Errorf("%s: 期望命中，got nil", c.name)
@@ -135,10 +135,8 @@ func TestHdrouteTokenFallback(t *testing.T) {
 			if got.TorrentID != c.wantTID {
 				t.Errorf("%s: got tid=%s want %s", c.name, got.TorrentID, c.wantTID)
 			}
-		} else {
-			if got != nil {
-				t.Errorf("%s: 期望 nil，got tid=%s", c.name, got.TorrentID)
-			}
+		} else if got != nil {
+			t.Errorf("%s: 期望 nil，got tid=%s", c.name, got.TorrentID)
 		}
 	}
 }
