@@ -807,7 +807,8 @@
     "paths": {
       "browse": "p_torrent/video_list_g.php"
     },
-    "verification_status": "verified"
+    "verification_status": "verified",
+    "details_url_template": "video_detail.php?tid={id}"
   },
   "sunnypt.top": {
     "domain": "sunnypt.top",

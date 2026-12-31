@@ -586,7 +586,7 @@ func defaultPaths(framework string) model.SitePathsConfig {
 	default:
 		return model.SitePathsConfig{
 			Browse: "/browse.php",
-			Detail: "/details.php",
+			Detail: "/details.php?id={id}", // §59.851: 加 {id} 占位符——原 "/details.php" 无占位符 → buildGenericURL 替换无效 → 详情页 URL 缺种子 ID 参数（三个 generic 站全踩）
 			Upload: "/upload.php",
 			RSS:    "/rss",
 		}
