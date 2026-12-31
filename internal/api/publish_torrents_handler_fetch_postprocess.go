@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/ranfish/pt-forward/internal/metadata"
@@ -124,6 +125,205 @@ func (h *PublishTorrentsHandler) runMainlinePTGen(ctx context.Context, meta *mod
 		zap.String("hash", meta.InfoHash[:min(10, len(meta.InfoHash))]),
 		zap.String("site", meta.SiteName))
 	return true
+}
+
+// §59.852: 在脚下地区码 → 中文简称翻译表（regionCodeSet 24 码全覆盖）。
+var hdrouteRegionCodeCN = map[string]string{
+	"HKG": "港版", "TWN": "台版", "USA": "美版", "JPN": "日版",
+	"KOR": "韩版", "GBR": "英版", "UK": "英版", "FRA": "法版",
+	"GER": "德版", "DEU": "德版", "CAN": "加版", "AUS": "澳版",
+	"ESP": "西版", "NLD": "荷版", "SWE": "瑞典版", "NOR": "挪威版",
+	"DEN": "丹麦版", "FIN": "芬兰版", "RUS": "俄版", "CHN": "国版",
+	"IND": "印版", "THA": "泰版", "BRA": "巴西版", "MEX": "墨版",
+	"ARG": "阿根廷版", "NZL": "新西兰版", "ITA": "意版",
+}
+
+// §59.852: 在脚下媒介 → 中文翻译表。
+var hdrouteSourceTypeCN = map[string]string{
+	"Blu-ray": "原盘", "BluRay": "原盘", "UHD Blu-ray": "原盘",
+	"Remux": "Remux",
+}
+
+// assembleHdrouteSubtitle §59.852: 在脚下副标题组装——从 PTGen/BI/tab1
+// 数据组装六段格式副标题。挂载点=inferFinalTags 完整性闸门后（所有数据
+// 源到位）。透传防覆盖：副标题含 / = 透传或已组装 → 跳过。
+// 格式: 中文名/译名(港)/译名(台)/产地/类别：xx xx/x版原盘中字
+func (h *PublishTorrentsHandler) assembleHdrouteSubtitle(ctx context.Context, m *model.TorrentMetadata) {
+	// 透传/已组装防覆盖
+	if strings.Contains(m.Subtitle, "/") {
+		return
+	}
+	// PTGen 数据解析
+	src, err := metadata.UnmarshalPTGenSource(m.PTGenSourceJSON)
+	if err != nil || src == nil || src.ChineseTitle == "" {
+		return // PTGen 未就绪
+	}
+	parts := make([]string, 0, 6)
+
+	// ① 中文名（PTGen chinese_title）
+	parts = append(parts, src.ChineseTitle)
+
+	// ② 译名（translated_titles 过滤 CJK+(港)/(台)·无 CJK 取其它）
+	cjkTitles := hdrouteFilterCJKTitles(src.TranslatedTitles)
+	parts = append(parts, cjkTitles...)
+
+	// ③ 产地（region 第一国·复合串 "法国 / 意大利" 取首段）
+	if len(src.Region) > 0 {
+		first := strings.TrimSpace(strings.Split(src.Region[0], "/")[0])
+		if first != "" {
+			parts = append(parts, first)
+		}
+	}
+
+	// ④ 类别（genre join）
+	if len(src.Genre) > 0 {
+		parts = append(parts, "类别："+strings.Join(src.Genre, " "))
+	}
+
+	// ⑤ 版本标签（region_code 翻译 + 媒介翻译 + 中字检测）
+	if label := hdrouteBuildVersionLabel(m); label != "" {
+		parts = append(parts, label)
+	}
+
+	if len(parts) < 2 {
+		return // 仅中文名·不够组装
+	}
+	newSubtitle := strings.Join(parts, "/")
+	if newSubtitle == m.Subtitle {
+		return // 幂等
+	}
+
+	// 写入 DB
+	if uerr := h.db.WithContext(ctx).Model(&model.TorrentMetadata{}).
+		Where("info_hash = ? AND site_name = ?", m.InfoHash, m.SiteName).
+		Update("subtitle", newSubtitle).Error; uerr != nil {
+		h.logger.Warn("hdroute subtitle assembly persist failed",
+			zap.String("hash", m.InfoHash[:min(10, len(m.InfoHash))]),
+			zap.Error(uerr))
+		return
+	}
+	m.Subtitle = newSubtitle
+	h.logger.Info("hdroute subtitle assembled",
+		zap.String("hash", m.InfoHash[:min(10, len(m.InfoHash))]),
+		zap.String("subtitle", newSubtitle))
+
+	// 簇传播（副本行同步——仅覆盖 fetch_source='cluster' 的传播行）
+	h.propagateClusterSubtitle(ctx, m.InfoHash, m.SiteName, newSubtitle)
+}
+
+// hdrouteFilterCJKTitles §59.852: 从 translated_titles 中过滤 CJK 译名。
+// PT-Gen translated_titles 是 "/" 分隔字符串（"Notre-Dame brûle / 巴黎圣母院：火海奇迹(港) / ..."）。
+// 规则：优先取含 CJK 的项（(港)/(台) 标记）；无 CJK 项时取其它语言译名（降级）。
+func hdrouteFilterCJKTitles(raw string) []string {
+	if raw == "" {
+		return nil
+	}
+	entries := strings.Split(raw, "/")
+	var cjk, other []string
+	for _, e := range entries {
+		e = strings.TrimSpace(e)
+		if e == "" || len(e) < 2 {
+			continue
+		}
+		if hasHdrouteCJK(e) {
+			cjk = append(cjk, e)
+		} else {
+			other = append(other, e)
+		}
+	}
+	if len(cjk) > 0 {
+		return cjk
+	}
+	// 无 CJK → 取其它（用户定案：PT-Gen 无 CJK 的影片极少）
+	if len(other) > 0 && len(other) <= 3 { // 限制最多 3 条防副标题过长
+		return other
+	}
+	return nil
+}
+
+// hasHdrouteCJK §59.852: 检查字符串是否含 CJK 字符。
+func hasHdrouteCJK(s string) bool {
+	for _, r := range s {
+		if (r >= 0x4E00 && r <= 0x9FFF) || (r >= 0x3400 && r <= 0x4DBF) {
+			return true
+		}
+	}
+	return false
+}
+
+// hdrouteBuildVersionLabel §59.852: 版本标签——region_code 翻译 + 媒介翻译 + 中字。
+// 产出形如 "港版原盘中字" 或 "美版Remux"（无中字省略字）。
+func hdrouteBuildVersionLabel(m *model.TorrentMetadata) string {
+	label := ""
+	// 地区码翻译
+	if rc := strings.TrimSpace(m.RegionCode); rc != "" {
+		if cn, ok := hdrouteRegionCodeCN[rc]; ok {
+			label = cn
+		}
+	}
+	// 媒介翻译
+	st := strings.TrimSpace(m.SourceType)
+	if st != "" {
+		if cn, ok := hdrouteSourceTypeCN[st]; ok {
+			label += cn
+		}
+	}
+	// 中字检测（BDInfo 或 MI 中含 Chinese 字幕轨）
+	if hdrouteHasChineseSub(m.BDInfo) || hdrouteHasChineseSub(m.MediaInfo) || hdrouteHasChineseSub(m.SourceMediaInfo) {
+		label += "中字"
+	}
+	return label
+}
+
+// hdrouteHasChineseSub §59.852: BDInfo/MI 文本中是否含 Chinese 字幕轨。
+// BDInfo 格式: "Subtitle: Chinese / 20.777 kbps"
+// MI 格式: Text 轨含 "Chinese"
+func hdrouteHasChineseSub(text string) bool {
+	if text == "" {
+		return false
+	}
+	lower := strings.ToLower(text)
+	return strings.Contains(lower, "chinese") &&
+		(strings.Contains(lower, "subtitle") || strings.Contains(lower, "text"))
+}
+
+// propagateClusterSubtitle §59.852: 在脚下副标题簇传播——同族副本行
+// 同步更新 subtitle（仅覆盖 fetch_source='cluster' 传播行·尊重独立行）。
+func (h *PublishTorrentsHandler) propagateClusterSubtitle(ctx context.Context, infoHash, siteName, subtitle string) {
+	if h.db == nil || infoHash == "" || subtitle == "" {
+		return
+	}
+	var siblingHashes []string
+	h.db.WithContext(ctx).Model(&model.TorrentSnapshot{}).
+		Where("hash != ? AND is_hidden = 0", infoHash).
+		Where("client_uid = ? AND save_path = ? AND name = ?", func() uint {
+		var snap model.TorrentSnapshot
+		h.db.WithContext(ctx).Where("hash = ?", infoHash).First(&snap)
+		return snap.ClientUID
+	}(), func() string {
+		var snap model.TorrentSnapshot
+		h.db.WithContext(ctx).Where("hash = ?", infoHash).First(&snap)
+		return snap.SavePath
+	}(), func() string {
+		var snap model.TorrentSnapshot
+		h.db.WithContext(ctx).Where("hash = ?", infoHash).First(&snap)
+		return snap.Name
+	}()).Pluck("hash", &siblingHashes)
+	if len(siblingHashes) == 0 {
+		return
+	}
+	res := h.db.WithContext(ctx).Model(&model.TorrentMetadata{}).
+		Where("info_hash IN ? AND fetch_source = 'cluster'", siblingHashes).
+		Update("subtitle", subtitle)
+	if res.Error != nil {
+		h.logger.Warn("hdroute subtitle cluster propagate failed",
+			zap.String("hash", infoHash[:min(10, len(infoHash))]),
+			zap.Error(res.Error))
+	} else if res.RowsAffected > 0 {
+		h.logger.Info("hdroute subtitle propagated to cluster",
+			zap.String("hash", infoHash[:min(10, len(infoHash))]),
+			zap.Int64("rows", res.RowsAffected))
+	}
 }
 
 // runBangumiLookup §59.806: 动画类 Bangumi 条目链接自动搜索——馒头
@@ -258,6 +458,11 @@ func (h *PublishTorrentsHandler) inferFinalTags(ctx context.Context, clientUID u
 			zap.String("hash", infoHash[:min(10, len(infoHash))]),
 			zap.Strings("missing", missing))
 		return
+	}
+	// §59.852: 在脚下副标题组装（完整性闸门后——PTGen+BDInfo+规格列全到位）。
+	// 透传防覆盖：副标题含 / = 透传或已组装 → 组装函数内部跳过。
+	if siteName == "在脚下" {
+		h.assembleHdrouteSubtitle(ctx, &m)
 	}
 	var snapSize int64
 	h.db.WithContext(ctx).Model(&model.TorrentSnapshot{}).

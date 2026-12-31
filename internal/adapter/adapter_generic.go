@@ -710,11 +710,32 @@ func parseHdrouteDetail(html string, detail *model.TorrentDetail) {
 			// 提取中文副标题【...】（全角括号·rune 安全操作）
 			if strings.HasPrefix(text, "【") {
 				if end := strings.Index(text, "】"); end > 0 {
-					detail.Subtitle = strings.TrimSpace(text[len("【"):end])
-					text = strings.TrimSpace(text[end+len("】"):])
+					cnName := strings.TrimSpace(text[len("【"):end])
+					rest := strings.TrimSpace(text[end+len("】"):])
+
+					// §59.852: 透传/组装双通道判定——head（】之后、英文种名之前）
+					// 含分隔符（/）= 上传者手写丰富描述 → 透传（副标题=中文名+head）
+					// 无分隔符 = 简短标签 → 仅中文名（后续由 assembleHdrouteSubtitle 组装）
+					// 组装防覆盖：透传/组装产物均含 /·inferFinalTags 组装时含 / 即跳过
+					if cnName != "" && rest != "" && strings.Contains(rest, "/") {
+						// 透传：完整头部（中文名+head）保真传递
+						detail.Subtitle = cnName + " " + rest
+						// Title = rest 之后的英文种名（rest 可能含 head+英文种名混在一起）
+						// head 以分隔符结尾时·英文种名在 head 之后
+						// 简单策略：透传时 Title 取 rest（含 head+种名——search 已能匹配）
+						// 更精准拆分留后续打磨
+						detail.Title = rest
+					} else {
+						// 组装路径：仅中文名·等 PTGen+BDInfo 后组装
+						detail.Subtitle = cnName
+						detail.Title = rest
+					}
+					_ = rest
 				}
+			} else {
+				// 无【】前缀——整个 text 作为标题
+				detail.Title = text
 			}
-			detail.Title = text
 		}
 	}
 	// 简介（PTGen ◎ 格式——与 runMainlinePTGen 产出同格式·下游正常消费）
