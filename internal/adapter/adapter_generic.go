@@ -243,6 +243,16 @@ func (a *GenericAdapter) GetTorrentDetail(ctx context.Context, config *model.Sit
 
 	detail.Tags = extractTags(html)
 
+	// §59.850: 在脚下 div 解析（定制架构·零 <tr> 元素·详情页纯 div 布局）。
+	// 门控: 页面含 details-title-section class（在脚下独有——其他 generic 站
+	// 永不触发·现有行为零变化）。效果: 覆盖 <title> 标签产出的页面标题
+	// （非种子标题）·补齐 <tr> 解析零命中导致的全空字段。实测 id=150917:
+	// Title/Subtitle/Description/PosterURL/IMDbURL/DoubanURL/MediaInfo/Size
+	// 全部可提取（见 docs/31 §59.850 字段表）。
+	if strings.Contains(html, "details-title-section") {
+		parseHdrouteDetail(html, detail)
+	}
+
 	// §59.263/264/266: 解析真空双守卫（公共化——interceptor.go 单点）
 	if err := CheckDetailVacuum(detail); err != nil {
 		return nil, err
@@ -672,6 +682,90 @@ func parseGenericBrowse(html string, config *model.SiteConfig) []*model.SeedingS
 }
 
 var reHDRouteEntry = regexp.MustCompile(`(?s)title_eng[^>]*>([^<]+)</p>.*?details\.php\?id=(\d+).*?torrent_size[^>]*>([\d.]+)\s*(?:<br\s*/?>)?\s*(GB|MB|TB)`)
+
+// §59.850: 在脚下详情页 div 解析正则集（定制架构·class 名是站点独有标记）。
+var (
+	reHdrouteTitle  = regexp.MustCompile(`(?s)details-title-section[^>]*>(.*?)</div>`)
+	reHdrouteDescr  = regexp.MustCompile(`(?s)details-description-section[^>]*>(.*?)</div>`)
+	reHdrouteIMDb   = regexp.MustCompile(`imdb\.com/title/(tt\d+)`)
+	reHdrouteDouban = regexp.MustCompile(`movie\.douban\.com/subject/(\d+)`)
+	reHdrouteSize   = regexp.MustCompile(`资源大小[:\s]*(?:&nbsp;|\s)*([\d.]+)\s*(?:&nbsp;|\s)*(GB|MB|TB)`)
+	reHdroutePoster = regexp.MustCompile(`<img[^>]*src="(https?://[^"]*(?:bluray|poster|cover|image)[^"]*)"`)
+	reHdrouteMI     = regexp.MustCompile(`(?s)(Video:.*?)</div>`)
+)
+
+// parseHdrouteDetail §59.850: 在脚下详情页字段提取——从 div 结构解析
+// Title/Subtitle/Description/PosterURL/IMDbURL/DoubanURL/MediaInfo/Size。
+// 覆盖 <title> 标签的错误值（页面标题非种子标题）。InfoHash 不在页面上
+// （系统已知·buildMetadata 单独传入）。Category 从标题推断（标题解析器
+// 后续消费）。门控=调用方（GetTorrentDetail 内 details-title-section 检查）。
+func parseHdrouteDetail(html string, detail *model.TorrentDetail) {
+	// 标题+副标题: "【中文名】 副标题备注 English-title-group"
+	if m := reHdrouteTitle.FindStringSubmatch(html); len(m) > 1 {
+		raw := strings.TrimSpace(m[1])
+		// 剥 HTML 标签
+		text := reHdrouteStrip.ReplaceAllString(raw, " ")
+		text = strings.Join(strings.Fields(text), " ")
+		if text != "" {
+			// 提取中文副标题【...】（全角括号·rune 安全操作）
+			if strings.HasPrefix(text, "【") {
+				if end := strings.Index(text, "】"); end > 0 {
+					detail.Subtitle = strings.TrimSpace(text[len("【"):end])
+					text = strings.TrimSpace(text[end+len("】"):])
+				}
+			}
+			detail.Title = text
+		}
+	}
+	// 简介（PTGen ◎ 格式——与 runMainlinePTGen 产出同格式·下游正常消费）
+	if m := reHdrouteDescr.FindStringSubmatch(html); len(m) > 1 {
+		text := reHdrouteStrip.ReplaceAllString(m[1], " ")
+		text = strings.Join(strings.Fields(text), " ")
+		if text != "" {
+			detail.Description = text
+		}
+	}
+	// IMDb
+	if m := reHdrouteIMDb.FindStringSubmatch(html); len(m) > 1 {
+		detail.IMDbURL = "https://www.imdb.com/title/" + m[1]
+	}
+	// 豆瓣
+	if m := reHdrouteDouban.FindStringSubmatch(html); len(m) > 1 {
+		detail.DoubanURL = "https://movie.douban.com/subject/" + m[1] + "/"
+	}
+	// 海报（外部图链——rehost 基建消费）
+	if m := reHdroutePoster.FindStringSubmatch(html); len(m) > 1 {
+		detail.PosterURL = m[1]
+	}
+	// MediaInfo（BDInfo 格式块——IsLikelyBDInfoText 检测后转 bd_info 列）
+	if m := reHdrouteMI.FindStringSubmatch(html); len(m) > 1 {
+		text := reHdrouteStrip.ReplaceAllString(m[1], "\n")
+		text = strings.TrimSpace(text)
+		if text != "" {
+			detail.MediaInfo = text
+		}
+	}
+	// 大小
+	if m := reHdrouteSize.FindStringSubmatch(html); len(m) > 2 {
+		val := 0.0
+		if v, err := strconv.ParseFloat(m[1], 64); err == nil {
+			val = v
+			switch strings.ToUpper(m[2]) {
+			case "TB":
+				val *= 1024 * 1024 * 1024 * 1024
+			case "GB":
+				val *= 1024 * 1024 * 1024
+			case "MB":
+				val *= 1024 * 1024
+			}
+			detail.Size = int64(val)
+		}
+	}
+}
+
+// reHdrouteStrip §59.850: HTML 标签剥离（div 内容净化——stats_helper 的
+// reStripTags 同名冲突·独立变量）。
+var reHdrouteStrip = regexp.MustCompile(`<[^>]+>`)
 
 func parseGenericBrowseDiv(html string, config *model.SiteConfig) []*model.SeedingSearchResult {
 	var results []*model.SeedingSearchResult
