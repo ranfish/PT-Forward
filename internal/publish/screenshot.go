@@ -25,7 +25,8 @@ type ScreenshotEngine struct {
 	minInterval float64
 	quality     int
 	// format §59.462: jpeg（默认）|png——mpv --vo-image-format 与产物
-	// 文件后缀的单一来源；png 时附 compression=9（zlib 拉满无损压缩）。
+	// 文件后缀的单一来源；png 时附 compression=1（§59.853：zlib-9 全帧
+	// 写盘慢链超时根因，31 倍实测差；zlib 无损，级别不影响像素）。
 	format string
 	logger *zap.Logger
 }
@@ -408,11 +409,18 @@ func (e *ScreenshotEngine) captureFrameMPVEx(ctx context.Context, videoPath stri
 		"--no-config",
 		"--vo-image-outdir="+outDir,
 	)
-	// §59.462: 格式参数化——png 无损（compression=9）|jpeg 现状（quality）
+	// §59.462: 格式参数化——png 无损（compression）|jpeg 现状（quality）。
+	// §59.853: compression 9→1——mpegTS IDR 前向取帧会写全部 N 帧临时
+	// PNG（设计只取末帧），zlib-9 逐帧编码 ~3.5s×36 帧≈126s/张×5 张爆
+	// 10min 采集预算（22 Notre 实测）。level 1 像素无损等价（PNG 结构
+	// 不变恒 24-bit RGB·§59.848 位深审计照过）且实测 126s→4s/张（31 倍）；
+	// 最终上传产物走 quantizePNG ffmpeg 重编码，mpv 侧级别只影响写完
+	// 即删的临时盘文件。JPEG 分支零变化；hr-seek fallback 120 帧路径
+	// 同受益。
 	if e.format == "png" {
 		args = append(args,
 			"--vo-image-format=png",
-			"--vo-image-png-compression=9",
+			"--vo-image-png-compression=1",
 		)
 	} else {
 		args = append(args,
