@@ -248,6 +248,18 @@
     },
     {
       "category": "medium",
+      "key": "DVDScr",
+      "code": "medium.dvdscr",
+      "aliases": []
+    },
+    {
+      "category": "medium",
+      "key": "DVDR",
+      "code": "medium.dvdr",
+      "aliases": []
+    },
+    {
+      "category": "medium",
       "key": "BDRip",
       "code": "medium.bdrip",
       "aliases": []

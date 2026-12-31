@@ -27,6 +27,12 @@ var (
 	reTVRipToken    = regexp.MustCompile(`(?i)\bTV[-\s]?RIP\b`)
 	reDVDRipToken   = regexp.MustCompile(`(?i)\bDVD[-\s]?RIP\b`)
 	reDVDDiscToken  = regexp.MustCompile(`(?i)\bDVD(?:5|9)\b`)
+	// §59.854 刀2a: DVDScr/DVDR——原媒介词表缺口（\bDVD\b 词内 S/R 不匹配
+	// → 媒介槽漏提取 → "DV" 残留被 HDR 槽 reHDRTitleToken 无边界正则吞成
+	// DoVi——Uprising 案污染矩阵实证）。补入后 removeMediumTokens parts
+	// 逐词剥除，HDR 提取输入不再含 DVDScr/DVDR 残段。
+	reDVDScrToken = regexp.MustCompile(`(?i)\bDVDSCR\b`)
+	reDVDRToken   = regexp.MustCompile(`(?i)\bDVDR\b`)
 	reHDRTitleToken = regexp.MustCompile(`(?i)Dolby Vision|DoVi|HDR10\+|HDRVivid|HDR10|HLG|HDR|SDR|EDR|DV|Vivid`)
 	reChinesePrefix = regexp.MustCompile(`^\s*\[([^\]]+)\]\s*`)
 	// §59.226 附十四: 视频位深合法域仅 8|10|12（16/24 是音频位深——FLAC 24BIT
@@ -55,6 +61,22 @@ func ParseTitle(title string) TitleComponents {
 	// 移除末尾站点标签（[热门] [2X免费] [50%] (已审) 等标签后缀）
 	title = reSiteTagSuffix.ReplaceAllString(title, "")
 	title = strings.TrimSpace(title)
+
+	// 制作组 §59.343: 收敛到 util.ExtractGroupName 单点（原 extractGroup
+	// 双实现合并——util 侧并集：£优先/词内连字符防御/dash后@剥离/
+	// isValidGroupName 为 titleparser 侧新增防御；扩展名/NBSP 前置
+	// 清理对已清理标题幂等无破坏）。
+	// §59.854: 组名剥除前移（原位置在全部 tech 提取之后）——v1.05 第 17 槽
+	// 「音轨数-制作组」确定性地在标题末尾，不该参与前 16 槽任何提取。原顺序
+	// 倒挂致组名段子串污染 tech 槽（The.Uprising...-4KDVS 的 DV 被 HDR 槽
+	// reHDRTitleToken 无词边界正则误吞成 DoVi → reseed 验证门5 HDR 冲突拒
+	// 正确候选 → 获取链 no match；组名段含年份数字/Atmos/编码子串同理免疫）。
+	// 前移输入=完整标题（防御链 §59.193/§59.196 词内连字符双侧证据为完整
+	// 形态设计，Queen 案先例）；无组名标题连字符（Blu-ray/DTS-HD）由防御
+	// 拒绝误锚——污染矩阵+243 测试套回归。
+	c.ReleaseGroup = util.ExtractGroupNameFull(title)
+	c.ReleaseGroupFull = extractGroupFull(title, c.ReleaseGroup)
+	title = removeGroupSuffix(title, c.ReleaseGroup)
 
 	// 剥离 [中文名] 前缀
 	c.ChinesePrefix, title = extractChinesePrefix(title)
@@ -107,13 +129,8 @@ func ParseTitle(title string) TitleComponents {
 	// 移除音轨数 token（2Audios/3Audios 等）
 	title = reAudioTracksCleanup.ReplaceAllString(title, " ")
 	title = strings.TrimSpace(title)
-	// 制作组 §59.343: 收敛到 util.ExtractGroupName 单点（原 extractGroup
-	// 双实现合并——util 侧并集：£优先/词内连字符防御/dash后@剥离/
-	// isValidGroupName 为 titleparser 侧新增防御；扩展名/NBSP 前置
-	// 清理对已清理标题幂等无破坏）。
-	c.ReleaseGroup = util.ExtractGroupNameFull(title)
-	c.ReleaseGroupFull = extractGroupFull(title, c.ReleaseGroup)
-	title = removeGroupSuffix(title, c.ReleaseGroup)
+	// §59.854: 制作组提取+剥除已前移至流水线头部（v1.05 末尾槽最先剥——
+	// 防 tech 槽吞组名段子串；4KDVS 的 DV 误吞 DoVi 案根修）。
 
 	// 剩余部分 = 无法识别（§59.97 定案: 年份右侧技术区残余不回填主标题——
 	// 边界左侧全是片名、右侧全是技术词，无词性猜测；HKG/ITA 走 RegionCode extractor）
@@ -473,6 +490,13 @@ func extractMedium(title string) string {
 	} else if regexp.MustCompile(`(?i)\bDVD\b`).MatchString(title) && !strings.Contains(upper, "DVDRIP") {
 		// §59.84: 裸 DVD（原盘类）——reDVDDiscToken 只认 DVD5/9, "DVD.Full" 曾双空
 		parts = append(parts, "DVD")
+	}
+	// §59.854 刀2a: DVDScr/DVDR 补入（词表缺口——"DV" 残留被 HDR 吞案根修）
+	if reDVDScrToken.MatchString(title) {
+		parts = append(parts, "DVDScr")
+	}
+	if reDVDRToken.MatchString(title) {
+		parts = append(parts, "DVDR")
 	}
 	if strings.Contains(upper, "WEB-DL") || strings.Contains(upper, "WEBDL") {
 		parts = append(parts, "WEB-DL")
@@ -852,12 +876,23 @@ func removeGroupSuffix(title, group string) string {
 			}
 		}
 		if strings.HasSuffix(segLower, "-"+groupLower) {
-			// 段以 -group 结尾: 前缀词链是组名组成部分(VCB-Studio)或压制线标识(MNHD-FRDS)
-			// ——整段剥除。前缀须为短词(≤10)防误吞真标题词(如 "Part-2" 不在尾部场景)
+			// §59.854: 整段剥除收缩到数据化词表白名单（group_qualifier 压制线/
+			// 组名限定前缀——MNHD/mUHD/DiY）；词表外前缀一律精确后缀（保守）。
+			// 前移背景：原位置 tech 词已被先提取剥走、段正则只见纯组段；组名
+			// 剥除前移后（§59.854 v1.05 末尾槽先剥）完整形态进剥除——x265-FRDS
+			// （编码〔12 槽〕-组名〔17 槽〕连写）/MA-FRDS（DTS-HD MA 复合音频
+			// 尾-组名）的前缀属 tech 槽，整段剥会丢词（token_registry round-trip
+			// 两案实证）。词表外未知前缀（未来新压制线）保守只剥 -group——
+			// 前缀残留比丢 tech 词轻（词表可扩展吸收）。
 			prefix := segLower[:len(segLower)-len(groupLower)-1]
 			if len(prefix) <= 10 && !strings.ContainsAny(prefix, " ") {
-				return strings.TrimSpace(title[:len(title)-len(m[0])])
+				for _, q := range groupQualifierList() {
+					if prefix == strings.ToLower(q) {
+						return strings.TrimSpace(title[:len(title)-len(m[0])])
+					}
+				}
 			}
+			// 精确后缀 fall through
 		}
 	}
 	// 精确后缀 fallback
