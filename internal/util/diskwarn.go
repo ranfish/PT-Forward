@@ -26,13 +26,19 @@ const (
 // statfsFunc 可注入（测试替身）——返回（剩余字节, 总字节）。
 type statfsFunc func(path string) (freeBytes, totalBytes uint64, err error)
 
-// realStatfs 生产实现（linux syscall.Statfs）。
+// realStatfs 生产实现（linux syscall.Statfs）。Bsize 显式正性判定后转
+// （gosec G115：int64→uint64 理论溢出——Bsize 文件系统块大小恒正·
+// 病理负值按 statfs 失败处理〔DiskSpaceWarning 静默跳过语义一致〕）。
 func realStatfs(path string) (uint64, uint64, error) {
 	var st syscall.Statfs_t
 	if err := syscall.Statfs(path, &st); err != nil {
 		return 0, 0, err
 	}
-	return uint64(st.Bavail) * uint64(st.Bsize), uint64(st.Blocks) * uint64(st.Bsize), nil
+	if st.Bsize <= 0 {
+		return 0, 0, fmt.Errorf("invalid bsize %d", st.Bsize)
+	}
+	bsize := uint64(st.Bsize)
+	return uint64(st.Bavail) * bsize, uint64(st.Blocks) * bsize, nil
 }
 
 // DiskSpaceWarning §59.864: 预警检查（纯函数·可测）——双门槛判定，返回
