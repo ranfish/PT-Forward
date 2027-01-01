@@ -1245,8 +1245,12 @@ func reconfigureLogger(cfg model.LogConfig, broadcaster *api.LogBroadcaster) *za
 	for i := range cores {
 		cores[i] = util.NewSanitizerCore(cores[i])
 	}
-	core := zapcore.NewTee(cores...)
-	return zap.New(core, zap.AddCaller(), zap.AddStacktrace(zapcore.ErrorLevel))
+	// §59.865: 限频聚合 core（最外层）——同键高频重复抑制+5 分钟汇总。
+	// Check 放行则委托 tee per-sink Check（级别语义完整保留）；全 sink
+	// 统一受保护（真失败风暴 242 syncer:851 2.7 万条/天→前 10/分钟+
+	// 汇总行）。flush goroutine 生命周期=进程（§59.865 架构边界）。
+	limited := util.NewRateLimitCore(zapcore.NewTee(cores...))
+	return zap.New(limited, zap.AddCaller(), zap.AddStacktrace(zapcore.ErrorLevel))
 }
 
 func cleanupOldLogs(cfg model.LogConfig) {
