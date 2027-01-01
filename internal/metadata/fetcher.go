@@ -258,7 +258,9 @@ func (f *Fetcher) FetchAndStore(ctx context.Context, infoHash, siteName, torrent
 		return nil, fmt.Errorf("store metadata: %w", err)
 	}
 
-	f.logger.Debug("metadata fetched and stored",
+	// §59.863: fetch 落库时刻锚（242 两案时间线起点）debug→info——低频
+	// 单行（120 条/天·242 实测）·考古锚 info 级全保。
+	f.logger.Info("metadata fetched and stored",
 		zap.String("info_hash", infoHash),
 		zap.String("site_name", siteName),
 		zap.String("standard_type", meta.StandardType),

@@ -1215,8 +1215,18 @@ func reconfigureLogger(cfg model.LogConfig, broadcaster *api.LogBroadcaster) *za
 
 	cleanupOldLogs(cfg)
 
+	// §59.863: sanitize 逐 sink 后 tee——恢复逐 sink 级别语义。原「sanitizer
+	// 包裹 tee」组合旁路：SanitizerCore.Check 用 tee 的 OR-Enabled AddCore
+	// 自身，Write 直接 tee.Write 无条件下沉全部子核——绕过每子核级别过滤
+	// → error 文件（ErrorLevel 独立流）实收 cfg.Level 起全部日志（99 风暴日
+	// 14G+14G 孪生·29 实测 info 灌入 error 文件·全舰队磁盘写量翻倍）。
+	// 逐 sink 包裹后：Check 流经每 sink 的 sanitizer（s.Core.Enabled=该
+	// sink 自身级别）→ 级别正确·净化语义全保留（含 SSE 流）。
+	for i := range cores {
+		cores[i] = util.NewSanitizerCore(cores[i])
+	}
 	core := zapcore.NewTee(cores...)
-	return zap.New(util.NewSanitizerCore(core), zap.AddCaller(), zap.AddStacktrace(zapcore.ErrorLevel))
+	return zap.New(core, zap.AddCaller(), zap.AddStacktrace(zapcore.ErrorLevel))
 }
 
 func cleanupOldLogs(cfg model.LogConfig) {

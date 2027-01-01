@@ -506,7 +506,9 @@ func (h *PublishTorrentsHandler) inferFinalTags(ctx context.Context, clientUID u
 	}
 	// 完整性闸门：missing 非空=数据不完整=不推理（等待后续数据源触发）
 	if missing := h.checkRequiredFields(&m, detailSourceHasMusic(m.DetailSourceJSON)); len(missing) > 0 {
-		h.logger.Debug("infer final gated: incomplete",
+		// §59.863: 完整性门轨迹锚（65 案判定链证据）debug→info——低频单行
+		// （7.6k 条/天·242 实测）·missing 字段携带门轨迹。
+		h.logger.Info("infer final gated: incomplete",
 			zap.String("hash", infoHash[:min(10, len(infoHash))]),
 			zap.Strings("missing", missing))
 		return
