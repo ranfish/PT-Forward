@@ -142,7 +142,7 @@ func (r *RateLimitCore) flushSummaries() {
 			Time:    r.now(),
 			Message: "log storm suppressed",
 		}
-		_ = r.Core.Write(entry, []zapcore.Field{
+		_ = r.Write(entry, []zapcore.Field{
 			zap.String("caller", s.caller),
 			zap.String("msg", s.msg),
 			zap.Int("suppressed", s.suppressed),

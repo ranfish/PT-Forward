@@ -154,9 +154,11 @@ func TestRateLimitPreservesSinkLevels(t *testing.T) {
 
 	logger.Info("i1")
 	logger.Error("e1")
-	if !strings.Contains(infoBuf.String(), "i1") || strings.Contains(infoBuf.String(), "e1") == false {
-		// info sink 收 i1+e1（级别≥info）
+	// info 级 sink（级别≥info）：i1 与 e1 均收
+	if !strings.Contains(infoBuf.String(), "i1") || !strings.Contains(infoBuf.String(), "e1") {
+		t.Errorf("info sink 应收 i1+e1: %q", infoBuf.String())
 	}
+	// error 级 sink 只收 e1（限频层不破坏 sink 级别——§59.863 语义）
 	if strings.Contains(errBuf.String(), "i1") || !strings.Contains(errBuf.String(), "e1") {
 		t.Errorf("error sink 只收 e1（限频层不破坏 sink 级别）: %q", errBuf.String())
 	}
