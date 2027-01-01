@@ -194,9 +194,13 @@ func (h *PublishTorrentsHandler) declBackfillRow(ctx context.Context, row model.
 		} else {
 			// §59.841 附九（清洗格式盲区修复）：Filter 未命中（内容不变）
 			// 的行仍需格式清洗——hex 色→命名色+标签紧贴化（ComposeStatement
-			// 入口内建；无追加致谢的行直接走〔三辨门内建——非官组不合成
-			// 原样返回·官组已有致谢不重复追加〕·幂等无害）
-			if final := description.ComposeStatement(row.Statement, row.SiteName, row.Title); final != row.Statement {
+			// 入口内建）。§59.862（用户定案·全量重排版）：前置
+			// stripAppendedThanks——④类行（statement 已含旧顺序致谢合成体
+			// 且未命中词表）原被 HasOfficialThanks 幂等门短路（原样返回·
+			// §59.861 前的旧排版保留）；先剥再加后重合成为新顺序（含致谢行
+			// 每轮「剥掉再加回」幂等稳定——①类路径既有形态〔追记五自证〕；
+			// 无致谢行 strip 为 no-op 幂等零影响）。
+			if final := description.ComposeStatement(stripAppendedThanks(row.Statement), row.SiteName, row.Title); final != row.Statement {
 				updates["statement"] = final
 			}
 		}

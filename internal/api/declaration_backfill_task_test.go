@@ -281,3 +281,57 @@ func TestDeclBackfillEncoderLog(t *testing.T) {
 		t.Errorf("幂等失败：changed=%d（应 0）", h.declBackfill.changed)
 	}
 }
+
+// TestDeclBackfillReorderByStrip §59.862: ④类行全量重排版——旧顺序致谢
+// 合成体（未命中过滤词表·原被 HasOfficialThanks 幂等门短路保留旧排版）
+// → 先剥再加 → §59.861 新顺序（致谢前置·源站引用下移）；二轮幂等稳定。
+func TestDeclBackfillReorderByStrip(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	if err := db.AutoMigrate(&model.TorrentMetadata{}, &setting.Setting{}); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	f := publish.NewDeclarationFilter(setting.NewRepository(db), nil)
+	h := &PublishTorrentsHandler{db: db, declFilter: f}
+	tail := "[quote][b][color=red][size=5]互珍互重，禁转PTT[/size][/color][/b][/quote]"
+	head := "[quote][b][color=blue][size=5]FRDS官组作品，感谢原制作者发布。[/size][/color][/b][/quote]"
+	source := "[quote]源站引用[/quote]"
+	// ④类行：§59.861 前的旧顺序合成体（源站引用在前·致谢在后）+ 不含
+	// 过滤词表模式（走未命中路径）
+	oldOrder := source + "\n\n" + head + "\n" + tail
+	row := model.TorrentMetadata{
+		InfoHash: "re1", SiteName: "柠檬不甜",
+		Title:     "The Pope's Exorcist 2023 2160p UHD BluRay DoVi HDR x265 TrueHD 7.1 Atmos-mUHD-FRDS",
+		Statement: oldOrder,
+	}
+	if err := db.Create(&row).Error; err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	ctx := context.Background()
+	patterns := f.GetPatterns(ctx)
+	h.declBackfill.total = 1
+	h.runDeclBackfillTask([]model.TorrentMetadata{row}, patterns)
+
+	var got model.TorrentMetadata
+	db.Where("info_hash = ?", "re1").First(&got)
+	// 新顺序：致谢前置（致谢块在源站引用之前）·源站引用保留且唯一
+	idxThanks := strings.Index(got.Statement, "FRDS官组作品")
+	idxSource := strings.Index(got.Statement, "源站引用")
+	if idxThanks == -1 || idxSource == -1 || idxThanks > idxSource {
+		t.Errorf("§59.862 ④类行应重排版（致谢前置·源站下移）: %q", got.Statement)
+	}
+	if strings.Count(got.Statement, "FRDS官组作品") != 1 || strings.Count(got.Statement, "源站引用") != 1 {
+		t.Errorf("致谢/源站引用应各一份（防双份累积）: %q", got.Statement)
+	}
+	// 二轮幂等：新顺序落库后再跑（生产语义=任务启动时读库）→ 值不变
+	h.declBackfill.changed = 0
+	h.declBackfill.total = 1
+	h.runDeclBackfillTask([]model.TorrentMetadata{got}, patterns)
+	var got2 model.TorrentMetadata
+	db.Where("info_hash = ?", "re1").First(&got2)
+	if got2.Statement != got.Statement {
+		t.Errorf("二轮应幂等稳定（新顺序落库后值不变）: 一轮=%q 二轮=%q", got.Statement, got2.Statement)
+	}
+}
