@@ -401,46 +401,62 @@ const thanksNoTransferTail = "[quote][b][color=red][size=5]" + thanksCoreText + 
 // 色值枚举+标签间 \s* 宽容换行；head 锚按「蓝色致谢块形态」内容无关
 // （源站无此文本——thanksCoreText 系统独有·任意蓝色致谢块必为
 // 我方追加或回流·剥除安全）；tail 锚内容锁 thanksCoreText 单源。
+// §59.861: pattern 提取为具名串（pair 复合正则复用）；thanksPairBlockRe
+// =「blue块\s*red块」连续对——新排版前置对与存量尾置对同一正则全覆盖。
 var (
-	thanksHeadBlockRe = regexp.MustCompile(`(?s)\[quote\]\s*\[b\]\s*\[color=(?:blue|#0000ff)\]\s*\[size=5\]\s*[^\[]{1,400}?\[/size\]\s*\[/color\]\s*\[/b\]\s*\[/quote\]`)
+	thanksHeadPattern = `\[quote\]\s*\[b\]\s*\[color=(?:blue|#0000ff)\]\s*\[size=5\]\s*[^\[]{1,400}?\[/size\]\s*\[/color\]\s*\[/b\]\s*\[/quote\]`
 	// §59.555: 尾锚用 Legacy（无句号）+可选句号——ThanksCoreText 句号化后
 	// 纯句号锚漏剥存量无句号形态（回流治回归）。Legacy 为句号版子串·
 	// `。?` 使单锚双形态兼容。
-	thanksTailBlockRe = regexp.MustCompile(`(?s)\[quote\]\s*\[b\]\s*\[color=(?:red|#ff0000)\]\s*\[size=5\]\s*` + regexp.QuoteMeta(description.ThanksCoreTextLegacy) + `。?\s*\[/size\]\s*\[/color\]\s*\[/b\]\s*\[/quote\]`)
+	thanksTailPattern = `\[quote\]\s*\[b\]\s*\[color=(?:red|#ff0000)\]\s*\[size=5\]\s*` + regexp.QuoteMeta(description.ThanksCoreTextLegacy) + `。?\s*\[/size\]\s*\[/color\]\s*\[/b\]\s*\[/quote\]`
+
+	thanksHeadBlockRe = regexp.MustCompile(`(?s)` + thanksHeadPattern)
+	thanksTailBlockRe = regexp.MustCompile(`(?s)` + thanksTailPattern)
+	// thanksPairBlockRe §59.861: 配对形态复合正则（blue+\s*+red 连续对）——
+	// 配对移除消费（整对移除·保留前后内容·双形态全覆盖）。
+	thanksPairBlockRe = regexp.MustCompile(`(?s)(?:` + thanksHeadPattern + `)\s*(?:` + thanksTailPattern + `)`)
 )
 
 // stripAppendedThanks 剥离历史追加的致谢块（§59.28 幂等 + §59.260 通用化 +
-// §59.542 刀2 形态宽容）。追加格式固定双 quote 结尾：
+// §59.542 刀2 形态宽容 + §59.861 配对移除）。追加格式固定双 quote 结尾：
 //
 //	[quote][b][color=blue][size=5]{组名}官组作品...[/quote]\n[quote][b][color=red][size=5]互珍互重，禁转PTT...[/quote]
 //
 // §59.542 刀2: 正则锚（色值枚举+换行宽容）——站方规范化形态（#0000ff/#ff0000/
 // quote 后换行）与原生形态（blue/red/无换行）一律可剥；head 按蓝色致谢块形态
 // 内容无关匹配（源站无此文本·任意蓝色致谢块必为我方产物）。
+// §59.861: 剥离从「尾锚截断」（只保留 blue 之前·丢弃 red 之后——尾置假设）
+// 改「**配对移除**」（blue\s*red 连续对整对移除·保留前后内容）——新排版
+// （§59.861 致谢前置）下尾锚截断会把 red 之后的源站引用整段删除（回填每轮
+// 「剥掉再加回」幂等环〔追记五自证〕第二轮即毁损）；存量尾置形态由同一
+// 复合正则全覆盖。
 func stripAppendedThanks(statement string) string {
-	// 循环剥离（累积多轮的历史数据一次清净）：先剥尾引言块（内容锁
-	// thanksCoreText），再剥 head 中最后一个蓝色致谢块（配对优先·无配对
-	// 时尾块单独剥——不误伤源站真声明块）。
+	// ① 配对移除（双形态：§59.861 新前置对/存量尾置对——blue+\s*+red 连续
+	// 对）：整对移除·保留前后内容（累积多轮的历史数据一次清净）。
 	for {
-		tail := thanksTailBlockRe.FindStringIndex(statement)
-		if tail == nil {
+		loc := thanksPairBlockRe.FindStringIndex(statement)
+		if loc == nil {
 			break
 		}
-		head := statement[:tail[0]]
-		if hs := thanksHeadBlockRe.FindAllStringIndex(head, -1); len(hs) > 0 {
-			last := hs[len(hs)-1]
-			statement = strings.TrimSpace(head[:last[0]])
-			continue
-		}
-		// 无配对致谢（头块被站方超预期改写？）——仅剥尾块自身·不动其它 quote
-		statement = strings.TrimSpace(head)
+		statement = strings.TrimSpace(statement[:loc[0]] + statement[loc[1]:])
 	}
-	// 孤立致谢头块清扫（尾块已不在/被超预期改写的残留——蓝色致谢块必为
+	// ② 孤立尾引块（无 blue 配对——头块被站方超预期改写/缺失）：精准移除
+	// span 自身（§59.861 原截断改精准移除——前置形态防护）；内容锁
+	// thanksCoreText 单源。
+	for {
+		loc := thanksTailBlockRe.FindStringIndex(statement)
+		if loc == nil {
+			break
+		}
+		statement = strings.TrimSpace(statement[:loc[0]] + statement[loc[1]:])
+	}
+	// ③ 孤立致谢头块清扫（尾块已不在/被超预期改写的残留——蓝色致谢块必为
 	// 我方产物·剩余多少剥多少）
 	for thanksHeadBlockRe.MatchString(statement) {
 		statement = strings.TrimSpace(thanksHeadBlockRe.ReplaceAllString(statement, ""))
 	}
-	// 旧 FRDS 标记兜底（历史数据兼容——同循环）
+	// ④ 旧 FRDS 标记兜底（§59.28 历史数据兼容——存量恒尾置形态；§59.861
+	// 新排版产物不含此标记·零触发）
 	for strings.Contains(statement, thanksAppendMarker) {
 		idx := strings.LastIndex(statement, thanksAppendMarker)
 		start := strings.LastIndex(statement[:idx], "[quote]")

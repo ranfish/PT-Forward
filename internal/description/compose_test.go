@@ -52,15 +52,16 @@ func TestComposeStatement(t *testing.T) {
 		}
 	})
 
-	t.Run("形态与历史 append 一致（Hatfields 现场复刻）", func(t *testing.T) {
-		// 243 现场：站方声明（#0000ff 形态）+ title 带 £cXcY@FRDS
-		// 合成后 = 声明 \n\n 致谢两句（blue+red）——§59.841 附六：声明
-		// #0000ff→blue（转换后与致谢色一致——idxThanks 判据改用声明自身色）
+	t.Run("形态与 §59.861 排版一致（致谢前置·Hatfields 现场复刻改版）", func(t *testing.T) {
+		// 243 现场改版（§59.861 用户定案）：站方声明（#0000ff 形态）+ title
+		// 带 £cXcY@FRDS 合成后 = 致谢两句（blue+red）\n\n 声明——致谢前置·
+		// 源站引用下移。§59.841 附六：声明 #0000ff→blue（转换后与致谢色
+		// 一致——idxThanks 判据用致谢独有 [size=5] 形态锚）
 		got := ComposeStatement(siteDecl, "朋友", title)
 		idxDecl := strings.Index(got, "[color=blue]SUP中英")
 		idxThanks := strings.Index(got, "[color=blue][size=5]")
-		if idxDecl == -1 || idxThanks == -1 || idxDecl > idxThanks {
-			t.Errorf("声明应在致谢之前: %q", got)
+		if idxDecl == -1 || idxThanks == -1 || idxThanks > idxDecl {
+			t.Errorf("§59.861 致谢应前置（声明在致谢之后）: %q", got)
 		}
 		if HasHexColorTag(got) {
 			t.Errorf("合成产物不应残留 hex: %q", got)

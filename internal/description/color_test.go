@@ -66,16 +66,22 @@ func TestTightenQuoteTags(t *testing.T) {
 			t.Errorf("TightenQuoteTags(%q)=%q want %q", c.in, got, c.want)
 		}
 	}
-	// ComposeStatement 集成：声明换行形态→紧贴
+	// ComposeStatement 集成：声明换行形态→紧贴（§59.861 排版：致谢前置·
+	// 源站引用下移——期望串自引用拼 thanks+quote 新顺序；本组名形态不触发
+	// 合成时退化为仅锚紧贴+hex〔宽松语义沿旧设计〕）
 	got := ComposeStatement("[quote]\n[color=#0000ff]声明[/color]\n[/quote]", "朋友", "Title@FRDS")
-	if got == "" || got != "[quote][color=blue]声明[/color][/quote]"+func() string {
+	if got == "" || got != func() string {
+		quote := "[quote][color=blue]声明[/color][/quote]"
 		thanks := ""
 		for _, l := range strings.Split(got, "\n\n") {
 			if strings.Contains(l, "[quote][b][color=blue][size=5]") {
-				thanks = "\n\n" + l
+				thanks = l
 			}
 		}
-		return thanks
+		if thanks == "" {
+			return quote
+		}
+		return thanks + "\n\n" + quote
 	}() {
 		t.Errorf("声明紧贴+hex 转换: %q", got)
 	}

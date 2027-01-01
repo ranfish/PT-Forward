@@ -81,3 +81,35 @@ func TestStripAppendedThanks_SiteNormalized(t *testing.T) {
 		t.Errorf("[源站真声明] 不应误伤: got=%q", got)
 	}
 }
+
+// TestStripAppendedThanks_LeadingPair §59.861: 新排版前置对——剥除后源站
+// 引用保留（**核心回归锚**：原尾锚截断只保留 blue 之前·会把 red 之后的
+// 源站引用整段删除——回填每轮剥加幂等环第二轮即毁损）。
+func TestStripAppendedThanks_LeadingPair(t *testing.T) {
+	tail := "[quote][b][color=red][size=5]互珍互重，禁转PTT[/size][/color][/b][/quote]"
+	head := "[quote][b][color=blue][size=5]CMCT官组作品，感谢原制作者发布。[/size][/color][/b][/quote]"
+	source := "[quote]源站引用[/quote]"
+
+	// ① 新排版合成体（致谢前置·源站引用在后）→ 剥对留源站引用
+	got := stripAppendedThanks(head + "\n" + tail + "\n\n" + source)
+	if got != source {
+		t.Errorf("[前置对] 应剥对留源站引用: got=%q", got)
+	}
+	// ② 前置双份累积（重获两轮形态）→ 全剥净留源站引用
+	doubled := head + "\n" + tail + "\n\n" + head + "\n" + tail + "\n\n" + source
+	if got = stripAppendedThanks(doubled); got != source {
+		t.Errorf("[前置双份] got=%q", got)
+	}
+	// ③ 站方规范化前置形态（hex 色+quote 后换行——§59.542 形态宽容沿用）
+	siteHead := "[quote]\n[b][color=#0000ff][size=5]FRDS torrent官组作品，感谢原制作者发布。[/size][/color][/b][/quote]"
+	siteTail := "[quote]\n[b][color=#ff0000][size=5]互珍互重，禁转PTT[/size][/color][/b][/quote]"
+	got = stripAppendedThanks(siteHead + "\n\n" + siteTail + "\n\n" + source)
+	if got != source {
+		t.Errorf("[前置规范化] got=%q", got)
+	}
+	// ④ 孤立 red 前置（无 blue 配对）→ 精准移除·源站引用保留
+	got = stripAppendedThanks(tail + "\n\n" + source)
+	if got != source {
+		t.Errorf("[孤立前置尾块] 精准移除应留源站引用: got=%q", got)
+	}
+}

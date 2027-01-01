@@ -174,5 +174,8 @@ func ComposeStatement(statement, siteName, title string) string {
 	if strings.TrimSpace(statement) == "" {
 		return thanks
 	}
-	return statement + "\n\n" + thanks
+	// §59.861（用户定案·排版）：两句致谢前置·源站引用下移。原
+	// statement+"\n\n"+thanks 为源站前置形态；五个消费面（投递双面/
+	// Tab2 显示/回填三通道）共享本单点自动继承。
+	return thanks + "\n\n" + statement
 }
