@@ -1,0 +1,158 @@
+=== date/tools ===
+2027-01-01T23:46:37+08:00
+go version go1.25.0 linux/amd64
+v22.23.5
+10.9.9
+version is set by build process
+=== gofmt/build/vet ===
+internal/api/hdroute_subtitle_test.go
+internal/api/publish_torrents_handler_fetch_postprocess.go
+internal/api/publish_torrents_handler_seed_detail.go
+internal/api/screenshot_flight.go
+internal/publish/cola_inject.go
+internal/publish/cola_inject_test.go
+internal/publish/executor_site_rules.go
+internal/publish/executor_site_rules_test.go
+internal/publish/region_mapping_e2e_test.go
+internal/publish/region_split_test.go
+internal/publish/screenshot_clean.go
+internal/publish/screenshot_clean_test.go
+internal/publish/screenshot_final_check.go
+internal/publish/ssd_target_test.go
+internal/publish/zz_shotfinal_wired_test.go
+internal/titleparser/dict_consistency_test.go
+internal/titleparser/group_suffix_pollution_test.go
+internal/titleparser/parser.go
+internal/util/ratelimit.go
+gofmt_rc=0
+build_rc=0
+vet_rc=0
+=== targeted ===
+=== RUN   TestBiScanInFlightGate
+--- PASS: TestBiScanInFlightGate (0.00s)
+=== RUN   TestDeclBackfillTask
+
+2027/01/01 23:47:08 [31;1m/home/incast/work/engagements/10.0.0.49/PT-Forward/internal/setting/repository.go:27 [35;1mrecord not found
+[0m[33m[0.058ms] [34;1m[rows:0][0m SELECT * FROM `system_settings` WHERE key = "declaration_filter_patterns" ORDER BY `system_settings`.`key` LIMIT 1
+--- PASS: TestDeclBackfillTask (0.00s)
+=== RUN   TestDeclBackfillSelectRows
+--- PASS: TestDeclBackfillSelectRows (0.00s)
+=== RUN   TestDeclBackfillEmptyStatementReappend
+
+2027/01/01 23:47:08 [31;1m/home/incast/work/engagements/10.0.0.49/PT-Forward/internal/setting/repository.go:27 [35;1mrecord not found
+[0m[33m[0.053ms] [34;1m[rows:0][0m SELECT * FROM `system_settings` WHERE key = "declaration_filter_patterns" ORDER BY `system_settings`.`key` LIMIT 1
+--- PASS: TestDeclBackfillEmptyStatementReappend (0.00s)
+=== RUN   TestDeclBackfillEncoderLog
+
+2027/01/01 23:47:08 [31;1m/home/incast/work/engagements/10.0.0.49/PT-Forward/internal/setting/repository.go:27 [35;1mrecord not found
+[0m[33m[0.054ms] [34;1m[rows:0][0m SELECT * FROM `system_settings` WHERE key = "declaration_filter_patterns" ORDER BY `system_settings`.`key` LIMIT 1
+--- PASS: TestDeclBackfillEncoderLog (0.00s)
+=== RUN   TestDeclBackfillReorderByStrip
+
+2027/01/01 23:47:08 [31;1m/home/incast/work/engagements/10.0.0.49/PT-Forward/internal/setting/repository.go:27 [35;1mrecord not found
+[0m[33m[0.094ms] [34;1m[rows:0][0m SELECT * FROM `system_settings` WHERE key = "declaration_filter_patterns" ORDER BY `system_settings`.`key` LIMIT 1
+--- PASS: TestDeclBackfillReorderByStrip (0.00s)
+=== RUN   TestStripAppendedThanks_AnyGroup
+--- PASS: TestStripAppendedThanks_AnyGroup (0.00s)
+=== RUN   TestStripAppendedThanks_SiteNormalized
+--- PASS: TestStripAppendedThanks_SiteNormalized (0.00s)
+=== RUN   TestStripAppendedThanks_LeadingPair
+--- PASS: TestStripAppendedThanks_LeadingPair (0.00s)
+=== RUN   TestBDInfoGateWired
+--- PASS: TestBDInfoGateWired (0.00s)
+=== RUN   TestShotGateWired
+--- PASS: TestShotGateWired (0.00s)
+PASS
+ok  	github.com/ranfish/pt-forward/internal/api	0.200s
+=== RUN   TestQuantizePNG
+--- PASS: TestQuantizePNG (2.51s)
+=== RUN   TestBDInfoQueue_DedupAndStatus
+--- PASS: TestBDInfoQueue_DedupAndStatus (0.00s)
+=== RUN   TestBDInfoQueue_SerialErrCallback
+--- PASS: TestBDInfoQueue_SerialErrCallback (0.05s)
+=== RUN   TestBDInfoQueueInFlight
+--- PASS: TestBDInfoQueueInFlight (0.00s)
+=== RUN   TestOxipngWired
+--- PASS: TestOxipngWired (0.00s)
+=== RUN   TestBDInfoEvidenceGateBeatsDoubanFallback
+--- PASS: TestBDInfoEvidenceGateBeatsDoubanFallback (0.00s)
+=== RUN   TestShotFinalWired
+--- PASS: TestShotFinalWired (0.00s)
+PASS
+ok  	github.com/ranfish/pt-forward/internal/publish	2.613s
+=== RUN   TestComposeMedium
+--- PASS: TestComposeMedium (0.00s)
+=== RUN   TestComposeAudio
+--- PASS: TestComposeAudio (0.00s)
+=== RUN   TestComposeMediumDedup
+--- PASS: TestComposeMediumDedup (0.00s)
+PASS
+ok  	github.com/ranfish/pt-forward/internal/titleparser	0.026s
+=== RUN   TestDiskSpaceWarning
+--- PASS: TestDiskSpaceWarning (0.00s)
+=== RUN   TestRateLimitKeyWindow
+--- PASS: TestRateLimitKeyWindow (0.00s)
+=== RUN   TestRateLimitGlobalCap
+--- PASS: TestRateLimitGlobalCap (0.00s)
+=== RUN   TestRateLimitSummaryFlush
+--- PASS: TestRateLimitSummaryFlush (0.00s)
+=== RUN   TestRateLimitPreservesSinkLevels
+--- PASS: TestRateLimitPreservesSinkLevels (0.00s)
+=== RUN   TestSanitizerRespectsSinkLevel
+--- PASS: TestSanitizerRespectsSinkLevel (0.00s)
+=== RUN   TestSanitizerCore_MasksSensitiveFields
+=== RUN   TestSanitizerCore_MasksSensitiveFields/passkey
+=== RUN   TestSanitizerCore_MasksSensitiveFields/cookie
+=== RUN   TestSanitizerCore_MasksSensitiveFields/password
+=== RUN   TestSanitizerCore_MasksSensitiveFields/api_key
+=== RUN   TestSanitizerCore_MasksSensitiveFields/apikey
+=== RUN   TestSanitizerCore_MasksSensitiveFields/bearer_token
+=== RUN   TestSanitizerCore_MasksSensitiveFields/encryption_key
+=== RUN   TestSanitizerCore_MasksSensitiveFields/rsskey
+=== RUN   TestSanitizerCore_MasksSensitiveFields/rss_key
+=== RUN   TestSanitizerCore_MasksSensitiveFields/authkey
+=== RUN   TestSanitizerCore_MasksSensitiveFields/auth_key
+=== RUN   TestSanitizerCore_MasksSensitiveFields/secret
+=== RUN   TestSanitizerCore_MasksSensitiveFields/token
+=== RUN   TestSanitizerCore_MasksSensitiveFields/url_with_passkey
+--- PASS: TestSanitizerCore_MasksSensitiveFields (0.00s)
+    --- PASS: TestSanitizerCore_MasksSensitiveFields/passkey (0.00s)
+    --- PASS: TestSanitizerCore_MasksSensitiveFields/cookie (0.00s)
+    --- PASS: TestSanitizerCore_MasksSensitiveFields/password (0.00s)
+    --- PASS: TestSanitizerCore_MasksSensitiveFields/api_key (0.00s)
+    --- PASS: TestSanitizerCore_MasksSensitiveFields/apikey (0.00s)
+    --- PASS: TestSanitizerCore_MasksSensitiveFields/bearer_token (0.00s)
+    --- PASS: TestSanitizerCore_MasksSensitiveFields/encryption_key (0.00s)
+    --- PASS: TestSanitizerCore_MasksSensitiveFields/rsskey (0.00s)
+    --- PASS: TestSanitizerCore_MasksSensitiveFields/rss_key (0.00s)
+    --- PASS: TestSanitizerCore_MasksSensitiveFields/authkey (0.00s)
+    --- PASS: TestSanitizerCore_MasksSensitiveFields/auth_key (0.00s)
+    --- PASS: TestSanitizerCore_MasksSensitiveFields/secret (0.00s)
+    --- PASS: TestSanitizerCore_MasksSensitiveFields/token (0.00s)
+    --- PASS: TestSanitizerCore_MasksSensitiveFields/url_with_passkey (0.00s)
+=== RUN   TestSanitizerCore_PassesNormalStrings
+--- PASS: TestSanitizerCore_PassesNormalStrings (0.00s)
+=== RUN   TestSanitizerCore_Patterns
+--- PASS: TestSanitizerCore_Patterns (0.00s)
+=== RUN   TestLogAnchorContract
+--- PASS: TestLogAnchorContract (0.00s)
+=== RUN   TestLogGovernanceWired
+--- PASS: TestLogGovernanceWired (0.00s)
+=== RUN   TestLogLifecycleWired
+--- PASS: TestLogLifecycleWired (0.00s)
+=== RUN   TestLogNoiseSwept
+--- PASS: TestLogNoiseSwept (0.00s)
+=== RUN   TestRateLimitWired
+--- PASS: TestRateLimitWired (0.00s)
+PASS
+ok  	github.com/ranfish/pt-forward/internal/util	0.013s
+testing: warning: no tests to run
+PASS
+ok  	github.com/ranfish/pt-forward/internal/config	0.015s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/ranfish/pt-forward/internal/rss	0.049s [no tests to run]
+testing: warning: no tests to run
+PASS
+ok  	github.com/ranfish/pt-forward/internal/rule	0.011s [no tests to run]
+targeted_rc=0

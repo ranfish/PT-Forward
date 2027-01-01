@@ -1,0 +1,12 @@
+=== gitleaks ===
+11:46PM INF scanned ~1051 bytes (1.05 KB) in 3.9ms
+11:46PM INF no leaks found
+gitleaks_evidence_rc=0
+11:47PM INF 4512 commits scanned.
+11:47PM INF scanned ~113644081 bytes (113.64 MB) in 1m3.7s
+11:47PM INF no leaks found
+gitleaks_git_rc=0
+11:48PM INF 4512 commits scanned.
+11:48PM INF scanned ~113644081 bytes (113.64 MB) in 1m0.2s
+11:48PM INF no leaks found
+gitleaks_git_rc=0
