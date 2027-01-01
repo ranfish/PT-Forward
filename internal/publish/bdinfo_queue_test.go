@@ -86,3 +86,37 @@ func TestBDInfoQueue_SerialErrCallback(t *testing.T) {
 		t.Errorf("队列应清空, got %+v", st)
 	}
 }
+
+// TestBDInfoQueueInFlight §59.860: 簇键在途查询（BI 守门消费）——pending
+// 命中/running 命中/miss/异簇/nil 安全。
+func TestBDInfoQueueInFlight(t *testing.T) {
+	q := NewBDInfoScanQueue(NewBDInfoScanner(zap.NewNop()), zap.NewNop())
+	task := BDInfoScanTask{ClientUID: 2, SavePath: "/PT/share", Name: "LA_GRANDE_VADROUILLE_1966_CHN_UHD-CMCT", DiscPath: "/PT/share/BDMV"}
+
+	if q.InFlight(2, "/PT/share", "LA_GRANDE_VADROUILLE_1966_CHN_UHD-CMCT") {
+		t.Error("空队列应不在途")
+	}
+	if !q.Enqueue(task) {
+		t.Fatal("入队应成功")
+	}
+	if !q.InFlight(2, "/PT/share", "LA_GRANDE_VADROUILLE_1966_CHN_UHD-CMCT") {
+		t.Error("pending 命中应在途")
+	}
+	if q.InFlight(2, "/PT/share", "Other.Disc") {
+		t.Error("异簇名应 miss")
+	}
+	// running 命中（直接置 running——同包测试·不启消费循环）
+	q.running = &task
+	if !q.InFlight(2, "/PT/share", "LA_GRANDE_VADROUILLE_1966_CHN_UHD-CMCT") {
+		t.Error("running 命中应在途")
+	}
+	// 无效键（零值/空）→ false
+	if q.InFlight(0, "/PT/share", "x") || q.InFlight(2, "", "x") || q.InFlight(2, "/PT/share", "") {
+		t.Error("无效簇键应 false")
+	}
+	// nil 安全
+	var nilQ *BDInfoScanQueue
+	if nilQ.InFlight(2, "/PT/share", "x") {
+		t.Error("nil 队列应 false（未配置=无在途）")
+	}
+}

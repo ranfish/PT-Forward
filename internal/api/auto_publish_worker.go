@@ -484,6 +484,20 @@ func (w *AutoPublishWorker) routeCluster(ctx context.Context, rec *model.AutoPub
 	meta := w.resolveClusterMeta(ctx, snap.Hash)
 	st := w.h.classifySeedStatusLite(ctx, snap.Name, meta, w.isMusicCluster(ctx, meta), snap.FetchFailedAt != nil)
 
+	// §59.860 BI 守门（仅本地下载器）：原盘 BDInfo 扫描在途（队列簇键
+	// pending/running ∧ 簇无 BI ∧ 无失败标记）→ 拦回 waiting（零计数·⑱a
+	// 家族·30s 复查轮接手）——65 案根因（source_media_info 满足 mediainfo
+	// 字段 → 2 秒后发布 → BI 12 分钟后落地）。判据=队列在途镜像（同轮
+	// preFetch 先 Enqueue 后 classify——InFlight 即「扫描真的在做」·零盘
+	// 探测重复/零毒簇死等）。reviewed（人抢审）与 pending（主链）两态都拦
+	// （盖章保留·BI 落地后下轮 reviewed→正常发布——incomplete 分支经
+	// biMissing 追加走 missing_async 统一语径）。
+	biMissing := w.biScanInFlightMissing(ctx, rec, meta)
+	if len(biMissing) > 0 && (st == "reviewed" || st == "pending") {
+		w.updateStatus(rec, "waiting_artifacts", "missing_async: bdinfo（BDInfo 扫描在途·下轮再查）")
+		return
+	}
+
 	switch st {
 	case "reviewed":
 		// 竞态兜底（人抢审）+复查场景已审：直接发布。
@@ -499,6 +513,7 @@ func (w *AutoPublishWorker) routeCluster(ctx context.Context, rec *model.AutoPub
 		// ⑱a 细分：异步产物族缺（screenshots/BDInfo→mediainfo）→waiting 复查；
 		// 同步产物族缺（title/poster 等）→pending_human。
 		missing := w.h.checkRequiredFields(meta, w.isMusicCluster(ctx, meta))
+		missing = append(missing, biMissing...) // §59.860：BI 在途视同异步族缺
 		if onlyAsyncMissing(missing) {
 			// §59.671 审计73 V-03：reason code 前缀规范化（同上）。
 			w.updateStatus(rec, "waiting_artifacts", "missing_async: "+strings.Join(missing, ","))
@@ -522,19 +537,42 @@ func (w *AutoPublishWorker) routeCluster(ctx context.Context, rec *model.AutoPub
 	}
 }
 
-// onlyAsyncMissing 异步产物族判定（⑱a）：missing ⊆ {screenshots, mediainfo}。
+// onlyAsyncMissing 异步产物族判定（⑱a）：missing ⊆ {screenshots, mediainfo, bdinfo}。
 // （screenshots=mpv/源站策略异步·mediainfo=BDInfo 队列异步〔原盘〕或 MI 同步
-// 预取失败可重试——两者复查轮可到·其余同步字段缺=人工域）。
+// 预取失败可重试——两者复查轮可到·其余同步字段缺=人工域。bdinfo §59.860：
+// BI 扫描在途——队列串行消费·复查轮可到〔BI 落地即清〕）。
 func onlyAsyncMissing(missing []string) bool {
 	if len(missing) == 0 {
 		return false
 	}
 	for _, m := range missing {
-		if m != "screenshots" && m != "mediainfo" {
+		if m != "screenshots" && m != "mediainfo" && m != "bdinfo" {
 			return false
 		}
 	}
 	return true
+}
+
+// biScanInFlightMissing §59.860: BI 扫描在途判定——返回 ["bdinfo"] 表示
+// 发布应等待；nil 表示无需等待（放行）。四条件全镜像 enqueue 语义：
+// 本地下载器（remote 无本地链·维持现状）∧ 簇无 BI（BDInfo 空）∧ 无失败
+// 标记（bd_scan_failed_at 非空=扫描失败终态→放行·desc 无 BI 段=现状语义）
+// ∧ 队列簇键在途（pending/running）。队列未配/盘探测 miss（标题误标
+// remux）→InFlight 恒 false→放行——零毒簇死等。
+func (w *AutoPublishWorker) biScanInFlightMissing(ctx context.Context, rec *model.AutoPublishRecord, meta *model.TorrentMetadata) []string {
+	if w.h == nil || w.h.bdinfoQueue == nil || rec == nil || meta == nil {
+		return nil
+	}
+	if !w.isClientLocal(rec.ClientUID) {
+		return nil
+	}
+	if meta.BDInfo != "" || meta.BDScanFailedAt != nil {
+		return nil
+	}
+	if !w.h.bdinfoQueue.InFlight(rec.ClientUID, rec.SavePath, rec.Name) {
+		return nil
+	}
+	return []string{"bdinfo"}
 }
 
 // publishCluster 预判五态+站级发布编排（簇内站并行·对齐手动批量形态）。

@@ -90,6 +90,29 @@ func (q *BDInfoScanQueue) Enqueue(task BDInfoScanTask) bool {
 	return true
 }
 
+// InFlight §59.860: 簇键在途（pending 或 running）——BI 守门消费
+// （routeCluster 查询：扫描真实在做→发布等待）。判据镜像 Enqueue 的簇键
+// 去重——同轮 preFetch 先 Enqueue（DetectDiscPath 真探测）后 classify，
+// InFlight 即「扫描真的在做」：零盘探测重复·零毒簇死等·重启自愈天然
+// 成立（任务丢失→本轮重投→回真）。nil 安全（未配置=无在途）。
+func (q *BDInfoScanQueue) InFlight(clientUID uint, savePath, name string) bool {
+	if q == nil || clientUID == 0 || savePath == "" || name == "" {
+		return false
+	}
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	key := (BDInfoScanTask{ClientUID: clientUID, SavePath: savePath, Name: name}).key()
+	if q.running != nil && q.running.key() == key {
+		return true
+	}
+	for _, p := range q.pending {
+		if p.key() == key {
+			return true
+		}
+	}
+	return false
+}
+
 // Start 启动消费 goroutine（装配期 main 一次性调用·幂等）。
 // §59.573 附（CI 首红驱动）：原「Enqueue 首次触发懒启动」让测试与
 // 生产共享竞态窗口——worker 立即消费+快速失败任务会穿透测试的
