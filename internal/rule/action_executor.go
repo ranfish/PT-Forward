@@ -145,12 +145,8 @@ func (e *ActionExecutor) ExecuteAction(ctx context.Context, in ActionInput) (Act
 	// 自身引入假阴性）。参数无效时旁路到 dispatch fail（「未配」显性
 	// 可见·不被门吞——用户定案：配置好才执行）。
 	if skipped := e.targetStateReached(in); skipped {
-		if e.logger != nil {
-			e.logger.Debug("rule action skipped: target state already reached",
-				zap.String("action", in.Rule.Action),
-				zap.String("info_hash", in.InfoHash),
-				zap.Uint("rule_id", in.Rule.ID))
-		}
+		// §59.863 附: 跳过路径 debug 删——§59.652 幂等门自述「跳过=无事发生」
+		// 语义+return 值承载（逐条打日志与语义自相矛盾）。
 		// 旧语义：目标态已达=成功跳过（不落记录）；保留 ActionResultOK 防调用方误报
 		return ActionResultOK, "skip: target state already reached"
 	}
@@ -180,11 +176,8 @@ func (e *ActionExecutor) ExecuteRelease(ctx context.Context, in ActionInput) (bo
 	}
 	ti := findTorrent(in.AllTorrents, in.InfoHash)
 	if ti != nil && ti.UploadLimit <= 0 {
-		if e.logger != nil {
-			e.logger.Debug("rule release skipped: not limited (reality gate)",
-				zap.String("info_hash", in.InfoHash),
-				zap.Uint("rule_id", in.Rule.ID))
-		}
+		// §59.863 附: 跳过路径 debug 删（99/243 数百万条/天·今日 12GB 元凶）
+		// ——「not limited」跳过=常态·return 值承载（§59.652 同语义）。
 		return true, "skip: not limited"
 	}
 	if err := in.Client.ClearUploadLimit(ctx, in.InfoHash); err != nil {

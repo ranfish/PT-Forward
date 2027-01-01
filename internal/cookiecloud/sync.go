@@ -149,11 +149,9 @@ func (s *SyncService) SyncAll(ctx context.Context) (*model.CookieCloudSyncHistor
 			continue
 		}
 
+		// §59.863 附: 逐站 cookie synced info 删（7 环境各 1.2 万条/天·info 级
+		// 横扫）——完成汇总行（synced 计数）已承载同信号。
 		synced++
-		s.logger.Info("cookie synced",
-			zap.String("site", site.Name),
-			zap.Int("cookies", len(matched)),
-		)
 	}
 
 	history.Status = "completed"

@@ -1129,9 +1129,8 @@ func (e *Engine) fetchOnce(ctx context.Context, sub *model.RSSSubscription) {
 				continue
 			}
 			if isSeen {
-				e.logger.Debug("torrent already seen, skipping",
-					zap.String("site", event.SiteName),
-					zap.String("torrent", event.TorrentID))
+				// §59.863 附: 逐条 already-seen debug 删（12 环境舰队实测 242×3.1 万条/天）
+				// ——metrics.RSSTorrentsFiltered[already_seen] 计数器已承载同信号。
 				metrics.RSSTorrentsFiltered.WithLabelValues(sub.SiteName, "already_seen").Inc()
 				continue
 			}
@@ -1139,10 +1138,7 @@ func (e *Engine) fetchOnce(ctx context.Context, sub *model.RSSSubscription) {
 			// §59.713 时效门〔IsSeen 后·detect 前——门拦种子永不进探测。
 			// 门拦不落 seen〔不膨胀表+每轮纯本地重走零成本〕〕
 			if reason := gateRejection(event, gateDays, gateTruncated); reason != "" {
-				e.logger.Debug("torrent skipped by publish time gate",
-					zap.String("torrent", event.TorrentID),
-					zap.String("reason", reason),
-					zap.Int("gate_days", gateDays))
+				// §59.863 附: 逐条 gate debug 删——metrics[reason] 计数器已承载。
 				metrics.RSSTorrentsFiltered.WithLabelValues(sub.SiteName, reason).Inc()
 				continue
 			}
@@ -1150,9 +1146,7 @@ func (e *Engine) fetchOnce(ctx context.Context, sub *model.RSSSubscription) {
 			// §59.713 官种门〔本站官种判定——纯本地先拦省探测〕
 			if sub.OfficialOnly {
 				if reason := e.officialRejection(ctx, event, site.Name); reason != "" {
-					e.logger.Debug("torrent skipped by official-only gate",
-						zap.String("torrent", event.TorrentID),
-						zap.String("group_check", reason))
+					// §59.863 附: 逐条官种门 debug 删——metrics[official_only] 已承载。
 					metrics.RSSTorrentsFiltered.WithLabelValues(sub.SiteName, "official_only").Inc()
 					continue
 				}
@@ -1234,9 +1228,7 @@ func (e *Engine) fetchOnce(ctx context.Context, sub *model.RSSSubscription) {
 			// 〔DetectDiscount 不可用形态·设计意图「NONE 视为 Free」〕的
 			// NONE 新种放行〔进推送链后 flush/consumer 补偿接管〕。
 			if sub.ScrapeFree && !event.IsFree && !siteAssumeFree {
-				e.logger.Debug("torrent skipped: not free",
-					zap.String("torrent", event.TorrentID),
-					zap.Bool("free", event.IsFree))
+				// §59.863 附: 逐条 not-free debug 删——metrics[not_free] 已承载。
 				metrics.RSSTorrentsFiltered.WithLabelValues(sub.SiteName, "not_free").Inc()
 				continue
 			}

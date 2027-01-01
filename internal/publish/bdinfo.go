@@ -130,10 +130,9 @@ func (s *BDInfoScanner) Scan(ctx context.Context, path string, progressCB func(p
 		Path:     path,
 		Settings: settings,
 		OnProgress: func(event bdinfo.ProgressEvent) {
-			s.logger.Debug("BDInfo progress",
-				zap.String("stage", string(event.Stage)),
-				zap.Int("completed", event.Completed),
-				zap.Int("total", event.Total))
+			// §59.863 附: 逐事件进度 debug 删（22 实测 6.3 万条/天）——
+			// progressCB 前端通道已承载实时进度；scan starting/completed
+			// info 里程碑锚保留。
 			if progressCB != nil {
 				percent := 0
 				if event.Total > 0 {
