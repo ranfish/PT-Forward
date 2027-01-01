@@ -18,6 +18,7 @@ import (
 	dbpkg "github.com/ranfish/pt-forward/internal/db"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -121,6 +122,14 @@ type PublishExecutor struct {
 	// executing §59.759 刀A: 单颗发布在跑计数——OTA busy 门控消费
 	// 〔atomic：Execute 跨多 goroutine 并发；defer 递减保 panic 安全〕。
 	executing atomic.Int64
+
+	// shotCleanMu §59.859 B'': 截图终检 per-hash singleflight（67 站并发
+	// ——首站做功转存+写回，余站锁内重读采纳——全站共享一次）。
+	shotCleanMu sync.Map
+	// shotDownload/shotUpload §59.859: 凭证下载/上传注入点（NewPublishExecutor
+	// 装生产实现 shotDownloadImage/shotUploadImage；测试替身注入）。
+	shotDownload func(ctx context.Context, rawURL string, s *model.Site) ([]byte, string, error)
+	shotUpload   func(ctx context.Context, data []byte, filename string) (string, error)
 }
 
 // NewPublishExecutor 创建执行器（pipe 提供复用组件：siteProvider/clientProvider/pusher/dedup/render）。
@@ -132,6 +141,9 @@ func NewPublishExecutor(pipe *Pipeline) *PublishExecutor {
 		resolver: NewResourceResolver(pipe.db),
 		inferer:  &MediaTagInferer{},
 	}
+	// §59.859 B'': 生产实现装配（测试替身可覆写）。
+	ex.shotDownload = ex.shotDownloadImage
+	ex.shotUpload = ex.shotUploadImage
 	return ex
 }
 

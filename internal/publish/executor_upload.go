@@ -53,6 +53,12 @@ func (e *PublishExecutor) executeUploadAndDedup(ctx context.Context, uc *execute
 	if !meta.Reviewed {
 		return nil, "", "unreviewed", "种子未审核（reviewed=false）——请先在种子配置页完成预览审核"
 	}
+	// §59.859 B'': 截图终检（收口单点）——改写 uc.meta.Screenshots 后四通道
+	// （pubReq/表单截图域/desc 内嵌/cola）全吃净列。拦发=failed+错误信息
+	// （cola 门 §59.841 附三同型先例·非可重试关键词→簇 terminal failed 人工介入）。
+	if failMsg, blocked := e.finalCheckScreenshots(ctx, uc); blocked {
+		return nil, "", "failed", failMsg
+	}
 	if cfg.Anonymous {
 		in.Anonymous = true
 	}
