@@ -140,8 +140,17 @@ var hdrouteRegionCodeCN = map[string]string{
 
 // §59.852: 在脚下媒介 → 中文翻译表。
 var hdrouteSourceTypeCN = map[string]string{
-	"Blu-ray": "原盘", "BluRay": "原盘", "UHD Blu-ray": "原盘",
-	"Remux": "Remux",
+	// §59.856 v2: UHD 两形态补键（§59.852 遗留词典 miss·无连字符形态 22 实测
+	// source_type="UHD BluRay"）+ UHD 值语义区分。键集同时作 v2 四分支守门
+	// 的「原盘域」判定源（Blu 系）。
+	"Blu-ray": "原盘", "BluRay": "原盘",
+	"UHD Blu-ray": "UHD 原盘", "UHD BluRay": "UHD 原盘",
+}
+
+// hdrouteResolutionCN §59.856 v2 ⑨ 段: 分辨率映射（miss 省略段——
+// 防御：原盘域断言无 720p/480p，未知值不硬拼）。
+var hdrouteResolutionCN = map[string]string{
+	"2160p": "4K", "1080p": "1080p",
 }
 
 // assembleHdrouteSubtitle §59.852: 在脚下副标题组装——从 PTGen/BI/tab1
@@ -158,7 +167,7 @@ func (h *PublishTorrentsHandler) assembleHdrouteSubtitle(ctx context.Context, m 
 	if err != nil || src == nil || src.ChineseTitle == "" {
 		return // PTGen 未就绪
 	}
-	parts := make([]string, 0, 6)
+	parts := make([]string, 0, 9)
 
 	// ① 中文名（PTGen chinese_title）
 	parts = append(parts, src.ChineseTitle)
@@ -175,14 +184,49 @@ func (h *PublishTorrentsHandler) assembleHdrouteSubtitle(ctx context.Context, m 
 		}
 	}
 
-	// ④ 类别（genre join）
+	// ④ 类别（genre join·全收录）
 	if len(src.Genre) > 0 {
 		parts = append(parts, "类别："+strings.Join(src.Genre, " "))
 	}
 
-	// ⑤ 版本标签（region_code 翻译 + 媒介翻译 + 中字检测）
-	if label := hdrouteBuildVersionLabel(m); label != "" {
-		parts = append(parts, label)
+	// ⑤ 区版（region_code 翻译·无码省略段——§59.856 v2 拆段）
+	if rc := strings.TrimSpace(m.RegionCode); rc != "" {
+		if cn, ok := hdrouteRegionCodeCN[rc]; ok {
+			parts = append(parts, cn)
+		}
+	}
+
+	// ⑥ 形态（specification 直出含 Remux/UHD Remux——用户定案不组合；
+	// 空→SourceType 词典〔UHD 原盘/原盘〕·词典 miss 原样）
+	if spec := strings.TrimSpace(m.Specification); spec != "" {
+		parts = append(parts, spec)
+	} else if st := strings.TrimSpace(m.SourceType); st != "" {
+		if cn, ok := hdrouteSourceTypeCN[st]; ok {
+			parts = append(parts, cn)
+		} else {
+			parts = append(parts, st)
+		}
+	}
+
+	// ⑦⑧ 音频语言/字幕（§59.856 v2·四分支守门——方案 C 用户定案）
+	audioLang, subLang, ok := h.hdrouteAudioSubtitle(m)
+	if !ok {
+		// 原盘 BDInfo 在途：严格等重算（防覆盖拦半成品→不产半成品是唯一正解；
+		// onBDInfoScanDone→inferFinalTags 钩现成）
+		return
+	}
+	if audioLang != "" {
+		parts = append(parts, audioLang)
+	}
+	if subLang != "" {
+		parts = append(parts, subLang)
+	}
+
+	// ⑨ 分辨率（映射·miss 省略段）
+	if res := strings.TrimSpace(m.Resolution); res != "" {
+		if cn, ok := hdrouteResolutionCN[res]; ok {
+			parts = append(parts, cn)
+		}
 	}
 
 	if len(parts) < 2 {
@@ -253,26 +297,33 @@ func hasHdrouteCJK(s string) bool {
 
 // hdrouteBuildVersionLabel §59.852: 版本标签——region_code 翻译 + 媒介翻译 + 中字。
 // 产出形如 "港版原盘中字" 或 "美版Remux"（无中字省略字）。
-func hdrouteBuildVersionLabel(m *model.TorrentMetadata) string {
-	label := ""
-	// 地区码翻译
-	if rc := strings.TrimSpace(m.RegionCode); rc != "" {
-		if cn, ok := hdrouteRegionCodeCN[rc]; ok {
-			label = cn
-		}
+// hdrouteAudioSubtitle §59.856 v2 ⑦⑧ 段四分支守门（方案 C·用户定案）：
+//
+//	① bd_info 音轨可解析      → ⑦⑧ from BI（原盘就绪）
+//	② SourceType∈hdrouteSourceTypeCN 键集（原盘域）且 bd_scan_failed_at 空
+//	                           → return ok=false（BDInfo 在途·严格等重算——
+//	                             防覆盖拦半成品重算→不产半成品是唯一正解）
+//	③ media_info 音轨可解析   → ⑦⑧ from MI（非原盘回落）
+//	④ else                     → ⑦⑧ 省略段终态（原盘扫描失败〔bd_scan_failed_at
+//	                             兜底〕or 非原盘 MI 简陋——无重算死循环）
+//
+// 返回 (音频语言, 字幕, ok)；ok=false=原盘在途（调用方 return 等重算）。
+// 语言/字幕可能为空串（④分支或部分数据缺——段省略语义）。
+func (h *PublishTorrentsHandler) hdrouteAudioSubtitle(m *model.TorrentMetadata) (audio, sub string, ok bool) {
+	// ① BI 路径（原盘就绪——QUICK SUMMARY 行式+表段 fallback 双形态）
+	if titleparser.ParseBDAudioTracks(m.BDInfo) != nil || titleparser.ParseBDSubtitleLangs(m.BDInfo) != nil {
+		return titleparser.BestAudioLanguageBD(m.BDInfo), titleparser.FirstSubtitleLangBD(m.BDInfo), true
 	}
-	// 媒介翻译
-	st := strings.TrimSpace(m.SourceType)
-	if st != "" {
-		if cn, ok := hdrouteSourceTypeCN[st]; ok {
-			label += cn
-		}
+	// ② 原盘在途判定（SourceType∈词典键集=Blu 系原盘域·未扫描失败）
+	if _, isBD := hdrouteSourceTypeCN[strings.TrimSpace(m.SourceType)]; isBD && m.BDScanFailedAt == nil {
+		return "", "", false
 	}
-	// 中字检测（BDInfo 或 MI 中含 Chinese 字幕轨）
-	if hdrouteHasChineseSub(m.BDInfo) || hdrouteHasChineseSub(m.MediaInfo) || hdrouteHasChineseSub(m.SourceMediaInfo) {
-		label += "中字"
+	// ③ MI 路径（非原盘回落）
+	if titleparser.ParseMISections(m.MediaInfo).Audios != nil {
+		return titleparser.BestAudioLanguageMI(m.MediaInfo), titleparser.FirstSubtitleLangMI(m.MediaInfo), true
 	}
-	return label
+	// ④ 终态省略（扫描失败/MI 简陋）
+	return "", "", true
 }
 
 // hdrouteHasChineseSub §59.852: BDInfo/MI 文本中是否含 Chinese 字幕轨。

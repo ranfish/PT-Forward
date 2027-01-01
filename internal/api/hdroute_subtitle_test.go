@@ -7,6 +7,7 @@ package api
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ranfish/pt-forward/internal/model"
 )
@@ -53,37 +54,78 @@ func TestHdrouteFilterCJKTitles(t *testing.T) {
 }
 
 func TestHdrouteBuildVersionLabel(t *testing.T) {
+	// §59.856 v2: 旧三合一段拆解为 ⑤区版/⑥形态/⑦⑧音频字幕/⑨分辨率——
+	// 本锚改测 hdrouteAudioSubtitle 四分支守门+段直出语义。
 	cases := []struct {
-		name string
-		m    *model.TorrentMetadata
-		want string
+		name       string
+		m          *model.TorrentMetadata
+		wantAudio  string
+		wantSub    string
+		wantOK     bool
 	}{
 		{
-			name: "港版原盘中字（Notre Dame 场景）",
+			name: "BI 就绪（Notre 场景·中字幕轨）",
 			m: &model.TorrentMetadata{
-				RegionCode:     "HKG",
-				SourceType:     "Blu-ray",
-				BDInfo:         "Subtitle: Chinese / 20.777 kbps\nPresentation Graphics Chinese 20.777 kbps",
+				RegionCode: "HKG",
+				SourceType: "Blu-ray",
+				BDInfo:     "Subtitle: Chinese / 20.777 kbps\nAudio: French / DTS-HD Master Audio / 5.1 / 48 kHz / 2059 kbps / 24-bit",
 			},
-			want: "港版原盘中字",
+			wantAudio: "法语",
+			wantSub:   "中字",
+			wantOK:    true,
 		},
 		{
-			name: "无地区码无中字",
+			name: "原盘在途（BDInfo 空·原盘域·严格等重算）",
 			m: &model.TorrentMetadata{
-				SourceType: "Remux",
+				SourceType: "UHD BluRay",
 			},
-			want: "Remux",
+			wantAudio: "",
+			wantSub:   "",
+			wantOK:    false,
 		},
 		{
-			name: "全空",
-			m:    &model.TorrentMetadata{},
-			want: "",
+			name: "MI 回落（非原盘·WEB-DL）",
+			m: &model.TorrentMetadata{
+				Specification: "WEB-DL",
+				MediaInfo:     "Audio\nFormat: AAC\nLanguage: English\nChannels: 2\nText\nLanguage: English",
+			},
+			wantAudio: "英语",
+			wantSub:   "英字",
+			wantOK:    true,
+		},
+		{
+			name: "原盘扫描失败终态（bd_scan_failed_at 兜底·省段）",
+			m: &model.TorrentMetadata{
+				SourceType:     "BluRay",
+				BDScanFailedAt: &time.Time{},
+				MediaInfo:      "",
+			},
+			wantAudio: "",
+			wantSub:   "",
+			wantOK:    true,
+		},
+		{
+			name: "BI 无字幕轨（Uprising 场景·音轨在）",
+			m: &model.TorrentMetadata{
+				SourceType: "UHD BluRay",
+				BDInfo:     "Audio: English / TrueHD Audio / 7.1 / 48 kHz / 4524 kbps",
+			},
+			wantAudio: "英语",
+			wantSub:   "",
+			wantOK:    true,
 		},
 	}
 	for _, c := range cases {
-		got := hdrouteBuildVersionLabel(c.m)
-		if got != c.want {
-			t.Errorf("%s: got %q want %q", c.name, got, c.want)
+		h := &PublishTorrentsHandler{}
+		audio, sub, ok := h.hdrouteAudioSubtitle(c.m)
+		if ok != c.wantOK {
+			t.Errorf("%s: ok got %v want %v", c.name, ok, c.wantOK)
+		}
+		if audio != c.wantAudio {
+			t.Errorf("%s: audio got %q want %q", c.name, audio, c.wantAudio)
+		}
+		if sub != c.wantSub {
+			t.Errorf("%s: sub got %q want %q", c.name, sub, c.wantSub)
 		}
 	}
 }
