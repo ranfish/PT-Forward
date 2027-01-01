@@ -657,10 +657,14 @@ func (h *PublishTorrentsHandler) handlePutSeed(w http.ResponseWriter, r *http.Re
 	renderer := description.NewRenderer("")
 	screenshots := model.ParseScreenshotColumn(updated.Screenshots) // §59.47
 	descData := &model.DescriptionData{
-		Statement:     updated.Statement,
-		PosterURL:     updated.Poster,
-		PTGenBody:     updated.Description,
-		MediaInfoText: miForProfileText(updated),
+		Statement:  updated.Statement,
+		PosterURL:  updated.Poster,
+		PTGenBody:  updated.Description,
+		// §59.857: MediaInfoText 直读列——miForProfileText 的「BDInfo 优先」是
+		// §59.319 P2 tech 源语义（为 BuildTechProfile 计算设计），误用展示槽致
+		// 原盘双 BI 段（MediaInfo 标题+BI/BDInfo 标题+BI）。原盘伪 MI 已 D8 清空
+		// → 本槽恒空，BDInfoText 独占单段；非原盘 MI 照常。
+		MediaInfoText: updated.MediaInfo,
 		BDInfoText:    updated.BDInfo,
 		Screenshots:   screenshots,
 		SourceSite:    updated.SiteName,
