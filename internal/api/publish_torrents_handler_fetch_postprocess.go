@@ -196,8 +196,9 @@ func (h *PublishTorrentsHandler) assembleHdrouteSubtitle(ctx context.Context, m 
 		}
 	}
 
-	// ⑥ 形态（specification 直出含 Remux/UHD Remux——用户定案不组合；
-	// 空→SourceType 词典〔UHD 原盘/原盘〕·词典 miss 原样）
+	// ⑥ 媒介（specification 直出含 Remux/UHD Remux——用户定案不组合；
+	// 空→SourceType 词典〔UHD 原盘/原盘〕·词典 miss 原样——段名统一 Tab1
+	// 「媒介」语义〔v1.05 第 8 槽·SourceType〕防术语分叉）
 	if spec := strings.TrimSpace(m.Specification); spec != "" {
 		parts = append(parts, spec)
 	} else if st := strings.TrimSpace(m.SourceType); st != "" {

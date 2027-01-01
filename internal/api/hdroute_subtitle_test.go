@@ -54,7 +54,7 @@ func TestHdrouteFilterCJKTitles(t *testing.T) {
 }
 
 func TestHdrouteBuildVersionLabel(t *testing.T) {
-	// §59.856 v2: 旧三合一段拆解为 ⑤区版/⑥形态/⑦⑧音频字幕/⑨分辨率——
+	// §59.856 v2: 旧三合一段拆解为 ⑤区版/⑥媒介/⑦⑧音频字幕/⑨分辨率——
 	// 本锚改测 hdrouteAudioSubtitle 四分支守门+段直出语义。
 	cases := []struct {
 		name       string
