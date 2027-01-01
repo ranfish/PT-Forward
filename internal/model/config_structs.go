@@ -27,8 +27,10 @@ type LogConfig struct {
 	Directory  string `yaml:"directory"    mapstructure:"directory"`
 	Level      string `yaml:"level"        mapstructure:"level"`
 	MaxAgeDays int    `yaml:"max_age_days" mapstructure:"max_age_days"`
-	Compress   bool   `yaml:"compress"     mapstructure:"compress"`
-	Format     string `yaml:"format"       mapstructure:"format"`
+	// Compress §59.864: 指针化——bool 零值歧义（显式 false 须可表达）。
+	// nil=未设→loader 兜底 true（99 型极简 config 自动获得 10× 压缩）。
+	Compress *bool `yaml:"compress"      mapstructure:"compress"`
+	Format   string `yaml:"format"       mapstructure:"format"`
 }
 
 type SecurityConfig struct {

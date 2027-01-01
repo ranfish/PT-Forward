@@ -247,6 +247,16 @@ func main() {
 
 	memMonitor.Start(ctx)
 
+	// §59.864: 磁盘空间预警 watchdog（启动首查+每小时）——log 目录+DB
+	// 目录双路径·<5GB 或 <10% 双门槛·error 级（error 文件一眼可见——99
+	// SQLite 拒写崩溃循环实证：预警先于崩塌）。Directory 空相对路径（99
+	// 型）回落 cwd。
+	logDir := cfg.Log.Directory
+	if logDir == "" {
+		logDir = "."
+	}
+	go util.StartDiskSpaceWatchdog(ctx, log, logDir, filepath.Dir(cfg.Database.SQLitePath))
+
 	settingsRepo := setting.NewRepository(db)
 	authRepo := auth.NewGormAuthRepository(db)
 	authManager, err := auth.NewAuthManagerWithSettings(authRepo, settingsRepo, log)
@@ -1066,6 +1076,12 @@ func newDefaultLogger() *zap.Logger {
 	return zap.New(util.NewSanitizerCore(core), zap.AddCaller(), zap.AddStacktrace(zapcore.ErrorLevel))
 }
 
+// logCompressEnabled §59.864: Compress 指针消费（nil=未设→true 兜底·
+// 与 loader 兜底同语义——config 直构路径〔测试/默认〕防御）。
+func logCompressEnabled(cfg model.LogConfig) bool {
+	return cfg.Compress == nil || *cfg.Compress
+}
+
 type dateRotatingWriter struct {
 	mu         sync.Mutex
 	dir        string
@@ -1199,11 +1215,15 @@ func reconfigureLogger(cfg model.LogConfig, broadcaster *api.LogBroadcaster) *za
 		zapcore.NewCore(encoder, zapcore.AddSync(os.Stdout), level),
 	}
 
-	w := newDateRotatingWriter(cfg.Directory, "pt-forward", cfg.Compress)
+	w := newDateRotatingWriter(cfg.Directory, "pt-forward", logCompressEnabled(cfg))
+	// §59.864: writer 轨天数接线（config 域统一）——§59.656 rollover 惰性
+	// 清理轨与 startup 轨（cleanupOldLogs）双轨同语义（loader 已兜底 30）。
+	w.setRetainDays(cfg.MaxAgeDays)
 	cores = append(cores, zapcore.NewCore(encoder, zapcore.AddSync(w), level))
 
 	// error 级别独立文件，方便快速排查
-	errW := newDateRotatingWriter(cfg.Directory, "pt-forward-error", cfg.Compress)
+	errW := newDateRotatingWriter(cfg.Directory, "pt-forward-error", logCompressEnabled(cfg))
+	errW.setRetainDays(cfg.MaxAgeDays) // §59.864 同接
 	errLevel := zapcore.ErrorLevel
 	cores = append(cores, zapcore.NewCore(encoder, zapcore.AddSync(errW), errLevel))
 

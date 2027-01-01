@@ -42,6 +42,17 @@ func Load(configPath string, logger *zap.Logger) (*Config, error) {
 		cfg.Database.LogLevel = dl
 	}
 
+	// §59.864: 生命周期兜底（99 型极简 config 空态防御——块缺失/字段缺省；
+	// 显式配置永远优先）。MaxAgeDays<=0→30（writer 轨与 startup 轨天数统一
+	// ——setRetainDays 接线消费）；Compress nil→true（裸 .log 无 10× 压缩）。
+	if cfg.Log.MaxAgeDays <= 0 {
+		cfg.Log.MaxAgeDays = 30
+	}
+	if cfg.Log.Compress == nil {
+		t := true
+		cfg.Log.Compress = &t
+	}
+
 	if err := cfg.Validate(); err != nil {
 		return nil, configError(ErrConfigValidate, "validate config", err)
 	}

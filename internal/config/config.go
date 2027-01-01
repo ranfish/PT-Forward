@@ -44,6 +44,7 @@ func (c *Config) Validate() error {
 }
 
 func DefaultConfig() *Config {
+	compress := true // §59.864: Compress 指针化（显式 true）
 	return &Config{
 		Server: model.ServerConfig{
 			Host:        "0.0.0.0",
@@ -63,7 +64,7 @@ func DefaultConfig() *Config {
 			Directory:  "./logs",
 			Level:      "info",
 			MaxAgeDays: 30,
-			Compress:   true,
+			Compress:   &compress, // §59.864
 			Format:     "json",
 		},
 		Security: model.SecurityConfig{
