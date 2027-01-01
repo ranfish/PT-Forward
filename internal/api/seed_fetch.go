@@ -322,7 +322,17 @@ func (h *PublishTorrentsHandler) runFetchPostArtifacts(ctx context.Context, meta
 	// §59.49+§59.57+§59.490: 截图探活与策略
 	if meta != nil && !metadata.HasMusic(meta.DetailSourceJSON) {
 		if h.shotStrategy != nil && savePath != "" {
-			go h.applyScreenshotStrategy(clientUID, meta.InfoHash, meta.SiteName, name, savePath, isLocal, force)
+			// §59.858 B: 在途登记（spawn 点同步 set-if-absent·先于 go——关闭
+			// spawn 竞态）。双职责：发布守门信号+复查轮重触发去重（在途不重复
+			// spawn）。attempts≥cap 不再重试；force（单种重获）=新预算无条件
+			// 启动。end 收链退出信号（产物全可信归零/否则+1）。
+			if h.shotFlight.begin(meta.InfoHash, force) {
+				go func() {
+					trusted := false
+					defer func() { h.shotFlight.end(meta.InfoHash, trusted) }()
+					trusted = h.applyScreenshotStrategy(clientUID, meta.InfoHash, meta.SiteName, name, savePath, isLocal, force)
+				}()
+			}
 		} else if meta.Screenshots != "" && meta.Screenshots != "[]" {
 			go h.purgeDeadScreenshots(meta.InfoHash, meta.SiteName)
 		}

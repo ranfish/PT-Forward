@@ -646,6 +646,10 @@ func main() {
 		publishPipeline.SetImageHostStrategy(strategy)
 		publishPipeline.SetImageHostManager(imageHostMgr)
 	}
+	// §59.858 A: §59.254 动态读接线收尾——SetSettingsRepository 此前全库零
+	// 调用（Pipeline 动态读分支永久短路·改配置需重启才生效）。恒注入不嵌
+	// strategy 非空 if（repo 与策略取值无关·空策略时动态读仍生效）。
+	publishPipeline.SetSettingsRepository(settingsRepo)
 	bdinfoScanner := publish.NewBDInfoScanner(log)
 	// §59.319 回归清理：pipeline.bdinfoScanner 死字段删除（Set 后零消费）——
 	// scanner 消费方为 api 层（router.SetBDInfoQueue 注入 publishTorrents/

@@ -641,7 +641,20 @@ func (h *PublishTorrentsHandler) purgeDeadScreenshots(infoHash, siteName string)
 // 本函数可能读到 purge 前的死链列表，rehost 失败保源后 final==source → same 早退
 // → 永不触发 mpv 补图（243 实测 8 组 ptpimg.me 全死链复现）。探活先行，本函数
 // 读到的必为活链集，再走策略（白名单/转存/差额补足/无图全量）→ 落库。
-func (h *PublishTorrentsHandler) applyScreenshotStrategy(clientUID uint, infoHash, siteName, name, savePath string, isLocal bool, skipCache ...bool) {
+// §59.858 B: 截图链预算（命名常量·§59.403 纪律·替两处裸字面量）。
+// 12→15/10→13：22 两周 354 链实测 max 615.4s（原盘 m2ts p90=544s·mpv 阶段
+// 600.0s 擦 strategyCtx 边界+8 次 capture failed 疑似 ctx 死）+守门使截图链
+// 变发布关键路径——余量 17%→43%（外层含探活/缓存余量 2min）。
+const (
+	screenshotChainTimeout    = 15 * time.Minute
+	screenshotStrategyTimeout = 13 * time.Minute
+)
+
+// applyScreenshotStrategy §59.49/§59.57/§59.490: 截图策略执行（在途登记由
+// spawn 点 screenshotFlight 承担·本函数自身不碰 registry）。返回值 §59.858 B:
+// 产物全可信（AllScreenshotsTrusted——cache hit/early exit/persist 三路径
+// 各自评估）——spawn 点 end(trusted) 消费（全可信归零/否则+1）。
+func (h *PublishTorrentsHandler) applyScreenshotStrategy(clientUID uint, infoHash, siteName, name, savePath string, isLocal bool, skipCache ...bool) bool {
 	noCache := len(skipCache) > 0 && skipCache[0]
 	// §59.58: 并发额度闸门——批量链 N 路 fire-and-forget 无界并发挤爆 CPU/代理（243 实测
 	// >20 路时 mpv 摊薄 15 倍 → 撞 4min ctx → 差额补足作废）。排队在闸门外等，不烧 ctx 预算
@@ -653,7 +666,7 @@ func (h *PublishTorrentsHandler) applyScreenshotStrategy(clientUID uint, infoHas
 	sem <- struct{}{}
 	defer func() { <-sem }()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute) // §59.300 附十八：m2ts IDR 慢链 5 点 2-5min 预算
+	ctx, cancel := context.WithTimeout(context.Background(), screenshotChainTimeout) // §59.858 B: 守门后链=发布关键路径（原 §59.300 附十八 12min）
 	defer cancel()
 
 	// §59.63: 截图链接缓存（观察期）——簇键命中且未过期直接复用，跳过探活/转存/
@@ -673,7 +686,7 @@ func (h *PublishTorrentsHandler) applyScreenshotStrategy(clientUID uint, infoHas
 				// §59.500 刀1: 截图落地=完整性最后到达者之一→终局推理触发
 				h.inferFinalTags(ctx, clientUID, infoHash, siteName)
 			}
-			return
+			return publish.AllScreenshotsTrusted(cached) // §59.858 B
 		}
 	}
 	if noCache {
@@ -691,16 +704,37 @@ func (h *PublishTorrentsHandler) applyScreenshotStrategy(clientUID uint, infoHas
 		h.purgeDeadScreenshots(infoHash, siteName)
 	}
 
-	strategyCtx, scancel := context.WithTimeout(ctx, 10*time.Minute) // §59.300 附十八
+	strategyCtx, scancel := context.WithTimeout(ctx, screenshotStrategyTimeout) // §59.858 B（原 §59.300 附十八 10min）
 	defer scancel()
 
 	var meta model.TorrentMetadata
 	if err := h.db.WithContext(ctx).
 		Where("info_hash = ? AND site_name = ?", infoHash, siteName).
 		First(&meta).Error; err != nil {
-		return
+		return false // §59.858 B: 行不可读=链失败（保守计数）
 	}
 	source := model.ParseScreenshotColumn(meta.Screenshots)
+	// §59.858 C: 站模板图黑名单——策略入口过滤（发现一站收录一站·精确 URL
+	// 零误杀）。实际剔除时写净列+簇传播（列权威视图干净——same 早退不写列，
+	// 入口写补位防模板图残留；发布投递收口由刀二 B'' §59.859 接续）。
+	if cleaned, dropped := publish.FilterTemplateScreenshots(source); dropped > 0 {
+		h.logger.Info("template screenshots filtered",
+			zap.String("hash", infoHash[:min(10, len(infoHash))]),
+			zap.Int("dropped", dropped),
+			zap.Int("kept", len(cleaned)))
+		if data, merr := json.Marshal(cleaned); merr == nil {
+			if uerr := h.db.WithContext(ctx).Model(&model.TorrentMetadata{}).
+				Where("info_hash = ? AND site_name = ?", infoHash, siteName).
+				Update("screenshots", string(data)).Error; uerr != nil {
+				h.logger.Warn("template filter persist failed", zap.Error(uerr))
+			} else if noCache {
+				h.overwriteClusterScreenshots(ctx, clientUID, savePath, name, infoHash, string(data))
+			} else {
+				h.propagateClusterScreenshots(ctx, clientUID, savePath, name, infoHash, string(data))
+			}
+		}
+		source = cleaned
+	}
 	// §59.319 附六：force（单种获取/重获）传硬编码策略——无条件 mpv 全新
 	// 截传（与 skipCache 同一 force 语义闭合 §59.299 意图）
 	// §59.319 附十五：bdSid 注入退役——原盘选轨单点下沉 FindSubtitleStreamID
@@ -726,7 +760,7 @@ func (h *PublishTorrentsHandler) applyScreenshotStrategy(clientUID uint, infoHas
 					zap.String("hash", infoHash[:10]),
 					zap.String("name", name))
 			}
-			return
+			return publish.AllScreenshotsTrusted(final) // §59.858 B: 全保留早退（源图全可信=成功）
 		}
 	}
 	data, _ := json.Marshal(final)
@@ -738,7 +772,7 @@ func (h *PublishTorrentsHandler) applyScreenshotStrategy(clientUID uint, infoHas
 		Update("screenshots", string(data)).Error; err != nil {
 		h.logger.Error("screenshot strategy persist failed",
 			zap.String("hash", infoHash[:10]), zap.Error(err))
-		return
+		return false // §59.858 B: 落库失败=链失败（保守计数）
 	}
 	// §59.61 第 4 步: 截图二次传播——非 force：补簇内空行（元数据传播时未就绪）；
 	// §59.605 刀2: force（noCache）=强制重截链——簇级覆盖（旧图作废·用户定案）
@@ -757,4 +791,5 @@ func (h *PublishTorrentsHandler) applyScreenshotStrategy(clientUID uint, infoHas
 
 	// §59.63: 成功落库写穿缓存（final 非空才到达此处——same 早退/失败路径不写）
 	upsertClusterScreenshotCache(h.db, h.logger, h.screenshotCacheDays, clientUID, savePath, name, final)
+	return publish.AllScreenshotsTrusted(final) // §59.858 B
 }

@@ -58,6 +58,7 @@ type PublishTorrentsHandler struct {
 	noTransferRecheckSync func()            // §59.539 配置变更即时重注册 cron（main 注入）
 	declBackfill          declBackfillState // §59.516 v0.0.1461: 简介引用清洗任务
 	strategySem           chan struct{}     // §59.58: 截图策略并发额度（批量链挤爆 CPU/代理实测定案）
+	shotFlight            *screenshotFlight // §59.858 B: 截图链在途/尝试登记（发布守门+重触发去重）
 }
 
 type backgroundQueryState struct {
@@ -136,6 +137,7 @@ func NewPublishTorrentsHandler(ctx context.Context, db *gorm.DB, logger *zap.Log
 		siteBatch:           siteBatchState{tasks: map[string]*siteBatchTask{}, active: map[string]string{}},
 		resourceResolver:    publish.NewResourceResolver(db),
 		strategySem:         make(chan struct{}, 5),
+		shotFlight:          newScreenshotFlight(),
 		screenshotCacheDays: 30, // §59.63: 观察期默认 30 天（SetScreenshotCacheDays 由 settings 覆盖）
 	}
 }

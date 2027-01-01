@@ -547,6 +547,24 @@ func (w *AutoPublishWorker) publishCluster(ctx context.Context, rec *model.AutoP
 		w.updateStatus(rec, "failed", "executor 未注入")
 		return
 	}
+	// §59.858 B: 发布守门（仅 local_upload——用户定案「配置本地截图→必须等本地
+	// 截图到位」；其余策略链秒级或永不产本地图〔source_direct〕不空等）。三查
+	// （registry 单锁原子 snapshot）：①在途→零计数回置 waiting_artifacts
+	// （interval 顺延先例同型——不烧 waiting_rounds·30s 复查轮自动接手·在途不
+	// 烧轮）；②尝试未耗尽且图非全可信域→回置等下轮自动重试（复查轮重 spawn）；
+	// ③attempts≥cap（链死无本地图）→放行兜底（投列现状·刀二 B'' §59.859 收口
+	// 投递面）。图全可信域→正常放行（落空到此不拦）。
+	if w.h.screenshotStrategyFor(ctx) == "local_upload" {
+		if inflight, attempts := w.h.shotFlight.snapshot(rec.InfoHash); inflight {
+			w.updateStatus(rec, "waiting_artifacts", "local_shots_pending: 截图链在途·下轮再查（在途不烧轮）")
+			return
+		} else if attempts < screenshotMaxAttempts &&
+			!publish.AllScreenshotsTrusted(model.ParseScreenshotColumn(meta.Screenshots)) {
+			w.updateStatus(rec, "waiting_artifacts", fmt.Sprintf(
+				"local_shots_pending: 截图未就绪（已失败 %d/%d 次·下轮自动重试）", attempts, screenshotMaxAttempts))
+			return
+		}
+	}
 	w.updateStatus(rec, "classified", "")
 
 	var task model.AutoPublishTask
