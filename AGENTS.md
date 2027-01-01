@@ -122,6 +122,8 @@
 
 ## 方法论（触发即加载 skill `ptf-dev-protocol`）
 
+- **日志分级与锚约**：新增/修改任何日志语句前必读 `docs/代码质量审计/附录B-日志分级与锚约规范.md`（分级判据+常态路径不打+考古锚契约——锚被 `zz_log_anchor_contract_test.go` 硬断言钉死，删锚即红）。
+
 - **复用优先**：新问题先查已有基建（Detector/Fetcher/Searcher/Resolver/Matcher/Service/Engine + 同类 handler + DB 表），区分「能力缺失」与「接入遗漏」；优先公共函数，私有跨包先提升（§59.26/§59.156/§59.159 三次同型事故）。
 - **空态三问**（§59.403）：条件操作（`UPDATE...WHERE` / migration 扫行 / 前端 `if (x && ...)`）对「目标不存在」默认 skip；必须显式选择 skip/upsert/报错，状态矩阵必须含空态，失败必须可见（日志/提示/测试锚）。教训：状态机条件首项即门槛时，矩阵必须含 x 为空。
 - **真实组件离线驱动测试**（§59.338）：临时程序 `import internal/*` + 真实组件，在 29 离线驱动目标链路；临时程序放 `cmd/tmp-<name>/`（编译即删），长期工具放 `cmd/` 或 `tools/`。完整清单见 skill。

@@ -42,21 +42,7 @@ func TestLogGovernanceWired(t *testing.T) {
 	if !strings.Contains(p, `h.logger.Info("infer final gated: incomplete"`) {
 		t.Error("接线锚: 完整性门轨迹锚应 info 级（§59.863 考古锚升级）")
 	}
-
-	// ⑤ 关键考古锚存在性契约（§59.863 锚清单·防误删——删除即红）
-	for _, want := range []string{
-		`screenshot strategy applied`,          // 截图策略完成（§59.858 时序）
-		`screenshot subtitle selection`,        // mpv 链启动（§59.858）
-		`local screenshots captured`,           // mpv 完成（§59.858）
-		`screenshot cache hit`,                 // 簇缓存命中（§59.63）
-		`cluster reviewed propagated`,          // 盖章时刻（§59.598）
-		`bdinfo scan enqueued`,                 // BI 扫描入队（§59.319）
-		`mainline ptgen: applied`,              // PTGen 主链（§59.236）
-		`screenshot engine enabled for publish`, // 引擎装配（§59.319）
-	} {
-		if !strings.Contains(p, want) && !strings.Contains(string(fb), want) {
-			// 部分锚在其它文件——宽松扫 publish/api/metadata 包
-			t.Logf("锚 %q 不在两文件（可能在同包他处）", want)
-		}
-	}
+	// ⑤ 考古锚存在性契约 → §59.866 zz_log_anchor_contract_test.go 契约表
+	// （21 锚硬断言·唯一来源——本测试不再承载松散清单）
+	_ = pb
 }
