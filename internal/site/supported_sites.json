@@ -67,7 +67,7 @@
     "domain": "cangbao.ge",
     "name_cn": "藏宝阁",
     "framework": "cangbao",
-    "auth_type": "api_key",
+    "auth_type": "apikey",
     "cookiecloud_domain": "cangbao.ge",
     "download_url_template": "api/torrents/{id}/download",
     "verification_status": "verified",
