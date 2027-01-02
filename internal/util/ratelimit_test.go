@@ -163,3 +163,39 @@ func TestRateLimitPreservesSinkLevels(t *testing.T) {
 		t.Errorf("error sink 只收 e1（限频层不破坏 sink 级别）: %q", errBuf.String())
 	}
 }
+
+// §59.872: 汇总行级别收口——flush 走 bypass logger 完整 Check 链
+// （info 级汇总行只进 info sink·error sink 不收——刀四直调 r.Write
+// 绕过 Check 的缺陷行为锚；SanitizerCore.Write 级别防线兜底同测）。
+func TestRateLimitSummaryRespectsSinkLevels(t *testing.T) {
+	var infoBuf, errBuf bytes.Buffer
+	enc := zapcore.NewJSONEncoder(zap.NewProductionEncoderConfig())
+	inner := zapcore.NewTee(
+		zapcore.NewCore(enc, zapcore.AddSync(&infoBuf), zapcore.InfoLevel),
+		zapcore.NewCore(enc, zapcore.AddSync(&errBuf), zapcore.ErrorLevel),
+	)
+	r := &RateLimitCore{Core: inner, keys: map[string]*rateKeyCounter{}, winStart: time.Now(), nowFn: time.Now}
+	logger := zap.New(r)
+	defer logger.Sync()
+
+	// 制造抑制（25 条同键 → 10 放行 15 抑制）
+	for i := 0; i < 25; i++ {
+		logger.Warn("level-storm")
+	}
+	infoBuf.Reset()
+	errBuf.Reset()
+
+	r.flushSummaries()
+
+	// 汇总行（info 级）进 info sink
+	if !strings.Contains(infoBuf.String(), "log storm suppressed") {
+		t.Errorf("info sink 应收汇总行: %q", infoBuf.String())
+	}
+	if !strings.Contains(infoBuf.String(), `"suppressed":15`) {
+		t.Errorf("汇总应含 suppressed=15: %q", infoBuf.String())
+	}
+	// error sink 不得收 info 级汇总行（§59.872——直调 Write 旁路已修）
+	if strings.Contains(errBuf.String(), "log storm suppressed") {
+		t.Errorf("error sink 不得收 info 汇总行（§59.872 error-only 语义）: %q", errBuf.String())
+	}
+}

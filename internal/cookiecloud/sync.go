@@ -251,9 +251,9 @@ func (s *SyncService) SyncFromEncrypted(ctx context.Context, encrypted string) (
 			continue
 		}
 		synced++
-		s.logger.Info("cookie synced (builtin push)",
-			zap.String("site", site.Name),
-			zap.Int("cookies", len(matched)))
+		// §59.872: 逐站 cookie synced info 已删（builtin push 变体——
+		// 刀二漏网·249 实测 2865 条/天+限频兜底 2.3 万条/天）。信号由
+		// 函数尾完成汇总行（history.SyncedSites/skipped 计数）承载。
 	}
 
 	history.Status = "completed"

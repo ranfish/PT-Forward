@@ -7,7 +7,7 @@
 //
 // 机制三步：指纹（caller+msg=同一种事件）→ 拦截（翻分钟窗计数·单键
 // ≥10/全局 ≥2000 抑制）→ 汇总（5 分钟 ticker 吐 suppressed 计数行·
-// 直接写 inner tee 零递归）。
+// 走 bypass logger 完整 Check 链 §59.872——per-sink 级别过滤+零递归）。
 //
 // 管道位置：最外层包裹 tee。Check 放行则**委托 tee 的 per-sink Check**
 // （§59.863 教训：不自作 AddCore 自身·级别过滤语义完整保留）；拦下则
@@ -46,8 +46,9 @@ type RateLimitCore struct {
 	mu           sync.Mutex
 	keys         map[string]*rateKeyCounter
 	winStart     time.Time
-	globalCount  int // 本窗口全局放行数
-	nowFn        func() time.Time // 可注入时钟（测试替身）
+	globalCount  int               // 本窗口全局放行数
+	nowFn        func() time.Time  // 可注入时钟（测试替身）
+	bypass       *zap.Logger       // §59.872: 汇总行旁路 logger（惰性）
 }
 
 // NewRateLimitCore 构造并启动汇总 ticker（goroutine 生命周期=进程——
@@ -62,6 +63,19 @@ func NewRateLimitCore(inner zapcore.Core) *RateLimitCore {
 	}
 	go r.flushLoop()
 	return r
+}
+
+// bypassLogger §59.872: 汇总行旁路 logger——zap.New(inner tee)。
+// 走完整 Check 链（tee per-sink 级别过滤：error sink 不收 info 汇总行
+// ——刀四直调 r.Write 绕过 Check 的缺陷修复）；core=tee 非自身——
+// 零递归语义保留；净化语义顺路继承（tee 子核已 sanitize）。
+// 惰性构造：测试字面量构造（无 bypass 字段）兼容；flush 仅
+// flushLoop 单 goroutine 调用（无并发竞争——测试直调亦串行）。
+func (r *RateLimitCore) bypassLogger() *zap.Logger {
+	if r.bypass == nil {
+		r.bypass = zap.New(r.Core)
+	}
+	return r.bypass
 }
 
 // Check §59.865: 闸门。放行→委托 inner（tee per-sink Check·级别语义
@@ -119,8 +133,9 @@ func (r *RateLimitCore) flushLoop() {
 	}
 }
 
-// flushSummaries 吐被抑制键的汇总行（info 级·**直接写 inner tee**——
-// 绕过自身零递归·净化语义顺路继承〔tee 子核已 sanitize〕）。测试直调。
+// flushSummaries 吐被抑制键的汇总行（info 级·走 bypass logger 完整
+// Check 链 §59.872——per-sink 级别过滤生效〔error sink 不收 info〕+
+// 零递归〔bypass core=inner tee 非自身〕+ 净化语义继承）。测试直调。
 func (r *RateLimitCore) flushSummaries() {
 	r.mu.Lock()
 	type summary struct {
@@ -137,17 +152,12 @@ func (r *RateLimitCore) flushSummaries() {
 	}
 	r.mu.Unlock()
 	for _, s := range pending {
-		entry := zapcore.Entry{
-			Level:   zapcore.InfoLevel,
-			Time:    r.now(),
-			Message: "log storm suppressed",
-		}
-		_ = r.Write(entry, []zapcore.Field{
+		r.bypassLogger().Info("log storm suppressed",
 			zap.String("caller", s.caller),
 			zap.String("msg", s.msg),
 			zap.Int("suppressed", s.suppressed),
 			zap.String("period", logStormSummaryInterval.String()),
-		})
+		)
 	}
 }
 

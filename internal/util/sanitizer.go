@@ -33,6 +33,14 @@ func NewSanitizerCore(core zapcore.Core) *SanitizerCore {
 }
 
 func (s *SanitizerCore) Write(entry zapcore.Entry, fields []zapcore.Field) error {
+	// §59.872: 级别防线前移到 Write——防 Write 直调路径旁路。zap 语义
+	// 级别过滤只在 Check 路径；multiCore（tee）.Write 无条件下沉全部
+	// 子核——任何绕过 Check 的直调（如刀四汇总行原实现）会把低于 sink
+	// 级别的条目灌入该 sink（error 文件混 info 案）。正常链零影响：
+	// Check 已拦的条目不进 Write；Check 放行的 Write 时 Enabled 恒真。
+	if !s.Enabled(entry.Level) {
+		return nil
+	}
 	for i := range fields {
 		if fields[i].Type == zapcore.StringType {
 			for _, p := range s.patterns {

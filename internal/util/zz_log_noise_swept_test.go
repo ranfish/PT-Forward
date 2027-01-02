@@ -6,10 +6,12 @@ import (
 	"testing"
 )
 
-// §59.863 附: 刷屏点扫清源码锚——八处常态路径逐条日志禁回涨（信号通道
+// §59.863 附: 刷屏点扫清源码锚——九处常态路径逐条日志禁回涨（信号通道
 // 已存在：metrics 计数器/完成汇总行/return 值/progressCB 前端通道）。
 // 舰队实测证据：99/243 rule:184 数百万条/天（今日 12GB）·242 rss 四门
 // ~5 万条/天·7 环境 cookiecloud 1.2 万条/天（info 级）·22 bdinfo 6.3 万条/天。
+// §59.872 第九处：builtin push 变体（249 实测 2865 条/天——原锚闭合
+// 引号形态让后缀变体逃逸子串匹配）。
 func TestLogNoiseSwept(t *testing.T) {
 	files := map[string]string{
 		"engine.go":          "../../internal/rss/engine.go",
@@ -34,6 +36,7 @@ func TestLogNoiseSwept(t *testing.T) {
 		{"engine.go", `"torrent skipped by official-only gate"`},
 		{"engine.go", `"torrent skipped: not free"`},
 		{"sync.go", `"cookie synced"`},
+		{"sync.go", `"cookie synced (builtin push)"`},
 		{"action_executor.go", `"rule action skipped: target state already reached"`},
 		{"action_executor.go", `"rule release skipped: not limited (reality gate)"`},
 		{"bdinfo.go", `"BDInfo progress"`},

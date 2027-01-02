@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+	"time"
 
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
@@ -51,5 +52,27 @@ func TestSanitizerRespectsSinkLevel(t *testing.T) {
 	}
 	if !strings.Contains(infoOut, "token=***") {
 		t.Errorf("净化掩码形态缺失: %s", infoOut)
+	}
+}
+
+// TestSanitizerWriteRespectsLevel §59.872: Write 直调路径级别防线——
+// SanitizerCore.Write 对低于 sink 级别的条目直接拦截（zap 语义级别过滤
+// 只在 Check 路径·multiCore.Write 无条件下沉全部子核——任何绕过 Check
+// 的直调若无此防线会把低级别条目灌入 sink）。info 拦截/error 放行双态。
+func TestSanitizerWriteRespectsLevel(t *testing.T) {
+	var buf bytes.Buffer
+	enc := zapcore.NewJSONEncoder(zap.NewProductionEncoderConfig())
+	core := zapcore.NewCore(enc, zapcore.AddSync(&buf), zapcore.ErrorLevel)
+	s := NewSanitizerCore(core)
+
+	// info 级直调 Write（绕过 Check）——应被级别防线拦截
+	_ = s.Write(zapcore.Entry{Level: zapcore.InfoLevel, Time: time.Now(), Message: "leak-attempt"}, nil)
+	if strings.Contains(buf.String(), "leak-attempt") {
+		t.Errorf("Write 直调: info 级不得入 error sink: %s", buf.String())
+	}
+	// error 级直调 Write——放行（且净化正常工作）
+	_ = s.Write(zapcore.Entry{Level: zapcore.ErrorLevel, Time: time.Now(), Message: "real-error"}, nil)
+	if !strings.Contains(buf.String(), "real-error") {
+		t.Errorf("Write 直调: error 级应写入: %s", buf.String())
 	}
 }
