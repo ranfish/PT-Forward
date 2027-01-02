@@ -633,6 +633,19 @@ func defaultPublishConfig(framework string) model.SitePublishFullConfig {
 				"technical_info": "media_info",
 			},
 		}
+	// §59.869: cangbao——藏宝阁 JSON API 表单域（migration244 同源六键）。
+	// 第 6 注册面收口（§59.868 案系统性遗漏的最后一处）。
+	case "cangbao":
+		return model.SitePublishFullConfig{
+			FormFields: map[string]string{
+				"category":   "type",
+				"medium":     "medium",
+				"codec":      "codec",
+				"audioCodec": "audiocodec",
+				"resolution": "standard",
+				"team":       "team",
+			},
+		}
 	case "unit3d":
 		return model.SitePublishFullConfig{
 			FormFields: map[string]string{
