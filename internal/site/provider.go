@@ -559,6 +559,16 @@ func defaultPaths(framework string) model.SitePathsConfig {
 			TakeUpload: "/upload_music.php",
 			RSS:        "/api/rss",
 		}
+	// §59.868 附: cangbao——藏宝阁 JSON API 站（SPA 详情路由 #/torrents/{id}）。
+	// Browse/Upload 走 SPA 路由（前端导航用）；Detail 供 GenericAdapter 兜底
+	// HTML 抓取（SPA 渲染·需浏览器 fallback）；RSS 路径站方提供 /rss。
+	case "cangbao":
+		return model.SitePathsConfig{
+			Browse: "/api/torrents",
+			Detail: "/#/torrents/{id}",
+			Upload: "/#/upload",
+			RSS:    "/rss",
+		}
 	// §59.841: 可乐独立路径（automation 三步 REST——原与 mteam 共用值
 	// 是迁移期占位，发布链迁官方 open API 后拆分；获取链 adapter 恒走
 	// config.Domain 直拼，此表供站点管理展示/兜底）

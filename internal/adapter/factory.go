@@ -165,6 +165,17 @@ var FrameworkDefaults = map[string]FrameworkDefault{
 		IDPattern:           `/torrents/(\d+)`,
 		RequiresSideLoading: true,
 	},
+	// §59.868 附: cangbao——藏宝阁 JSON API 站（SPA）。RSS link 若为
+	// API 下载路径 /api/torrents/{id}/download → path 形态 ID 提取用
+	// guid_regex（guid 非 40hex→IsFakeHash→侧载真 hash·可乐同款）。
+	"cangbao": {
+		HashStrategy:        "guid",
+		SizeStrategy:        "enclosure",
+		IDStrategy:          "guid_regex",
+		IDPattern:           `/torrents/(\d+)`,
+		RequiresSideLoading: true,
+		DownloadURLTemplate: "api/torrents/{id}/download",
+	},
 	"luminance": {
 		HashStrategy:        "xml_tag",
 		SizeStrategy:        "xml_tag",

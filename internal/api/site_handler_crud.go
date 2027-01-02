@@ -1128,6 +1128,11 @@ func (h *SiteHandler) detectFramework(ctx context.Context, s *model.Site) *model
 		framework = "cola"
 		confidence = 0.9
 		detail = "检测到 ReelCore 标识（可乐）"
+	// §59.868 附: cangbao——藏宝阁 SPA 标识（title/SPA 壳/meta）
+	case strings.Contains(bodyStr, "cangbao") || strings.Contains(bodyStr, "藏宝阁"):
+		framework = "cangbao"
+		confidence = 0.9
+		detail = "检测到藏宝阁标识（JSON API 站）"
 	case strings.Contains(bodyStr, "Nexus"):
 		framework = "nexusphp"
 		confidence = 0.7
@@ -1144,6 +1149,9 @@ func (h *SiteHandler) detectFramework(ctx context.Context, s *model.Site) *model
 	switch framework {
 	case "nexusphp", "mteam", "cola":
 		defaults.DownloadURLTemplate = s.BaseURL + "/download.php?id={id}&passkey={passkey}"
+	// §59.868 附: cangbao 下载模板（Bearer token 认证）
+	case "cangbao":
+		defaults.DownloadURLTemplate = s.BaseURL + "/api/torrents/{id}/download"
 	case "unit3d":
 		defaults.IDPattern = `\/torrent\/(\d+)`
 		defaults.DownloadURLTemplate = s.BaseURL + "/torrent/download/{id}"
