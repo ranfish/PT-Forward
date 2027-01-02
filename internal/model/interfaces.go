@@ -27,6 +27,12 @@ type CuhashScraper interface {
 	ScrapeCuhash(ctx context.Context, config *SiteConfig) string
 }
 
+// CheckInCapable §59.870: adapter 签到能力接口——类型断言探测
+// （§59.336 BrowserFallback 同模式）。仅藏宝阁等 API 站实现。
+type CheckInCapable interface {
+	CheckIn(ctx context.Context, config *SiteConfig) error
+}
+
 type SiteAdapter interface {
 	Framework() string
 	ParseRSS(ctx context.Context, feedURL string, config *SiteConfig) ([]*RSSTorrentEvent, error)

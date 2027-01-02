@@ -89,8 +89,9 @@ type cangbaoMeResp struct {
 			Uploaded  int64  `json:"uploaded"`
 			Downloaded int64 `json:"downloaded"`
 			Ratio     float64 `json:"ratio"`
-			Seeding   int    `json:"seeding"`
-			Class     string `json:"level"`
+			SeedCount  int     `json:"seed_count"` // §59.870: API 键是 seed_count（非 seeding）
+			Bonus      float64 `json:"bonus"`      // §59.870: 魔力值
+			Class      string  `json:"level"`
 		} `json:"user"`
 	} `json:"data"`
 }
@@ -285,7 +286,8 @@ func (a *CangbaoAdapter) FetchUserStats(ctx context.Context, config *model.SiteC
 		UploadBytes:   mr.Data.User.Uploaded,
 		DownloadBytes: mr.Data.User.Downloaded,
 		Ratio:         mr.Data.User.Ratio,
-		SeedingCount:  mr.Data.User.Seeding,
+		BonusPoints:   mr.Data.User.Bonus,     // §59.870
+		SeedingCount:  mr.Data.User.SeedCount, // §59.870
 	}, nil
 }
 
@@ -362,6 +364,58 @@ func (a *CangbaoAdapter) searchViaAPI(ctx context.Context, config *model.SiteCon
 		})
 	}
 	return results, nil
+}
+
+// CheckIn §59.870: 签到——POST /api/checkin·幂等（已签到返回
+// 「今天已经签到过了」不硬错·Debug 日志）。Bearer token 认证。
+func (a *CangbaoAdapter) CheckIn(ctx context.Context, config *model.SiteConfig) error {
+	baseURL := cangbaoBaseURL(config)
+	httpReq, err := http.NewRequestWithContext(ctx, "POST", baseURL+"/api/checkin", nil)
+	if err != nil {
+		return err
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	setCommonHeaders(httpReq, config.Cookie)
+	if config.APIKey != "" {
+		httpReq.Header.Set("Authorization", "Bearer "+config.APIKey)
+	}
+
+	client := &http.Client{Timeout: 15 * time.Second}
+	if a.doer != nil {
+		client = a.doer.Client
+	}
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		return err
+	}
+	defer httpclient.DrainBody(resp)
+
+	body, err := httpclient.ReadBody(resp)
+	if err != nil {
+		return err
+	}
+
+	var cr struct {
+		OK    bool   `json:"ok"`
+		Error string `json:"error"`
+		Data  struct {
+			Bonus  float64 `json:"bonus"`
+			Streak int     `json:"streak"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &cr); err != nil {
+		return fmt.Errorf("cangbao checkin parse: %w", err)
+	}
+	if !cr.OK {
+		// 幂等：已签到返回非硬错（今日已签——主链不受影响）
+		return fmt.Errorf("cangbao checkin: %s", cr.Error)
+	}
+	if a.logger != nil {
+		a.logger.Info("cangbao checkin ok",
+			zap.Float64("bonus", cr.Data.Bonus),
+			zap.Int("streak", cr.Data.Streak))
+	}
+	return nil
 }
 
 // cangbaoBaseURL 基址归一（https://cangbao.ge）。

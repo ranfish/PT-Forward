@@ -254,6 +254,14 @@ func (s *StatsSyncService) syncSingleSite(ctx context.Context, site *model.Site)
 		updates["auth_key"] = stats.AuthKey
 	}
 
+	// §59.870: 签到顺路（stats 同步完成后——能力探测·仅实现 CheckInCapable
+	// 的 adapter 触发·藏宝阁唯一）。幂等（已签到返回非硬错·Debug 日志）。
+	if ci, ok := a.(model.CheckInCapable); ok {
+		if err := ci.CheckIn(ctx, config); err != nil {
+			s.logger.Debug("checkin skipped", zap.String("site", site.Name), zap.Error(err))
+		}
+	}
+
 	return s.db.WithContext(ctx).Model(site).Updates(updates).Error
 }
 
