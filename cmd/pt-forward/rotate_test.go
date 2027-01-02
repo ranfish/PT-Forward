@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"go.uber.org/zap"
 	"gorm.io/driver/sqlite"
@@ -246,5 +247,69 @@ func TestInitEncryptionMigrateExistingSection(t *testing.T) {
 	}
 	if k := extractKey(s); k != key {
 		t.Fatalf("密钥未正确迁移: %q", k)
+	}
+}
+
+// TestCompressStale §59.873: 启动补偿压缩——跨重启遗留旧裸文件收编五态。
+// 案源：99 的 01-01 error 735M 裸（同日主日志正常 gz）——压缩只挂 Write
+// 翻转分支+Close 只关不压+新进程 curDate 空跨重启直开今日文件。
+func TestCompressStale(t *testing.T) {
+	dir := t.TempDir()
+	today := time.Now().Format("2006-01-02")
+	yesterday := time.Now().AddDate(0, 0, -1).Format("2006-01-02")
+	write := func(name, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+	}
+
+	// ① 昨日裸 .log（跨重启遗留——应被压缩+原文件删除）
+	write("pt-forward-"+yesterday+".log", "stale-body")
+	// ② 昨日已有 .gz 并存的裸 .log（幂等门——跳过防重写）
+	write("pt-forward-error-"+yesterday+".log", "stale-err")
+	write("pt-forward-error-"+yesterday+".log.gz", "already")
+	// ③ 今日活跃文件（不动）
+	write("pt-forward-"+today+".log", "today-active")
+	// ④ 异 prefix（不动）
+	write("other-"+yesterday+".log", "not-mine")
+	// ⑤ 非日期命名（不动）
+	write("pt-forward-debug.log", "no-date")
+
+	w := newDateRotatingWriter(dir, "pt-forward", true)
+	w.compressStale(today)
+
+	// ① 被压缩：gz 出现+原删
+	if _, err := os.Stat(filepath.Join(dir, "pt-forward-"+yesterday+".log.gz")); err != nil {
+		t.Errorf("昨日裸文件应被压缩: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "pt-forward-"+yesterday+".log")); !os.IsNotExist(err) {
+		t.Errorf("压缩后原文件应删除: %v", err)
+	}
+	// ② 幂等跳过：裸 .log 保留（已有 gz 防重写）
+	if _, err := os.Stat(filepath.Join(dir, "pt-forward-error-"+yesterday+".log")); os.IsNotExist(err) {
+		t.Error("已有 gz 的裸文件应跳过（幂等门）")
+	}
+	// ③④⑤ 不动
+	for _, keep := range []string{
+		"pt-forward-" + today + ".log",
+		"other-" + yesterday + ".log",
+		"pt-forward-debug.log",
+	} {
+		if _, err := os.Stat(filepath.Join(dir, keep)); err != nil {
+			t.Errorf("不应触碰 %s: %v", keep, err)
+		}
+	}
+
+	// compress=false（用户显式语义）——全不动
+	dir2 := t.TempDir()
+	write2 := filepath.Join(dir2, "pt-forward-"+yesterday+".log")
+	if err := os.WriteFile(write2, []byte("x"), 0o600); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	w2 := newDateRotatingWriter(dir2, "pt-forward", false)
+	w2.compressStale(today)
+	if _, err := os.Stat(write2); err != nil {
+		t.Errorf("compress=false 不应压缩: %v", err)
 	}
 }

@@ -1133,6 +1133,42 @@ func (w *dateRotatingWriter) Write(p []byte) (int, error) {
 	return w.current.Write(p)
 }
 
+// compressStale §59.873: 启动补偿压缩——跨重启遗留的旧裸文件收编。
+// 翻转时压缩只挂 Write 分支（curDate != today 且 current != nil）；Close
+// 只关不压+新进程 curDate 空 → 跨重启的旧文件（error-only 稀疏写入面高
+// 概率：99 案 01-01 error 735M 裸·同日主日志正常 gz）永无压缩机会（裸
+// 体量存留 30 天）。启动扫描一遍：本 prefix·非今天·日期命名的裸 .log
+// 补压缩。幂等双门：.gz 已存在跳过（防重写）；compress=false（用户显式
+// 语义）直接返回。失败静默合理：logger 构造中不可打日志；下次启动重试
+// +30 天清理兜底。
+func (w *dateRotatingWriter) compressStale(today string) {
+	if !w.compress {
+		return
+	}
+	entries, err := os.ReadDir(w.dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		if !strings.HasPrefix(name, w.prefix+"-") || !strings.HasSuffix(name, ".log") {
+			continue
+		}
+		// 从文件名提取日期（复用 cleanupOldFiles 解析模式）
+		datePart := strings.TrimSuffix(strings.TrimPrefix(name, w.prefix+"-"), ".log")
+		if len(datePart) != 10 || datePart >= today {
+			continue // 今日活跃文件（字典序同格式可比）或非日期命名
+		}
+		if _, err := os.Stat(filepath.Join(w.dir, name+".gz")); err == nil {
+			continue // 幂等——已有 gz（防重写）
+		}
+		compressFile(filepath.Join(w.dir, name))
+	}
+}
+
 // cleanupOldFiles §59.656 刀1：过期日志文件惰性清理（rollover 时调用·零新调度）
 func (w *dateRotatingWriter) cleanupOldFiles(today string) {
 	if w.retainDays <= 0 {
@@ -1219,11 +1255,13 @@ func reconfigureLogger(cfg model.LogConfig, broadcaster *api.LogBroadcaster) *za
 	// §59.864: writer 轨天数接线（config 域统一）——§59.656 rollover 惰性
 	// 清理轨与 startup 轨（cleanupOldLogs）双轨同语义（loader 已兜底 30）。
 	w.setRetainDays(cfg.MaxAgeDays)
+	w.compressStale(time.Now().Format("2006-01-02")) // §59.873: 启动补偿压缩（跨重启遗留）
 	cores = append(cores, zapcore.NewCore(encoder, zapcore.AddSync(w), level))
 
 	// error 级别独立文件，方便快速排查
 	errW := newDateRotatingWriter(cfg.Directory, "pt-forward-error", logCompressEnabled(cfg))
 	errW.setRetainDays(cfg.MaxAgeDays) // §59.864 同接
+	errW.compressStale(time.Now().Format("2006-01-02")) // §59.873 同上
 	errLevel := zapcore.ErrorLevel
 	cores = append(cores, zapcore.NewCore(encoder, zapcore.AddSync(errW), errLevel))
 
