@@ -74,6 +74,12 @@ func (f *Factory) Create(framework string, doer *HTTPDoer) model.SiteAdapter {
 		// 共享 mtorrentCore 协议层（M-Team 兼容面契约）；可乐特化（Web 面
 		// 详情/promotion/myPeerStatus 简名/搜索单轮）全部在 ColaAdapter。
 		return NewColaAdapter(doer, f.logger)
+	case "cangbao":
+		// §59.868: 藏宝阁专用 adapter——自定义 SPA+JSON API 站（非 NP）。
+		// 根因：takeupload.php 收 NP multipart 静默 fallback SPA 壳 →
+		// nexusphp adapter HTML 解析「未知响应」。新契约=POST /api/torrents
+		// （file+meta JSON·Bearer token）。
+		return NewCangbaoAdapter(doer, f.logger)
 	case "piggo":
 		// §59.538/§59.540: 猪猪令牌 API adapter（Vite SPA 改版后 API 通道）
 		// ——Bearer+/v1/api+信封；CF 指纹墙走 sites.tls_pretend='chrome'
