@@ -684,3 +684,58 @@ func (a *RousiAdapter) FetchUserStats(ctx context.Context, config *model.SiteCon
 
 	return stats, nil
 }
+
+// CheckIn §59.871: 签到——POST /api/points/attendance·Bearer。
+// 幂等：已签到返回 HTTP 400+code=1+「今日已签到」（非 cangbao 的 200
+// 形态——Rousi 用 HTTP 状态码区分成功/已签）。首次签到推测 code=0
+// （docs/32 记载端点+今日已签无法实测首次形态）。
+func (a *RousiAdapter) CheckIn(ctx context.Context, config *model.SiteConfig) error {
+	baseURL := resolveBaseURL(config)
+	req, err := http.NewRequestWithContext(ctx, "POST", baseURL+"/api/points/attendance", nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	a.setAuthHeaders(req, rousiCredential(config))
+
+	resp, err := a.doer.Client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { drainBody(resp) }()
+
+	body, err := readBody(resp)
+	if err != nil {
+		return err
+	}
+
+	var cr struct {
+		Code    int    `json:"code"`
+		Message string `json:"message"`
+		Data    struct {
+			Bonus  float64 `json:"bonus"`
+			Streak int     `json:"streak"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &cr); err != nil {
+		return fmt.Errorf("rousi checkin parse: %w", err)
+	}
+
+	// 幂等：HTTP 400 + code=1 + 含「已签到」→ return nil（今日已签·非错误）
+	if resp.StatusCode == http.StatusBadRequest && cr.Code == 1 && strings.Contains(cr.Message, "已签到") {
+		return nil
+	}
+
+	// 成功：HTTP 200 + code=0
+	if resp.StatusCode == http.StatusOK && cr.Code == 0 {
+		if a.logger != nil {
+			a.logger.Info("rousi checkin ok",
+				zap.Float64("bonus", cr.Data.Bonus),
+				zap.Int("streak", cr.Data.Streak))
+		}
+		return nil
+	}
+
+	// 其它：真实错误
+	return fmt.Errorf("rousi checkin: HTTP %d code=%d msg=%s", resp.StatusCode, cr.Code, cr.Message)
+}
